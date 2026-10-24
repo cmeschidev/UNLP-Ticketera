@@ -1,0 +1,285 @@
+schema: spec-driven
+
+context: |
+  Language: es
+  - All artifacts must be written in es.
+  - Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Domain (source: `docs/requerimientos.pdf`, final project of Tópicos II - 2026):
+  - Virtual ticketing platform for events, with three user types: administrators (full
+    management, maintenance and operations), event owners (design and publish events) and
+    customers (buy tickets for listed events).
+  - Tickets are either numbered (a specific seat) or unnumbered (by zone), with different
+    business rules each.
+  - Delivery in three incremental stages:
+    - Stage I (Core): backend, APIs, authentication, ticket purchase, mockups.
+    - Stage II: recommendation system integration and cache.
+    - Stage III (Scalability): sale queues, refunds, advanced search and stress test.
+  - `docs/requerimientos.pdf` is the source of truth for functional requirements; artifacts
+    must not contradict it.
+
+  Tech stack:
+  - Language: Python.
+  - Package and environment manager: uv. Use `uv add`, `uv run`, `uv sync` and `pyproject.toml`
+    with `uv.lock`. Do not use pip, poetry, pipenv or requirements.txt.
+  - Full-stack framework: Reflex, for both the UI and the backend (state, event handlers,
+    API and background tasks). Do not add a separate backend application or framework
+    (Flask, Django, a standalone FastAPI server) or a hand-written React frontend.
+  - Service API: each microservice exposes its HTTP API through a FastAPI router mounted
+    inside its Reflex app with `api_transformer` (Reflex's backend already runs on
+    FastAPI/Starlette). It is the same process as the Reflex app, not a separate server.
+  - Data access: Reflex's built-in ORM (`rx.Model` / SQLModel) with Alembic migrations
+    via `reflex db makemigrations` / `reflex db migrate`.
+  - Persistence: PostgreSQL.
+  - Cache, messaging and queues: Redis (distributed cache, Redis Streams for domain events
+    and sale queues, and Reflex's state manager when running more than one worker).
+  - HTTP client between services: httpx.
+  - Testing: pytest (run with `uv run pytest`). Stress tests: Locust.
+  - Logging: structlog on top of the standard `logging` module (see "Logging" below).
+  - CI: GitHub Actions.
+  - Dockerization: Dockerize everything that can be dockerized (database, Redis and every
+    microservice). Prefer containerized services for local development and reproducibility.
+
+  Architecture:
+  - Single git monorepo containing multiple microservices.
+  - Each microservice lives in `services/<service-name>/` and is an independent uv project
+    (its own `pyproject.toml`), grouped under a root uv workspace. Shared code, if any,
+    goes in `packages/` and must not contain domain logic of a specific service.
+  - Each microservice maps to one DDD bounded context, owns its own data (no shared
+    tables or direct access to another service's database) and communicates with other
+    services only through explicit contracts (HTTP API or events).
+  - Independent deployment: each microservice has its own Dockerfile and its own container,
+    and can be built, deployed and restarted without redeploying the others.
+  - Identity service: one microservice (`services/identity/`) manages users, authentication
+    and roles for all microservices.
+    - The business roles from the requirements are `admin`, `event_owner` and `customer`.
+      Service-specific permissions, if needed, are namespaced (`<service-name>:<role>`).
+      The identity service is the only one that creates, assigns or revokes roles.
+    - It issues signed JWT access tokens that include the user id and their roles. The other
+      services validate the token with the identity service's public key and authorize by
+      the roles in the token; they MUST NOT read the identity service's data directly.
+    - Other services refer to users only by their id and keep no copy of credentials.
+  - Database per service, by PostgreSQL schema:
+    - In development there is a single physical PostgreSQL instance (Docker), and each
+      microservice gets its own schema, named after the service.
+    - Each service connects with its own `DATABASE_URL` and its own database user, with
+      privileges only on its own schema. Its tables, Alembic migrations and Alembic version
+      table live in that schema.
+    - Queries, joins, foreign keys or views across schemas are not allowed; data from another
+      service is obtained through its API and referenced by id.
+    - Thanks to this, in production each service's `DATABASE_URL` can point to the same
+      database or to separate databases without code changes.
+  - Every microservice MUST publish an HTTP API for communication with the other services.
+    A service MUST NOT call another service through anything other than its published API
+    (or its published events).
+  - API conventions:
+    - REST over JSON, versioned under `/api/v1/...`.
+    - Request and response bodies are Pydantic schemas (DTOs) defined in `presentation/api/`;
+      domain entities are never exposed directly.
+    - Every endpoint declares its summary, tags, response model and error responses, so the
+      OpenAPI documentation is complete.
+    - Each service serves its OpenAPI spec at `/openapi.json` and Swagger UI at `/docs`.
+    - Breaking changes to an API require a new version (`/api/v2/...`).
+  - Each microservice is developed with DDD, using these layers:
+    - `domain/`: entities, value objects, aggregates, domain events, domain services and
+      repository interfaces. Pure Python: it MUST NOT depend on Reflex, the ORM or any
+      infrastructure.
+    - `application/`: use cases / application services that orchestrate the domain.
+    - `infrastructure/`: repository implementations (`rx.Model`), migrations, clients
+      for other services and messaging.
+    - `presentation/`: Reflex pages and state, and `presentation/api/` (FastAPI routers and
+      DTOs); it only calls the application layer.
+  - Use the ubiquitous language of each bounded context in code and artifacts.
+
+  Inter-service communication:
+  - Synchronous (HTTP) only when the caller needs the answer to continue (queries,
+    validations). Everything else is asynchronous through domain events.
+  - Domain events are published to Redis Streams (one stream per event type or aggregate),
+    with a versioned payload (`event_id`, `event_type`, `version`, `occurred_at`,
+    `request_id`, data). Their schema is part of the publishing service's contract.
+  - Events are written with the transactional outbox pattern: the event is stored in an
+    `outbox` table in the same transaction as the state change and a relay publishes it, so
+    a state change is never lost or published without being committed.
+  - Consumers are idempotent: they record processed `event_id`s and ignore duplicates
+    (at-least-once delivery).
+  - Consistency between services is eventual. Processes that span several services use
+    sagas with compensating actions; distributed transactions (2PC) are not used.
+  - Partial failures: every HTTP call to another service has an explicit timeout, retries
+    with exponential backoff only for idempotent operations, and a circuit breaker. Each
+    use case states its degraded behavior when a dependency is unavailable.
+
+  Concurrency and idempotency (a ticket MUST never be sold twice):
+  - Uniqueness of a sold seat / zone slot is enforced by the database (unique constraints),
+    not only by application code.
+  - Contended aggregates (seats, zone capacity) use optimistic locking (version column) or
+    pessimistic locking (`SELECT ... FOR UPDATE`); the design of each change states which one
+    and why.
+  - Seat holds/reservations have an expiration and are released automatically.
+  - Every state-changing endpoint that a client may retry (purchase, payment, refund)
+    requires an `Idempotency-Key` header: the same key with the same body returns the
+    original result without repeating the operation; the same key with a different body
+    returns 409/422.
+  - Every concurrency rule is covered by tests that run concurrent requests.
+
+  Cache:
+  - Every change that adds a cache states, per data type: what is cached, where (client /
+    CDN / in-process / distributed in Redis), the TTL and the invalidation policy.
+  - Levels:
+    - Client: `Cache-Control` and `ETag` on public, read-mostly GET endpoints (event catalog,
+      event detail).
+    - CDN: static assets of the Reflex frontends (production only; documented, not
+      required locally).
+    - In-process: small, rarely changing data (for example the identity public key), short TTL.
+    - Distributed (Redis): shared read models such as event catalog, search results and
+      recommendations. Keys are prefixed with the service name (`<service-name>:...`).
+  - Invalidation is driven by domain events (for example "event published/updated"), with a
+    TTL as a safety net.
+  - Seat/zone availability used to decide a sale and per-user private data MUST NOT be served
+    from a shared cache; availability may be cached only for display, with a very short TTL.
+  - Cache failures MUST NOT break the request: on a Redis error the service falls back to
+    its source of truth.
+
+  Sale queues for massive events:
+  - High-demand sales go through a virtual queue: requests are enqueued, processed in FIFO
+    order by asynchronous workers, and the customer is notified of their position in real
+    time (through Reflex's websocket state updates).
+  - Backpressure: the queue has a maximum size and admission rate; when it is exceeded the
+    API answers `429 Too Many Requests` with `Retry-After` instead of degrading the service.
+  - Queue processing reuses the same idempotency and concurrency guarantees as a direct sale.
+  - Load behavior is validated with Locust stress tests (Stage III), with documented
+    scenarios and results.
+
+  Logging:
+  - All microservices log with structlog, configured by the shared package
+    `packages/ticketera-logging/` (module `ticketera_logging`); services MUST NOT configure
+    logging on their own or use `print` for logging.
+  - structlog is integrated with the standard `logging` module, so logs from Reflex, uvicorn
+    and SQLAlchemy go through the same format and outputs.
+  - Logs are structured JSON with at least: `timestamp`, `level`, `service`, `event`,
+    `request_id` and, when available, `user_id`.
+  - The `request_id` is taken from the `X-Request-ID` header (or generated if missing), bound
+    to the context with structlog contextvars, and propagated in every call to another service
+    and in every published event.
+  - Outputs (each one is a standard `logging` handler):
+    - Text file: `TimedRotatingFileHandler`, one JSON line per event in `logs/<service-name>.log`,
+      rotated daily.
+    - Database: a custom handler that inserts into a `log_entry` table in the service's own
+      schema, behind a `QueueHandler` / `QueueListener` so it never blocks requests.
+    - Stdout, so a log aggregator can be added in production without code changes.
+  - Configured by environment variables: `LOG_LEVEL`, `LOG_FILE_PATH`, `LOG_TO_DB`.
+  - Passwords, tokens (JWT), credentials and other sensitive data MUST NOT be logged.
+
+  HTTP request log ("bitácora de solicitudes"):
+  - Every HTTP request to every microservice is instrumented by a shared middleware, in this
+    order: start a timer on arrival, set the `request_id`, process authentication, run the
+    handler, record the result and the elapsed time in the request log, and return the response.
+  - Each entry records at least: `request_id`, method, path (template, not raw ids when
+    available), status code, `duration_ms`, `user_id` (if authenticated), authentication
+    result, client IP and timestamp.
+  - Entries are written through the logging outputs (file and the service's database), so
+    the request log can be queried per service.
+  - Requests that fail (including authentication errors and unhandled exceptions) are also
+    recorded, with their final status code and duration.
+
+  Testing:
+  - Every microservice has its own `tests/` folder, with `unit/` (domain and application,
+    without database or network) and `integration/` (infrastructure and API, using
+    containerized dependencies).
+  - API endpoints are covered by integration tests, including a test that the OpenAPI spec
+    is generated and contains the documented endpoints.
+  - Every change that adds or modifies behavior MUST include tests that cover it.
+  - Tests run per service with `uv run pytest`, and all of them must pass before archiving.
+  - CI (GitHub Actions) runs, on every PR, `uv sync --locked`, the unit and integration tests
+    of every affected member and `openspec validate --specs --strict`; a PR cannot be merged
+    if CI fails.
+
+  Deliverables (required by `docs/requerimientos.pdf`):
+  - `CONTRIBUTE.md` at the root, describing the workflow: feature branches, tests and CI.
+    It is kept up to date whenever the workflow changes.
+  - Archived OpenSpec changes with their specs, design and tasks.
+  - Mockups of the user interfaces (Stage I), stored in `docs/mockups/`, functional APIs and
+    unit tests.
+  - Documentation log ("bitácora de documentación") in `docs/bitacora.md`: one entry per
+    archived change with date, change name, stage, summary, decisions taken and problems found.
+
+  Running the system locally (required for every delivery):
+  - Every delivery (stage) MUST let the client start all microservices and their dependencies
+    on their own PC with Docker only: no Python, uv, Node or database installed locally.
+  - From a clean clone, a single command starts the whole system: `docker compose up --build`.
+    It MUST work without editing files: every variable has a working default for local use
+    (`${VAR:-default}` in `docker-compose.yml`), and `.env` is optional, only to override.
+  - The root `docker-compose.yml` includes PostgreSQL, Redis, a one-shot provisioning
+    container that creates each service's schema and user, and one container per microservice
+    (built from its own Dockerfile). Each service applies its migrations on startup.
+  - Startup order is driven by healthchecks (`depends_on: condition: service_healthy` /
+    `service_completed_successfully`); every microservice exposes `GET /health` (liveness)
+    and `GET /health/ready` (database and Redis reachable).
+  - Ports are fixed and documented, without collisions between services.
+  - Demo data and demo users for each role (`admin`, `event_owner`, `customer`) are loaded
+    automatically and idempotently, so the client can try the main flows right away.
+  - `README.md` has a "Cómo levantar y verificar" section: requirements (Docker), the command,
+    the URLs of every UI and Swagger (`/docs`), the demo credentials, a short step-by-step to
+    verify the stage's features, and how to stop and reset (`docker compose down -v`).
+  - Every change that adds or modifies a microservice keeps `docker-compose.yml`, the demo
+    data and the README section up to date, and is verified starting from a clean clone.
+  - Each delivery is marked with a git tag (`etapa-1`, `etapa-2`, `etapa-3`) on `main`; the
+    client checks out the tag and runs the same command.
+
+  Git workflow:
+  - Each microservice has its own long-lived integration branch: `service/<service-name>`,
+    created from `main`.
+  - Each change (feature) is developed on its own branch `feature/<service-name>/<change-name>`,
+    created from the microservice branch `service/<service-name>`, and merged back into it
+    through a PR.
+  - A change targets exactly one microservice. If a feature spans several microservices,
+    split it into one change per microservice.
+  - Shared infrastructure that belongs to no microservice (root uv workspace, docker-compose,
+    `packages/`, CI, repo conventions) is treated as the pseudo-service `platform`: it uses the
+    branch `service/platform` and feature branches `feature/platform/<change-name>`.
+  - The microservice branch is merged into `main` through a PR when it is stable.
+
+  Stages and changes:
+  - Each stage of `docs/requerimientos.pdf` is delivered as a set of small changes, one per
+    microservice (or `platform`), not as a single big change.
+  - Change names are prefixed with their stage: `etapa<N>-<service-name>-<topic>` (for example
+    `etapa1-platform-base`, `etapa1-identity-auth`). The branch keeps the service folder:
+    `feature/<service-name>/etapa<N>-<service-name>-<topic>`.
+  - A stage is closed when all of its changes are archived, every `service/*` branch involved
+    is merged into `main`, the whole system starts with `docker compose up --build` from a
+    clean clone, and `docs/bitacora.md` has a stage summary entry. Then `main` is tagged
+    `etapa-<N>`.
+  - Work of stage N+1 MUST NOT be merged into `main` before `main` is tagged `etapa-<N>`.
+  - Direct commits or pushes to `main` or to `service/*` branches are not allowed.
+
+rules:
+  proposal:
+    - Include rollback plan
+    - State which stage (I, II or III) of `docs/requerimientos.pdf` the change belongs to and which requirements it covers
+  specs:
+    - Use Given/When/Then format for scenarios
+    - Specify API endpoints as requirements, with scenarios for success and error responses
+    - For operations that may run concurrently or be retried, include scenarios for concurrent and duplicated requests
+  design:
+    - Include sequence diagrams for complex flows
+    - Identify the affected microservices / bounded contexts, and the aggregates and domain events involved
+    - Describe any contract (API or event) between microservices that is added or changed
+    - State the roles required by each new or changed use case or endpoint
+    - For each new or changed endpoint, specify method, path, request/response schemas and error codes
+    - For each interaction with another service, state whether it is sync or async and the behavior when that service fails
+    - When data is cached, state what, where, TTL and invalidation policy
+    - When an aggregate can be modified concurrently, state the locking strategy and the idempotency mechanism
+    - State how the change runs inside the root `docker-compose.yml` (new containers, ports, healthchecks, demo data)
+  tasks:
+    - Group tasks by microservice and by DDD layer
+    - Each implementation task includes writing its tests
+    - Include a final task that verifies, from a clean clone and with Docker only, that `docker compose up --build` starts the whole system and the change's features work as described in the README
+
+operations:
+  archive:
+    guidance:
+      - Run the archive on the current feature branch, never on `main` or `service/*`.
+      - Add the change's entry to `docs/bitacora.md` before committing.
+      - A single commit containing the code, tests, synced specs, bitácora entry and archive.
+      - Run `openspec validate --specs --strict` before committing.
+      - git push -u origin <branch> and then gh pr create --base service/<service-name>.
+      - If the branch already has an open PR, do not create another one.
