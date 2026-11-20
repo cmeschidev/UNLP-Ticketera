@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560" viewBox="0 0 800 560" font-family="Helvetica, Arial, sans-serif">
+  <title>identity - /registro</title>
+  <rect width="800" height="560" fill="#f4f5f7"/>
+  <rect width="800" height="48" fill="#1f2937"/>
+  <text x="24" y="30" fill="#ffffff" font-size="16" font-weight="bold">Ticketera</text>
+  <text x="700" y="30" fill="#9ca3af" font-size="13">Identidad</text>
+
+  <rect x="240" y="72" width="320" height="440" rx="8" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="400" y="112" text-anchor="middle" font-size="22" font-weight="bold" fill="#111827">Crear cuenta</text>
+
+  <text x="264" y="148" font-size="13" fill="#374151">Nombre</text>
+  <rect x="264" y="156" width="272" height="36" rx="4" fill="#ffffff" stroke="#9ca3af"/>
+  <text x="276" y="179" font-size="13" fill="#9ca3af">Ana</text>
+
+  <text x="264" y="216" font-size="13" fill="#374151">Email</text>
+  <rect x="264" y="224" width="272" height="36" rx="4" fill="#ffffff" stroke="#dc2626"/>
+  <text x="276" y="247" font-size="13" fill="#111827">ana@example.com</text>
+  <text x="264" y="276" font-size="11" fill="#dc2626">Ya existe una cuenta con ese email</text>
+
+  <text x="264" y="304" font-size="13" fill="#374151">Contraseña</text>
+  <rect x="264" y="312" width="272" height="36" rx="4" fill="#ffffff" stroke="#dc2626"/>
+  <text x="276" y="335" font-size="13" fill="#111827">•••••</text>
+  <text x="264" y="364" font-size="11" fill="#dc2626">Debe tener entre 8 y 128 caracteres</text>
+
+  <rect x="264" y="388" width="272" height="40" rx="4" fill="#2563eb"/>
+  <text x="400" y="413" text-anchor="middle" font-size="14" font-weight="bold" fill="#ffffff">Registrarme</text>
+
+  <text x="400" y="466" text-anchor="middle" font-size="13" fill="#374151">¿Ya tenés cuenta? <tspan fill="#2563eb" text-decoration="underline">Iniciá sesión</tspan></text>
+
+  <text x="24" y="540" font-size="11" fill="#6b7280">Event handler de Reflex: muestra los errores debajo de cada campo y, si el registro es exitoso, redirige a /login?registrado=1.</text>
+</svg>

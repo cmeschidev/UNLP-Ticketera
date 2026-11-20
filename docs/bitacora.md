@@ -75,3 +75,49 @@ validar el token.
 - La verificación con Docker (tarea 7.4) se hizo con una copia de los archivos del working tree,
   porque el change todavía no estaba commiteado, y con otro nombre de proyecto de compose para
   conservar los volúmenes existentes. `db` y `redis` quedaron `healthy` y `db-init` terminó con 0.
+
+## 2026-11-20 — etapa1-identity-auth (Etapa 1)
+
+**Resumen:** se creó el microservicio `identity` (Reflex 0.11.0, DDD por capas), que gestiona
+las cuentas, las sesiones y los roles de toda la Ticketera. Incluye registro de clientes, login
+por API y por formulario, access tokens RS256 y refresh tokens rotativos en cookies, logout,
+límite de intentos de login, administración de usuarios y roles, la publicación de la clave
+pública (JWKS) y de los eventos de usuario en Redis Streams con outbox transaccional. Tiene las
+páginas `/login`, `/registro`, `/cuenta` y `/admin/usuarios` (mockups en `docs/mockups/identity/`),
+su contenedor en el compose y el admin inicial y los usuarios demo cargados al arrancar.
+
+**Decisiones:**
+- Login y logout son formularios HTML nativos que hacen POST a la API, para que la respuesta
+  pueda escribir las cookies `HttpOnly`. En Reflex hace falta `on_submit=None` explícito, porque
+  sin él el formulario agrega `preventDefault` y no se envía.
+- Renovación con rotación del refresh token, un período de gracia para las renovaciones
+  concurrentes y detección de reuso (revoca toda la sesión), todo bajo `SELECT ... FOR UPDATE`.
+- Escrituras condicionales con `INSERT ... ON CONFLICT DO NOTHING RETURNING` y
+  `UPDATE ... WHERE`, para que los registros y las asignaciones de rol concurrentes generen un
+  solo cambio y un solo evento. `rowcount` no sirve para los `INSERT`.
+- El límite de intentos de login usa Redis y, si Redis no responde, deja pasar (fail-open). El
+  cliente de Redis no reintenta y tiene timeouts de 0,5 s, para que ese caso sea inmediato.
+- La clave de firma RSA se genera una sola vez (con un lock de archivo) y persiste en un volumen;
+  su `kid` es el thumbprint RFC 7638.
+- Las tablas se definen con `SQLModel` (`rx.Model` está deprecado en Reflex 0.11), y la
+  migración inicial se generó con `reflex db makemigrations`.
+- En producción Reflex 0.11 sirve interfaz y API en un mismo puerto. Para mantener `:3001` y
+  `:8001`, el frontend se compila en el build (`reflex export --frontend-only`) y lo sirve granian;
+  la API corre con `reflex run --backend-only`. bun queda fijado copiándolo de `oven/bun:1.4.4`.
+- `db-init` aprovisiona `identity` por defecto (`SERVICES=identity`) y se quitó la dependencia
+  provisoria `redis → db-init`.
+- La rama `feature/identity/etapa1-identity-auth` se apiló sobre
+  `feature/platform/etapa1-platform-auth`, porque `service/identity` todavía no tiene los
+  paquetes compartidos de platform.
+
+**Problemas:**
+- El build de la imagen fallaba en `reflex export`: el antivirus de la PC de desarrollo (AVG)
+  intercepta HTTPS y, dentro de los contenedores, no se podía verificar el certificado de
+  `registry.npmjs.org`. Se resolvió con una excepción en el antivirus; es propio de esa PC.
+- `email-validator` rechaza los dominios `.local` que usan las cuentas demo: se quitó `local` de
+  su lista de dominios de uso especial.
+- Con los reintentos por defecto de redis-py, un login con Redis caído tardaba más de 10 s; se
+  resolvió con el cliente sin reintentos.
+- La verificación desde un clon limpio (tarea 7.5) se hizo con una copia de los archivos del
+  working tree, porque el change todavía no estaba commiteado, y con otro nombre de proyecto de
+  compose. El flujo del README se verificó por HTTP y en el navegador.
