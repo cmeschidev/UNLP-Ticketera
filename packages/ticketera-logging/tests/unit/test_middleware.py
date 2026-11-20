@@ -11,6 +11,7 @@ from ticketera_logging import (
     RequestLogMiddleware,
     bind_user,
     configure_logging,
+    get_auth_result,
     get_logger,
     outgoing_headers,
 )
@@ -343,3 +344,92 @@ async def test_un_registro_por_request(client_for, http_entries):
     entries, _ = http_entries()
     assert len(entries) == 3
     assert len({e["request_id"] for e in entries}) == 3
+
+
+# --- etapa1-platform-auth: código de rechazo y resultado disponible para el endpoint ------------
+
+
+class CountingAuthenticator:
+    """Devuelve siempre `result` y cuenta cuántas veces se lo llamó."""
+
+    def __init__(self, result: AuthResult) -> None:
+        self.result = result
+        self.calls = 0
+
+    async def __call__(self, headers: dict[str, str]) -> AuthResult:
+        self.calls += 1
+        if "authorization" not in headers:
+            return AuthResult.anonymous()
+        return self.result
+
+
+def make_auth_app(authenticator) -> FastAPI:
+    from fastapi import Request
+
+    app = FastAPI()
+    app.state.calls = 0
+
+    @app.get("/api/v1/yo")
+    async def yo(request: Request):
+        app.state.calls += 1
+        auth = get_auth_result(request)
+        return {"outcome": auth.outcome.value, "user_id": auth.user_id, "principal": auth.principal}
+
+    app.add_middleware(RequestLogMiddleware, authenticator=authenticator)
+    return app
+
+
+async def test_rechazo_con_503_sin_www_authenticate(client_for, http_entries):
+    authenticator = CountingAuthenticator(AuthResult.rejected("Servicio de identidad no disponible", status_code=503))
+    app = make_auth_app(authenticator)
+
+    response = await client_for(app).get("/api/v1/yo", headers={"Authorization": "Bearer x"})
+
+    assert response.status_code == 503
+    assert "WWW-Authenticate" not in response.headers
+    assert response.json() == {"detail": "Servicio de identidad no disponible"}
+    assert app.state.calls == 0
+    [entry], _ = http_entries()
+    assert entry["status_code"] == 503
+    assert entry["auth"] == "rejected"
+    assert entry["level"] == "error"
+
+
+async def test_rechazo_sin_codigo_da_401_con_www_authenticate(client_for, http_entries):
+    app = make_auth_app(CountingAuthenticator(AuthResult.rejected()))
+
+    response = await client_for(app).get("/api/v1/yo", headers={"Authorization": "Bearer x"})
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert app.state.calls == 0
+
+
+async def test_endpoint_lee_el_principal_adjunto(client_for, http_entries):
+    authenticator = CountingAuthenticator(AuthResult.authenticated("u-123", principal={"roles": ["customer", "admin"]}))
+    app = make_auth_app(authenticator)
+
+    response = await client_for(app).get("/api/v1/yo", headers={"Authorization": "Bearer x"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "outcome": "authenticated",
+        "user_id": "u-123",
+        "principal": {"roles": ["customer", "admin"]},
+    }
+    assert authenticator.calls == 1
+    [entry], _ = http_entries()
+    assert entry["user_id"] == "u-123"
+
+
+async def test_endpoint_anonimo_lee_resultado_anonimo(client_for):
+    app = make_auth_app(CountingAuthenticator(AuthResult.authenticated("u-123")))
+
+    response = await client_for(app).get("/api/v1/yo")
+
+    assert response.json() == {"outcome": "anonymous", "user_id": None, "principal": None}
+
+
+def test_get_auth_result_sin_middleware_es_anonimo():
+    assert get_auth_result({"type": "http"}).outcome.value == "anonymous"
+    assert get_auth_result({"type": "http", "state": {}}).user_id is None

@@ -16,6 +16,7 @@ levanta completo con Docker.
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta (todavía ninguno)
 ├── packages/
+│   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
 │   └── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
 ├── docker/platform-tools/    # imagen del contenedor db-init
@@ -144,6 +145,12 @@ y se conecta únicamente con su `DATABASE_URL`. La contraseña es `--password`, 
 
 Todos los servicios usan [`ticketera-logging`](packages/ticketera-logging/README.md) para el
 logging estructurado y la bitácora de solicitudes HTTP.
+
+### Autenticación
+
+Todos los servicios validan los access tokens de `identity` y autorizan por roles con
+[`ticketera-auth`](packages/ticketera-auth/README.md), configurado con las variables `AUTH_*`
+de `.env.example`.
 
 ### Tests
 

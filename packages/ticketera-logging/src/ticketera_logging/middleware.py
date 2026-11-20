@@ -38,21 +38,46 @@ class AuthOutcome(StrEnum):
 
 @dataclass(frozen=True)
 class AuthResult:
+    """Resultado del mecanismo de autenticación.
+
+    `status_code` es el código con el que se responde un rechazo (401 por defecto; por ejemplo
+    503 si el mecanismo no puede verificar las credenciales). `principal` son los datos del
+    usuario que el mecanismo adjunta para que el endpoint los lea con `get_auth_result`.
+    """
+
     outcome: AuthOutcome
     user_id: str | None = None
     detail: str = "Credenciales inválidas"
+    status_code: int = 401
+    principal: object | None = None
 
     @classmethod
     def anonymous(cls) -> "AuthResult":
         return cls(AuthOutcome.ANONYMOUS)
 
     @classmethod
-    def authenticated(cls, user_id: str) -> "AuthResult":
-        return cls(AuthOutcome.AUTHENTICATED, user_id=user_id)
+    def authenticated(cls, user_id: str, principal: object | None = None) -> "AuthResult":
+        return cls(AuthOutcome.AUTHENTICATED, user_id=user_id, principal=principal)
 
     @classmethod
-    def rejected(cls, detail: str = "Credenciales inválidas") -> "AuthResult":
-        return cls(AuthOutcome.REJECTED, detail=detail)
+    def rejected(cls, detail: str = "Credenciales inválidas", status_code: int = 401) -> "AuthResult":
+        return cls(AuthOutcome.REJECTED, detail=detail, status_code=status_code)
+
+
+_ANONYMOUS = AuthResult.anonymous()
+AUTH_STATE_KEY = "auth"
+
+
+def get_auth_result(scope_or_request: Any) -> AuthResult:
+    """Devuelve el `AuthResult` que `RequestLogMiddleware` guardó para el request.
+
+    Acepta el scope ASGI o un objeto con `.scope` (por ejemplo un `Request` de Starlette).
+    Si el request no pasó por el middleware, devuelve un resultado anónimo.
+    """
+    scope = getattr(scope_or_request, "scope", scope_or_request)
+    state = scope.get("state") if isinstance(scope, MutableMapping) else None
+    result = state.get(AUTH_STATE_KEY) if isinstance(state, MutableMapping) else None
+    return result if isinstance(result, AuthResult) else _ANONYMOUS
 
 
 class Authenticator(Protocol):
@@ -122,8 +147,9 @@ class RequestLogMiddleware:
             # 3. Autenticación
             if self.authenticator is not None:
                 auth = await self.authenticator(headers)
+            scope.setdefault("state", {})[AUTH_STATE_KEY] = auth
             if auth.outcome is AuthOutcome.REJECTED:
-                await self._reject(send_with_request_id, auth.detail)
+                await self._reject(send_with_request_id, auth)
                 return
             if auth.outcome is AuthOutcome.AUTHENTICATED and auth.user_id:
                 bind_user(auth.user_id)
@@ -139,19 +165,15 @@ class RequestLogMiddleware:
             self._log(scope, status_code or 500, (perf_counter() - t0) * 1000, auth, error_type)
 
     @staticmethod
-    async def _reject(send: Send, detail: str) -> None:
-        body = json.dumps({"detail": detail}).encode("utf-8")
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 401,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode("latin-1")),
-                    (b"www-authenticate", b"Bearer"),
-                ],
-            }
-        )
+    async def _reject(send: Send, auth: AuthResult) -> None:
+        body = json.dumps({"detail": auth.detail}).encode("utf-8")
+        headers = [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode("latin-1")),
+        ]
+        if auth.status_code == 401:
+            headers.append((b"www-authenticate", b"Bearer"))
+        await send({"type": "http.response.start", "status": auth.status_code, "headers": headers})
         await send({"type": "http.response.body", "body": body})
 
     def _log(
