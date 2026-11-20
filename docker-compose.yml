@@ -1,0 +1,60 @@
+# Sistema completo de la Ticketera.
+# Uso: docker compose up --build --wait
+# Todas las variables tienen un valor por defecto; un archivo .env en la raíz solo hace falta
+# para cambiarlos (ver .env.example).
+
+name: ticketera
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-ticketera}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Sin un servicio que dependa de db-init con service_completed_successfully, `up --wait`
+    # trata su salida como un fallo aunque termine con 0. Mover esta dependencia al primer
+    # microservicio cuando exista.
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  # Aprovisiona (de forma idempotente) el usuario y el schema de cada servicio de SERVICES.
+  # Los microservicios dependen de este contenedor con condition: service_completed_successfully.
+  db-init:
+    build:
+      context: .
+      dockerfile: docker/platform-tools/Dockerfile
+    environment:
+      POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
+      SERVICES: ${SERVICES:-}
+    command: ["ticketera-db", "provision-all"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:

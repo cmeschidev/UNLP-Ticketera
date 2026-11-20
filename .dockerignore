@@ -1,0 +1,13 @@
+.git/
+.claude/
+.opencode/
+openspec/
+docs/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.web/
+**/node_modules/
+**/tests/
+logs/
+.env

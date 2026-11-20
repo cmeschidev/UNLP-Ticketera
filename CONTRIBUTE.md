@@ -1,0 +1,125 @@
+# Cómo contribuir
+
+Este documento describe el flujo de trabajo del repositorio: branches, changes de OpenSpec,
+tests, cierre de etapas y documentación. Se mantiene actualizado cada vez que el flujo cambia.
+
+## Branches
+
+| Branch | Contenido | Se actualiza con |
+|---|---|---|
+| `main` | Versión estable entregada. Cada entrega lleva un tag `etapa-<N>`. | PR desde `service/<servicio>` cuando el servicio está estable. |
+| `service/<servicio>` | Rama de integración de un microservicio (sale de `main`). | PR desde sus `feature/<servicio>/...`. |
+| `feature/<servicio>/<change>` | Un change de OpenSpec (sale de `service/<servicio>`). | Commits del change. |
+
+- No se hacen commits ni pushes directos a `main` ni a `service/*`: todo entra por PR.
+- La infraestructura compartida que no pertenece a ningún microservicio (workspace uv,
+  `docker-compose.yml`, `packages/`, CI, convenciones del repositorio) es el pseudo-servicio
+  `platform`: usa `service/platform` y `feature/platform/<change>`.
+
+Para empezar un change:
+
+```bash
+git switch service/<servicio>
+git pull
+git switch -c feature/<servicio>/<change>
+```
+
+## Changes y etapas
+
+Los requerimientos de [`docs/requerimientos.pdf`](docs/requerimientos.pdf) se entregan en tres
+etapas. Cada etapa se implementa como varios changes chicos de OpenSpec:
+
+- **Un change por microservicio.** Si una funcionalidad abarca varios servicios, se divide en
+  un change por servicio.
+- **Nombre:** `etapa<N>-<servicio>-<tema>`, por ejemplo `etapa1-platform-base` o
+  `etapa1-identity-auth`.
+- **Branch:** `feature/<servicio>/etapa<N>-<servicio>-<tema>`, por ejemplo
+  `feature/platform/etapa1-platform-base`.
+
+## Ciclo de OpenSpec
+
+1. **Proponer:** `/opsx:propose <change>` genera `proposal.md`, las specs delta, `design.md` y
+   `tasks.md` en `openspec/changes/<change>/`. Se revisan y ajustan antes de implementar
+   (`/opsx:explore` sirve para pensar alternativas; `/opsx:update` para revisar el plan).
+2. **Implementar:** `/opsx:apply <change>` recorre `tasks.md`. Cada tarea incluye sus tests y se
+   marca como hecha solo cuando su verificación pasa.
+3. **Archivar:** `/opsx:archive <change>`, desde el feature branch, cuando todas las tareas están
+   hechas y todos los tests pasan. Antes de archivar:
+   - agregar la entrada del change en [`docs/bitacora.md`](docs/bitacora.md);
+   - ejecutar `openspec validate --specs --strict`.
+
+   El archivo hace un único commit con el código, los tests, las specs sincronizadas, la entrada
+   de la bitácora y el archivo del change. Después (requiere [GitHub CLI](https://cli.github.com/)):
+
+   ```bash
+   git push -u origin feature/<servicio>/<change>
+   gh pr create --base service/<servicio>
+   ```
+
+Comandos útiles: `openspec list` (changes activos), `openspec status --change <change>` y
+`openspec validate <change> --strict`.
+
+## Tests
+
+Requisitos: [uv](https://docs.astral.sh/uv/) y, para los tests de integración, Docker.
+
+```bash
+uv sync --all-packages       # una vez, desde la raíz
+cd packages/ticketera-dbtools  # o la carpeta del servicio o paquete
+uv run pytest                # unitarios e integración
+uv run pytest -m "not integration"  # solo unitarios (sin Docker)
+uv run pytest -m integration        # solo integración
+```
+
+- Cada servicio y paquete tiene `tests/unit/` (sin base de datos ni red) y
+  `tests/integration/` (con dependencias en contenedores, marcados con `integration`).
+- Todo change que agrega o modifica comportamiento incluye los tests que lo cubren, y todos los
+  tests deben pasar antes de archivar.
+- Los tests de integración levantan PostgreSQL efímero con
+  [testcontainers](https://testcontainers.com/); no usan la base del `docker-compose.yml`.
+
+## CI
+
+> **Pendiente:** se define en el change `etapa1-platform-ci`, que requiere el remote en GitHub.
+> Ejecutará en cada PR `uv sync --locked --all-packages`, los tests de los miembros afectados y
+> `openspec validate --specs --strict`, y un PR no podrá mergearse si falla.
+
+## Cierre de etapa y tags
+
+Una etapa se cierra cuando:
+
+1. todos sus changes están archivados;
+2. cada `service/*` involucrado está mergeado en `main`;
+3. el sistema completo levanta con `docker compose up --build` desde un clon limpio, siguiendo
+   la sección "Cómo levantar y verificar" del [README](README.md);
+4. [`docs/bitacora.md`](docs/bitacora.md) tiene la entrada de resumen de la etapa.
+
+Entonces se crea el tag sobre `main` (desde el PR mergeado, no con un commit directo):
+
+```bash
+git switch main
+git pull
+git tag etapa-<N>
+git push origin etapa-<N>
+```
+
+El trabajo de la etapa N+1 no se mergea en `main` antes de que exista el tag `etapa-<N>`.
+
+## Bitácora de documentación
+
+[`docs/bitacora.md`](docs/bitacora.md) tiene una entrada por change archivado y una por cierre
+de etapa, con este formato:
+
+```markdown
+## AAAA-MM-DD — <change> (Etapa <N>)
+
+**Resumen:** qué se hizo, en una o dos oraciones.
+
+**Decisiones:**
+- decisión tomada y por qué.
+
+**Problemas:**
+- problema encontrado y cómo se resolvió (o "Ninguno").
+```
+
+Las entradas se agregan al final, en orden cronológico.

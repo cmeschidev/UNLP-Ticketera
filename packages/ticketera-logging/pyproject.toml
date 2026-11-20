@@ -1,0 +1,30 @@
+[project]
+name = "ticketera-logging"
+version = "0.1.0"
+description = "Logging estructurado y bitácora de solicitudes HTTP comunes a los microservicios"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "structlog>=24.4",
+    "sqlalchemy>=2.0",
+    "sqlmodel>=0.0.22",
+    "psycopg[binary]>=3.2",
+]
+
+[dependency-groups]
+# Los tests de integración aprovisionan el schema del servicio con ticketera-db.
+dev = ["ticketera-dbtools"]
+
+[tool.uv.sources]
+ticketera-dbtools = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: requiere Docker (PostgreSQL efímero con testcontainers); excluir con -m \"not integration\"",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
