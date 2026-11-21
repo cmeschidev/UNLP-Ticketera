@@ -1,4 +1,4 @@
-"""Assets visuales compartidos de la Ticketera.
+"""Assets visuales compartidos de tiketeAR.
 
 Uso, en el `rxconfig.py` de cada servicio:
 

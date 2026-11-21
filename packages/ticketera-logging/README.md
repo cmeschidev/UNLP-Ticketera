@@ -1,7 +1,7 @@
 # ticketera-logging
 
 Logging estructurado y bitácora de solicitudes HTTP comunes a todos los microservicios de la
-Ticketera. Cada evento sale como una línea JSON con `timestamp` (UTC), `level`, `service`,
+tiketeAR. Cada evento sale como una línea JSON con `timestamp` (UTC), `level`, `service`,
 `logger` y `event`, más `request_id` y `user_id` cuando están en el contexto, por:
 
 - **stdout**, siempre;
