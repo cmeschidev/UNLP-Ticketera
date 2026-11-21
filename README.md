@@ -19,7 +19,8 @@ levanta completo con Docker.
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta
 │   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
-│   └── catalog/              # eventos, lugares, sectores y precios (interfaz :3002, API :8002)
+│   ├── catalog/              # eventos, lugares, sectores y precios (interfaz :3002, API :8002)
+│   └── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -68,8 +69,10 @@ como excepciones del antivirus y volver a construir.
 | `identity` (API) | 8001 | `IDENTITY_API_PORT` | `http://localhost:8001/docs` (Swagger) |
 | `catalog` (interfaz) | 3002 | `CATALOG_UI_PORT` | `http://localhost:3002` |
 | `catalog` (API) | 8002 | `CATALOG_API_PORT` | `http://localhost:8002/docs` (Swagger) |
+| `sales` (interfaz) | 3003 | `SALES_UI_PORT` | `http://localhost:3003` |
+| `sales` (API) | 8003 | `SALES_API_PORT` | `http://localhost:8003/docs` (Swagger) |
 
-Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2) y usa el puerto
+Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3) y usa el puerto
 `300N` para su interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`).
 
 ### Usuarios demo
@@ -93,7 +96,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis`, `identity` y `catalog` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
+   `db`, `redis`, `identity`, `catalog` y `sales` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
 
 2. PostgreSQL acepta conexiones:
 
@@ -112,7 +115,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    Responde `PONG`.
 
 4. Aprovisionamiento de los servicios. La variable `SERVICES` lista los servicios cuyo usuario
-   y schema crea `db-init` (por defecto, `identity` y `catalog`):
+   y schema crea `db-init` (por defecto, `identity`, `catalog` y `sales`):
 
    ```bash
    docker compose logs db-init
@@ -155,6 +158,9 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    de la sesión e interfaz inicial). Con el admin logueado en `http://localhost:3001`:
    - `catalog` (Catálogo de eventos): `http://localhost:3002` muestra el usuario y sus roles
      (sin sesión, redirige al login de identity), y `curl http://localhost:8002/health/ready` responde
+     `{"status":"ok","database":true,"redis":true}`.
+   - `sales` (Ventas): `http://localhost:3003` muestra el usuario y sus roles (sin sesión,
+     redirige al login de identity), y `curl http://localhost:8003/health/ready` responde
      `{"status":"ok","database":true,"redis":true}`.
 
 ### Detener y resetear
