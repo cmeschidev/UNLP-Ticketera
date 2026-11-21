@@ -31,10 +31,20 @@ body {
   background: var(--tk-color-fondo);
 }
 
-/* Fondo común de las páginas, por encima del fondo del tema de Radix. */
+/*
+ * Fondo común de las páginas, por encima del fondo del tema de Radix: el boleto ilustrado del logo
+ * repetido como papel tapiz, apagado con una capa del color de fondo para no competir con el
+ * contenido. La ruta es absoluta porque Reflex incorpora esta hoja a sus estilos globales.
+ */
 .tk-pagina {
   min-height: 100vh;
-  background: var(--tk-color-fondo);
+  background-color: var(--tk-color-fondo);
+  background-image:
+    linear-gradient(rgb(13 17 23 / 0.86), rgb(13 17 23 / 0.86)),
+    url("/shared/brand/fondo.svg");
+  background-size: auto, 560px 420px;
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
 }
 
 /* Encabezado común: logo a la izquierda, sesión a la derecha. */
