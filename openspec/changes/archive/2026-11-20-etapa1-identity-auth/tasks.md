@@ -1,0 +1,63 @@
+# Tasks
+
+Microservicio: `identity` (Etapa I). Branch: `feature/identity/etapa1-identity-auth`, desde
+`service/identity`. Requiere `etapa1-platform-auth` integrado. Las tareas se agrupan por capa
+DDD; cada una incluye sus tests.
+
+## 1. Branch, esqueleto del servicio y mockups
+
+- [x] 1.1 Crear `service/identity` desde `main` (con `etapa1-platform-auth` ya integrado) y `feature/identity/etapa1-identity-auth` desde ahí; verificar con `git branch --show-current`
+- [x] 1.2 Crear `services/identity/` (`pyproject.toml` con Reflex en una versión fijada, `ticketera-logging` y `ticketera-auth` del workspace, `argon2-cffi`, `pyjwt[crypto]`, `redis` y `email-validator`; `rxconfig.py` con los puertos 3001/8001 y `db_url` desde `DATABASE_URL`; carpetas `domain/`, `application/`, `infrastructure/`, `presentation/` y `tests/unit|integration`). Agregar un endpoint `GET /health` en una app FastAPI montada con `api_transformer` y `RequestLogMiddleware`. Verificar que `uv sync --all-packages` funciona y que un test de integración con `httpx` sobre la app FastAPI recibe 200 en `/health` y no genera una entrada en la bitácora
+- [x] 1.3 Verificar con la versión fijada de Reflex que una página con `rx.el.form(action=..., method="post")` sin `on_submit` hace un POST nativo (con una página de prueba temporal, que se borra después). Registrar el resultado en el design: si no funciona, aplicar la alternativa del código de intercambio antes del grupo 6
+- [x] 1.4 Dibujar los mockups de `/login`, `/registro`, `/cuenta` y `/admin/usuarios` en `docs/mockups/identity/`, con su fuente editable; verificar que hay un mockup por cada ruta de la decisión 9 del design
+
+## 2. Dominio
+
+- [x] 2.1 Implementar los value objects `Email` (normalización y formato) y `Rol` (los tres roles de negocio o `<servicio>:<rol>`) y la política de contraseña (8 a 128 caracteres). Escribir tests unitarios de normalización, emails inválidos, roles válidos e inválidos (`superuser`, `Catalog:X`, `catalog:moderator`) y límites de la contraseña (7, 8, 128, 129); verificar con `uv run pytest tests/unit`
+- [x] 2.2 Implementar el agregado `Usuario` (registrar, asignar o revocar un rol, desactivar y reactivar, con sus reglas: no quitarse el propio `admin`, no desactivarse) y sus eventos de dominio, devolviendo un evento solo cuando hay un cambio. Escribir tests unitarios de cada regla, de la idempotencia (asignar dos veces devuelve un solo evento) y del payload de los eventos sin email; verificar con `uv run pytest tests/unit`
+- [x] 2.3 Implementar el agregado `SesionRefresh` (emitir, rotar, decidir entre gracia, reuso y rechazo, y revocar) con un reloj inyectable. Escribir tests unitarios de rotación, uso dentro de la gracia (solo access), reuso fuera de la gracia (revoca la familia), token vencido y sesión revocada; verificar con `uv run pytest tests/unit`
+- [x] 2.4 Definir las interfaces de repositorio y unidad de trabajo (`Protocol`) y verificar con un test que `identity.domain` no importa `reflex`, `sqlmodel`, `sqlalchemy` ni `fastapi`
+
+## 3. Aplicación
+
+- [x] 3.1 Implementar los puertos (`PasswordHasher`, `TokenIssuer`, `RateLimiter`, `Clock`) y los casos de uso `RegistrarCliente`, `ConsultarCuenta`, `ListarUsuarios`, `AsignarRol`, `RevocarRol`, `DesactivarUsuario` (que revoca las sesiones) y `ReactivarUsuario`, con implementaciones en memoria para los tests. Escribir tests unitarios de los escenarios de `identity/user-accounts` e `identity/role-management` que no dependen de la base (409 de email duplicado, 409 de reglas propias, 404 y eventos generados); verificar con `uv run pytest tests/unit`
+- [x] 3.2 Implementar `IniciarSesion` (rate limit antes de verificar, verificación contra un hash fijo si el email no existe, error único para email inexistente, contraseña incorrecta y cuenta inactiva), `RenovarSesion` y `CerrarSesion`. Escribir tests unitarios de los escenarios de "Error de login indistinguible", "Límite de intentos de login" (con un limitador en memoria y el fail-open) y "Detección de reuso del refresh token"; verificar con `uv run pytest tests/unit`
+- [x] 3.3 Implementar `AsegurarAdminInicial` y `AsegurarUsuariosDemo` de forma idempotente. Escribir tests unitarios de primer arranque, de arranques siguientes (no cambia la contraseña, agrega `admin` si falta) y de `DEMO_DATA=false`; verificar con `uv run pytest tests/unit`
+
+## 4. Infraestructura
+
+- [x] 4.1 Crear los modelos `rx.Model` (`usuario`, `usuario_rol`, `sesion_refresh`, `refresh_token`, `outbox`) con su índice único de email, la PK compuesta de los roles, el `token_hash` único y el `event_id` único, y la primera migración con `reflex db makemigrations`. Verificar con un test de integración (testcontainers y schema aprovisionado con `ticketera-db`) que `reflex db migrate` crea las tablas y `alembic_version` dentro del schema `identity`
+- [x] 4.2 Implementar los repositorios SQL y la unidad de trabajo, con el outbox en la misma transacción: `ON CONFLICT DO NOTHING` y `rowcount` para los roles, `UPDATE ... WHERE activo=` para activar y desactivar, y `IntegrityError` traducido a 409. Escribir tests de integración: 10 registros concurrentes con el mismo email (uno 201 y el resto 409), dos asignaciones concurrentes del mismo rol (un solo evento en el outbox) y una transacción fallida que no deja eventos; verificar con `uv run pytest -m integration`
+- [x] 4.3 Implementar el repositorio de sesiones con `SELECT ... FOR UPDATE` sobre el token. Escribir un test de integración de dos renovaciones concurrentes con el mismo token (los dos con un access válido, un solo refresh nuevo y la familia no revocada) y uno de desactivación que revoca todas las sesiones; verificar con `uv run pytest -m integration`
+- [x] 4.4 Implementar el hasher Argon2id, la carga o generación atómica de la clave RSA (con `flock`), el `kid` RFC 7638 y el emisor de tokens. Escribir tests unitarios de que la clave se reutiliza entre instancias (mismo `kid`), de que dos generaciones concurrentes dejan una sola clave, de que un token emitido valida con `ticketera-auth` y de que el hash no contiene la contraseña; verificar con `uv run pytest tests/unit`
+- [x] 4.5 Implementar el limitador con Redis (`INCR` + `EXPIRE NX`, email hasheado, `Retry-After` igual al TTL) con fail-open. Escribir tests de integración con Redis en testcontainers para los límites por IP y por email y su vencimiento (con TTLs cortos configurados), y un test con Redis detenido en el que el login sigue funcionando y se registra la advertencia; verificar con `uv run pytest -m integration`
+- [x] 4.6 Implementar el relay del outbox (`FOR UPDATE SKIP LOCKED`, `XADD` a `identity:events:usuario`, `published_at`, backoff si Redis falla) y la limpieza diaria de refresh tokens vencidos. Escribir tests de integración: el evento llega al stream con el payload del contrato, un evento con Redis caído se publica cuando Redis vuelve y dos relays concurrentes no publican dos veces el mismo evento; verificar con `uv run pytest -m integration`
+
+## 5. Presentación: API
+
+- [x] 5.1 Montar la app FastAPI con `RequestLogMiddleware` + `JwtAuthenticator` (con `StaticKeyProvider` de la clave propia), el `lifespan` que ejecuta el bootstrap (admin y demo) y lanza el relay, y `/health` y `/health/ready` (503 si la base o Redis no responden). Escribir tests de integración de `/health/ready` con y sin Redis, y de que al arrancar sobre una base vacía existen el admin y los usuarios demo; verificar con `uv run pytest -m integration`
+- [x] 5.2 Implementar los DTOs y `/auth/register`, `/auth/login`, `/auth/refresh` (GET y POST), `/auth/logout` y `/auth/jwks`, con las cookies y sus atributos, la validación de `next` contra `AUTH_ALLOWED_ORIGINS` y `auth_refreshed=1`. Escribir tests de integración de cada escenario de `identity/sessions` y del registro de `identity/user-accounts`, incluidos los atributos de las cookies, el destino externo y `javascript:`, el reinicio con la misma clave y que ningún log contiene contraseñas ni tokens; verificar con `uv run pytest -m integration`
+- [x] 5.3 Implementar `/auth/login/form` (303 con cookies, 303 al login con `error`, control de `Origin`). Escribir tests de integración de login exitoso, fallido, por límite y desde otro origen; verificar con `uv run pytest -m integration`
+- [x] 5.4 Implementar `/users/me`, `/users`, `/users/{id}`, los roles (PUT y DELETE) y activar o desactivar, con `require_roles("admin")`. Escribir tests de integración de los escenarios de admin de `identity/user-accounts` y de `identity/role-management` (401, 403, 404, 409, 422, idempotencia y eventos en el outbox), más uno de punta a punta: login de un cliente, un admin le asigna `event_owner`, el cliente renueva y su nuevo access token tiene el rol; verificar con `uv run pytest -m integration`
+- [x] 5.5 Agregar un test de que `/openapi.json` incluye todos los endpoints de la tabla del design con sus tags, sus resúmenes, sus modelos de respuesta y sus códigos de error; verificar con `uv run pytest`
+
+## 6. Presentación: interfaz Reflex
+
+- [x] 6.1 Implementar `/login` (formulario nativo a `/auth/login/form` con `next`, mensajes de `error=credenciales`, `error=limite` y `registrado=1`) y `/registro` (event handler, errores por campo y redirección al login), según los mockups. Escribir tests unitarios de los State (mensajes según los parámetros y errores de registro mapeados por campo); verificar con `uv run pytest tests/unit` y a mano, registrando una cuenta e iniciando sesión en `http://localhost:3001`
+- [x] 6.2 Implementar `/cuenta` (datos, roles y logout por formulario nativo) y `/` (redirige a `/cuenta`), con `resolve_page_session`. Escribir tests unitarios del State con cookies emitidas por `ticketera_auth.testing` (con un token válido muestra los datos, vencido redirige al refresh, con `auth_refreshed=1` sin token redirige al login); verificar con `uv run pytest tests/unit`
+- [x] 6.3 Implementar `/admin/usuarios` (tabla paginada, filtros, asignar o revocar `event_owner` y `admin`, activar y desactivar, con la sesión revisada otra vez en cada handler que modifica datos). Escribir tests unitarios del State: un cliente ve el aviso de no autorizado, un admin ve el listado, y un handler llamado con un token sin `admin` no ejecuta el caso de uso; verificar con `uv run pytest tests/unit`
+
+## 7. Docker, documentación y verificación
+
+- [x] 7.1 Crear `services/identity/Dockerfile` (`uv sync --locked --package identity --no-dev`, `reflex export --frontend-only` en el build) y `entrypoint.sh` (`reflex db migrate` y luego `reflex run --env prod`). Verificar que `docker compose build identity` termina sin error
+- [x] 7.2 Agregar el contenedor `identity` al compose: puertos `${IDENTITY_UI_PORT:-3001}` y `${IDENTITY_API_PORT:-8001}`, volumen `identity-keys`, `depends_on` sobre `db-init`, `db` y `redis`, healthcheck sobre `/health/ready`, y las variables con sus valores por defecto. Poner `SERVICES` en `identity` por defecto y quitar la dependencia `redis → db-init`. Verificar sin `.env` que `docker compose up --build --wait` deja `identity` `healthy` y `db-init` en `Exited (0)`
+- [x] 7.3 Actualizar `.env.example` (puertos, `ADMIN_*`, `DEMO_DATA`, TTLs, `COOKIE_*`, `SIGNING_KEY_PATH`) y el README ("Cómo levantar y verificar": URLs de la interfaz y de Swagger, credenciales demo, pasos para verificar el login, la promoción a event owner y el logout, una nota sobre la descarga de bun/node en el build y el reset con `down -v`); verificar que cada variable del compose está en `.env.example`
+- [x] 7.4 Ejecutar `uv sync --locked` y `uv run pytest` (unit e integration) en `services/identity` y en los paquetes de `packages/`; verificar que todo pasa
+- [x] 7.5 Desde un clon limpio, solo con Docker, ejecutar `docker compose up --build` y seguir los pasos del README. Verificar: login con el admin demo en `http://localhost:3001`, promoción del cliente demo a `event_owner` desde `/admin/usuarios`, login del cliente con el rol nuevo visible en `/cuenta`, Swagger en `http://localhost:8001/docs`, `GET /api/v1/auth/jwks` respondiendo y el evento `RolAsignado` en el stream (`docker compose exec redis redis-cli XRANGE identity:events:usuario - +`)
+- [x] 7.6 Ejecutar `openspec validate etapa1-identity-auth --strict` y `openspec validate --specs --strict`; verificar que no hay errores
+
+## Workflow follow-up
+
+- Agregar la entrada del change en `docs/bitacora.md` y archivar con `/opsx:archive etapa1-identity-auth`.
+- Abrir el PR de `feature/identity/etapa1-identity-auth` contra `service/identity`.
+- Retomar el catálogo de eventos con `/opsx:explore`, partiendo de las decisiones registradas en la exploración.

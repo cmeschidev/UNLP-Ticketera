@@ -1,0 +1,133 @@
+# catalog/service-base Specification
+
+## Purpose
+
+Define la base del microservicio catalog (Catálogo de eventos): cómo arranca con el resto del sistema,
+cómo informa su salud, cómo documenta su API, cómo valida la sesión de identity en la API y en
+su interfaz, y dónde guarda sus datos. Las reglas de negocio del servicio se especifican en sus
+changes de dominio.
+
+## Requirements
+
+### Requirement: Contenedor del servicio
+El sistema SHALL incluir un contenedor `catalog`, construido con su propio Dockerfile, que publica
+la interfaz en el puerto `3002` y la API en el puerto `8002`, aplica sus migraciones al
+arrancar y arranca sin depender de que identity esté disponible.
+
+#### Scenario: Levantar el sistema
+- **GIVEN** un clon limpio del repositorio, sin `.env`
+- **WHEN** se ejecuta `docker compose up --build --wait`
+- **THEN** el contenedor `catalog` queda `healthy`, `http://localhost:3002` responde con la
+  interfaz y `http://localhost:8002/docs` con Swagger
+
+#### Scenario: Reinicio con la base ya migrada
+- **GIVEN** el sistema levantado una vez
+- **WHEN** se reinicia el contenedor `catalog`
+- **THEN** las migraciones no hacen cambios y el contenedor vuelve a quedar `healthy`
+
+### Requirement: Datos en un schema propio
+El servicio SHALL guardar sus tablas, incluida `alembic_version`, en el schema `catalog`, con un
+usuario de base de datos que solo tiene permisos sobre ese schema. `db-init` SHALL aprovisionarlo
+por defecto.
+
+#### Scenario: Migración inicial
+- **WHEN** se aplican las migraciones sobre una base aprovisionada
+- **THEN** el schema `catalog` contiene `log_entry` y `alembic_version`, y el schema `public`
+  no tiene tablas
+
+#### Scenario: Migraciones repetidas
+- **GIVEN** la base ya migrada
+- **WHEN** se vuelven a aplicar las migraciones
+- **THEN** el comando termina bien sin cambios
+
+### Requirement: Healthchecks
+El servicio SHALL exponer `GET /health` (liveness, siempre 200 mientras el proceso responde) y
+`GET /health/ready`, que responde 200 solo si la base y Redis responden, y 503 en caso
+contrario, indicando cuál falla.
+
+#### Scenario: Dependencias disponibles
+- **WHEN** se consulta `GET /health/ready` con la base y Redis disponibles
+- **THEN** responde 200 con `{"status": "ok", "database": true, "redis": true}`
+
+#### Scenario: Redis detenido
+- **GIVEN** Redis no responde
+- **WHEN** se consulta `GET /health/ready`
+- **THEN** responde 503 con `{"status": "unavailable", "database": true, "redis": false}`, en
+  menos de un segundo
+
+#### Scenario: Base no disponible
+- **GIVEN** la base no responde
+- **WHEN** se consulta `GET /health/ready`
+- **THEN** responde 503 con `"database": false`
+
+### Requirement: API documentada
+El servicio SHALL servir su especificación OpenAPI en `/openapi.json` y Swagger UI en `/docs`, con
+el resumen, los tags, el modelo de respuesta y las respuestas de error de cada endpoint.
+
+#### Scenario: Endpoints documentados
+- **WHEN** se consulta `/openapi.json`
+- **THEN** documenta `GET /health`, `GET /health/ready` (200 y 503) y `GET /api/v1/sesion`
+  (200 con `SesionOut`, 401, 403 y 503)
+
+### Requirement: Usuario autenticado por la API
+`GET /api/v1/sesion` SHALL devolver el id y los roles del access token (header
+`Authorization: Bearer` o cookie `access_token`), validado con las claves públicas de identity.
+Sin un token válido MUST responder 401, y si no puede obtener las claves de identity MUST
+responder 503.
+
+#### Scenario: Token válido
+- **GIVEN** un access token vigente emitido por identity con los roles `customer` y `event_owner`
+- **WHEN** se consulta `GET /api/v1/sesion` con el token en el header o en la cookie
+- **THEN** responde 200 con `user_id` y `roles` ordenados
+
+#### Scenario: Sin token o con token inválido
+- **WHEN** se consulta `GET /api/v1/sesion` sin token, con un token malformado, vencido o firmado
+  con otra clave
+- **THEN** responde 401
+
+#### Scenario: Identity no disponible
+- **GIVEN** las claves de identity no se pueden obtener y no hay claves en caché
+- **WHEN** se consulta `GET /api/v1/sesion` con un token
+- **THEN** responde 503
+
+#### Scenario: Consultas simultáneas con el caché vacío
+- **GIVEN** el servicio recién iniciado, sin claves de identity en caché
+- **WHEN** llegan varias consultas con token al mismo tiempo
+- **THEN** todas se validan con una única consulta al JWKS de identity (single-flight de
+  `ticketera-auth`), porque la API y las páginas comparten el mismo proveedor de claves
+
+### Requirement: Página inicial con sesión
+La página `/` SHALL exigir una sesión de identity: con un access token válido muestra el id y los
+roles del usuario; sin él redirige a renovar la sesión y, si ya se intentó, al login de identity
+(contrato de `ticketera-auth`); si no se pueden obtener las claves de identity, muestra un aviso
+sin redirigir.
+
+#### Scenario: Usuario con sesión
+- **GIVEN** la cookie `access_token` con un token válido
+- **WHEN** se abre `http://localhost:3002/`
+- **THEN** la página muestra el id del usuario y sus roles
+
+#### Scenario: Sin sesión
+- **GIVEN** no hay cookie de access token
+- **WHEN** se abre la página
+- **THEN** redirige a `/api/v1/auth/refresh` de identity con `next` igual a la URL de la página
+
+#### Scenario: Sin sesión después de renovar
+- **GIVEN** la URL tiene `auth_refreshed=1` y no hay access token
+- **WHEN** se abre la página
+- **THEN** redirige al login de identity con `next` igual a la URL sin `auth_refreshed`
+
+#### Scenario: Identity no disponible
+- **GIVEN** un token y las claves de identity no se pueden obtener
+- **WHEN** se abre la página
+- **THEN** muestra un aviso de que la sesión no se pudo validar, sin redirigir
+
+### Requirement: Identidad visual común
+La interfaz SHALL usar los assets compartidos de `assets/`: el logo en el encabezado, el favicon
+y la hoja de estilos `ticketera.css`, servidos en `/shared/...`.
+
+#### Scenario: Assets en la interfaz
+- **WHEN** se piden `http://localhost:3002/shared/brand/logo.svg` y
+  `http://localhost:3002/shared/styles/ticketera.css`
+- **THEN** responden 200 con el mismo contenido que `assets/brand/logo.svg` y
+  `assets/styles/ticketera.css`
