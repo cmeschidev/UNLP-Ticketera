@@ -3,7 +3,7 @@
   <rect width="800" height="560" fill="#f4f5f7"/>
   <!-- Barra superior -->
   <rect width="800" height="48" fill="#1f2937"/>
-  <text x="24" y="30" fill="#ffffff" font-size="16" font-weight="bold">Ticketera</text>
+  <text x="24" y="30" fill="#ffffff" font-size="16" font-weight="bold">tiketeAR</text>
   <text x="700" y="30" fill="#9ca3af" font-size="13">Identidad</text>
 
   <!-- Tarjeta -->

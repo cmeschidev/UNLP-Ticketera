@@ -6,6 +6,7 @@ requires-python = "==3.12.*"
 members = [
     "identity",
     "ticketera",
+    "ticketera-assets",
     "ticketera-auth",
     "ticketera-dbtools",
     "ticketera-logging",
@@ -402,6 +403,7 @@ dependencies = [
     { name = "pyjwt", extra = ["crypto"] },
     { name = "redis" },
     { name = "reflex", extra = ["db"] },
+    { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
 ]
@@ -419,6 +421,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
     { name = "redis", specifier = ">=6.4" },
     { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
+    { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
 ]
@@ -1154,6 +1157,11 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.8" },
 ]
+
+[[package]]
+name = "ticketera-assets"
+version = "0.1.0"
+source = { editable = "packages/ticketera-assets" }
 
 [[package]]
 name = "ticketera-auth"

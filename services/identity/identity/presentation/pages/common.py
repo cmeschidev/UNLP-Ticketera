@@ -47,15 +47,10 @@ def logout_action() -> str:
 
 
 def barra(*items: rx.Component) -> rx.Component:
-    return rx.hstack(
-        rx.text("Ticketera", weight="bold", size="4", color="white"),
-        rx.spacer(),
-        *items,
-        align="center",
-        padding_x="1.5em",
-        height="3.5em",
-        background_color="#1f2937",
-        width="100%",
+    return rx.el.header(
+        rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
+        rx.hstack(*items, align="center", spacing="4"),
+        class_name="tk-encabezado",
     )
 
 
@@ -78,7 +73,7 @@ def tarjeta(*children: rx.Component, ancho: str = "22em") -> rx.Component:
 
 
 def pagina(*children: rx.Component, items_barra: tuple[rx.Component, ...] = ()) -> rx.Component:
-    return rx.box(barra(*items_barra), *children, min_height="100vh", background_color="#f4f5f7")
+    return rx.box(barra(*items_barra), *children, class_name="tk-pagina")
 
 
 def aviso(texto: Any, color: str) -> rx.Component:

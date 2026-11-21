@@ -1,6 +1,6 @@
 # ticketera-auth
 
-Autenticación y autorización comunes a todos los microservicios de la Ticketera, a partir de los
+Autenticación y autorización comunes a todos los microservicios de tiketeAR, a partir de los
 access tokens JWT que emite `identity`. Cada servicio:
 
 - valida el token (RS256) con las claves públicas del JWKS de identity, que se guardan en
