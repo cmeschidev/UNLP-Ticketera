@@ -18,7 +18,8 @@ levanta completo con Docker.
 ├── .env.example              # variables configurables y sus valores por defecto
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta
-│   └── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
+│   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
+│   └── catalog/              # eventos, lugares, sectores y precios (interfaz :3002, API :8002)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -45,13 +46,13 @@ Desde la raíz de un clon del repositorio, sin crear ni editar ningún archivo:
 docker compose up --build --wait
 ```
 
-El comando termina cuando PostgreSQL, Redis e `identity` están `healthy` y el contenedor
-`db-init` terminó de aprovisionar los servicios; falla si alguno no lo logra. La primera vez
-descarga las imágenes y construye las de `db-init` e `identity`, lo que puede tardar varios
-minutos.
+El comando termina cuando PostgreSQL, Redis y todos los microservicios están `healthy` y el
+contenedor `db-init` terminó de aprovisionar los servicios; falla si alguno no lo logra. La
+primera vez descarga las imágenes y construye las de `db-init` y de cada microservicio, lo que
+puede tardar varios minutos.
 
-El build de `identity` compila la interfaz Reflex y para eso descarga bun y los paquetes de
-JavaScript (de `github.com` y `registry.npmjs.org`). Si un antivirus o un proxy inspecciona el
+El build de cada microservicio compila su interfaz Reflex y para eso descarga los paquetes de
+JavaScript de `registry.npmjs.org`. Si un antivirus o un proxy inspecciona el
 tráfico HTTPS, el build puede fallar con errores de certificado (`UnknownIssuer`,
 `certificate verify failed`): agregar esos dominios, y `pypi.org` y `files.pythonhosted.org`,
 como excepciones del antivirus y volver a construir.
@@ -65,9 +66,11 @@ como excepciones del antivirus y volver a construir.
 | `db-init` | — | — | se ejecuta una vez y termina |
 | `identity` (interfaz) | 3001 | `IDENTITY_UI_PORT` | `http://localhost:3001` |
 | `identity` (API) | 8001 | `IDENTITY_API_PORT` | `http://localhost:8001/docs` (Swagger) |
+| `catalog` (interfaz) | 3002 | `CATALOG_UI_PORT` | `http://localhost:3002` |
+| `catalog` (API) | 8002 | `CATALOG_API_PORT` | `http://localhost:8002/docs` (Swagger) |
 
-Cada microservicio tiene un número de orden N (`identity` = 1) y usa el puerto `300N` para su
-interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`).
+Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2) y usa el puerto
+`300N` para su interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`).
 
 ### Usuarios demo
 
@@ -90,7 +93,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis` e `identity` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
+   `db`, `redis`, `identity` y `catalog` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
 
 2. PostgreSQL acepta conexiones:
 
@@ -109,7 +112,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    Responde `PONG`.
 
 4. Aprovisionamiento de los servicios. La variable `SERVICES` lista los servicios cuyo usuario
-   y schema crea `db-init` (por defecto, `identity`):
+   y schema crea `db-init` (por defecto, `identity` y `catalog`):
 
    ```bash
    docker compose logs db-init
@@ -147,6 +150,12 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    ```bash
    curl http://localhost:8001/api/v1/auth/jwks
    ```
+
+8. Servicios en construcción: por ahora tienen la base común (healthchecks, Swagger, validación
+   de la sesión e interfaz inicial). Con el admin logueado en `http://localhost:3001`:
+   - `catalog` (Catálogo de eventos): `http://localhost:3002` muestra el usuario y sus roles
+     (sin sesión, redirige al login de identity), y `curl http://localhost:8002/health/ready` responde
+     `{"status":"ok","database":true,"redis":true}`.
 
 ### Detener y resetear
 
