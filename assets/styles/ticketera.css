@@ -1,0 +1,50 @@
+/*
+ * Identidad visual común de las interfaces de la Ticketera.
+ * Cada servicio la incluye con rx.App(stylesheets=["/shared/styles/ticketera.css"]).
+ * Usar las variables en lugar de colores sueltos: var(--tk-color-primario).
+ */
+:root {
+  --tk-color-primario: #6741d9;
+  --tk-color-primario-oscuro: #5032b5;
+  --tk-color-primario-claro: #f3f0ff;
+  --tk-color-texto: #1e1e2e;
+  --tk-color-texto-suave: #5c5f73;
+  --tk-color-fondo: #f8f9fb;
+  --tk-color-superficie: #ffffff;
+  --tk-color-borde: #e3e5ec;
+  --tk-color-exito: #2f9e44;
+  --tk-color-error: #e03131;
+  --tk-color-aviso: #f08c00;
+
+  --tk-fuente: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --tk-radio: 10px;
+  --tk-sombra: 0 1px 3px rgb(30 30 46 / 0.08), 0 4px 16px rgb(30 30 46 / 0.06);
+}
+
+body {
+  font-family: var(--tk-fuente);
+  color: var(--tk-color-texto);
+  background: var(--tk-color-fondo);
+}
+
+/* Encabezado común: logo a la izquierda, sesión a la derecha. */
+.tk-encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: var(--tk-color-superficie);
+  border-bottom: 1px solid var(--tk-color-borde);
+}
+
+.tk-logo {
+  height: 36px;
+}
+
+.tk-tarjeta {
+  background: var(--tk-color-superficie);
+  border: 1px solid var(--tk-color-borde);
+  border-radius: var(--tk-radio);
+  box-shadow: var(--tk-sombra);
+  padding: 24px;
+}

@@ -75,3 +75,30 @@ validar el token.
 - La verificación con Docker (tarea 7.4) se hizo con una copia de los archivos del working tree,
   porque el change todavía no estaba commiteado, y con otro nombre de proyecto de compose para
   conservar los volúmenes existentes. `db` y `redis` quedaron `healthy` y `db-init` terminó con 0.
+
+## 2026-11-21 — etapa1-platform-assets (Etapa 1)
+
+**Resumen:** se creó el directorio `assets/` en la raíz con la identidad visual común de todas
+las interfaces (logo, favicon y una hoja de estilos con variables `--tk-*`), y el paquete
+`ticketera-assets`, cuya función `sync_shared_assets` copia ese directorio al
+`assets/shared/` de cada servicio Reflex, que lo sirve en `/shared/...`.
+
+**Decisiones:**
+- Copia en lugar de symlinks: los symlinks requieren permisos en Windows y Docker no los sigue
+  fuera del contexto copiado. La copia queda ignorada en git, así que no se duplica nada
+  versionado.
+- La sincronización se llama desde el `rxconfig.py` de cada servicio, que Reflex importa en cada
+  comando y proceso: no hay un paso extra que alguien pueda olvidar, ni en desarrollo ni en el
+  build.
+- Solo se escriben los archivos cuyo contenido cambió, de forma atómica (archivo temporal y
+  `os.replace`), para no disparar recargas en bucle del servidor de desarrollo y para tolerar
+  procesos que sincronizan a la vez.
+- La raíz se busca subiendo hasta el directorio con `uv.lock` y `assets/` (el propio servicio
+  también tiene un `assets/`), o se indica con `TICKETERA_SHARED_ASSETS_DIR`.
+- La rama sale de `feature/platform/etapa1-platform-auth`, para que su PR contra
+  `service/platform` no incluya el commit de identity.
+
+**Problemas:**
+- En Windows, `os.replace` falla con `PermissionError` si otro proceso tiene abierto el archivo
+  destino (lo detectó el test de sincronizaciones simultáneas). Se resolvió con reintentos
+  cortos y dando la copia por buena si otro proceso ya escribió el mismo contenido.

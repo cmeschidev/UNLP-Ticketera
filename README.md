@@ -15,7 +15,9 @@ levanta completo con Docker.
 ├── .env.example              # variables configurables y sus valores por defecto
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta (todavía ninguno)
+├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
+│   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
 │   └── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
@@ -151,6 +153,13 @@ logging estructurado y la bitácora de solicitudes HTTP.
 Todos los servicios validan los access tokens de `identity` y autorizan por roles con
 [`ticketera-auth`](packages/ticketera-auth/README.md), configurado con las variables `AUTH_*`
 de `.env.example`.
+
+### Assets compartidos
+
+El logo, el favicon y los estilos comunes de todas las interfaces están en
+[`assets/`](assets/README.md). Cada servicio los copia a su `assets/shared/` con
+[`ticketera-assets`](packages/ticketera-assets/README.md) (desde su `rxconfig.py`) y las páginas
+los usan con rutas `/shared/...`. Se editan siempre en `assets/` de la raíz.
 
 ### Tests
 
