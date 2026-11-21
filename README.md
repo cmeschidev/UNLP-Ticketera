@@ -1,0 +1,231 @@
+<p align="center"><img src="assets/brand/logo.svg" alt="tiketeAR" width="480"></p>
+
+# tiketeAR
+
+Plataforma de venta de entradas para eventos (trabajo final de Tópicos II, UNLP, 2026; el
+repositorio y los paquetes internos conservan el nombre de trabajo "Ticketera"). Los
+requerimientos están en [`docs/requerimientos.pdf`](docs/requerimientos.pdf).
+
+El sistema es un monorepo de microservicios en Python ([Reflex](https://reflex.dev) para la
+interfaz y el backend), con PostgreSQL (un schema y un usuario por servicio) y Redis, y se
+levanta completo con Docker.
+
+## Estructura del monorepo
+
+```text
+.
+├── docker-compose.yml        # sistema completo: PostgreSQL, Redis, db-init y los servicios
+├── .env.example              # variables configurables y sus valores por defecto
+├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
+├── services/                 # un microservicio por carpeta
+│   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
+│   └── catalog/              # eventos, lugares, sectores y precios (interfaz :3002, API :8002)
+├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
+├── packages/
+│   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
+│   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
+│   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
+│   └── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
+├── docker/platform-tools/    # imagen del contenedor db-init
+├── docs/                     # requerimientos, bitácora de documentación y mockups (docs/mockups/)
+└── openspec/                 # specs y changes (flujo de trabajo en CONTRIBUTE.md)
+```
+
+## Cómo levantar y verificar
+
+### Requisitos
+
+Solo [Docker](https://docs.docker.com/get-docker/) con Docker Compose v2 (Docker Desktop en
+Windows o macOS). No hace falta instalar Python, uv ni PostgreSQL.
+
+### Levantar
+
+Desde la raíz de un clon del repositorio, sin crear ni editar ningún archivo:
+
+```bash
+docker compose up --build --wait
+```
+
+El comando termina cuando PostgreSQL, Redis y todos los microservicios están `healthy` y el
+contenedor `db-init` terminó de aprovisionar los servicios; falla si alguno no lo logra. La
+primera vez descarga las imágenes y construye las de `db-init` y de cada microservicio, lo que
+puede tardar varios minutos.
+
+El build de cada microservicio compila su interfaz Reflex y para eso descarga los paquetes de
+JavaScript de `registry.npmjs.org`. Si un antivirus o un proxy inspecciona el
+tráfico HTTPS, el build puede fallar con errores de certificado (`UnknownIssuer`,
+`certificate verify failed`): agregar esos dominios, y `pypi.org` y `files.pythonhosted.org`,
+como excepciones del antivirus y volver a construir.
+
+### Puertos y URLs
+
+| Contenedor | Puerto en la máquina | Variable para cambiarlo | Acceso |
+|---|---|---|---|
+| `db` (PostgreSQL 16) | 5432 | `POSTGRES_PORT` | `postgresql://postgres:postgres@localhost:5432/ticketera` |
+| `redis` (Redis 7) | 6379 | `REDIS_PORT` | `redis://localhost:6379` |
+| `db-init` | — | — | se ejecuta una vez y termina |
+| `identity` (interfaz) | 3001 | `IDENTITY_UI_PORT` | `http://localhost:3001` |
+| `identity` (API) | 8001 | `IDENTITY_API_PORT` | `http://localhost:8001/docs` (Swagger) |
+| `catalog` (interfaz) | 3002 | `CATALOG_UI_PORT` | `http://localhost:3002` |
+| `catalog` (API) | 8002 | `CATALOG_API_PORT` | `http://localhost:8002/docs` (Swagger) |
+
+Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2) y usa el puerto
+`300N` para su interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`).
+
+### Usuarios demo
+
+Solo para uso local (se cambian con las variables de `.env.example`):
+
+| Rol | Email | Contraseña |
+|---|---|---|
+| `admin` (y `customer`) | `admin@ticketera.local` | `admin1234` |
+| `event_owner` (y `customer`) | `owner@ticketera.local` | `demo1234` |
+| `customer` | `cliente@ticketera.local` | `demo1234` |
+
+Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo copiando
+`.env.example`) con el puerto nuevo, como `POSTGRES_PORT=5433`, y volver a levantar.
+
+### Verificar
+
+1. Estado de los contenedores:
+
+   ```bash
+   docker compose ps -a
+   ```
+
+   `db`, `redis`, `identity` y `catalog` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
+
+2. PostgreSQL acepta conexiones:
+
+   ```bash
+   docker compose exec db pg_isready -U postgres -d ticketera
+   ```
+
+   Responde `/var/run/postgresql:5432 - accepting connections`.
+
+3. Redis responde:
+
+   ```bash
+   docker compose exec redis redis-cli ping
+   ```
+
+   Responde `PONG`.
+
+4. Aprovisionamiento de los servicios. La variable `SERVICES` lista los servicios cuyo usuario
+   y schema crea `db-init` (por defecto, `identity` y `catalog`):
+
+   ```bash
+   docker compose logs db-init
+   docker compose exec db psql -U postgres -d ticketera -c "\dn"
+   ```
+
+   El log de `db-init` muestra `identity: creado` (o `identity: ya existía` en los arranques
+   siguientes), y la lista de schemas incluye `identity` con dueño `identity`.
+
+5. Login y logout en la interfaz de identity:
+   1. Abrir `http://localhost:3001`. Sin sesión, redirige a la pantalla de login.
+   2. Ingresar con `admin@ticketera.local` / `admin1234`. Se abre "Mi cuenta" con los roles
+      `admin` y `customer` y un link a "Administrar usuarios".
+   3. "Cerrar sesión" vuelve al login; abrir `http://localhost:3001/cuenta` redirige otra vez al
+      login.
+   4. "Registrate" crea una cuenta nueva de cliente, que después puede iniciar sesión.
+
+6. Promoción de un cliente a event owner:
+   1. Con el admin, en "Administrar usuarios" (`http://localhost:3001/admin/usuarios`), presionar
+      "+ event_owner" en la fila de `cliente@ticketera.local`.
+   2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Mi cuenta" muestra los
+      roles `customer` y `event_owner`.
+   3. El evento quedó publicado en Redis Streams:
+
+      ```bash
+      docker compose exec redis redis-cli XRANGE identity:events:usuario - +
+      ```
+
+      La salida incluye un mensaje con `event_type` `RolAsignado` y su `data` (`user_id`, `rol`,
+      `asignado_por`).
+
+7. API de identity: Swagger en `http://localhost:8001/docs`, y la clave pública con la que los
+   demás servicios validan los tokens:
+
+   ```bash
+   curl http://localhost:8001/api/v1/auth/jwks
+   ```
+
+8. Servicios en construcción: por ahora tienen la base común (healthchecks, Swagger, validación
+   de la sesión e interfaz inicial). Con el admin logueado en `http://localhost:3001`:
+   - `catalog` (Catálogo de eventos): `http://localhost:3002` muestra el usuario y sus roles
+     (sin sesión, redirige al login de identity), y `curl http://localhost:8002/health/ready` responde
+     `{"status":"ok","database":true,"redis":true}`.
+
+### Detener y resetear
+
+```bash
+docker compose down      # detiene el sistema y conserva los datos
+docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis y la clave de firma)
+```
+
+Después de `docker compose down -v`, `docker compose up --build --wait` levanta el sistema como
+en un clon limpio. Como se regenera la clave de firma de identity, las sesiones abiertas dejan
+de valer y hay que volver a iniciar sesión.
+
+## Desarrollo
+
+Para desarrollar hace falta, además, [uv](https://docs.astral.sh/uv/). Todo el repositorio es un
+único workspace uv con Python 3.12:
+
+```bash
+uv sync --all-packages          # instala todos los servicios y paquetes en .venv
+uv sync --locked --all-packages # igual, pero falla si uv.lock está desactualizado
+```
+
+Para agregar un servicio o paquete, crear su carpeta con su `pyproject.toml` en `services/` o
+`packages/`: uv lo detecta como miembro del workspace.
+
+### Base de datos de un servicio: `ticketera-db`
+
+Con la base levantada (`docker compose up -d --wait db`) y la URL de administrador de
+`.env.example`:
+
+```bash
+export POSTGRES_ADMIN_URL=postgresql://postgres:postgres@localhost:5432/ticketera
+
+uv run ticketera-db provision identity       # crea el usuario y el schema; imprime DATABASE_URL
+uv run ticketera-db url identity             # imprime el DATABASE_URL sin modificar nada
+uv run ticketera-db deprovision identity --yes  # borra el schema (con sus datos) y el usuario
+```
+
+Cada servicio tiene un usuario y un schema con su nombre, con permisos solo sobre ese schema,
+y se conecta únicamente con su `DATABASE_URL`. La contraseña es `--password`, o la variable
+`<SERVICIO>_DB_PASSWORD`, o el nombre del servicio (solo para uso local).
+
+### Logging
+
+Todos los servicios usan [`ticketera-logging`](packages/ticketera-logging/README.md) para el
+logging estructurado y la bitácora de solicitudes HTTP.
+
+### Autenticación
+
+Todos los servicios validan los access tokens de `identity` y autorizan por roles con
+[`ticketera-auth`](packages/ticketera-auth/README.md), configurado con las variables `AUTH_*`
+de `.env.example`.
+
+### Assets compartidos
+
+El logo, el favicon y los estilos comunes de todas las interfaces están en
+[`assets/`](assets/README.md). Cada servicio los copia a su `assets/shared/` con
+[`ticketera-assets`](packages/ticketera-assets/README.md) (desde su `rxconfig.py`) y las páginas
+los usan con rutas `/shared/...`. Se editan siempre en `assets/` de la raíz.
+
+### Tests
+
+Cada servicio y paquete corre sus tests desde su propia carpeta:
+
+```bash
+cd packages/ticketera-logging
+uv run pytest                     # todos
+uv run pytest -m "not integration"  # solo unitarios
+uv run pytest -m integration      # solo integración (requiere Docker)
+```
+
+El flujo de trabajo (branches, OpenSpec, tests y entregas) está en
+[`CONTRIBUTE.md`](CONTRIBUTE.md).
