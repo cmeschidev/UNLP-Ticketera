@@ -214,5 +214,5 @@ def admin_usuarios_page() -> rx.Component:
                 rx.cond(AdminUsuariosState.cargado, rx.center(_listado()), rx.center(rx.spinner(), padding_top="4em")),
             ),
         ),
-        items_barra=(rx.link("Mi cuenta", href="/cuenta", color="#93c5fd"), boton_logout()),
+        items_barra=(rx.link("Mi cuenta", href="/cuenta", class_name="tk-link"), boton_logout()),
     )

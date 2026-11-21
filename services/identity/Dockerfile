@@ -12,7 +12,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl unzip \
     && rm -rf /var/lib/apt/lists/*
 
-ENV UV_COMPILE_BYTECODE=1 \
+# Sin precompilar el bytecode: con varias imágenes construyéndose a la vez (docker compose up
+# --build), la compilación en paralelo de uv tira abajo BuildKit en máquinas con poca memoria.
+# Python compila cada módulo la primera vez que lo importa.
+ENV UV_COMPILE_BYTECODE=0 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     PATH="/app/.venv/bin:$PATH" \
@@ -21,6 +24,8 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 
 COPY pyproject.toml uv.lock .python-version ./
+# Assets compartidos (logo, favicon, estilos): rxconfig.py los copia a assets/shared/.
+COPY assets/ assets/
 COPY packages/ packages/
 COPY services/ services/
 

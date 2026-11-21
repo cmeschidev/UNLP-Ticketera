@@ -64,9 +64,9 @@ def _error_handlers(app: FastAPI) -> None:
 def create_app(container: Container | None = None, *, run_lifespan: bool = True) -> FastAPI:
     container = container or get_container()
     app = FastAPI(
-        title="Ticketera - identity",
+        title="tiketeAR - identity",
         version="1.0.0",
-        description="Usuarios, sesiones y roles de la Ticketera. Emite los JWT que validan los demás servicios.",
+        description="Usuarios, sesiones y roles de tiketeAR. Emite los JWT que validan los demás servicios.",
         lifespan=lifespan if run_lifespan else None,
     )
     app.state.container = container

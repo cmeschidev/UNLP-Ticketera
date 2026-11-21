@@ -64,7 +64,7 @@ def cuenta_page() -> rx.Component:
                 rx.center(rx.spinner(), padding_top="4em"),
             ),
         ),
-        items_barra=(rx.cond(CuentaState.es_admin, rx.link("Administrar usuarios", href="/admin/usuarios", color="#93c5fd")),),
+        items_barra=(rx.cond(CuentaState.es_admin, rx.link("Administrar usuarios", href="/admin/usuarios", class_name="tk-link")),),
     )
 
 

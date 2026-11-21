@@ -1,7 +1,7 @@
 [project]
 name = "identity"
 version = "0.1.0"
-description = "Servicio de identidad y acceso de la Ticketera: usuarios, sesiones y roles"
+description = "Servicio de identidad y acceso de tiketeAR: usuarios, sesiones y roles"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "argon2-cffi>=23.1",
@@ -9,6 +9,7 @@ dependencies = [
     "pyjwt[crypto]>=2.9",
     "redis>=6.4",
     "reflex[db]==0.11.0",
+    "ticketera-assets",
     "ticketera-auth",
     "ticketera-logging",
 ]
@@ -21,6 +22,7 @@ build-backend = "uv_build"
 module-root = ""
 
 [tool.uv.sources]
+ticketera-assets = { workspace = true }
 ticketera-logging = { workspace = true }
 ticketera-auth = { workspace = true }
 ticketera-dbtools = { workspace = true }

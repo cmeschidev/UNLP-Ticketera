@@ -173,3 +173,24 @@ y los READMEs de los paquetes usan la marca nueva; los nombres internos (`ticket
 - Ninguno en el change. En la verificación, el build de las cuatro imágenes en paralelo siguió
   fallando por la memoria de la PC de desarrollo (ver `etapa1-payments-base`); se construyeron
   de a una.
+
+## 2026-11-21 — etapa1-identity-brand (Etapa 1)
+
+**Resumen:** la interfaz de identity adoptó los assets compartidos y la marca tiketeAR: el logo en
+el encabezado, el favicon, la hoja de estilos común y el tema oscuro de Radix. Los títulos de las
+páginas, Swagger y los mockups dicen "tiketeAR". La API y el flujo de las páginas no cambian.
+
+**Decisiones:**
+- identity sigue la misma convención de `ticketera-assets` que los servicios nuevos
+  (dependencia, `rxconfig.py`, `.gitignore` y Dockerfile).
+- `barra()` y `pagina()` usan las clases comunes (`tk-encabezado`, `tk-pagina`, `tk-link`) en
+  lugar de colores fijos; los componentes de Radix toman el tema oscuro sin cambios en cada página.
+- El Dockerfile deja de precompilar el bytecode, como los demás servicios (resuelve la pregunta
+  abierta de `etapa1-catalog-base`).
+- Change sin specs (`skip_specs`): el requisito de marca y tema está en
+  `platform/shared-assets`.
+
+**Problemas:**
+- El test de registros concurrentes falló con `argon2.exceptions.HashingError: Memory allocation
+  error` mientras el sistema de prueba seguía levantado: cada hash de Argon2id usa 64 MB y la PC
+  se quedó sin memoria. Con el sistema detenido pasó, como todos los demás (255).

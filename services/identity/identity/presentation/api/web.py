@@ -83,7 +83,7 @@ def con_auth_refreshed(url: str) -> str:
 
 
 def verificar_origen(request: Request, c: Container) -> None:
-    """403 si el request trae un `Origin` que no es de la Ticketera."""
+    """403 si el request trae un `Origin` que no es de tiketeAR."""
     origin = request.headers.get("origin")
     if origin is not None and origin.rstrip("/").lower() not in c.auth_config.allowed_origins:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Origen no permitido")

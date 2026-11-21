@@ -13,11 +13,16 @@ from identity.presentation.pages.registro import registro_page
 
 configure_logging("identity")
 
-app = rx.App(api_transformer=create_app())
-app.add_page(index_page, route="/", title="Ticketera", on_load=IndexState.on_load)
-app.add_page(login_page, route="/login", title="Iniciar sesión | Ticketera")
-app.add_page(registro_page, route="/registro", title="Crear cuenta | Ticketera")
-app.add_page(cuenta_page, route="/cuenta", title="Mi cuenta | Ticketera", on_load=CuentaState.on_load)
+app = rx.App(
+    api_transformer=create_app(),
+    stylesheets=["/shared/styles/ticketera.css"],
+    head_components=[rx.el.link(rel="icon", href="/shared/brand/favicon.svg", type="image/svg+xml")],
+    theme=rx.theme(appearance="dark", accent_color="blue", gray_color="slate"),
+)
+app.add_page(index_page, route="/", title="tiketeAR", on_load=IndexState.on_load)
+app.add_page(login_page, route="/login", title="Iniciar sesión | tiketeAR")
+app.add_page(registro_page, route="/registro", title="Crear cuenta | tiketeAR")
+app.add_page(cuenta_page, route="/cuenta", title="Mi cuenta | tiketeAR", on_load=CuentaState.on_load)
 app.add_page(
-    admin_usuarios_page, route="/admin/usuarios", title="Usuarios | Ticketera", on_load=AdminUsuariosState.on_load
+    admin_usuarios_page, route="/admin/usuarios", title="Usuarios | tiketeAR", on_load=AdminUsuariosState.on_load
 )
