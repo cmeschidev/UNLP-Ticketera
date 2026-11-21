@@ -1,0 +1,76 @@
+/*
+ * Identidad visual común de las interfaces de tiketeAR (tema oscuro).
+ * Cada servicio la incluye con rx.App(stylesheets=["/shared/styles/ticketera.css"]) y usa el tema
+ * oscuro de Radix: rx.App(theme=rx.theme(appearance="dark", accent_color="blue")).
+ * Usar las variables en lugar de colores sueltos: var(--tk-color-primario).
+ * Los colores salen del logo: azul del boleto, celeste de "AR" y azul noche de la sombra.
+ */
+:root {
+  color-scheme: dark;
+
+  --tk-color-primario: #4fa8dc;        /* celeste de "AR" */
+  --tk-color-primario-oscuro: #0d5090; /* azul del boleto */
+  --tk-color-primario-claro: #12263f;  /* fondo de elementos destacados */
+  --tk-color-texto: #e8edf4;
+  --tk-color-texto-suave: #9aa6b8;
+  --tk-color-fondo: #0d1117;
+  --tk-color-superficie: #161b24;
+  --tk-color-borde: #263042;
+  --tk-color-exito: #4cc38a;
+  --tk-color-error: #ff6b6b;
+  --tk-color-aviso: #ffb347;
+
+  --tk-fuente: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --tk-radio: 10px;
+  --tk-sombra: 0 1px 3px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+body {
+  font-family: var(--tk-fuente);
+  color: var(--tk-color-texto);
+  background: var(--tk-color-fondo);
+}
+
+/*
+ * Fondo común de las páginas, por encima del fondo del tema de Radix: el boleto ilustrado del logo
+ * repetido como papel tapiz, apagado con una capa del color de fondo para no competir con el
+ * contenido. La ruta es absoluta porque Reflex incorpora esta hoja a sus estilos globales.
+ */
+.tk-pagina {
+  min-height: 100vh;
+  background-color: var(--tk-color-fondo);
+  background-image:
+    linear-gradient(rgb(13 17 23 / 0.86), rgb(13 17 23 / 0.86)),
+    url("/shared/brand/fondo.svg");
+  background-size: auto, 560px 420px;
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
+}
+
+/* Encabezado común: logo a la izquierda, sesión a la derecha. */
+.tk-encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 24px;
+  background: var(--tk-color-superficie);
+  border-bottom: 1px solid var(--tk-color-borde);
+}
+
+.tk-logo {
+  height: 44px;
+  width: auto;
+}
+
+.tk-tarjeta {
+  background: var(--tk-color-superficie);
+  border: 1px solid var(--tk-color-borde);
+  border-radius: var(--tk-radio);
+  box-shadow: var(--tk-sombra);
+  padding: 24px;
+}
+
+.tk-link {
+  color: var(--tk-color-primario);
+}

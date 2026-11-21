@@ -1,0 +1,172 @@
+# Bitácora de documentación
+
+Registro de los changes archivados y de los cierres de etapa de la Ticketera. Hay una entrada
+por change archivado y una por cierre de etapa, agregadas al final en orden cronológico (ver
+[`CONTRIBUTE.md`](../CONTRIBUTE.md#bitácora-de-documentación)).
+
+Formato de cada entrada:
+
+```markdown
+## AAAA-MM-DD — <change> (Etapa <N>)
+
+**Resumen:** qué se hizo, en una o dos oraciones.
+
+**Decisiones:**
+- decisión tomada y por qué.
+
+**Problemas:**
+- problema encontrado y cómo se resolvió (o "Ninguno").
+```
+
+Para el cierre de una etapa, el título es `## AAAA-MM-DD — Cierre de la Etapa <N>` y el resumen
+lista los changes incluidos y el tag `etapa-<N>`.
+
+---
+
+## 2026-11-04 — etapa1-platform-base (Etapa 1)
+
+**Resumen:** se creó la base compartida del monorepo: workspace uv, `docker-compose.yml` con
+PostgreSQL, Redis y `db-init`, los paquetes `ticketera-dbtools` y `ticketera-logging`, y la
+documentación de uso y de contribución (`README.md`, `CONTRIBUTE.md` y esta bitácora).
+
+**Decisiones:**
+- `uv sync --all-packages` en lugar de `uv sync` en la spec `monorepo-workspace`, porque la raíz
+  es virtual y hace falta esa opción para instalar todos los miembros del workspace.
+- `redis` depende de `db-init` con `service_completed_successfully` hasta que exista el primer
+  microservicio, que debe heredar esa dependencia. Efecto: si `db-init` falla, `redis` no arranca.
+- La tarea 8.1 se dio por cerrada con una verificación parcial en la PC de desarrollo, y la
+  prueba en una máquina con solo Docker queda para `etapa1-platform-ci`.
+
+**Problemas:**
+- `docker compose up --wait` devolvía error en 7 de 8 arranques aunque `db-init` terminara con 0,
+  porque ningún servicio dependía de él. Se resolvió con la dependencia indicada arriba (8 de 8).
+- AVG intercepta HTTPS y dentro del build `uv sync` fallaba con `UnknownIssuer`. Se resolvió en
+  esa PC con excepciones para `pypi.org` y `files.pythonhosted.org`, sin cambios en el repositorio.
+- La verificación de la tarea 8.1 corrió con las excepciones de AVG activas, con otro nombre de
+  proyecto y otros puertos para conservar los volúmenes existentes, y con el `docker-compose.yml`
+  corregido copiado sobre el clon, porque todavía no estaba commiteado.
+
+## 2026-11-20 — etapa1-platform-auth (Etapa 1)
+
+**Resumen:** se creó el paquete compartido `ticketera-auth`, que valida los access tokens RS256
+de identity con su JWKS (caché en memoria), autoriza por roles con dependencias FastAPI y decide
+la renovación de sesión en las páginas Reflex. También se extendió `ticketera-logging` para que
+el mecanismo de autenticación pueda rechazar con 503 y el endpoint lea el resultado sin volver a
+validar el token.
+
+**Decisiones:**
+- El token se valida una sola vez, en `RequestLogMiddleware`. El resultado queda en
+  `scope["state"]["auth"]` y las dependencias lo leen con `get_auth_result`.
+- Claves de identity: caché por proceso con single-flight (`asyncio.Lock`) y un intervalo
+  mínimo entre consultas, que también hace de circuit breaker. Si identity no responde, se usan
+  las claves vencidas; sin claves, los requests con token reciben 503 y los anónimos siguen
+  funcionando.
+- `JwtAuthenticator()` y `resolve_page_session` comparten por defecto el mismo caché de claves.
+- La configuración llega a las dependencias con `get_auth_config()`, que es una dependencia
+  FastAPI y se reemplaza en los tests con `dependency_overrides`.
+- La cookie se parsea con un parser tolerante en lugar de `http.cookies.SimpleCookie`, como
+  decía el design. `SimpleCookie` descarta todo el header si encuentra una cookie que no acepta,
+  y en `localhost` llegan a cada puerto las cookies de las otras apps.
+- La rama `feature/platform/etapa1-platform-auth` se creó desde
+  `feature/platform/etapa1-platform-base`, porque `service/platform` todavía no tiene integrado
+  ese change.
+
+**Problemas:**
+- La verificación con Docker (tarea 7.4) se hizo con una copia de los archivos del working tree,
+  porque el change todavía no estaba commiteado, y con otro nombre de proyecto de compose para
+  conservar los volúmenes existentes. `db` y `redis` quedaron `healthy` y `db-init` terminó con 0.
+
+## 2026-11-21 — etapa1-platform-assets (Etapa 1)
+
+**Resumen:** se creó el directorio `assets/` en la raíz con la identidad visual común de todas
+las interfaces (logo, favicon y una hoja de estilos con variables `--tk-*`), y el paquete
+`ticketera-assets`, cuya función `sync_shared_assets` copia ese directorio al
+`assets/shared/` de cada servicio Reflex, que lo sirve en `/shared/...`.
+
+**Decisiones:**
+- Copia en lugar de symlinks: los symlinks requieren permisos en Windows y Docker no los sigue
+  fuera del contexto copiado. La copia queda ignorada en git, así que no se duplica nada
+  versionado.
+- La sincronización se llama desde el `rxconfig.py` de cada servicio, que Reflex importa en cada
+  comando y proceso: no hay un paso extra que alguien pueda olvidar, ni en desarrollo ni en el
+  build.
+- Solo se escriben los archivos cuyo contenido cambió, de forma atómica (archivo temporal y
+  `os.replace`), para no disparar recargas en bucle del servidor de desarrollo y para tolerar
+  procesos que sincronizan a la vez.
+- La raíz se busca subiendo hasta el directorio con `uv.lock` y `assets/` (el propio servicio
+  también tiene un `assets/`), o se indica con `TICKETERA_SHARED_ASSETS_DIR`.
+- La rama sale de `feature/platform/etapa1-platform-auth`, para que su PR contra
+  `service/platform` no incluya el commit de identity.
+
+**Problemas:**
+- En Windows, `os.replace` falla con `PermissionError` si otro proceso tiene abierto el archivo
+  destino (lo detectó el test de sincronizaciones simultáneas). Se resolvió con reintentos
+  cortos y dando la copia por buena si otro proceso ya escribió el mismo contenido.
+
+## 2026-11-21 — etapa1-platform-brand (Etapa 1)
+
+**Resumen:** la marca visible pasa a ser **tiketeAR**. Los assets compartidos tienen ahora el
+logo del equipo vectorizado (`assets/brand/logo.svg`, con fondo transparente), un favicon con
+"AR" y una hoja de estilos de tema oscuro con los colores del logo. El README, `assets/README.md`
+y los READMEs de los paquetes usan la marca nueva; los nombres internos (`ticketera-*`, la base
+`ticketera`, el repositorio) no cambian.
+
+**Decisiones:**
+- El logo se vectorizó con `vtracer` (trazado por capas de color), comparando configuraciones
+  renderizadas contra el original; se eligió la de 320 KB. Embeber el JPEG en un SVG no lo hacía
+  vectorial y redibujar las ilustraciones no era viable.
+- Para el fondo transparente se reemplazó la capa azul que cubre todo por la silueta del logo
+  (los huecos de la capa blanca de fondo) y se eliminó el fondo blanco.
+- El JPEG original queda en `docs/brand/`, fuera de los assets que se sincronizan y se sirven.
+- La paleta sale del logo (celeste de "AR", azul del boleto, azul noche); las interfaces usan
+  el tema oscuro de Radix con `accent_color="blue"` y `gray_color="slate"`.
+- La adopción en cada interfaz va en su propia rama: identity en `etapa1-identity-brand`, y
+  catalog, sales y payments en un commit de sus ramas base.
+
+**Problemas:**
+- Ninguno en el change. En la verificación, el build de las cuatro imágenes en paralelo siguió
+  fallando por la memoria de la PC de desarrollo (ver `etapa1-payments-base`); se construyeron
+  de a una.
+
+## 2026-11-21 — etapa1-platform-background (Etapa 1)
+
+**Resumen:** las páginas de todas las interfaces tienen como fondo el boleto ilustrado del logo
+(sin las letras), repetido como papel tapiz y atenuado por el tema oscuro. Es un asset nuevo,
+`assets/brand/fondo.svg`, aplicado por la clase común `tk-pagina`.
+
+**Decisiones:**
+- Se vectorizó solo la parte ilustrada del logo original con `vtracer` y se le quitó el fondo
+  blanco, con el mismo método que el logo.
+- Mosaico repetido (boleto girado con espacio alrededor) en lugar de una imagen única, que se
+  deformaría o recortaría según la pantalla; una capa del color de fondo al 86 % lo atenúa para
+  que no compita con el contenido, y queda fijo al hacer scroll.
+- Se define una sola vez en `tk-pagina`: las cuatro interfaces lo toman sin cambios en su código.
+- La ruta en el CSS es absoluta, porque Reflex incorpora la hoja a sus estilos globales.
+
+**Problemas:**
+- Ninguno.
+
+## 2026-11-21 — etapa1-platform-dev-branch (Etapa 1)
+
+**Resumen:** se agregó la rama de integración `dev`. El recorrido de un cambio pasa a ser
+`feature/<servicio>/<change>` → `service/<servicio>` → `dev` → `main`, y a `main` solo entra
+`dev`. Quedó documentado en `CONTRIBUTE.md` y en `openspec/config.yaml`, y el workflow
+`flujo-de-ramas` (check `origen-del-pr`) rechaza los PR cuya rama de origen no corresponde a la
+rama destino.
+
+**Decisiones:**
+- Un workflow propio controla el origen del PR, porque la protección de ramas de GitHub puede
+  exigir PR pero no restringir desde qué rama viene.
+- Los nombres de rama se leen de variables de entorno y nunca se interpolan en el script: se
+  probó que una rama llamada `$(touch pwned)"; touch pwned2 #` no ejecuta nada.
+- Las `service/*` nuevas salen de `dev`; las existentes no se recrean porque `dev` y `main`
+  parten del mismo commit.
+- Sin protección de ramas: el equipo decidió quedarse con el workflow y la regla documentada en
+  lugar de activar GitHub Pro o hacer público el repositorio. Los pasos para activarla quedaron
+  en `CONTRIBUTE.md`.
+
+**Problemas:**
+- Al configurar la protección con `gh`, la API respondió 403 ("Upgrade to GitHub Pro or make this
+  repository public") tanto para rulesets como para la protección clásica: el repositorio es
+  privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
+  ni pushear directo a `main`.
