@@ -19,8 +19,9 @@ levanta completo con Docker.
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta
 │   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
-│   ├── catalog/              # eventos, lugares, sectores y precios (interfaz :3002, API :8002)
-│   └── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
+│   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
+│   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
+│   └── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -71,9 +72,12 @@ como excepciones del antivirus y volver a construir.
 | `catalog` (API) | 8002 | `CATALOG_API_PORT` | `http://localhost:8002/docs` (Swagger) |
 | `sales` (interfaz) | 3003 | `SALES_UI_PORT` | `http://localhost:3003` |
 | `sales` (API) | 8003 | `SALES_API_PORT` | `http://localhost:8003/docs` (Swagger) |
+| `payments` (interfaz) | 3004 | `PAYMENTS_UI_PORT` | `http://localhost:3004` |
+| `payments` (API) | 8004 | `PAYMENTS_API_PORT` | `http://localhost:8004/docs` (Swagger) |
 
-Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3) y usa el puerto
-`300N` para su interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`).
+Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
+`payments` = 4) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
+`http://localhost:800N/docs`).
 
 ### Usuarios demo
 
@@ -96,7 +100,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis`, `identity`, `catalog` y `sales` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
+   `db`, `redis`, `identity`, `catalog`, `sales` y `payments` aparecen como `Up ... (healthy)` y
+   `db-init` como `Exited (0)`.
 
 2. PostgreSQL acepta conexiones:
 
@@ -115,7 +120,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    Responde `PONG`.
 
 4. Aprovisionamiento de los servicios. La variable `SERVICES` lista los servicios cuyo usuario
-   y schema crea `db-init` (por defecto, `identity`, `catalog` y `sales`):
+   y schema crea `db-init` (por defecto, `identity`, `catalog`, `sales` y `payments`):
 
    ```bash
    docker compose logs db-init
@@ -154,14 +159,14 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    curl http://localhost:8001/api/v1/auth/jwks
    ```
 
-8. Servicios en construcción: por ahora tienen la base común (healthchecks, Swagger, validación
-   de la sesión e interfaz inicial). Con el admin logueado en `http://localhost:3001`:
-   - `catalog` (Catálogo de eventos): `http://localhost:3002` muestra el usuario y sus roles
-     (sin sesión, redirige al login de identity), y `curl http://localhost:8002/health/ready` responde
-     `{"status":"ok","database":true,"redis":true}`.
-   - `sales` (Ventas): `http://localhost:3003` muestra el usuario y sus roles (sin sesión,
-     redirige al login de identity), y `curl http://localhost:8003/health/ready` responde
-     `{"status":"ok","database":true,"redis":true}`.
+8. Servicios en construcción (`catalog`, `sales` y `payments`): por ahora tienen la base común
+   (healthchecks, Swagger, validación de la sesión e interfaz inicial).
+   1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3002`,
+      `http://localhost:3003` y `http://localhost:3004`: cada página muestra el logo, el usuario
+      y sus roles. Sin sesión, redirigen al login de identity.
+   2. En el mismo navegador, abrir `http://localhost:8002/api/v1/sesion` (y `:8003`, `:8004`): cada
+      servicio valida la cookie de sesión con la clave pública de identity y responde
+      `{"user_id":"...","roles":["admin","customer"]}`. Sin sesión responde 401.
 
 ### Detener y resetear
 
