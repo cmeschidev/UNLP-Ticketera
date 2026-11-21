@@ -81,6 +81,15 @@ bien, y sin compilación las dos juntas también. El Dockerfile de `payments` us
 `UV_COMPILE_BYTECODE=0`: Python compila cada módulo la primera vez que lo importa, con un costo
 despreciable en el arranque.
 
+### 9. Build de a una imagen como alternativa documentada
+
+Con payments, `docker compose up --build` construye cuatro imágenes Reflex a la vez. En la PC
+de desarrollo eso reinicia la VM de Docker aun sin bytecode precompilado, y
+`COMPOSE_PARALLEL_LIMIT=1` no lo evita (Compose 5.7 sigue construyendo en paralelo, con y sin
+bake). Se eligió documentar en el `README.md` la alternativa de construir las imágenes de a una
+y levantar con `docker compose up --wait`. Se descartó, por ahora, una imagen base común: baja
+la carga de `uv sync`, pero los cuatro `reflex export` seguirían en paralelo.
+
 ## Risks / Trade-offs
 
 - [Código repetido entre servicios] → aceptado por ahora (decisión 1).

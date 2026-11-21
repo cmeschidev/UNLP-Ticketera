@@ -256,3 +256,38 @@ compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
 - La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
   proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
   navegador.
+
+## 2026-11-21 — etapa1-payments-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `payments` (Pagos, N = 4), con la interfaz en `:3004`
+y la API en `:8004`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- Como alternativa al build en paralelo, el README documenta construir las imágenes de a una y
+  levantar con `docker compose up --wait`. Se descartó por ahora una imagen base común, porque
+  los cuatro `reflex export` seguirían en paralelo.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- `COMPOSE_PARALLEL_LIMIT=1` no serializa el build: Compose 5.7 sigue construyendo en
+  paralelo, con y sin bake.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.

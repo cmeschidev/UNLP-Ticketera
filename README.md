@@ -59,6 +59,21 @@ tráfico HTTPS, el build puede fallar con errores de certificado (`UnknownIssuer
 `certificate verify failed`): agregar esos dominios, y `pypi.org` y `files.pythonhosted.org`,
 como excepciones del antivirus y volver a construir.
 
+`--build` construye las imágenes de todos los microservicios a la vez. En una máquina con poca
+memoria para Docker (por ejemplo, 8 GB en Docker Desktop con otras aplicaciones abiertas), la
+máquina virtual de Docker puede reiniciarse y el build falla con
+`rpc error: code = Unavailable desc = error reading from server: EOF`. En ese caso, construir
+las imágenes de a una y después levantar el sistema sin `--build`:
+
+```bash
+docker compose build db-init
+docker compose build identity
+docker compose build catalog
+docker compose build sales
+docker compose build payments
+docker compose up --wait
+```
+
 ### Puertos y URLs
 
 | Contenedor | Puerto en la máquina | Variable para cambiarlo | Acceso |
