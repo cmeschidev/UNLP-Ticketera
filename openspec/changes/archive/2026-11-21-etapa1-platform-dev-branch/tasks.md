@@ -10,7 +10,7 @@ Microservicio: `platform` (Etapa I). Branch: `feature/platform/etapa1-platform-d
 ## 2. Control automático
 
 - [x] 2.1 Crear `.github/workflows/flujo-de-ramas.yml` (job `origen-del-pr`, nombres de rama por `env:`, sin permisos); verificar la lógica localmente con los casos permitidos y rechazados de cada rama destino
-- [ ] 2.2 Crear `dev` desde `main` en origin y configurar con `gh` el ruleset de `main`, `dev` y `service/*` (PR obligatorio, check `origen-del-pr`, sin force push ni borrado); verificar con la API que el ruleset quedó activo
+- [x] 2.2 Crear `dev` desde `main` en origin e intentar configurar con `gh` la protección de `main`, `dev` y `service/*`; verificar la respuesta de la API (403 en repositorio privado sin Pro: el equipo decidió quedarse con el workflow y la regla documentada)
 
 ## 3. Verificación
 

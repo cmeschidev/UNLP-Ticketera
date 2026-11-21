@@ -20,8 +20,9 @@ documenta `CONTRIBUTE.md` (entregable del enunciado). No cambia requerimientos f
 - Nuevo workflow de GitHub Actions `.github/workflows/flujo-de-ramas.yml` (check
   `origen-del-pr`): en cada PR contra `main`, `dev` o `service/*` rechaza los que no vienen de la
   rama permitida.
-- Protección de ramas en GitHub para `main`, `dev` y `service/*`: PR obligatorio, check
-  `origen-del-pr` obligatorio y sin force push.
+- La protección de ramas de GitHub (que haría obligatorio el check) no está disponible en un
+  repositorio privado de una cuenta gratuita; el equipo decidió quedarse con el workflow y la
+  regla documentada (ver design, decisión 3).
 
 ## Capabilities
 
@@ -36,4 +37,4 @@ documenta `CONTRIBUTE.md` (entregable del enunciado). No cambia requerimientos f
 - Documentación del flujo, `openspec/config.yaml`, el workflow y la configuración del
   repositorio en GitHub. Sin cambios de código.
 - Las `service/*` nuevas salen de `dev`; las existentes (creadas desde `main`) siguen valiendo.
-- **Rollback:** revertir el commit y quitar la protección de `dev` en GitHub.
+- **Rollback:** revertir el commit.

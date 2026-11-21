@@ -33,9 +33,13 @@ git switch -c feature/<servicio>/<change>
 
 ### Protección de ramas en GitHub
 
-El workflow solo marca el PR como fallido; para que GitHub lo impida, un administrador del
-repositorio configura una vez, en **Settings → Rules → Rulesets** (o **Branches → Branch
-protection rules**), una regla para `main`, `dev` y `service/*` con:
+El workflow solo marca el PR como fallido: **hoy GitHub no impide el merge ni los pushes
+directos**, porque la protección de ramas no está disponible en un repositorio privado de una
+cuenta gratuita. Hasta entonces, no mergear un PR con el check `origen-del-pr` en rojo y no
+pushear directo a `main`, `dev` ni `service/*`.
+
+Si el repositorio pasa a GitHub Pro o a público, un administrador configura una vez, en
+**Settings → Rules → Rulesets**, una regla para `main`, `dev` y `service/*` con:
 
 - **Require a pull request before merging** (bloquea los pushes directos);
 - **Require status checks to pass**, con el check `origen-del-pr` del workflow `flujo-de-ramas`;

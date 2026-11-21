@@ -32,11 +32,19 @@ obligatorio, el PR no se puede mergear.
 inyectar comandos con el nombre de la rama, así que se pasa por `env:` y el script lo usa como
 `"$HEAD"`.
 
-### 3. Protección con rulesets de GitHub
+### 3. Sin protección de ramas de GitHub (por ahora)
 
-Se configura un ruleset para `main`, `dev` y `service/*`: PR obligatorio (bloquea los pushes
-directos), check `origen-del-pr` obligatorio y bloqueo de force push y de borrado. Se usa un
-ruleset en lugar de reglas por rama porque cubre `service/*` con un solo patrón.
+El plan era un ruleset para `main`, `dev` y `service/*` (PR obligatorio, check `origen-del-pr`
+obligatorio, sin force push ni borrado). Al configurarlo con `gh`, la API respondió 403 ("Upgrade
+to GitHub Pro or make this repository public") tanto para rulesets como para la protección
+clásica: el repositorio es privado y la cuenta es gratuita. El equipo evaluó activar GitHub Pro
+(Student Developer Pack) o hacer público el repositorio, y decidió quedarse con el workflow: marca
+como fallido todo PR que no respete el recorrido, y la regla queda documentada en
+`CONTRIBUTE.md`. Los pasos para activar la protección quedan escritos para cuando haya Pro o el
+repositorio sea público.
+
+Además, para que el check sea obligatorio sin bloquear todos los PR, el workflow tiene que estar
+en las ramas destino (`dev` y cada `service/*`); hoy solo está en este change.
 
 ### 4. `service/*` nuevas desde `dev`
 
@@ -46,14 +54,13 @@ falta recrearlas: `dev` y `main` parten del mismo commit.
 
 ## Risks / Trade-offs
 
-- [En un repositorio privado de una cuenta gratuita, GitHub puede no aplicar rulesets ni
-  protección de ramas] → el workflow sigue marcando el PR como fallido y la regla queda
-  documentada; si la API lo rechaza, se registra en la bitácora.
+- [Sin protección, alguien puede mergear un PR con el check fallido o pushear directo a `main`]
+  → el check rojo queda visible en el PR y la regla está documentada; se activa la protección si
+  el repositorio pasa a Pro o a público.
 
 ## Migration Plan
 
-Crear `dev` desde `main`, pushear el workflow y configurar la protección. Rollback: revertir el
-commit y borrar el ruleset.
+Crear `dev` desde `main` y pushear el workflow. Rollback: revertir el commit.
 
 ## Open Questions
 

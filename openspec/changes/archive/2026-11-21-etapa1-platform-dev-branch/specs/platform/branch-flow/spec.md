@@ -40,12 +40,3 @@ interpolarlos en el script, para que el nombre de una rama no pueda inyectar com
 - **WHEN** corre el check
 - **THEN** el nombre se trata como texto: el check falla por la regla de origen y no ejecuta nada
   del nombre
-
-### Requirement: Ramas protegidas
-`main`, `dev` y `service/*` SHALL estar protegidas en GitHub: no aceptan pushes directos ni
-force push, y un PR solo se puede mergear si pasa el check `origen-del-pr`.
-
-#### Scenario: Push directo
-- **WHEN** alguien intenta `git push origin main` (o a `dev` o a un `service/*`) con commits
-  propios
-- **THEN** GitHub rechaza el push

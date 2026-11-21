@@ -145,3 +145,28 @@ y los READMEs de los paquetes usan la marca nueva; los nombres internos (`ticket
 
 **Problemas:**
 - Ninguno.
+
+## 2026-11-21 — etapa1-platform-dev-branch (Etapa 1)
+
+**Resumen:** se agregó la rama de integración `dev`. El recorrido de un cambio pasa a ser
+`feature/<servicio>/<change>` → `service/<servicio>` → `dev` → `main`, y a `main` solo entra
+`dev`. Quedó documentado en `CONTRIBUTE.md` y en `openspec/config.yaml`, y el workflow
+`flujo-de-ramas` (check `origen-del-pr`) rechaza los PR cuya rama de origen no corresponde a la
+rama destino.
+
+**Decisiones:**
+- Un workflow propio controla el origen del PR, porque la protección de ramas de GitHub puede
+  exigir PR pero no restringir desde qué rama viene.
+- Los nombres de rama se leen de variables de entorno y nunca se interpolan en el script: se
+  probó que una rama llamada `$(touch pwned)"; touch pwned2 #` no ejecuta nada.
+- Las `service/*` nuevas salen de `dev`; las existentes no se recrean porque `dev` y `main`
+  parten del mismo commit.
+- Sin protección de ramas: el equipo decidió quedarse con el workflow y la regla documentada en
+  lugar de activar GitHub Pro o hacer público el repositorio. Los pasos para activarla quedaron
+  en `CONTRIBUTE.md`.
+
+**Problemas:**
+- Al configurar la protección con `gh`, la API respondió 403 ("Upgrade to GitHub Pro or make this
+  repository public") tanto para rulesets como para la protección clásica: el repositorio es
+  privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
+  ni pushear directo a `main`.
