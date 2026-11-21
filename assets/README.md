@@ -7,6 +7,7 @@ sistema aunque cada microservicio tenga su propia app Reflex.
 | --- | --- |
 | `brand/logo.svg` (vectorizado de [`docs/brand/logo-original.jpeg`](../docs/brand/logo-original.jpeg)) | `rx.image(src="/shared/brand/logo.svg", class_name="tk-logo")` |
 | `brand/favicon.svg` | `rx.el.link(rel="icon", href="/shared/brand/favicon.svg")` en `head_components` |
+| `brand/fondo.svg` (el boleto ilustrado del logo) | fondo de las páginas: lo aplica la clase `tk-pagina` de `ticketera.css` |
 | `styles/ticketera.css` | `rx.App(stylesheets=["/shared/styles/ticketera.css"])` |
 
 ## Cómo llegan a cada servicio

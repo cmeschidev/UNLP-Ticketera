@@ -127,3 +127,21 @@ y los READMEs de los paquetes usan la marca nueva; los nombres internos (`ticket
 - Ninguno en el change. En la verificación, el build de las cuatro imágenes en paralelo siguió
   fallando por la memoria de la PC de desarrollo (ver `etapa1-payments-base`); se construyeron
   de a una.
+
+## 2026-11-21 — etapa1-platform-background (Etapa 1)
+
+**Resumen:** las páginas de todas las interfaces tienen como fondo el boleto ilustrado del logo
+(sin las letras), repetido como papel tapiz y atenuado por el tema oscuro. Es un asset nuevo,
+`assets/brand/fondo.svg`, aplicado por la clase común `tk-pagina`.
+
+**Decisiones:**
+- Se vectorizó solo la parte ilustrada del logo original con `vtracer` y se le quitó el fondo
+  blanco, con el mismo método que el logo.
+- Mosaico repetido (boleto girado con espacio alrededor) en lugar de una imagen única, que se
+  deformaría o recortaría según la pantalla; una capa del color de fondo al 86 % lo atenúa para
+  que no compita con el contenido, y queda fijo al hacer scroll.
+- Se define una sola vez en `tk-pagina`: las cuatro interfaces lo toman sin cambios en su código.
+- La ruta en el CSS es absoluta, porque Reflex incorpora la hoja a sus estilos globales.
+
+**Problemas:**
+- Ninguno.
