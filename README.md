@@ -17,7 +17,8 @@ levanta completo con Docker.
 ├── docker-compose.yml        # sistema completo: PostgreSQL, Redis, db-init y los servicios
 ├── .env.example              # variables configurables y sus valores por defecto
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
-├── services/                 # un microservicio por carpeta (todavía ninguno)
+├── services/                 # un microservicio por carpeta
+│   └── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -25,7 +26,7 @@ levanta completo con Docker.
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
 │   └── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
 ├── docker/platform-tools/    # imagen del contenedor db-init
-├── docs/                     # requerimientos, bitácora de documentación y mockups
+├── docs/                     # requerimientos, bitácora de documentación y mockups (docs/mockups/)
 └── openspec/                 # specs y changes (flujo de trabajo en CONTRIBUTE.md)
 ```
 
@@ -44,9 +45,16 @@ Desde la raíz de un clon del repositorio, sin crear ni editar ningún archivo:
 docker compose up --build --wait
 ```
 
-El comando termina cuando PostgreSQL y Redis están `healthy` y el contenedor `db-init`
-terminó de aprovisionar los servicios; falla si alguno no lo logra. La primera vez descarga las
-imágenes y construye la de `db-init`, lo que puede tardar algunos minutos.
+El comando termina cuando PostgreSQL, Redis e `identity` están `healthy` y el contenedor
+`db-init` terminó de aprovisionar los servicios; falla si alguno no lo logra. La primera vez
+descarga las imágenes y construye las de `db-init` e `identity`, lo que puede tardar varios
+minutos.
+
+El build de `identity` compila la interfaz Reflex y para eso descarga bun y los paquetes de
+JavaScript (de `github.com` y `registry.npmjs.org`). Si un antivirus o un proxy inspecciona el
+tráfico HTTPS, el build puede fallar con errores de certificado (`UnknownIssuer`,
+`certificate verify failed`): agregar esos dominios, y `pypi.org` y `files.pythonhosted.org`,
+como excepciones del antivirus y volver a construir.
 
 ### Puertos y URLs
 
@@ -55,10 +63,21 @@ imágenes y construye la de `db-init`, lo que puede tardar algunos minutos.
 | `db` (PostgreSQL 16) | 5432 | `POSTGRES_PORT` | `postgresql://postgres:postgres@localhost:5432/ticketera` |
 | `redis` (Redis 7) | 6379 | `REDIS_PORT` | `redis://localhost:6379` |
 | `db-init` | — | — | se ejecuta una vez y termina |
+| `identity` (interfaz) | 3001 | `IDENTITY_UI_PORT` | `http://localhost:3001` |
+| `identity` (API) | 8001 | `IDENTITY_API_PORT` | `http://localhost:8001/docs` (Swagger) |
 
-Cada microservicio tendrá un número de orden N (`identity` = 1) y usará el puerto `300N` para
-su interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`). Todavía no hay
-microservicios; se agregan a esta tabla a medida que se incorporan.
+Cada microservicio tiene un número de orden N (`identity` = 1) y usa el puerto `300N` para su
+interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`).
+
+### Usuarios demo
+
+Solo para uso local (se cambian con las variables de `.env.example`):
+
+| Rol | Email | Contraseña |
+|---|---|---|
+| `admin` (y `customer`) | `admin@ticketera.local` | `admin1234` |
+| `event_owner` (y `customer`) | `owner@ticketera.local` | `demo1234` |
+| `customer` | `cliente@ticketera.local` | `demo1234` |
 
 Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo copiando
 `.env.example`) con el puerto nuevo, como `POSTGRES_PORT=5433`, y volver a levantar.
@@ -71,7 +90,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db` y `redis` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
+   `db`, `redis` e `identity` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
 
 2. PostgreSQL acepta conexiones:
 
@@ -90,31 +109,55 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    Responde `PONG`.
 
 4. Aprovisionamiento de los servicios. La variable `SERVICES` lista los servicios cuyo usuario
-   y schema crea `db-init` (por defecto, ninguno). Para probarlo con un servicio de ejemplo:
-
-   ```bash
-   SERVICES=demo_a docker compose up --build --wait
-   ```
-
-   En PowerShell: `$env:SERVICES="demo_a"; docker compose up --build --wait`. Luego:
+   y schema crea `db-init` (por defecto, `identity`):
 
    ```bash
    docker compose logs db-init
    docker compose exec db psql -U postgres -d ticketera -c "\dn"
    ```
 
-   El log de `db-init` muestra `demo_a: creado` (o `demo_a: ya existía` en los arranques
-   siguientes) y su `DATABASE_URL`, y la lista de schemas incluye `demo_a` con dueño `demo_a`.
+   El log de `db-init` muestra `identity: creado` (o `identity: ya existía` en los arranques
+   siguientes), y la lista de schemas incluye `identity` con dueño `identity`.
+
+5. Login y logout en la interfaz de identity:
+   1. Abrir `http://localhost:3001`. Sin sesión, redirige a la pantalla de login.
+   2. Ingresar con `admin@ticketera.local` / `admin1234`. Se abre "Mi cuenta" con los roles
+      `admin` y `customer` y un link a "Administrar usuarios".
+   3. "Cerrar sesión" vuelve al login; abrir `http://localhost:3001/cuenta` redirige otra vez al
+      login.
+   4. "Registrate" crea una cuenta nueva de cliente, que después puede iniciar sesión.
+
+6. Promoción de un cliente a event owner:
+   1. Con el admin, en "Administrar usuarios" (`http://localhost:3001/admin/usuarios`), presionar
+      "+ event_owner" en la fila de `cliente@ticketera.local`.
+   2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Mi cuenta" muestra los
+      roles `customer` y `event_owner`.
+   3. El evento quedó publicado en Redis Streams:
+
+      ```bash
+      docker compose exec redis redis-cli XRANGE identity:events:usuario - +
+      ```
+
+      La salida incluye un mensaje con `event_type` `RolAsignado` y su `data` (`user_id`, `rol`,
+      `asignado_por`).
+
+7. API de identity: Swagger en `http://localhost:8001/docs`, y la clave pública con la que los
+   demás servicios validan los tokens:
+
+   ```bash
+   curl http://localhost:8001/api/v1/auth/jwks
+   ```
 
 ### Detener y resetear
 
 ```bash
 docker compose down      # detiene el sistema y conserva los datos
-docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL y Redis)
+docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis y la clave de firma)
 ```
 
 Después de `docker compose down -v`, `docker compose up --build --wait` levanta el sistema como
-en un clon limpio.
+en un clon limpio. Como se regenera la clave de firma de identity, las sesiones abiertas dejan
+de valer y hay que volver a iniciar sesión.
 
 ## Desarrollo
 

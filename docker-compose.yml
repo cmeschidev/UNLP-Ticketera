@@ -33,12 +33,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    # Sin un servicio que dependa de db-init con service_completed_successfully, `up --wait`
-    # trata su salida como un fallo aunque termine con 0. Mover esta dependencia al primer
-    # microservicio cuando exista.
-    depends_on:
-      db-init:
-        condition: service_completed_successfully
 
   # Aprovisiona (de forma idempotente) el usuario y el schema de cada servicio de SERVICES.
   # Los microservicios dependen de este contenedor con condition: service_completed_successfully.
@@ -48,13 +42,62 @@ services:
       dockerfile: docker/platform-tools/Dockerfile
     environment:
       POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
-      SERVICES: ${SERVICES:-}
+      SERVICES: ${SERVICES:-identity}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity}
     command: ["ticketera-db", "provision-all"]
     restart: "no"
     depends_on:
       db:
         condition: service_healthy
 
+  # Servicio de identidad y acceso (N = 1): interfaz Reflex en :3001 y API en :8001.
+  identity:
+    build:
+      context: .
+      dockerfile: services/identity/Dockerfile
+      args:
+        IDENTITY_API_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      DATABASE_URL: postgresql+psycopg://identity:${IDENTITY_DB_PASSWORD:-identity}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-604800}
+      REFRESH_REUSE_GRACE_SECONDS: ${REFRESH_REUSE_GRACE_SECONDS:-30}
+      SIGNING_KEY_PATH: ${SIGNING_KEY_PATH:-/data/keys/signing.pem}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ticketera.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
+      ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
+      DEMO_DATA: ${DEMO_DATA:-true}
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${IDENTITY_UI_PORT:-3001}:3001"
+      - "${IDENTITY_API_PORT:-8001}:8001"
+    volumes:
+      - identity-keys:/data/keys
+      - ./logs:/app/services/identity/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
 volumes:
   pgdata:
   redisdata:
+  identity-keys:
