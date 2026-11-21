@@ -1,6 +1,6 @@
 # catalog — Catálogo de eventos
 
-Microservicio N = 2 de la Ticketera: interfaz Reflex en `http://localhost:3002` y API en
+Microservicio N = 2 de tiketeAR: interfaz Reflex en `http://localhost:3002` y API en
 `http://localhost:8002` (Swagger en `/docs`).
 
 Responsabilidad (se implementa en los changes de dominio): los eventos (fecha, horario, lugar e inicio de la venta), los lugares con sus sectores, capacidades y precios, y la publicación de eventos por sus organizadores (`event_owner`).

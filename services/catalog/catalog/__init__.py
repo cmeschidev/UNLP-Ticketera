@@ -1,1 +1,1 @@
-"""Servicio catalog de la Ticketera (Catálogo de eventos)."""
+"""Servicio catalog de tiketeAR (Catálogo de eventos)."""

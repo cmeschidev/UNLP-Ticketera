@@ -59,8 +59,8 @@ def boton_logout() -> rx.Component:
 def encabezado() -> rx.Component:
     _, ui = _urls_identity()
     return rx.el.header(
-        rx.image(src="/shared/brand/logo.svg", alt="Ticketera", class_name="tk-logo"),
-        rx.hstack(rx.link("Mi cuenta", href=f"{ui}/cuenta"), boton_logout(), align="center", spacing="4"),
+        rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
+        rx.hstack(rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"), boton_logout(), align="center", spacing="4"),
         class_name="tk-encabezado",
     )
 
@@ -93,5 +93,5 @@ def inicio_page() -> rx.Component:
             ),
             padding="3em 1em",
         ),
-        min_height="100vh",
+        class_name="tk-pagina",
     )

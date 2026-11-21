@@ -25,9 +25,9 @@ async def lifespan(app: FastAPI):
 def create_app(container: Container | None = None, *, run_lifespan: bool = True) -> FastAPI:
     container = container or get_container()
     app = FastAPI(
-        title="Ticketera - catalog",
+        title="tiketeAR - catalog",
         version="1.0.0",
-        description="Catálogo de eventos de la Ticketera: eventos, lugares, sectores y precios.",
+        description="Catálogo de eventos de tiketeAR: eventos, lugares, sectores y precios.",
         lifespan=lifespan if run_lifespan else None,
     )
     app.state.container = container
