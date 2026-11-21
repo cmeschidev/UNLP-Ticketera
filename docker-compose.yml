@@ -42,10 +42,11 @@ services:
       dockerfile: docker/platform-tools/Dockerfile
     environment:
       POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
-      SERVICES: ${SERVICES:-identity,catalog,sales}
+      SERVICES: ${SERVICES:-identity,catalog,sales,payments}
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
     command: ["ticketera-db", "provision-all"]
     restart: "no"
     depends_on:
@@ -174,6 +175,46 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8003/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # Pagos (N = 4): interfaz Reflex en :3004 y API en :8004. Valida los tokens con el JWKS
+  # de identity, que consulta recién con el primer token (no depende de que identity arranque antes).
+  payments:
+    build:
+      context: .
+      dockerfile: services/payments/Dockerfile
+      args:
+        PAYMENTS_API_URL: http://localhost:${PAYMENTS_API_PORT:-8004}
+        PAYMENTS_UI_URL: http://localhost:${PAYMENTS_UI_PORT:-3004}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      DATABASE_URL: postgresql+psycopg://payments:${PAYMENTS_DB_PASSWORD:-payments}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${PAYMENTS_UI_PORT:-3004}:3004"
+      - "${PAYMENTS_API_PORT:-8004}:8004"
+    volumes:
+      - ./logs:/app/services/payments/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8004/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 12
