@@ -6,6 +6,7 @@ requires-python = "==3.12.*"
 members = [
     "identity",
     "ticketera",
+    "ticketera-assets",
     "ticketera-auth",
     "ticketera-dbtools",
     "ticketera-logging",
@@ -1154,6 +1155,11 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "testcontainers", extras = ["postgres"], specifier = ">=4.8" },
 ]
+
+[[package]]
+name = "ticketera-assets"
+version = "0.1.0"
+source = { editable = "packages/ticketera-assets" }
 
 [[package]]
 name = "ticketera-auth"

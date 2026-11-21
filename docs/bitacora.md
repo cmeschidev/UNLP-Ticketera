@@ -121,3 +121,55 @@ su contenedor en el compose y el admin inicial y los usuarios demo cargados al a
 - La verificación desde un clon limpio (tarea 7.5) se hizo con una copia de los archivos del
   working tree, porque el change todavía no estaba commiteado, y con otro nombre de proyecto de
   compose. El flujo del README se verificó por HTTP y en el navegador.
+
+## 2026-11-21 — etapa1-platform-assets (Etapa 1)
+
+**Resumen:** se creó el directorio `assets/` en la raíz con la identidad visual común de todas
+las interfaces (logo, favicon y una hoja de estilos con variables `--tk-*`), y el paquete
+`ticketera-assets`, cuya función `sync_shared_assets` copia ese directorio al
+`assets/shared/` de cada servicio Reflex, que lo sirve en `/shared/...`.
+
+**Decisiones:**
+- Copia en lugar de symlinks: los symlinks requieren permisos en Windows y Docker no los sigue
+  fuera del contexto copiado. La copia queda ignorada en git, así que no se duplica nada
+  versionado.
+- La sincronización se llama desde el `rxconfig.py` de cada servicio, que Reflex importa en cada
+  comando y proceso: no hay un paso extra que alguien pueda olvidar, ni en desarrollo ni en el
+  build.
+- Solo se escriben los archivos cuyo contenido cambió, de forma atómica (archivo temporal y
+  `os.replace`), para no disparar recargas en bucle del servidor de desarrollo y para tolerar
+  procesos que sincronizan a la vez.
+- La raíz se busca subiendo hasta el directorio con `uv.lock` y `assets/` (el propio servicio
+  también tiene un `assets/`), o se indica con `TICKETERA_SHARED_ASSETS_DIR`.
+- La rama sale de `feature/platform/etapa1-platform-auth`, para que su PR contra
+  `service/platform` no incluya el commit de identity.
+
+**Problemas:**
+- En Windows, `os.replace` falla con `PermissionError` si otro proceso tiene abierto el archivo
+  destino (lo detectó el test de sincronizaciones simultáneas). Se resolvió con reintentos
+  cortos y dando la copia por buena si otro proceso ya escribió el mismo contenido.
+
+## 2026-11-21 — etapa1-platform-brand (Etapa 1)
+
+**Resumen:** la marca visible pasa a ser **tiketeAR**. Los assets compartidos tienen ahora el
+logo del equipo vectorizado (`assets/brand/logo.svg`, con fondo transparente), un favicon con
+"AR" y una hoja de estilos de tema oscuro con los colores del logo. El README, `assets/README.md`
+y los READMEs de los paquetes usan la marca nueva; los nombres internos (`ticketera-*`, la base
+`ticketera`, el repositorio) no cambian.
+
+**Decisiones:**
+- El logo se vectorizó con `vtracer` (trazado por capas de color), comparando configuraciones
+  renderizadas contra el original; se eligió la de 320 KB. Embeber el JPEG en un SVG no lo hacía
+  vectorial y redibujar las ilustraciones no era viable.
+- Para el fondo transparente se reemplazó la capa azul que cubre todo por la silueta del logo
+  (los huecos de la capa blanca de fondo) y se eliminó el fondo blanco.
+- El JPEG original queda en `docs/brand/`, fuera de los assets que se sincronizan y se sirven.
+- La paleta sale del logo (celeste de "AR", azul del boleto, azul noche); las interfaces usan
+  el tema oscuro de Radix con `accent_color="blue"` y `gray_color="slate"`.
+- La adopción en cada interfaz va en su propia rama: identity en `etapa1-identity-brand`, y
+  catalog, sales y payments en un commit de sus ramas base.
+
+**Problemas:**
+- Ninguno en el change. En la verificación, el build de las cuatro imágenes en paralelo siguió
+  fallando por la memoria de la PC de desarrollo (ver `etapa1-payments-base`); se construyeron
+  de a una.
