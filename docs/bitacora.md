@@ -194,3 +194,35 @@ páginas, Swagger y los mockups dicen "tiketeAR". La API y el flujo de las pági
 - El test de registros concurrentes falló con `argon2.exceptions.HashingError: Memory allocation
   error` mientras el sistema de prueba seguía levantado: cada hash de Argon2id usa 64 MB y la PC
   se quedó sin memoria. Con el sistema detenido pasó, como todos los demás (255).
+
+## 2026-11-21 — etapa1-catalog-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `catalog` (Catálogo de eventos, N = 2), con la interfaz en `:3002`
+y la API en `:8002`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- La rama sale de la de identity e incorpora `etapa1-platform-assets` con un merge, para que
+  cada PR contenga commits que también llegan a su rama base.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
