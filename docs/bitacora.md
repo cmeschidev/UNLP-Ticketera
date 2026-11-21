@@ -1,0 +1,123 @@
+# Bitácora de documentación
+
+Registro de los changes archivados y de los cierres de etapa de la Ticketera. Hay una entrada
+por change archivado y una por cierre de etapa, agregadas al final en orden cronológico (ver
+[`CONTRIBUTE.md`](../CONTRIBUTE.md#bitácora-de-documentación)).
+
+Formato de cada entrada:
+
+```markdown
+## AAAA-MM-DD — <change> (Etapa <N>)
+
+**Resumen:** qué se hizo, en una o dos oraciones.
+
+**Decisiones:**
+- decisión tomada y por qué.
+
+**Problemas:**
+- problema encontrado y cómo se resolvió (o "Ninguno").
+```
+
+Para el cierre de una etapa, el título es `## AAAA-MM-DD — Cierre de la Etapa <N>` y el resumen
+lista los changes incluidos y el tag `etapa-<N>`.
+
+---
+
+## 2026-11-04 — etapa1-platform-base (Etapa 1)
+
+**Resumen:** se creó la base compartida del monorepo: workspace uv, `docker-compose.yml` con
+PostgreSQL, Redis y `db-init`, los paquetes `ticketera-dbtools` y `ticketera-logging`, y la
+documentación de uso y de contribución (`README.md`, `CONTRIBUTE.md` y esta bitácora).
+
+**Decisiones:**
+- `uv sync --all-packages` en lugar de `uv sync` en la spec `monorepo-workspace`, porque la raíz
+  es virtual y hace falta esa opción para instalar todos los miembros del workspace.
+- `redis` depende de `db-init` con `service_completed_successfully` hasta que exista el primer
+  microservicio, que debe heredar esa dependencia. Efecto: si `db-init` falla, `redis` no arranca.
+- La tarea 8.1 se dio por cerrada con una verificación parcial en la PC de desarrollo, y la
+  prueba en una máquina con solo Docker queda para `etapa1-platform-ci`.
+
+**Problemas:**
+- `docker compose up --wait` devolvía error en 7 de 8 arranques aunque `db-init` terminara con 0,
+  porque ningún servicio dependía de él. Se resolvió con la dependencia indicada arriba (8 de 8).
+- AVG intercepta HTTPS y dentro del build `uv sync` fallaba con `UnknownIssuer`. Se resolvió en
+  esa PC con excepciones para `pypi.org` y `files.pythonhosted.org`, sin cambios en el repositorio.
+- La verificación de la tarea 8.1 corrió con las excepciones de AVG activas, con otro nombre de
+  proyecto y otros puertos para conservar los volúmenes existentes, y con el `docker-compose.yml`
+  corregido copiado sobre el clon, porque todavía no estaba commiteado.
+
+## 2026-11-20 — etapa1-platform-auth (Etapa 1)
+
+**Resumen:** se creó el paquete compartido `ticketera-auth`, que valida los access tokens RS256
+de identity con su JWKS (caché en memoria), autoriza por roles con dependencias FastAPI y decide
+la renovación de sesión en las páginas Reflex. También se extendió `ticketera-logging` para que
+el mecanismo de autenticación pueda rechazar con 503 y el endpoint lea el resultado sin volver a
+validar el token.
+
+**Decisiones:**
+- El token se valida una sola vez, en `RequestLogMiddleware`. El resultado queda en
+  `scope["state"]["auth"]` y las dependencias lo leen con `get_auth_result`.
+- Claves de identity: caché por proceso con single-flight (`asyncio.Lock`) y un intervalo
+  mínimo entre consultas, que también hace de circuit breaker. Si identity no responde, se usan
+  las claves vencidas; sin claves, los requests con token reciben 503 y los anónimos siguen
+  funcionando.
+- `JwtAuthenticator()` y `resolve_page_session` comparten por defecto el mismo caché de claves.
+- La configuración llega a las dependencias con `get_auth_config()`, que es una dependencia
+  FastAPI y se reemplaza en los tests con `dependency_overrides`.
+- La cookie se parsea con un parser tolerante en lugar de `http.cookies.SimpleCookie`, como
+  decía el design. `SimpleCookie` descarta todo el header si encuentra una cookie que no acepta,
+  y en `localhost` llegan a cada puerto las cookies de las otras apps.
+- La rama `feature/platform/etapa1-platform-auth` se creó desde
+  `feature/platform/etapa1-platform-base`, porque `service/platform` todavía no tiene integrado
+  ese change.
+
+**Problemas:**
+- La verificación con Docker (tarea 7.4) se hizo con una copia de los archivos del working tree,
+  porque el change todavía no estaba commiteado, y con otro nombre de proyecto de compose para
+  conservar los volúmenes existentes. `db` y `redis` quedaron `healthy` y `db-init` terminó con 0.
+
+## 2026-11-20 — etapa1-identity-auth (Etapa 1)
+
+**Resumen:** se creó el microservicio `identity` (Reflex 0.11.0, DDD por capas), que gestiona
+las cuentas, las sesiones y los roles de toda la Ticketera. Incluye registro de clientes, login
+por API y por formulario, access tokens RS256 y refresh tokens rotativos en cookies, logout,
+límite de intentos de login, administración de usuarios y roles, la publicación de la clave
+pública (JWKS) y de los eventos de usuario en Redis Streams con outbox transaccional. Tiene las
+páginas `/login`, `/registro`, `/cuenta` y `/admin/usuarios` (mockups en `docs/mockups/identity/`),
+su contenedor en el compose y el admin inicial y los usuarios demo cargados al arrancar.
+
+**Decisiones:**
+- Login y logout son formularios HTML nativos que hacen POST a la API, para que la respuesta
+  pueda escribir las cookies `HttpOnly`. En Reflex hace falta `on_submit=None` explícito, porque
+  sin él el formulario agrega `preventDefault` y no se envía.
+- Renovación con rotación del refresh token, un período de gracia para las renovaciones
+  concurrentes y detección de reuso (revoca toda la sesión), todo bajo `SELECT ... FOR UPDATE`.
+- Escrituras condicionales con `INSERT ... ON CONFLICT DO NOTHING RETURNING` y
+  `UPDATE ... WHERE`, para que los registros y las asignaciones de rol concurrentes generen un
+  solo cambio y un solo evento. `rowcount` no sirve para los `INSERT`.
+- El límite de intentos de login usa Redis y, si Redis no responde, deja pasar (fail-open). El
+  cliente de Redis no reintenta y tiene timeouts de 0,5 s, para que ese caso sea inmediato.
+- La clave de firma RSA se genera una sola vez (con un lock de archivo) y persiste en un volumen;
+  su `kid` es el thumbprint RFC 7638.
+- Las tablas se definen con `SQLModel` (`rx.Model` está deprecado en Reflex 0.11), y la
+  migración inicial se generó con `reflex db makemigrations`.
+- En producción Reflex 0.11 sirve interfaz y API en un mismo puerto. Para mantener `:3001` y
+  `:8001`, el frontend se compila en el build (`reflex export --frontend-only`) y lo sirve granian;
+  la API corre con `reflex run --backend-only`. bun queda fijado copiándolo de `oven/bun:1.4.4`.
+- `db-init` aprovisiona `identity` por defecto (`SERVICES=identity`) y se quitó la dependencia
+  provisoria `redis → db-init`.
+- La rama `feature/identity/etapa1-identity-auth` se apiló sobre
+  `feature/platform/etapa1-platform-auth`, porque `service/identity` todavía no tiene los
+  paquetes compartidos de platform.
+
+**Problemas:**
+- El build de la imagen fallaba en `reflex export`: el antivirus de la PC de desarrollo (AVG)
+  intercepta HTTPS y, dentro de los contenedores, no se podía verificar el certificado de
+  `registry.npmjs.org`. Se resolvió con una excepción en el antivirus; es propio de esa PC.
+- `email-validator` rechaza los dominios `.local` que usan las cuentas demo: se quitó `local` de
+  su lista de dominios de uso especial.
+- Con los reintentos por defecto de redis-py, un login con Redis caído tardaba más de 10 s; se
+  resolvió con el cliente sin reintentos.
+- La verificación desde un clon limpio (tarea 7.5) se hizo con una copia de los archivos del
+  working tree, porque el change todavía no estaba commiteado, y con otro nombre de proyecto de
+  compose. El flujo del README se verificó por HTTP y en el navegador.
