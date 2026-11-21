@@ -1,1 +1,1 @@
-"""Servicio sales de la Ticketera (Ventas)."""
+"""Servicio sales de tiketeAR (Ventas)."""

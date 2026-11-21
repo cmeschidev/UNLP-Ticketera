@@ -45,7 +45,7 @@ def client(c: Container) -> httpx.AsyncClient:
 def test_openapi_documenta_los_endpoints():
     spec = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
 
-    assert spec["info"]["title"] == "Ticketera - sales"
+    assert spec["info"]["title"] == "tiketeAR - sales"
     assert spec["paths"]["/health"]["get"]["tags"] == ["health"]
     assert set(spec["paths"]["/health/ready"]["get"]["responses"]) == {"200", "503"}
     sesion = spec["paths"]["/api/v1/sesion"]["get"]

@@ -1,6 +1,6 @@
 # sales — Ventas
 
-Microservicio N = 3 de la Ticketera: interfaz Reflex en `http://localhost:3003` y API en
+Microservicio N = 3 de tiketeAR: interfaz Reflex en `http://localhost:3003` y API en
 `http://localhost:8003` (Swagger en `/docs`).
 
 Responsabilidad (se implementa en los changes de dominio): la reserva temporal de butacas (entradas numeradas) y de cupos por zona (no numeradas), la compra de entradas por los clientes sin vender dos veces la misma, las colas de venta para eventos masivos (Etapa III) y los reembolsos.
