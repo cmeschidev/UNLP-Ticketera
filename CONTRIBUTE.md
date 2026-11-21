@@ -7,11 +7,18 @@ tests, cierre de etapas y documentación. Se mantiene actualizado cada vez que e
 
 | Branch | Contenido | Se actualiza con |
 |---|---|---|
-| `main` | Versión estable entregada. Cada entrega lleva un tag `etapa-<N>`. | PR desde `service/<servicio>` cuando el servicio está estable. |
-| `service/<servicio>` | Rama de integración de un microservicio (sale de `main`). | PR desde sus `feature/<servicio>/...`. |
+| `main` | Versión estable entregada. Cada entrega lleva un tag `etapa-<N>`. | PR **solo desde `dev`**. |
+| `dev` | Integración de todos los microservicios: acá se prueba el sistema completo antes de entregar (sale de `main`). | PR desde `service/<servicio>` cuando el servicio está estable. |
+| `service/<servicio>` | Rama de integración de un microservicio (sale de `dev`). | PR desde sus `feature/<servicio>/...`. |
 | `feature/<servicio>/<change>` | Un change de OpenSpec (sale de `service/<servicio>`). | Commits del change. |
 
-- No se hacen commits ni pushes directos a `main` ni a `service/*`: todo entra por PR.
+El recorrido de un cambio es `feature/<servicio>/<change>` → `service/<servicio>` → `dev` → `main`.
+
+- No se hacen commits ni pushes directos a `main`, `dev` ni `service/*`: todo entra por PR.
+- A `main` solo entra `dev`: ningún `service/*` ni `feature/*` se mergea directo en `main`. A
+  `dev` solo entran ramas `service/*`, y a cada `service/<servicio>`, solo sus
+  `feature/<servicio>/...`. El workflow [`flujo-de-ramas`](.github/workflows/flujo-de-ramas.yml)
+  rechaza cualquier PR que no respete este recorrido.
 - La infraestructura compartida que no pertenece a ningún microservicio (workspace uv,
   `docker-compose.yml`, `packages/`, CI, convenciones del repositorio) es el pseudo-servicio
   `platform`: usa `service/platform` y `feature/platform/<change>`.
@@ -23,6 +30,20 @@ git switch service/<servicio>
 git pull
 git switch -c feature/<servicio>/<change>
 ```
+
+### Protección de ramas en GitHub
+
+El workflow solo marca el PR como fallido: **hoy GitHub no impide el merge ni los pushes
+directos**, porque la protección de ramas no está disponible en un repositorio privado de una
+cuenta gratuita. Hasta entonces, no mergear un PR con el check `origen-del-pr` en rojo y no
+pushear directo a `main`, `dev` ni `service/*`.
+
+Si el repositorio pasa a GitHub Pro o a público, un administrador configura una vez, en
+**Settings → Rules → Rulesets**, una regla para `main`, `dev` y `service/*` con:
+
+- **Require a pull request before merging** (bloquea los pushes directos);
+- **Require status checks to pass**, con el check `origen-del-pr` del workflow `flujo-de-ramas`;
+- **Block force pushes**.
 
 ## Changes y etapas
 
@@ -80,8 +101,11 @@ uv run pytest -m integration        # solo integración
 
 ## CI
 
-> **Pendiente:** se define en el change `etapa1-platform-ci`, que requiere el remote en GitHub.
-> Ejecutará en cada PR `uv sync --locked --all-packages`, los tests de los miembros afectados y
+- [`flujo-de-ramas`](.github/workflows/flujo-de-ramas.yml): en cada PR contra `main`, `dev` o
+  `service/*`, verifica que la rama de origen respete el recorrido de la sección "Branches".
+
+> **Pendiente:** el resto de la CI se define en el change `etapa1-platform-ci`. Ejecutará en cada
+> PR `uv sync --locked --all-packages`, los tests de los miembros afectados y
 > `openspec validate --specs --strict`, y un PR no podrá mergearse si falla.
 
 ## Cierre de etapa y tags
@@ -89,10 +113,11 @@ uv run pytest -m integration        # solo integración
 Una etapa se cierra cuando:
 
 1. todos sus changes están archivados;
-2. cada `service/*` involucrado está mergeado en `main`;
-3. el sistema completo levanta con `docker compose up --build` desde un clon limpio, siguiendo
-   la sección "Cómo levantar y verificar" del [README](README.md);
-4. [`docs/bitacora.md`](docs/bitacora.md) tiene la entrada de resumen de la etapa.
+2. cada `service/*` involucrado está mergeado en `dev`;
+3. desde un clon limpio de `dev`, el sistema completo levanta con `docker compose up --build`,
+   siguiendo la sección "Cómo levantar y verificar" del [README](README.md);
+4. `dev` está mergeado en `main` por PR;
+5. [`docs/bitacora.md`](docs/bitacora.md) tiene la entrada de resumen de la etapa.
 
 Entonces se crea el tag sobre `main` (desde el PR mergeado, no con un commit directo):
 
@@ -103,7 +128,7 @@ git tag etapa-<N>
 git push origin etapa-<N>
 ```
 
-El trabajo de la etapa N+1 no se mergea en `main` antes de que exista el tag `etapa-<N>`.
+El trabajo de la etapa N+1 no se mergea de `dev` a `main` antes de que exista el tag `etapa-<N>`.
 
 ## Bitácora de documentación
 
