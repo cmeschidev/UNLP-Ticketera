@@ -1,0 +1,226 @@
+# Sistema completo de la Ticketera.
+# Uso: docker compose up --build --wait
+# Todas las variables tienen un valor por defecto; un archivo .env en la raíz solo hace falta
+# para cambiarlos (ver .env.example).
+
+name: ticketera
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-ticketera}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Aprovisiona (de forma idempotente) el usuario y el schema de cada servicio de SERVICES.
+  # Los microservicios dependen de este contenedor con condition: service_completed_successfully.
+  db-init:
+    build:
+      context: .
+      dockerfile: docker/platform-tools/Dockerfile
+    environment:
+      POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
+      SERVICES: ${SERVICES:-identity,catalog,sales,payments}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
+      SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
+    command: ["ticketera-db", "provision-all"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Servicio de identidad y acceso (N = 1): interfaz Reflex en :3001 y API en :8001.
+  identity:
+    build:
+      context: .
+      dockerfile: services/identity/Dockerfile
+      args:
+        IDENTITY_API_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      DATABASE_URL: postgresql+psycopg://identity:${IDENTITY_DB_PASSWORD:-identity}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-604800}
+      REFRESH_REUSE_GRACE_SECONDS: ${REFRESH_REUSE_GRACE_SECONDS:-30}
+      SIGNING_KEY_PATH: ${SIGNING_KEY_PATH:-/data/keys/signing.pem}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ticketera.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
+      ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
+      DEMO_DATA: ${DEMO_DATA:-true}
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${IDENTITY_UI_PORT:-3001}:3001"
+      - "${IDENTITY_API_PORT:-8001}:8001"
+    volumes:
+      - identity-keys:/data/keys
+      - ./logs:/app/services/identity/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # Catálogo de eventos (N = 2): interfaz Reflex en :3002 y API en :8002. Valida los tokens con el JWKS
+  # de identity, que consulta recién con el primer token (no depende de que identity arranque antes).
+  catalog:
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+      args:
+        CATALOG_API_URL: http://localhost:${CATALOG_API_PORT:-8002}
+        CATALOG_UI_URL: http://localhost:${CATALOG_UI_PORT:-3002}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:-catalog}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${CATALOG_UI_PORT:-3002}:3002"
+      - "${CATALOG_API_PORT:-8002}:8002"
+    volumes:
+      - ./logs:/app/services/catalog/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8002/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # Ventas (N = 3): interfaz Reflex en :3003 y API en :8003. Valida los tokens con el JWKS
+  # de identity, que consulta recién con el primer token (no depende de que identity arranque antes).
+  sales:
+    build:
+      context: .
+      dockerfile: services/sales/Dockerfile
+      args:
+        SALES_API_URL: http://localhost:${SALES_API_PORT:-8003}
+        SALES_UI_URL: http://localhost:${SALES_UI_PORT:-3003}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      DATABASE_URL: postgresql+psycopg://sales:${SALES_DB_PASSWORD:-sales}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${SALES_UI_PORT:-3003}:3003"
+      - "${SALES_API_PORT:-8003}:8003"
+    volumes:
+      - ./logs:/app/services/sales/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8003/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # Pagos (N = 4): interfaz Reflex en :3004 y API en :8004. Valida los tokens con el JWKS
+  # de identity, que consulta recién con el primer token (no depende de que identity arranque antes).
+  payments:
+    build:
+      context: .
+      dockerfile: services/payments/Dockerfile
+      args:
+        PAYMENTS_API_URL: http://localhost:${PAYMENTS_API_PORT:-8004}
+        PAYMENTS_UI_URL: http://localhost:${PAYMENTS_UI_PORT:-3004}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      DATABASE_URL: postgresql+psycopg://payments:${PAYMENTS_DB_PASSWORD:-payments}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${PAYMENTS_UI_PORT:-3004}:3004"
+      - "${PAYMENTS_API_PORT:-8004}:8004"
+    volumes:
+      - ./logs:/app/services/payments/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8004/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+volumes:
+  pgdata:
+  redisdata:
+  identity-keys:

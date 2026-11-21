@@ -1,0 +1,87 @@
+"""Admin inicial y usuarios demo, idempotentes."""
+
+from fakes import crear_entorno
+
+from identity.application.use_cases import (
+    AsegurarAdminInicial,
+    AsegurarUsuariosDemo,
+    IniciarSesion,
+    RevocarRol,
+)
+from identity.domain import events
+from identity.domain.values import Email
+
+ADMIN = {"email": "admin@ticketera.local", "password": "admin1234", "nombre": "Administrador"}
+
+
+def roles_de(env, email):
+    return next(u.roles for u in env.store.usuarios.values() if u.email == Email(email))
+
+
+def test_primer_arranque_crea_el_admin():
+    env = crear_entorno()
+
+    assert AsegurarAdminInicial(env.deps)(**ADMIN) is True
+
+    assert roles_de(env, "admin@ticketera.local") == {"admin", "customer"}
+    sesion = IniciarSesion(env.deps)(email="admin@ticketera.local", password="admin1234", ip="1.1.1.1")
+    assert "admin" in sesion.access.token
+    assert [e.event_type for e in env.eventos()] == [events.USUARIO_REGISTRADO]
+
+
+def test_arranques_siguientes_no_cambian_la_contrasenia():
+    env = crear_entorno()
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+    [usuario] = env.store.usuarios.values()
+    usuario.password_hash = env.hasher.hash("cambiada-123")
+
+    assert AsegurarAdminInicial(env.deps)(**{**ADMIN, "password": "otra-clave-1"}) is False
+
+    assert len(env.store.usuarios) == 1
+    assert env.store.usuarios[usuario.id].password_hash == env.hasher.hash("cambiada-123")
+    assert len(env.eventos()) == 1
+
+
+def test_arranque_agrega_admin_si_falta():
+    env = crear_entorno()
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+    [usuario] = env.store.usuarios.values()
+    env.store.usuarios[usuario.id].roles.discard("admin")
+
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+
+    assert roles_de(env, "admin@ticketera.local") == {"admin", "customer"}
+    [evento] = env.eventos(events.ROL_ASIGNADO)
+    assert evento.data == {"user_id": usuario.id, "rol": "admin", "asignado_por": "sistema"}
+
+
+def test_usuarios_demo():
+    env = crear_entorno()
+
+    assert AsegurarUsuariosDemo(env.deps)(activado=True) == 2
+    assert AsegurarUsuariosDemo(env.deps)(activado=True) == 0
+
+    assert roles_de(env, "owner@ticketera.local") == {"customer", "event_owner"}
+    assert roles_de(env, "cliente@ticketera.local") == {"customer"}
+    for email in ("owner@ticketera.local", "cliente@ticketera.local"):
+        assert IniciarSesion(env.deps)(email=email, password="demo1234", ip="1.1.1.1").refresh
+
+
+def test_demo_no_restaura_roles_cambiados():
+    env = crear_entorno()
+    AsegurarUsuariosDemo(env.deps)(activado=True)
+    owner = next(u for u in env.store.usuarios.values() if u.email == Email("owner@ticketera.local"))
+    RevocarRol(env.deps)(actor_id="admin", usuario_id=owner.id, rol="event_owner")
+
+    AsegurarUsuariosDemo(env.deps)(activado=True)
+
+    assert roles_de(env, "owner@ticketera.local") == {"customer"}
+
+
+def test_demo_desactivado():
+    env = crear_entorno()
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+
+    assert AsegurarUsuariosDemo(env.deps)(activado=False) == 0
+
+    assert [u.email.valor for u in env.store.usuarios.values()] == ["admin@ticketera.local"]

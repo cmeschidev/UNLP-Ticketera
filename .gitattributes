@@ -1,0 +1,19 @@
+# Normalización por defecto
+* text=auto
+
+# Archivos que se usan dentro de contenedores Linux: siempre LF
+*.py text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.md text eol=lf
+.python-version text eol=lf
+.env.example text eol=lf
+Dockerfile text eol=lf
+
+# Binarios
+*.pdf binary
+*.png binary
+*.jpg binary
