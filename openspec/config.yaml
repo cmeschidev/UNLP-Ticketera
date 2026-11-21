@@ -226,8 +226,12 @@ context: |
     client checks out the tag and runs the same command.
 
   Git workflow:
+  - Branch pipeline: `feature/<service-name>/<change-name>` -> `service/<service-name>` -> `dev`
+    -> `main`, always through PRs.
+  - `dev` is the integration branch of the whole system (created from `main`); `main` only
+    receives PRs from `dev`. No `service/*` or `feature/*` branch is ever merged into `main`.
   - Each microservice has its own long-lived integration branch: `service/<service-name>`,
-    created from `main`.
+    created from `dev`.
   - Each change (feature) is developed on its own branch `feature/<service-name>/<change-name>`,
     created from the microservice branch `service/<service-name>`, and merged back into it
     through a PR.
@@ -236,7 +240,9 @@ context: |
   - Shared infrastructure that belongs to no microservice (root uv workspace, docker-compose,
     `packages/`, CI, repo conventions) is treated as the pseudo-service `platform`: it uses the
     branch `service/platform` and feature branches `feature/platform/<change-name>`.
-  - The microservice branch is merged into `main` through a PR when it is stable.
+  - The microservice branch is merged into `dev` through a PR when it is stable; `dev` is merged
+    into `main` through a PR to deliver a stage.
+  - The `flujo-de-ramas` GitHub Actions workflow rejects PRs that break this pipeline.
 
   Stages and changes:
   - Each stage of `docs/requerimientos.pdf` is delivered as a set of small changes, one per
@@ -245,11 +251,12 @@ context: |
     `etapa1-platform-base`, `etapa1-identity-auth`). The branch keeps the service folder:
     `feature/<service-name>/etapa<N>-<service-name>-<topic>`.
   - A stage is closed when all of its changes are archived, every `service/*` branch involved
-    is merged into `main`, the whole system starts with `docker compose up --build` from a
-    clean clone, and `docs/bitacora.md` has a stage summary entry. Then `main` is tagged
+    is merged into `dev`, the whole system starts with `docker compose up --build` from a
+    clean clone of `dev`, `dev` is merged into `main`, and `docs/bitacora.md` has a stage
+    summary entry. Then `main` is tagged `etapa-<N>`.
+  - Work of stage N+1 MUST NOT be merged from `dev` into `main` before `main` is tagged
     `etapa-<N>`.
-  - Work of stage N+1 MUST NOT be merged into `main` before `main` is tagged `etapa-<N>`.
-  - Direct commits or pushes to `main` or to `service/*` branches are not allowed.
+  - Direct commits or pushes to `main`, `dev` or `service/*` branches are not allowed.
 
 rules:
   proposal:

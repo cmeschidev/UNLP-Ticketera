@@ -194,3 +194,46 @@ páginas, Swagger y los mockups dicen "tiketeAR". La API y el flujo de las pági
 - El test de registros concurrentes falló con `argon2.exceptions.HashingError: Memory allocation
   error` mientras el sistema de prueba seguía levantado: cada hash de Argon2id usa 64 MB y la PC
   se quedó sin memoria. Con el sistema detenido pasó, como todos los demás (255).
+
+## 2026-11-21 — etapa1-platform-background (Etapa 1)
+
+**Resumen:** las páginas de todas las interfaces tienen como fondo el boleto ilustrado del logo
+(sin las letras), repetido como papel tapiz y atenuado por el tema oscuro. Es un asset nuevo,
+`assets/brand/fondo.svg`, aplicado por la clase común `tk-pagina`.
+
+**Decisiones:**
+- Se vectorizó solo la parte ilustrada del logo original con `vtracer` y se le quitó el fondo
+  blanco, con el mismo método que el logo.
+- Mosaico repetido (boleto girado con espacio alrededor) en lugar de una imagen única, que se
+  deformaría o recortaría según la pantalla; una capa del color de fondo al 86 % lo atenúa para
+  que no compita con el contenido, y queda fijo al hacer scroll.
+- Se define una sola vez en `tk-pagina`: las cuatro interfaces lo toman sin cambios en su código.
+- La ruta en el CSS es absoluta, porque Reflex incorpora la hoja a sus estilos globales.
+
+**Problemas:**
+- Ninguno.
+
+## 2026-11-21 — etapa1-platform-dev-branch (Etapa 1)
+
+**Resumen:** se agregó la rama de integración `dev`. El recorrido de un cambio pasa a ser
+`feature/<servicio>/<change>` → `service/<servicio>` → `dev` → `main`, y a `main` solo entra
+`dev`. Quedó documentado en `CONTRIBUTE.md` y en `openspec/config.yaml`, y el workflow
+`flujo-de-ramas` (check `origen-del-pr`) rechaza los PR cuya rama de origen no corresponde a la
+rama destino.
+
+**Decisiones:**
+- Un workflow propio controla el origen del PR, porque la protección de ramas de GitHub puede
+  exigir PR pero no restringir desde qué rama viene.
+- Los nombres de rama se leen de variables de entorno y nunca se interpolan en el script: se
+  probó que una rama llamada `$(touch pwned)"; touch pwned2 #` no ejecuta nada.
+- Las `service/*` nuevas salen de `dev`; las existentes no se recrean porque `dev` y `main`
+  parten del mismo commit.
+- Sin protección de ramas: el equipo decidió quedarse con el workflow y la regla documentada en
+  lugar de activar GitHub Pro o hacer público el repositorio. Los pasos para activarla quedaron
+  en `CONTRIBUTE.md`.
+
+**Problemas:**
+- Al configurar la protección con `gh`, la API respondió 403 ("Upgrade to GitHub Pro or make this
+  repository public") tanto para rulesets como para la protección clásica: el repositorio es
+  privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
+  ni pushear directo a `main`.

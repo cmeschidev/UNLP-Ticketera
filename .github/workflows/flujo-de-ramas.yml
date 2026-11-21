@@ -1,0 +1,54 @@
+# Recorrido de ramas: feature/<servicio>/<change> -> service/<servicio> -> dev -> main.
+# Rechaza los PR cuya rama de origen no corresponde a la rama destino (ver CONTRIBUTE.md).
+# Para que GitHub bloquee el merge, el check "origen-del-pr" tiene que ser obligatorio en la
+# protección de ramas de main, dev y service/*.
+name: flujo-de-ramas
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+      - "service/**"
+
+permissions: {}
+
+jobs:
+  origen-del-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar la rama de origen
+        env:
+          # Los nombres de rama se leen de variables de entorno, nunca interpolados en el script.
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          set -eu
+          case "$BASE" in
+            main)
+              if [ "$HEAD" != "dev" ]; then
+                echo "::error::A main solo entra dev; este PR viene de '$HEAD'."
+                exit 1
+              fi
+              ;;
+            dev)
+              case "$HEAD" in
+                service/*) ;;
+                *)
+                  echo "::error::A dev solo entran ramas service/*; este PR viene de '$HEAD'."
+                  exit 1
+                  ;;
+              esac
+              ;;
+            service/*)
+              servicio="${BASE#service/}"
+              case "$HEAD" in
+                "feature/$servicio/"*) ;;
+                *)
+                  echo "::error::A $BASE solo entran ramas feature/$servicio/*; este PR viene de '$HEAD'."
+                  exit 1
+                  ;;
+              esac
+              ;;
+          esac
+          echo "PR de '$HEAD' a '$BASE': respeta el flujo de ramas."
