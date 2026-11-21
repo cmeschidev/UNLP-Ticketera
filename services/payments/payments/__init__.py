@@ -1,1 +1,1 @@
-"""Servicio payments de la Ticketera (Pagos)."""
+"""Servicio payments de tiketeAR (Pagos)."""

@@ -1,6 +1,6 @@
 # payments — Pagos
 
-Microservicio N = 4 de la Ticketera: interfaz Reflex en `http://localhost:3004` y API en
+Microservicio N = 4 de tiketeAR: interfaz Reflex en `http://localhost:3004` y API en
 `http://localhost:8004` (Swagger en `/docs`).
 
 Responsabilidad (se implementa en los changes de dominio): el cobro de las compras de entradas (con una pasarela de pago simulada), su confirmación o rechazo hacia ventas, y las devoluciones de los reembolsos.
