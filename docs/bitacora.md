@@ -45,3 +45,33 @@ documentación de uso y de contribución (`README.md`, `CONTRIBUTE.md` y esta bi
 - La verificación de la tarea 8.1 corrió con las excepciones de AVG activas, con otro nombre de
   proyecto y otros puertos para conservar los volúmenes existentes, y con el `docker-compose.yml`
   corregido copiado sobre el clon, porque todavía no estaba commiteado.
+
+## 2026-11-20 — etapa1-platform-auth (Etapa 1)
+
+**Resumen:** se creó el paquete compartido `ticketera-auth`, que valida los access tokens RS256
+de identity con su JWKS (caché en memoria), autoriza por roles con dependencias FastAPI y decide
+la renovación de sesión en las páginas Reflex. También se extendió `ticketera-logging` para que
+el mecanismo de autenticación pueda rechazar con 503 y el endpoint lea el resultado sin volver a
+validar el token.
+
+**Decisiones:**
+- El token se valida una sola vez, en `RequestLogMiddleware`. El resultado queda en
+  `scope["state"]["auth"]` y las dependencias lo leen con `get_auth_result`.
+- Claves de identity: caché por proceso con single-flight (`asyncio.Lock`) y un intervalo
+  mínimo entre consultas, que también hace de circuit breaker. Si identity no responde, se usan
+  las claves vencidas; sin claves, los requests con token reciben 503 y los anónimos siguen
+  funcionando.
+- `JwtAuthenticator()` y `resolve_page_session` comparten por defecto el mismo caché de claves.
+- La configuración llega a las dependencias con `get_auth_config()`, que es una dependencia
+  FastAPI y se reemplaza en los tests con `dependency_overrides`.
+- La cookie se parsea con un parser tolerante en lugar de `http.cookies.SimpleCookie`, como
+  decía el design. `SimpleCookie` descarta todo el header si encuentra una cookie que no acepta,
+  y en `localhost` llegan a cada puerto las cookies de las otras apps.
+- La rama `feature/platform/etapa1-platform-auth` se creó desde
+  `feature/platform/etapa1-platform-base`, porque `service/platform` todavía no tiene integrado
+  ese change.
+
+**Problemas:**
+- La verificación con Docker (tarea 7.4) se hizo con una copia de los archivos del working tree,
+  porque el change todavía no estaba commiteado, y con otro nombre de proyecto de compose para
+  conservar los volúmenes existentes. `db` y `redis` quedaron `healthy` y `db-init` terminó con 0.

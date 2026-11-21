@@ -25,6 +25,7 @@ El paquete no depende de Reflex ni de FastAPI: el middleware es ASGI puro.
 | `shutdown_logging()` | Escribe en la base los eventos encolados y detiene esa salida. Ya está registrado con `atexit`. |
 | `RequestLogMiddleware(app, authenticator=None, exclude_paths=("/health", "/health/ready"))` | Bitácora HTTP: registra un evento `http_request` por request. |
 | `Authenticator`, `AuthResult`, `AuthOutcome` | Contrato del mecanismo de autenticación que provee cada servicio. |
+| `get_auth_result(request)` | Resultado de la autenticación del request en curso (anónimo si no hay ninguno), con el `principal` adjunto. |
 | `outgoing_headers()` | Headers (`X-Request-ID`) a agregar al llamar a otro servicio. |
 | `bind_user(user_id)` | Agrega `user_id` al contexto del request en curso. |
 | `LogEntry` | Modelo SQLModel de la tabla `log_entry`. |
@@ -86,6 +87,36 @@ llama al autenticador, ejecuta el endpoint y registra `http_request`. La respues
 `X-Request-ID`. Con credenciales rechazadas responde 401 sin ejecutar el endpoint; si el
 endpoint lanza una excepción, registra `status_code=500` y `error_type` y la relanza. No
 registra headers ni cuerpos, y enmascara los parámetros sensibles del query string.
+
+### Código de rechazo y resultado para el endpoint
+
+Un rechazo responde 401 con `WWW-Authenticate: Bearer`. Si el mecanismo no puede verificar
+las credenciales (por ejemplo, porque no obtiene las claves del servicio de identidad), puede
+indicar otro código; solo una respuesta 401 lleva `WWW-Authenticate`:
+
+```python
+return AuthResult.rejected("Servicio de identidad no disponible", status_code=503)
+```
+
+Al aceptar un request, el mecanismo puede adjuntar los datos del usuario, que el endpoint lee
+con `get_auth_result` sin volver a autenticar (el resultado queda en `scope["state"]["auth"]`,
+también para los anónimos):
+
+```python
+from fastapi import Request
+
+from ticketera_logging import AuthResult, get_auth_result
+
+# en el mecanismo
+return AuthResult.authenticated("u-123", principal={"roles": ["customer"]})
+
+
+# en el endpoint
+@app.get("/api/v1/yo")
+async def yo(request: Request):
+    auth = get_auth_result(request)  # AuthOutcome.ANONYMOUS si no hubo credenciales
+    return {"user_id": auth.user_id, "datos": auth.principal}
+```
 
 Para propagar el `request_id` a otro servicio:
 

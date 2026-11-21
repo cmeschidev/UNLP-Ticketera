@@ -5,7 +5,13 @@ from ticketera_logging.context import REQUEST_ID_HEADER, bind_user, outgoing_hea
 from ticketera_logging.core import configure_logging, get_logger, shutdown_logging
 from ticketera_logging.db import LogEntry
 from ticketera_logging.masking import SENSITIVE_KEYS
-from ticketera_logging.middleware import AuthOutcome, AuthResult, Authenticator, RequestLogMiddleware
+from ticketera_logging.middleware import (
+    AuthOutcome,
+    AuthResult,
+    Authenticator,
+    RequestLogMiddleware,
+    get_auth_result,
+)
 
 __all__ = [
     "REQUEST_ID_HEADER",
@@ -18,6 +24,7 @@ __all__ = [
     "RequestLogMiddleware",
     "bind_user",
     "configure_logging",
+    "get_auth_result",
     "get_logger",
     "load_config",
     "outgoing_headers",
