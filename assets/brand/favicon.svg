@@ -1,5 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <path d="M2 7a3 3 0 0 1 3-3h22a3 3 0 0 1 3 3v5a4 4 0 0 0 0 8v5a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-5a4 4 0 0 0 0-8z" fill="#6741d9"/>
-  <path d="M21 7v18" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="2 2"/>
-  <path d="M8 12h8M8 16h8M8 20h5" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+  <title>tiketeAR</title>
+  <!-- Entrada azul con borde blanco y muescas, como el boleto del logo -->
+  <path d="M3 5h26a2 2 0 0 1 2 2v5.5a3.5 3.5 0 0 0 0 7V25a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-5.5a3.5 3.5 0 0 0 0-7V7a2 2 0 0 1 2-2z" fill="#0d5090" stroke="#ffffff" stroke-width="1.5"/>
+  <!-- "AR" en celeste, con la sombra oscura del logo -->
+  <g font-family="'Arial Black', Impact, 'Helvetica Neue', Arial, sans-serif" font-weight="900" font-size="15" text-anchor="middle">
+    <text x="16.8" y="21.8" fill="#082952">AR</text>
+    <text x="16" y="21" fill="#4fa8dc">AR</text>
+  </g>
 </svg>

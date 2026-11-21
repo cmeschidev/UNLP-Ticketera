@@ -1,6 +1,9 @@
-# Ticketera
+<p align="center"><img src="assets/brand/logo.svg" alt="tiketeAR" width="480"></p>
 
-Plataforma de venta de entradas para eventos (trabajo final de Tópicos II, UNLP, 2026). Los
+# tiketeAR
+
+Plataforma de venta de entradas para eventos (trabajo final de Tópicos II, UNLP, 2026; el
+repositorio y los paquetes internos conservan el nombre de trabajo "Ticketera"). Los
 requerimientos están en [`docs/requerimientos.pdf`](docs/requerimientos.pdf).
 
 El sistema es un monorepo de microservicios en Python ([Reflex](https://reflex.dev) para la
