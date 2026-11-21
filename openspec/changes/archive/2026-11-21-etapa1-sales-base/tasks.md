@@ -25,7 +25,7 @@ identity).
 
 - [x] 5.1 Crear el Dockerfile (con `assets/` compartidos y el frontend compilado en el build), `entrypoint.sh` y el `reflex.lock` del frontend; agregar el contenedor `sales` a `docker-compose.yml` (puertos, variables `AUTH_*`, logs, healthcheck y dependencias de `db-init`, `db` y `redis`), `sales` a `SERVICES` y `SALES_DB_PASSWORD` a `db-init`, y las variables en `.env.example`; verificar que `docker compose build sales` termina bien
 - [x] 5.2 Agregar `sales` al `README.md` (estructura, puertos y un paso de verificación) y crear `services/sales/README.md`; verificar que los enlaces apuntan a archivos existentes
-- [ ] 5.3 Desde un clon limpio, solo con Docker, ejecutar `docker compose up --build --wait` y verificar: `sales` `healthy` y `db-init` `Exited (0)`; `/health/ready` y `/docs` en `:8003`; `/api/v1/sesion` con el token del admin demo devuelve sus roles; `http://localhost:3003/` sin sesión redirige al login de identity y, después de iniciar sesión, muestra el usuario; `/shared/brand/logo.svg` en `:3003` responde
+- [x] 5.3 Desde un clon limpio, solo con Docker, ejecutar `docker compose up --build --wait` y verificar: `sales` `healthy` y `db-init` `Exited (0)`; `/health/ready` y `/docs` en `:8003`; `/api/v1/sesion` con el token del admin demo devuelve sus roles; `http://localhost:3003/` sin sesión redirige al login de identity y, después de iniciar sesión, muestra el usuario; `/shared/brand/logo.svg` en `:3003` responde
 - [x] 5.4 Ejecutar `openspec validate etapa1-sales-base --strict` y `openspec validate --specs --strict`; verificar que no hay errores
 
 ## Workflow follow-up
