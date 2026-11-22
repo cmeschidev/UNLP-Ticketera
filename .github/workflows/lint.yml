@@ -36,5 +36,7 @@ jobs:
       - name: ruff check
         run: uv run --frozen --only-group lint ruff check --output-format=github .
 
+      # Corre aunque falle el paso anterior, para informar también los archivos sin formatear.
       - name: ruff format --check
+        if: ${{ !cancelled() }}
         run: uv run --frozen --only-group lint ruff format --check --diff .
