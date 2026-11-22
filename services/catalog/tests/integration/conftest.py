@@ -29,10 +29,12 @@ SERVICE_DIR = Path(__file__).resolve().parents[2]
 KEYPAIR = generate_keypair("k-int")
 
 
-def run_migrations(database_url: str) -> subprocess.CompletedProcess:
+def run_migrations(database_url: str, *args: str) -> subprocess.CompletedProcess:
+    """`reflex db migrate`, o `alembic <args>` si se pasan argumentos."""
     env = {**os.environ, "DATABASE_URL": database_url}
+    cmd = [sys.executable, "-m", "alembic", *args] if args else [sys.executable, "-m", "reflex", "db", "migrate"]
     return subprocess.run(
-        [sys.executable, "-m", "reflex", "db", "migrate"],
+        cmd,
         cwd=SERVICE_DIR,
         env=env,
         capture_output=True,
