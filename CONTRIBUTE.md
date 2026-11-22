@@ -82,6 +82,24 @@ etapas. Cada etapa se implementa como varios changes chicos de OpenSpec:
 Comandos útiles: `openspec list` (changes activos), `openspec status --change <change>` y
 `openspec validate <change> --strict`.
 
+## Skills de agentes
+
+Los skills (`SKILL.md`) del proyecto viven en **`.agents/skills/<nombre>/`**, la única fuente.
+Es la carpeta estándar de [`npx skills`](https://skills.sh/), así que los usan también otros
+clientes (Codex, Cursor, Gemini CLI, ...).
+
+- **Claude Code** no busca skills en `.agents/`: para cada uno hay un puntero en
+  `.claude/skills/<nombre>/SKILL.md`, con el mismo `name` y `description` y un cuerpo que manda a
+  leer y seguir `.agents/skills/<nombre>/SKILL.md`. Los scripts, licencias y demás archivos del
+  skill están solo en `.agents/`.
+- **Al agregar o modificar un skill:** se edita en `.agents/skills/`. Si cambian su `name` o su
+  `description`, se actualiza también el frontmatter del puntero.
+- **Excepción:** los skills `openspec-*` los genera el CLI de OpenSpec (`openspec init` /
+  `openspec update`) en `.claude/skills/` y se dejan ahí.
+- **Skills de terceros:** se copian sin cambios, con su `LICENSE` y el commit de origen en el
+  mensaje del commit. Antes de instalar un skill, se leen completos su `SKILL.md` y sus scripts
+  (ver el skill `skill-finder`).
+
 ## Tests
 
 Requisitos: [uv](https://docs.astral.sh/uv/) y, para los tests de integración, Docker.
