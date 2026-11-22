@@ -181,7 +181,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    curl http://localhost:8001/api/v1/auth/jwks
    ```
 
-8. Servicios en construcción (`catalog`, `sales` y `payments`): por ahora tienen la base común
+8. Servicios en construcción (`catalog` y `sales`, y la página inicial de `payments`): por ahora tienen la base común
    (healthchecks, Swagger, validación de la sesión e interfaz inicial).
    1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3002`,
       `http://localhost:3003` y `http://localhost:3004`: cada página muestra el logo, el usuario
@@ -200,6 +200,33 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    Responde `{"access_token":"...","token_type":"Bearer","expires_in":300}`. El token tiene
    `sub` `svc:sales`, el rol `payments:client` y `token_use` `service`. Con un secreto incorrecto
    responde 401 con `{"error":"invalid_client"}`.
+
+10. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
+    1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3004/simulador`.
+       En "Orden simulada" elegir como owner a `owner@ticketera.local` (la lista viene de
+       identity), dejar el monto en `15000.00` y presionar "Crear orden": la orden se crea por la
+       API con el token de servicio de `payments-simulador`.
+    2. "Ir al checkout" abre el checkout con el monto y los dos medios de pago. Elegir "Mercado Pago
+       (simulado)" y en su página presionar "Aprobar": se vuelve a la página de resultado con
+       "Pago aprobado". En el simulador, la línea de tiempo muestra el intento creado, el cobro
+       iniciado, el webhook recibido, el cambio a `aprobado` y el evento publicado, y el panel de
+       eventos muestra `payments.pago.aprobado` (lo que recibiría sales). El ledger muestra
+       15000.00 cobrados, 13500.00 retenidos para el owner y 1500.00 de comisión.
+    3. Rechazo y reintento: crear otra orden, elegir "MODO (simulado)" y presionar "Rechazar": el
+       resultado ofrece "Elegir otro medio de pago" y el mismo intento se puede pagar con el otro
+       gateway.
+    4. Gateway caído: en "Fallas de los gateways" marcar "Caído" en Mercado Pago (simulado) y crear
+       órdenes que lo elijan; tras 5 fallas su circuito pasa a `abierto` y el checkout lo muestra
+       "No disponible por el momento". Desmarcarlo: a los 30 segundos vuelve a estar disponible.
+    5. Webhook perdido: marcar "Perder webhooks" en MODO (simulado), pagar con MODO y aprobar: el
+       intento queda en el gateway hasta que la conciliación (cada minuto, para cobros sin novedades
+       hace más de 2 minutos) lo aprueba.
+    6. "Forzar liberación" en la retención del evento pasa los 13500.00 a disponible, y "Generar
+       liquidaciones" los liquida. Con `owner@ticketera.local` / `demo1234`, `http://localhost:3004/owner/saldo`
+       muestra lo retenido, disponible y liquidado por evento.
+
+    Los secretos de los webhooks y del cliente de servicio son solo de desarrollo. Sin
+    `PAYMENTS_SIMULADOR=true`, `/simulador` responde como página inexistente.
 
 ### Detener y resetear
 

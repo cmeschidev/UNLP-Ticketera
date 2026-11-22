@@ -393,3 +393,44 @@ adjunta a los requests de httpx. Se agregan helpers de prueba (`issue_service_to
   tiempo total con `asyncio.wait_for`.
 - `httpx` ya era dependencia del paquete (lo usaba el JWKS), así que la tarea de agregarlo se
   redujo a verificar el lock.
+
+## 2026-11-22 — etapa1-payments-core (Etapa 1)
+
+**Resumen:** payments cobra las órdenes de sales a través de gateways de pago. sales crea un
+intento de pago por la API con su token de servicio y redirige al cliente al checkout de payments,
+que vuelve a sales al terminar. payments avisa el resultado con los eventos
+`payments.pago.aprobado` y `payments.pago.vencido` (outbox transaccional). Los gateways son
+simulados ("Mercado Pago (simulado)" y "MODO (simulado)") y recorren el flujo real: página de pago,
+webhook firmado, consulta de estado y fallas inyectables. Un ledger de doble entrada separa la
+comisión de tiketeAR de lo que le corresponde al owner, retiene el dinero de cada evento hasta su
+fin + N días, lo libera y lo liquida. El simulador (`/simulador`, admin) permite probar y mostrar
+todo el flujo sin sales.
+
+**Decisiones:**
+- La ticketera cobra todo y liquida después a los owners (en lugar de dividir el pago en el
+  gateway), con un ledger de doble entrada inmutable; la base exige el balance y rechaza
+  modificaciones con triggers.
+- El webhook es solo un aviso: se verifica la firma y se consulta el estado real al gateway. Una
+  conciliación periódica cubre los webhooks perdidos.
+- Resiliencia con librerías existentes: timeouts de `httpx`, reintentos de `tenacity` solo en
+  operaciones idempotentes (crear un cobro reusa su clave de idempotencia) y un circuit breaker de
+  `pybreaker` por gateway con estado en Redis. Los adaptadores son sincrónicos porque `pybreaker`
+  envuelve llamadas sincrónicas.
+- Un pago rechazado deja el intento `pendiente` para reintentar con otro medio; `aprobado` y
+  `vencido` son finales y excluyentes. Un pago aprobado después del vencimiento queda registrado
+  para devolverlo (Etapa III).
+- La fecha de fin del evento llega como snapshot desde sales; los eventos de catalog quedan
+  definidos en `etapa1-catalog-contrato-eventos`.
+- Bloqueo pesimista en las transiciones del intento (webhook, conciliación y vencimiento compiten
+  por él), con la llamada al gateway fuera del bloqueo.
+
+**Problemas:**
+- La interfaz de Reflex se compila en el build de la imagen, así que `/simulador` no podía
+  registrarse según una variable de arranque: la ruta existe siempre y sin
+  `PAYMENTS_SIMULADOR=true` muestra "Página no encontrada".
+- Reflex crea variables de estado con los nombres de los parámetros de las rutas dinámicas y los
+  mezcla con los de query: las páginas toman los ids de la URL y sus variables tienen otros nombres.
+- El almacenamiento en Redis de `pybreaker` necesita un cliente que devuelva bytes y su constructor
+  falla si Redis no responde: se usa un cliente propio y, sin Redis, un breaker en memoria.
+- `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
+  real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.
