@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="620" viewBox="0 0 800 620" font-family="Helvetica, Arial, sans-serif">
+  <title>payments - /owner/saldo</title>
+  <rect width="800" height="620" fill="#0d1117"/>
+  <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <text x="600" y="32" fill="#4fa8dc" font-size="13" text-decoration="underline">Mi cuenta</text>
+  <rect x="690" y="13" width="90" height="26" rx="4" fill="none" stroke="#8b98ab"/>
+  <text x="735" y="31" text-anchor="middle" fill="#e8edf4" font-size="12">Cerrar sesión</text>
+  <text x="80" y="100" font-size="22" fill="#e8edf4" font-weight="bold" text-anchor="start">Mi saldo</text>
+  <rect x="80" y="118" width="200" height="80" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="100" y="146" font-size="13" fill="#8b98ab" text-anchor="start">Retenido</text>
+  <text x="100" y="180" font-size="20" fill="#e8edf4" font-weight="bold" text-anchor="start">$ 13.500,00</text>
+  <rect x="300" y="118" width="200" height="80" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="320" y="146" font-size="13" fill="#8b98ab" text-anchor="start">Disponible</text>
+  <text x="320" y="180" font-size="20" fill="#e8edf4" font-weight="bold" text-anchor="start">$ 0,00</text>
+  <rect x="520" y="118" width="200" height="80" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="540" y="146" font-size="13" fill="#8b98ab" text-anchor="start">Liquidado</text>
+  <text x="540" y="180" font-size="20" fill="#e8edf4" font-weight="bold" text-anchor="start">$ 27.000,00</text>
+  <rect x="80" y="218" width="640" height="140" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="100" y="246" font-size="15" fill="#e8edf4" font-weight="bold" text-anchor="start">Por evento</text>
+  <text x="100" y="276" font-size="12" fill="#8b98ab" text-anchor="start">Evento</text>
+  <text x="225" y="276" font-size="12" fill="#8b98ab" text-anchor="start">Retenido</text>
+  <text x="350" y="276" font-size="12" fill="#8b98ab" text-anchor="start">Disponible</text>
+  <text x="475" y="276" font-size="12" fill="#8b98ab" text-anchor="start">Se libera</text>
+  <text x="600" y="276" font-size="12" fill="#8b98ab" text-anchor="start">Estado</text>
+  <text x="100" y="304" font-size="13" fill="#e8edf4" text-anchor="start">Recital X</text>
+  <text x="225" y="304" font-size="13" fill="#e8edf4" text-anchor="start">$ 13.500,00</text>
+  <text x="350" y="304" font-size="13" fill="#e8edf4" text-anchor="start">$ 0,00</text>
+  <text x="475" y="304" font-size="13" fill="#e8edf4" text-anchor="start">2026-12-08 23:00</text>
+  <text x="600" y="304" font-size="13" fill="#e8edf4" text-anchor="start">retenida</text>
+  <rect x="80" y="376" width="640" height="110" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="100" y="404" font-size="15" fill="#e8edf4" font-weight="bold" text-anchor="start">Liquidaciones</text>
+  <text x="100" y="432" font-size="12" fill="#8b98ab" text-anchor="start">Fecha</text>
+  <text x="300" y="432" font-size="12" fill="#8b98ab" text-anchor="start">Monto</text>
+  <text x="500" y="432" font-size="12" fill="#8b98ab" text-anchor="start">Estado</text>
+  <text x="100" y="460" font-size="13" fill="#e8edf4" text-anchor="start">2026-11-22 12:00</text>
+  <text x="300" y="460" font-size="13" fill="#e8edf4" text-anchor="start">$ 27.000,00</text>
+  <text x="500" y="460" font-size="13" fill="#e8edf4" text-anchor="start">pagada</text>
+  <text x="24" y="598" font-size="11" fill="#8b98ab" text-anchor="start">Solo event_owner, y solo ve lo propio. Retenido hasta el fin del evento + N días; después disponible; luego liquidado.</text>
+</svg>
