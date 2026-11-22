@@ -21,7 +21,8 @@ levanta completo con Docker.
 │   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
 │   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
-│   └── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
+│   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
+│   └── notifications/        # avisos por email (interfaz :3005, API :8005)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -71,6 +72,7 @@ docker compose build identity
 docker compose build catalog
 docker compose build sales
 docker compose build payments
+docker compose build notifications
 docker compose up --wait
 ```
 
@@ -89,9 +91,12 @@ docker compose up --wait
 | `sales` (API) | 8003 | `SALES_API_PORT` | `http://localhost:8003/docs` (Swagger) |
 | `payments` (interfaz) | 3004 | `PAYMENTS_UI_PORT` | `http://localhost:3004` |
 | `payments` (API) | 8004 | `PAYMENTS_API_PORT` | `http://localhost:8004/docs` (Swagger) |
+| `notifications` (interfaz) | 3005 | `NOTIFICATIONS_UI_PORT` | `http://localhost:3005` |
+| `notifications` (API) | 8005 | `NOTIFICATIONS_API_PORT` | `http://localhost:8005/docs` (Swagger) |
+| `mailpit` (mail simulado) | 8025 | `MAILPIT_UI_PORT` | `http://localhost:8025` (bandeja de entrada) |
 
 Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
-`payments` = 4) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
+`payments` = 4, `notifications` = 5) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
 `http://localhost:800N/docs`).
 
 ### Usuarios demo
@@ -110,6 +115,8 @@ Clientes de servicio (los microservicios que se llaman entre sí), también solo
 |---|---|---|
 | `sales` | `dev-sales-secret-change-me` | `payments:client` |
 | `payments-simulador` | `dev-simulador-secret-change-me` | `payments:client` |
+| `notifications` | `dev-notifications-secret-change-me` | `identity:contact_reader` |
+| `identity` | `dev-identity-secret-change-me` | `notifications:send` |
 
 Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo copiando
 `.env.example`) con el puerto nuevo, como `POSTGRES_PORT=5433`, y volver a levantar.
@@ -122,7 +129,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis`, `identity`, `catalog`, `sales` y `payments` aparecen como `Up ... (healthy)` y
+   `db`, `redis`, `identity`, `catalog`, `sales`, `payments`, `notifications` y `mailpit` aparecen
+   como `Up ... (healthy)` y
    `db-init` como `Exited (0)`.
 
 2. PostgreSQL acepta conexiones:
@@ -142,7 +150,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    Responde `PONG`.
 
 4. Aprovisionamiento de los servicios. La variable `SERVICES` lista los servicios cuyo usuario
-   y schema crea `db-init` (por defecto, `identity`, `catalog`, `sales` y `payments`):
+   y schema crea `db-init` (por defecto, `identity`, `catalog`, `sales`, `payments` y `notifications`):
 
    ```bash
    docker compose logs db-init
@@ -227,6 +235,29 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     Los secretos de los webhooks y del cliente de servicio son solo de desarrollo. Sin
     `PAYMENTS_SIMULADOR=true`, `/simulador` responde como página inexistente.
+
+11. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+    1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
+       servicio del cliente `identity` y enviar un mail de prueba:
+
+       ```bash
+       TOKEN=$(curl -s -u identity:dev-identity-secret-change-me -d grant_type=client_credentials          http://localhost:8001/api/v1/oauth/token | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "destinatario": {"user_id": "u-prueba", "email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
+       ```
+
+       Responde 201 con `"estado": "enviada"`, y el mail "Completá tu registro en tiketeAR" aparece en
+       `http://localhost:8025`. Repetir el pedido con la misma `Idempotency-Key` devuelve el mismo
+       `envio_id` sin mandar otro mail.
+    2. Con el admin logueado, `http://localhost:3005/envios` lista el envío como `enviada`, con el
+       parámetro `link` como `[redactado]`: el link no se guarda.
+    3. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
+       con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
+       sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
+       '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
+       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Hasta que identity
+       exponga el contacto de los usuarios (`GET /api/v1/usuarios/{id}/contacto`, en un change de
+       identity), identity responde 404 y la notificación termina `fallida` con
+       `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
 
 ### Detener y resetear
 

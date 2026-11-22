@@ -466,3 +466,43 @@ verifica lint y formato en cada PR contra `main`, `dev` y `service/*`. Spec nuev
   `if: ${{ !cancelled() }}`.
 - La protección de ramas no está disponible en el plan actual del repositorio. El check `ruff`,
   como `origen-del-pr`, marca el PR en rojo pero no bloquea el merge hasta que haya protección.
+
+## 2026-11-22 — etapa1-notifications-service (Etapa 1)
+
+**Resumen:** nuevo microservicio `notifications` (N = 5, interfaz `:3005`, API `:8005`), el único que se
+comunica con las personas. Consume los eventos de dominio de Redis Streams con el grupo
+`notifications`, genera una sola notificación por `event_id` y la entrega por email con plantillas en
+español. Primera regla: `sales.cortesia.emitida` v1, que avisa al invitado que tiene una cortesía. Para
+los mensajes con secretos (el link de un solo uso para completar el registro), identity pide un envío
+directo con `POST /api/v1/envios`, que es idempotente y no guarda el secreto. En local, los mails llegan
+a Mailpit (`:8025`). El admin consulta los envíos en `/api/v1/envios` y en la página `/envios`. Specs
+nuevas: `notifications/service-base`, `notifications/event-notifications`, `notifications/direct-send`
+y `notifications/delivery`.
+
+**Decisiones:**
+- Se adelanta a la Etapa I como alcance adicional (no figura en el enunciado), para que los usuarios
+  provisionales y las cortesías encuentren el servicio listo. Los productores reales (sales e identity)
+  se conectan en sus propios changes; acá se definen sus contratos y se prueban con fakes.
+- Los productores no conocen a notifications: este decide qué notificar a partir de los eventos. La
+  excepción son los mensajes con secretos, que identity pide por llamada sincrónica para que el token
+  no quede en el outbox ni en Redis.
+- En el envío directo, identity manda el email en el pedido (volver a pedírselo sería circular). Se
+  envía en el momento y, si el servidor de mail falla, responde 503 sin reintentos propios.
+- Una notificación por evento con `UNIQUE (event_id, plantilla)` y el `XACK` después de registrar.
+  Entrega con `FOR UPDATE SKIP LOCKED`, backoff exponencial y estado `fallida` después de N intentos.
+  Envío directo idempotente con `INSERT ... ON CONFLICT` y `FOR UPDATE` de la clave.
+- El email del destinatario se pide a identity por `user_id` al entregar (el vigente, sin guardarlo).
+  El token de servicio, que es asincrónico en `ticketera-auth`, se obtiene en un loop propio en un hilo.
+- Mailpit (`axllent/mailpit:v1.33.1`) como servidor simulado, con el mismo criterio que los gateways
+  de payments.
+
+**Problemas:**
+- identity no arrancaba: sus roles solo admiten minúsculas, dígitos y `_`, así que
+  `identity:contact-reader` pasó a `identity:contact_reader`.
+- El cliente de Redis copiado de sales no aceptaba `decode_responses`, que necesita el breaker de
+  `pybreaker`. Los tests inyectaban los adaptadores y no lo detectaron; se sumó un test que arma el
+  contenedor real.
+- Hasta que identity tenga `GET /api/v1/usuarios/{id}/contacto`, responde 404 y un evento de cortesía
+  termina `fallida` con `destinatario_inexistente`. El envío directo funciona de punta a punta.
+- Al recrear `ticketera-clean`, `db-init` falló una vez porque no resolvió el host `db` (DNS
+  transitorio de Docker); al reintentar anduvo.
