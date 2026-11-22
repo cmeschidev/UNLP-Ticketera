@@ -172,12 +172,12 @@ cambio incompatible (`!` o `BREAKING CHANGE:`) sube el major (el minor en 0.x), 
 minor y `fix`/`perf`/`revert` el patch. Los demás tipos no versionan.
 
 La release acompaña el paso `dev` → `main`. La prepara el skill
-[`semver`](.claude/skills/semver/SKILL.md): el commit `chore(release)` entra por
+[`semver`](.agents/skills/semver/SKILL.md): el commit `chore(release)` entra por
 `feature/platform/release-<fecha>` → `service/platform` → `dev` → `main`, y los tags se crean sobre
 `main` después del merge. Para ver qué versión toca sin cambiar nada:
 
 ```bash
-python .claude/skills/semver/scripts/semver.py plan --ref origin/dev
+python .agents/skills/semver/scripts/semver.py plan --ref origin/dev
 ```
 
 ## Bitácora de documentación
