@@ -163,6 +163,23 @@ git push origin etapa-<N>
 
 El trabajo de la etapa N+1 no se mergea de `dev` a `main` antes de que exista el tag `etapa-<N>`.
 
+### Versiones de los componentes (semver)
+
+Cada servicio y paquete del workspace tiene su versión semántica en su `pyproject.toml`, su
+`CHANGELOG.md` y un tag `<componente>-vX.Y.Z` en `main` (por ejemplo `identity-v0.2.0`). La versión
+se calcula a partir de los commits convencionales que tocaron su carpeta desde su último tag. Un
+cambio incompatible (`!` o `BREAKING CHANGE:`) sube el major (el minor en 0.x), `feat` sube el
+minor y `fix`/`perf`/`revert` el patch. Los demás tipos no versionan.
+
+La release acompaña el paso `dev` → `main`. La prepara el skill
+[`semver`](.agents/skills/semver/SKILL.md): el commit `chore(release)` entra por
+`feature/platform/release-<fecha>` → `service/platform` → `dev` → `main`, y los tags se crean sobre
+`main` después del merge. Para ver qué versión toca sin cambiar nada:
+
+```bash
+python .agents/skills/semver/scripts/semver.py plan --ref origin/dev
+```
+
 ## Bitácora de documentación
 
 [`docs/bitacora.md`](docs/bitacora.md) tiene una entrada por change archivado y una por cierre
