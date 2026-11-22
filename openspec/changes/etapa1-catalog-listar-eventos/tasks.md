@@ -37,7 +37,7 @@ Convención de nomenclatura cerrada:
 ## 3. API (`catalog`)
 
 - [x] 3.1 Agregar los DTOs `EventoOut`, `SectorOut` y `PaginaEventos` en `presentation/api/schemas.py` (`id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `precio_desde` como cadena o `null` si no hay sectores, `sectores`; envoltura `items`/`page`/`size`/`total`, importes como cadena) y el router `GET /api/v1/events` con tag `events`, summary en español, `response_model` y respuestas 422/503/500 en OpenAPI; escribir tests unitarios del contrato, del ejemplo de respuesta y de `/docs`, y verificarlos con `uv run pytest tests/unit`
-- [ ] 3.2 Registrar en `create_app()` los handlers de `CatalogoNoDisponible` → 503 y de excepción no controlada → 500 con mensajes genéricos, `ErrorOut`, `X-Request-ID` y log sin secretos; escribir tests unitarios que comprueben que un mensaje con DSN/SQL/credencial no aparece en el body, y verificarlos con `uv run pytest tests/unit`
+- [x] 3.2 Registrar en `create_app()` los handlers de `CatalogoNoDisponible` → 503 y de excepción no controlada → 500 con mensajes genéricos, `ErrorOut`, `X-Request-ID` y log sin secretos; escribir tests unitarios que comprueben que un mensaje con DSN/SQL/credencial no aparece en el body, y verificarlos con `uv run pytest tests/unit`
 - [ ] 3.3 Cablear el router y escribir tests de integración del endpoint anónimo y con token, parámetros inválidos (incluido SQL en la query), base caída (503), fallo inesperado (500), consultas simultáneas, reintento idéntico, identity caído anónimo (200) vs con token (503), token vencido (401) y claves en caché (200); verificar con `uv run pytest -m integration` que OpenAPI documenta la ruta y el tag `events`
 
 ## 4. Interfaz y documentación (`catalog`)

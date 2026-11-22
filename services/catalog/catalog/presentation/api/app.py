@@ -1,18 +1,79 @@
 """App FastAPI del servicio, montada dentro de la app Reflex con `api_transformer`.
 
 `RequestLogMiddleware` + `JwtAuthenticator` (con el JWKS de identity) registran cada request en
-la bitácora de solicitudes.
+la bitácora de solicitudes. Los handlers de error devuelven mensajes genéricos.
 """
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 
+from catalog.application.errors import CatalogoNoDisponible
 from catalog.container import Container, get_container
 from catalog.presentation.api import events, health, sesion
-from ticketera_logging import RequestLogMiddleware, get_logger
+from catalog.presentation.api.schemas import ErrorOut
+from ticketera_logging import REQUEST_ID_HEADER, RequestLogMiddleware, get_logger, outgoing_headers
+from ticketera_logging.context import is_valid_request_id, new_request_id
 
 log = get_logger("catalog.api")
+
+DETALLE_ERROR_INTERNO = "Error interno"
+
+
+def _request_id(request: Request) -> str:
+    """Reutiliza el id del middleware; si no hay, toma el header válido o genera uno."""
+    propuesto = outgoing_headers().get(REQUEST_ID_HEADER)
+    if propuesto:
+        return propuesto
+    cabecera = request.headers.get(REQUEST_ID_HEADER)
+    if is_valid_request_id(cabecera):
+        return cabecera
+    return new_request_id()
+
+
+def _respuesta_error(
+    request: Request,
+    *,
+    detalle: str,
+    codigo: int,
+    evento: str,
+    tipo_error: str,
+) -> JSONResponse:
+    identificador = _request_id(request)
+    log.error(
+        evento,
+        error_type=tipo_error,
+        status_code=codigo,
+        request_id=identificador,
+    )
+    return JSONResponse(
+        ErrorOut(detail=detalle).model_dump(),
+        status_code=codigo,
+        headers={REQUEST_ID_HEADER: identificador},
+    )
+
+
+def _error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(CatalogoNoDisponible)
+    async def catalogo_no_disponible(request: Request, exc: CatalogoNoDisponible) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=CatalogoNoDisponible.MENSAJE,
+            codigo=status.HTTP_503_SERVICE_UNAVAILABLE,
+            evento="catalogo_no_disponible",
+            tipo_error=type(exc).__name__,
+        )
+
+    @app.exception_handler(Exception)
+    async def error_inesperado(request: Request, exc: Exception) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=DETALLE_ERROR_INTERNO,
+            codigo=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            evento="error_inesperado",
+            tipo_error=type(exc).__name__,
+        )
 
 
 @asynccontextmanager
@@ -33,5 +94,6 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(health.router)
     app.include_router(sesion.router)
     app.include_router(events.router)
+    _error_handlers(app)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app
