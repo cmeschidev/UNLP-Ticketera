@@ -18,7 +18,10 @@ levanta completo con Docker.
 ├── .env.example              # variables configurables y sus valores por defecto
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta
-│   └── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
+│   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
+│   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
+│   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
+│   └── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -45,16 +48,31 @@ Desde la raíz de un clon del repositorio, sin crear ni editar ningún archivo:
 docker compose up --build --wait
 ```
 
-El comando termina cuando PostgreSQL, Redis e `identity` están `healthy` y el contenedor
-`db-init` terminó de aprovisionar los servicios; falla si alguno no lo logra. La primera vez
-descarga las imágenes y construye las de `db-init` e `identity`, lo que puede tardar varios
-minutos.
+El comando termina cuando PostgreSQL, Redis y todos los microservicios están `healthy` y el
+contenedor `db-init` terminó de aprovisionar los servicios; falla si alguno no lo logra. La
+primera vez descarga las imágenes y construye las de `db-init` y de cada microservicio, lo que
+puede tardar varios minutos.
 
-El build de `identity` compila la interfaz Reflex y para eso descarga bun y los paquetes de
-JavaScript (de `github.com` y `registry.npmjs.org`). Si un antivirus o un proxy inspecciona el
+El build de cada microservicio compila su interfaz Reflex y para eso descarga los paquetes de
+JavaScript de `registry.npmjs.org`. Si un antivirus o un proxy inspecciona el
 tráfico HTTPS, el build puede fallar con errores de certificado (`UnknownIssuer`,
 `certificate verify failed`): agregar esos dominios, y `pypi.org` y `files.pythonhosted.org`,
 como excepciones del antivirus y volver a construir.
+
+`--build` construye las imágenes de todos los microservicios a la vez. En una máquina con poca
+memoria para Docker (por ejemplo, 8 GB en Docker Desktop con otras aplicaciones abiertas), la
+máquina virtual de Docker puede reiniciarse y el build falla con
+`rpc error: code = Unavailable desc = error reading from server: EOF`. En ese caso, construir
+las imágenes de a una y después levantar el sistema sin `--build`:
+
+```bash
+docker compose build db-init
+docker compose build identity
+docker compose build catalog
+docker compose build sales
+docker compose build payments
+docker compose up --wait
+```
 
 ### Puertos y URLs
 
@@ -65,9 +83,16 @@ como excepciones del antivirus y volver a construir.
 | `db-init` | — | — | se ejecuta una vez y termina |
 | `identity` (interfaz) | 3001 | `IDENTITY_UI_PORT` | `http://localhost:3001` |
 | `identity` (API) | 8001 | `IDENTITY_API_PORT` | `http://localhost:8001/docs` (Swagger) |
+| `catalog` (interfaz) | 3002 | `CATALOG_UI_PORT` | `http://localhost:3002` |
+| `catalog` (API) | 8002 | `CATALOG_API_PORT` | `http://localhost:8002/docs` (Swagger) |
+| `sales` (interfaz) | 3003 | `SALES_UI_PORT` | `http://localhost:3003` |
+| `sales` (API) | 8003 | `SALES_API_PORT` | `http://localhost:8003/docs` (Swagger) |
+| `payments` (interfaz) | 3004 | `PAYMENTS_UI_PORT` | `http://localhost:3004` |
+| `payments` (API) | 8004 | `PAYMENTS_API_PORT` | `http://localhost:8004/docs` (Swagger) |
 
-Cada microservicio tiene un número de orden N (`identity` = 1) y usa el puerto `300N` para su
-interfaz Reflex y `800N` para su API (Swagger en `http://localhost:800N/docs`).
+Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
+`payments` = 4) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
+`http://localhost:800N/docs`).
 
 ### Usuarios demo
 
@@ -78,6 +103,13 @@ Solo para uso local (se cambian con las variables de `.env.example`):
 | `admin` (y `customer`) | `admin@ticketera.local` | `admin1234` |
 | `event_owner` (y `customer`) | `owner@ticketera.local` | `demo1234` |
 | `customer` | `cliente@ticketera.local` | `demo1234` |
+
+Clientes de servicio (los microservicios que se llaman entre sí), también solo para uso local:
+
+| Cliente | Secreto | Roles |
+|---|---|---|
+| `sales` | `dev-sales-secret-change-me` | `payments:client` |
+| `payments-simulador` | `dev-simulador-secret-change-me` | `payments:client` |
 
 Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo copiando
 `.env.example`) con el puerto nuevo, como `POSTGRES_PORT=5433`, y volver a levantar.
@@ -90,7 +122,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis` e `identity` aparecen como `Up ... (healthy)` y `db-init` como `Exited (0)`.
+   `db`, `redis`, `identity`, `catalog`, `sales` y `payments` aparecen como `Up ... (healthy)` y
+   `db-init` como `Exited (0)`.
 
 2. PostgreSQL acepta conexiones:
 
@@ -109,7 +142,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    Responde `PONG`.
 
 4. Aprovisionamiento de los servicios. La variable `SERVICES` lista los servicios cuyo usuario
-   y schema crea `db-init` (por defecto, `identity`):
+   y schema crea `db-init` (por defecto, `identity`, `catalog`, `sales` y `payments`):
 
    ```bash
    docker compose logs db-init
@@ -147,6 +180,26 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    ```bash
    curl http://localhost:8001/api/v1/auth/jwks
    ```
+
+8. Servicios en construcción (`catalog`, `sales` y `payments`): por ahora tienen la base común
+   (healthchecks, Swagger, validación de la sesión e interfaz inicial).
+   1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3002`,
+      `http://localhost:3003` y `http://localhost:3004`: cada página muestra el logo, el usuario
+      y sus roles. Sin sesión, redirigen al login de identity.
+   2. En el mismo navegador, abrir `http://localhost:8002/api/v1/sesion` (y `:8003`, `:8004`): cada
+      servicio valida la cookie de sesión con la clave pública de identity y responde
+      `{"user_id":"...","roles":["admin","customer"]}`. Sin sesión responde 401.
+
+9. Token de servicio: un microservicio pide su token a identity con client credentials
+   (ver [Clientes de servicio](services/identity/README.md#clientes-de-servicio)):
+
+   ```bash
+   curl -s -u sales:dev-sales-secret-change-me -d grant_type=client_credentials      http://localhost:8001/api/v1/oauth/token
+   ```
+
+   Responde `{"access_token":"...","token_type":"Bearer","expires_in":300}`. El token tiene
+   `sub` `svc:sales`, el rol `payments:client` y `token_use` `service`. Con un secreto incorrecto
+   responde 401 con `{"error":"invalid_client"}`.
 
 ### Detener y resetear
 

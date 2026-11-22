@@ -1,0 +1,39 @@
+[project]
+name = "catalog"
+version = "0.1.0"
+description = "Catálogo de eventos de tiketeAR: eventos, lugares, sectores y precios"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "redis>=6.4",
+    "reflex[db]==0.11.0",
+    "ticketera-assets",
+    "ticketera-auth",
+    "ticketera-logging",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.uv.sources]
+ticketera-assets = { workspace = true }
+ticketera-auth = { workspace = true }
+ticketera-dbtools = { workspace = true }
+ticketera-logging = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: requiere Docker (PostgreSQL y Redis con testcontainers); excluir con -m \"not integration\"",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[dependency-groups]
+dev = [
+    "testcontainers[postgres,redis]>=4.8",
+    "ticketera-dbtools",
+]

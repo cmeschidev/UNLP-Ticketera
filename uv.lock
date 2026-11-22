@@ -4,7 +4,10 @@ requires-python = "==3.12.*"
 
 [manifest]
 members = [
+    "catalog",
     "identity",
+    "payments",
+    "sales",
     "ticketera",
     "ticketera-assets",
     "ticketera-auth",
@@ -116,6 +119,39 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a8/f2/8d2dd8276ca05e1f5157b6a0d34efb2f585f47a0fbed61e8aad04b221f0b/bidict-0.24.1.tar.gz", hash = "sha256:4dca6c17f0b01700e9f24359daa5ebabf7be022d99f4cb2a257b6af2a5076c88", size = 30818, upload-time = "2026-08-25T23:45:52.214Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/97/53/2a3c7d562271ec6b6e38e7216b3104899f8aa4180c0713cb8aaf69e29cd5/bidict-0.24.1-py3-none-any.whl", hash = "sha256:fd3eaa737917d8a14f4baa391670c433c4e3f6f5fd2cd99d4bf436437f432364", size = 36175, upload-time = "2026-08-25T23:45:51.096Z" },
+]
+
+[[package]]
+name = "catalog"
+version = "0.1.0"
+source = { editable = "services/catalog" }
+dependencies = [
+    { name = "redis" },
+    { name = "reflex", extra = ["db"] },
+    { name = "ticketera-assets" },
+    { name = "ticketera-auth" },
+    { name = "ticketera-logging" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "testcontainers", extra = ["redis"] },
+    { name = "ticketera-dbtools" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "redis", specifier = ">=6.4" },
+    { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
+    { name = "ticketera-assets", editable = "packages/ticketera-assets" },
+    { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "testcontainers", extras = ["postgres", "redis"], specifier = ">=4.8" },
+    { name = "ticketera-dbtools", editable = "packages/ticketera-dbtools" },
 ]
 
 [[package]]
@@ -525,6 +561,39 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7d/fa/3944b40b07da9ce895c0e6303a5ab7d53da063554f534556b134a54d6093/packaging-26.3.tar.gz", hash = "sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79", size = 313412, upload-time = "2026-08-04T18:15:28.737Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl", hash = "sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c", size = 129956, upload-time = "2026-08-04T18:15:27.159Z" },
+]
+
+[[package]]
+name = "payments"
+version = "0.1.0"
+source = { editable = "services/payments" }
+dependencies = [
+    { name = "redis" },
+    { name = "reflex", extra = ["db"] },
+    { name = "ticketera-assets" },
+    { name = "ticketera-auth" },
+    { name = "ticketera-logging" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "testcontainers", extra = ["redis"] },
+    { name = "ticketera-dbtools" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "redis", specifier = ">=6.4" },
+    { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
+    { name = "ticketera-assets", editable = "packages/ticketera-assets" },
+    { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "testcontainers", extras = ["postgres", "redis"], specifier = ">=4.8" },
+    { name = "ticketera-dbtools", editable = "packages/ticketera-dbtools" },
 ]
 
 [[package]]
@@ -1040,6 +1109,39 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
+]
+
+[[package]]
+name = "sales"
+version = "0.1.0"
+source = { editable = "services/sales" }
+dependencies = [
+    { name = "redis" },
+    { name = "reflex", extra = ["db"] },
+    { name = "ticketera-assets" },
+    { name = "ticketera-auth" },
+    { name = "ticketera-logging" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "testcontainers", extra = ["redis"] },
+    { name = "ticketera-dbtools" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "redis", specifier = ">=6.4" },
+    { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
+    { name = "ticketera-assets", editable = "packages/ticketera-assets" },
+    { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "testcontainers", extras = ["postgres", "redis"], specifier = ">=4.8" },
+    { name = "ticketera-dbtools", editable = "packages/ticketera-dbtools" },
 ]
 
 [[package]]

@@ -1,0 +1,78 @@
+"""Página inicial: el State real (`Handler.fn`) sobre un objeto que imita al State, sin Reflex."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from reflex.istate.data import ReflexURL
+
+import payments.container as container_module
+from payments.container import Container
+from payments.presentation.pages.inicio import InicioState
+from payments.settings import PaymentsSettings
+from ticketera_auth import KeysUnavailable, StaticKeyProvider, load_config
+from ticketera_auth.testing import generate_keypair, issue_token
+
+KEYPAIR = generate_keypair("k-ui")
+UI = "http://localhost:3004"
+
+
+class SinClaves:
+    async def get_key(self, kid):
+        raise KeysUnavailable("identity no responde")
+
+
+@pytest.fixture
+def usar_container(monkeypatch):
+    def _usar(key_provider=None):
+        c = Container(PaymentsSettings(), load_config({}), key_provider=key_provider or StaticKeyProvider(KEYPAIR.jwks))
+        monkeypatch.setattr(container_module, "get_container", lambda: c)
+
+    return _usar
+
+
+def state(cookie="", url=f"{UI}/"):
+    s = SimpleNamespace(estado="cargando", usuario_id="", roles=[])
+    s.router = SimpleNamespace(headers=SimpleNamespace(cookie=cookie), url=ReflexURL(url))
+    return s
+
+
+def redirect_url(event) -> str:
+    args = dict((k._js_expr, v._js_expr) for k, v in event.args)
+    return json.loads(args["path"])
+
+
+async def test_con_sesion_muestra_el_usuario(usar_container):
+    usar_container()
+    token = issue_token(KEYPAIR, sub="u-1", roles=["event_owner", "customer"])
+    s = state(cookie=f"theme=dark; access_token={token}")
+
+    assert await InicioState.on_load.fn(s) is None
+
+    assert s.estado == "ok" and s.usuario_id == "u-1" and s.roles == ["customer", "event_owner"]
+    assert InicioState.computed_vars["roles_texto"]._fget(s) == "customer, event_owner"
+
+
+async def test_sin_sesion_redirige_a_renovarla(usar_container):
+    usar_container()
+
+    evento = await InicioState.on_load.fn(state())
+
+    assert redirect_url(evento) == "http://localhost:8001/api/v1/auth/refresh?next=http%3A%2F%2Flocalhost%3A3004%2F"
+
+
+async def test_sin_sesion_despues_de_renovar_redirige_al_login(usar_container):
+    usar_container()
+
+    evento = await InicioState.on_load.fn(state(url=f"{UI}/?auth_refreshed=1"))
+
+    assert redirect_url(evento) == "http://localhost:3001/login?next=http%3A%2F%2Flocalhost%3A3004%2F"
+
+
+async def test_identity_no_disponible(usar_container):
+    usar_container(SinClaves())
+    token = issue_token(KEYPAIR, sub="u-1", roles=["customer"])
+    s = state(cookie=f"access_token={token}")
+
+    assert await InicioState.on_load.fn(s) is None
+    assert s.estado == "no_disponible" and s.usuario_id == ""
