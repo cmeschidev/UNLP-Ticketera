@@ -36,7 +36,7 @@ def evento(**kwargs):
         "lugar": "Teatro Argentino",
         "direccion": None,
         "inicio_venta": VENTA,
-        "organizador_id": "o-1",
+        "owner_id": "o-1",
         "publicado": True,
         "sectores": [sector()],
     }
@@ -107,7 +107,7 @@ def test_evento_con_texto_invalido(campo, valor):
     assert exc.value.campo == campo
 
 
-@pytest.mark.parametrize("campo", ["id", "organizador_id"])
+@pytest.mark.parametrize("campo", ["id", "owner_id"])
 def test_evento_con_identificador_invalido(campo):
     with pytest.raises(DatoInvalido) as exc:
         evento(**{campo: "   "})

@@ -38,7 +38,7 @@ def evento(**kwargs):
         "lugar": "Teatro Argentino",
         "direccion": None,
         "inicio_venta": VENTA,
-        "organizador_id": "o-1",
+        "owner_id": "o-1",
         "publicado": True,
         "sectores": [sector()],
     }

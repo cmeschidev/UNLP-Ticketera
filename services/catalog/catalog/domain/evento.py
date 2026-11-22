@@ -55,13 +55,13 @@ class Evento:
     lugar: str
     direccion: str | None
     inicio_venta: datetime
-    organizador_id: str
+    owner_id: str
     publicado: bool
     sectores: list[Sector] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.id = _validar_id(self.id, "id")
-        self.organizador_id = _validar_id(self.organizador_id, "organizador_id")
+        self.owner_id = _validar_id(self.owner_id, "owner_id")
         self.nombre = _validar_texto(self.nombre, "nombre", NOMBRE_MAX)
         self.lugar = _validar_texto(self.lugar, "lugar", LUGAR_MAX)
         self.descripcion = _validar_opcional(self.descripcion, "descripcion")

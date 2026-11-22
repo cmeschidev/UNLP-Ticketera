@@ -69,8 +69,8 @@ HTTP y las rutas no se traducen. Puertos `300N`/`800N` con N = índice del micro
 ### 1. Un agregado `Evento` con sectores como entidades locales
 
 `Evento` (id, nombre, descripción, fecha_inicio, hora_inicio, lugar, dirección, inicio_venta,
-organizador_id, publicado) es el agregado. Cada `Sector` (id, nombre, es_numerado, capacidad,
-precio) pertenece a un evento. `organizador_id` se guarda como identificador de texto: identity es
+owner_id, publicado) es el agregado. Cada `Sector` (id, nombre, es_numerado, capacidad,
+precio) pertenece a un evento. `owner_id` se guarda como identificador de texto: identity es
 otro bounded context y no se crea FK ni se consulta su base. Alternativa descartada: tabla plana
 sin sectores, que obligaría a cambiar DTO y migración cuando llegue la venta.
 
@@ -85,7 +85,7 @@ fuera del alcance de este change.
 - `evento`: `id varchar(36) PK`, `nombre varchar(200) NOT NULL`, `descripcion text`,
   `fecha_inicio date NOT NULL`, `hora_inicio time NOT NULL`, `lugar varchar(200) NOT NULL`,
   `direccion varchar(300)`, `inicio_venta timestamptz NOT NULL`, `publicado boolean NOT NULL`,
-  `organizador_id varchar(36) NOT NULL`. Índice en `(publicado, fecha_inicio, id)`.
+  `owner_id varchar(64) NOT NULL`. Índice en `(publicado, fecha_inicio, id)`.
 - `sector`: `id varchar(36) PK`, `evento_id varchar(36) NOT NULL` con FK a `evento(id)` ON DELETE
   CASCADE, `nombre varchar(100) NOT NULL`, `es_numerado boolean NOT NULL`,
   `capacidad integer NOT NULL > 0`, `precio numeric(10,2) NOT NULL >= 0`.
