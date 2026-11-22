@@ -25,9 +25,7 @@ class EventoRow(SQLModel, table=True):
     """Evento del catálogo. `owner_id` es texto: identity es otro bounded context."""
 
     __tablename__ = "evento"
-    __table_args__ = (
-        Index("ix_evento_publicado_fecha_inicio_id", "publicado", "fecha_inicio", "id"),
-    )
+    __table_args__ = (Index("ix_evento_publicado_fecha_inicio_id", "publicado", "fecha_inicio", "id"),)
 
     id: str = Field(primary_key=True, max_length=36)
     nombre: str = Field(max_length=200)
@@ -51,9 +49,7 @@ class SectorRow(SQLModel, table=True):
     )
 
     id: str = Field(primary_key=True, max_length=36)
-    evento_id: str = Field(
-        sa_column=Column(String(36), ForeignKey("evento.id", ondelete="CASCADE"), nullable=False)
-    )
+    evento_id: str = Field(sa_column=Column(String(36), ForeignKey("evento.id", ondelete="CASCADE"), nullable=False))
     nombre: str = Field(max_length=100)
     es_numerado: bool = Field(nullable=False)
     capacidad: int = Field(nullable=False)
