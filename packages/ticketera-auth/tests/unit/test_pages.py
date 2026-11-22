@@ -157,3 +157,11 @@ async def test_sin_claves_no_redirige(keypair):
 
     assert session == Unavailable()
     assert session.unavailable and session.redirect_to is None
+
+
+async def test_pagina_con_cookie_de_servicio_es_sesion_invalida(resolve, keypair):
+    token = issue_token(keypair, sub="svc:sales", roles=["admin"], token_use="service")
+
+    result = await resolve(f"access_token={token}")
+
+    assert isinstance(result, Redirect) and result.redirect_to.startswith(REFRESH)

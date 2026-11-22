@@ -1,0 +1,63 @@
+"""5.5: `/openapi.json` documenta todos los endpoints de la tabla del design."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from identity.container import Container
+from identity.presentation.api.app import create_app
+from identity.settings import IdentitySettings
+from ticketera_auth import load_config
+
+# (método, path, tag, modelo de respuesta OK o None, códigos de error documentados)
+ENDPOINTS = [
+    ("post", "/api/v1/auth/register", "auth", "UsuarioOut", {"409", "422"}),
+    ("post", "/api/v1/auth/login", "auth", "TokenOut", {"401", "422", "429"}),
+    ("post", "/api/v1/auth/login/form", "auth", None, {"303", "403"}),
+    ("get", "/api/v1/auth/refresh", "auth", None, {"302"}),
+    ("post", "/api/v1/auth/refresh", "auth", "TokenOut", {"401"}),
+    ("post", "/api/v1/auth/logout", "auth", None, {"303", "403"}),
+    ("get", "/api/v1/auth/jwks", "auth", "JwksOut", set()),
+    ("get", "/api/v1/users/me", "users", "UsuarioOut", {"401"}),
+    ("get", "/api/v1/users", "users", "PaginaUsuarios", {"401", "403", "422"}),
+    ("get", "/api/v1/users/{usuario_id}", "users", "UsuarioOut", {"401", "403", "404"}),
+    ("put", "/api/v1/users/{usuario_id}/roles/{rol}", "users", "UsuarioOut", {"401", "403", "404", "422"}),
+    ("delete", "/api/v1/users/{usuario_id}/roles/{rol}", "users", "UsuarioOut", {"401", "403", "404", "409", "422"}),
+    ("post", "/api/v1/users/{usuario_id}/deactivate", "users", "UsuarioOut", {"401", "403", "404", "409"}),
+    ("post", "/api/v1/users/{usuario_id}/activate", "users", "UsuarioOut", {"401", "403", "404"}),
+    ("post", "/api/v1/oauth/token", "oauth", "TokenServicioOut", {"400", "401", "429"}),
+    ("get", "/health", "health", "HealthOut", set()),
+    ("get", "/health/ready", "health", "ReadyOut", {"503"}),
+]
+
+
+@pytest.fixture(scope="module")
+def spec():
+    app = create_app(Container(IdentitySettings(), load_config({})), run_lifespan=False)
+    client = TestClient(app)  # sin `with`: no corre el lifespan (no hace falta base ni Redis)
+    response = client.get("/openapi.json")
+    assert response.status_code == 200 and client.get("/docs").status_code == 200
+    return response.json()
+
+
+@pytest.mark.parametrize(("method", "path", "tag", "model", "errors"), ENDPOINTS, ids=lambda v: str(v))
+def test_endpoint_documentado(spec, method, path, tag, model, errors):
+    operation = spec["paths"][path][method]
+
+    assert operation["tags"] == [tag]
+    assert operation.get("summary")
+    assert errors <= set(operation["responses"])
+    if model:
+        ok = next(code for code in operation["responses"] if code.startswith("2"))
+        schema = operation["responses"][ok]["content"]["application/json"]["schema"]
+        assert schema["$ref"].endswith(f"/{model}")
+
+
+def test_no_hay_endpoints_sin_documentar(spec):
+    documentados = {(m, p) for m, p, *_ in ENDPOINTS}
+    publicados = {(m, p) for p, ops in spec["paths"].items() for m in ops}
+    assert publicados == documentados
+
+
+def test_esquemas_sin_contrasenias(spec):
+    usuario = spec["components"]["schemas"]["UsuarioOut"]["properties"]
+    assert set(usuario) == {"id", "email", "nombre", "roles", "activo", "creado_en"}

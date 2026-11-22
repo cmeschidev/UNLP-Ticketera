@@ -76,6 +76,52 @@ validar el token.
   porque el change todavía no estaba commiteado, y con otro nombre de proyecto de compose para
   conservar los volúmenes existentes. `db` y `redis` quedaron `healthy` y `db-init` terminó con 0.
 
+## 2026-11-20 — etapa1-identity-auth (Etapa 1)
+
+**Resumen:** se creó el microservicio `identity` (Reflex 0.11.0, DDD por capas), que gestiona
+las cuentas, las sesiones y los roles de toda la Ticketera. Incluye registro de clientes, login
+por API y por formulario, access tokens RS256 y refresh tokens rotativos en cookies, logout,
+límite de intentos de login, administración de usuarios y roles, la publicación de la clave
+pública (JWKS) y de los eventos de usuario en Redis Streams con outbox transaccional. Tiene las
+páginas `/login`, `/registro`, `/cuenta` y `/admin/usuarios` (mockups en `docs/mockups/identity/`),
+su contenedor en el compose y el admin inicial y los usuarios demo cargados al arrancar.
+
+**Decisiones:**
+- Login y logout son formularios HTML nativos que hacen POST a la API, para que la respuesta
+  pueda escribir las cookies `HttpOnly`. En Reflex hace falta `on_submit=None` explícito, porque
+  sin él el formulario agrega `preventDefault` y no se envía.
+- Renovación con rotación del refresh token, un período de gracia para las renovaciones
+  concurrentes y detección de reuso (revoca toda la sesión), todo bajo `SELECT ... FOR UPDATE`.
+- Escrituras condicionales con `INSERT ... ON CONFLICT DO NOTHING RETURNING` y
+  `UPDATE ... WHERE`, para que los registros y las asignaciones de rol concurrentes generen un
+  solo cambio y un solo evento. `rowcount` no sirve para los `INSERT`.
+- El límite de intentos de login usa Redis y, si Redis no responde, deja pasar (fail-open). El
+  cliente de Redis no reintenta y tiene timeouts de 0,5 s, para que ese caso sea inmediato.
+- La clave de firma RSA se genera una sola vez (con un lock de archivo) y persiste en un volumen;
+  su `kid` es el thumbprint RFC 7638.
+- Las tablas se definen con `SQLModel` (`rx.Model` está deprecado en Reflex 0.11), y la
+  migración inicial se generó con `reflex db makemigrations`.
+- En producción Reflex 0.11 sirve interfaz y API en un mismo puerto. Para mantener `:3001` y
+  `:8001`, el frontend se compila en el build (`reflex export --frontend-only`) y lo sirve granian;
+  la API corre con `reflex run --backend-only`. bun queda fijado copiándolo de `oven/bun:1.4.4`.
+- `db-init` aprovisiona `identity` por defecto (`SERVICES=identity`) y se quitó la dependencia
+  provisoria `redis → db-init`.
+- La rama `feature/identity/etapa1-identity-auth` se apiló sobre
+  `feature/platform/etapa1-platform-auth`, porque `service/identity` todavía no tiene los
+  paquetes compartidos de platform.
+
+**Problemas:**
+- El build de la imagen fallaba en `reflex export`: el antivirus de la PC de desarrollo (AVG)
+  intercepta HTTPS y, dentro de los contenedores, no se podía verificar el certificado de
+  `registry.npmjs.org`. Se resolvió con una excepción en el antivirus; es propio de esa PC.
+- `email-validator` rechaza los dominios `.local` que usan las cuentas demo: se quitó `local` de
+  su lista de dominios de uso especial.
+- Con los reintentos por defecto de redis-py, un login con Redis caído tardaba más de 10 s; se
+  resolvió con el cliente sin reintentos.
+- La verificación desde un clon limpio (tarea 7.5) se hizo con una copia de los archivos del
+  working tree, porque el change todavía no estaba commiteado, y con otro nombre de proyecto de
+  compose. El flujo del README se verificó por HTTP y en el navegador.
+
 ## 2026-11-21 — etapa1-platform-assets (Etapa 1)
 
 **Resumen:** se creó el directorio `assets/` en la raíz con la identidad visual común de todas
@@ -128,6 +174,124 @@ y los READMEs de los paquetes usan la marca nueva; los nombres internos (`ticket
   fallando por la memoria de la PC de desarrollo (ver `etapa1-payments-base`); se construyeron
   de a una.
 
+## 2026-11-21 — etapa1-identity-brand (Etapa 1)
+
+**Resumen:** la interfaz de identity adoptó los assets compartidos y la marca tiketeAR: el logo en
+el encabezado, el favicon, la hoja de estilos común y el tema oscuro de Radix. Los títulos de las
+páginas, Swagger y los mockups dicen "tiketeAR". La API y el flujo de las páginas no cambian.
+
+**Decisiones:**
+- identity sigue la misma convención de `ticketera-assets` que los servicios nuevos
+  (dependencia, `rxconfig.py`, `.gitignore` y Dockerfile).
+- `barra()` y `pagina()` usan las clases comunes (`tk-encabezado`, `tk-pagina`, `tk-link`) en
+  lugar de colores fijos; los componentes de Radix toman el tema oscuro sin cambios en cada página.
+- El Dockerfile deja de precompilar el bytecode, como los demás servicios (resuelve la pregunta
+  abierta de `etapa1-catalog-base`).
+- Change sin specs (`skip_specs`): el requisito de marca y tema está en
+  `platform/shared-assets`.
+
+**Problemas:**
+- El test de registros concurrentes falló con `argon2.exceptions.HashingError: Memory allocation
+  error` mientras el sistema de prueba seguía levantado: cada hash de Argon2id usa 64 MB y la PC
+  se quedó sin memoria. Con el sistema detenido pasó, como todos los demás (255).
+
+## 2026-11-21 — etapa1-catalog-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `catalog` (Catálogo de eventos, N = 2), con la interfaz en `:3002`
+y la API en `:8002`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- La rama sale de la de identity e incorpora `etapa1-platform-assets` con un merge, para que
+  cada PR contenga commits que también llegan a su rama base.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
+## 2026-11-21 — etapa1-sales-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `sales` (Ventas, N = 3), con la interfaz en `:3003`
+y la API en `:8003`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
+## 2026-11-21 — etapa1-payments-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `payments` (Pagos, N = 4), con la interfaz en `:3004`
+y la API en `:8004`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- Como alternativa al build en paralelo, el README documenta construir las imágenes de a una y
+  levantar con `docker compose up --wait`. Se descartó por ahora una imagen base común, porque
+  los cuatro `reflex export` seguirían en paralelo.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- `COMPOSE_PARALLEL_LIMIT=1` no serializa el build: Compose 5.7 sigue construyendo en
+  paralelo, con y sin bake.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
 ## 2026-11-21 — etapa1-platform-background (Etapa 1)
 
 **Resumen:** las páginas de todas las interfaces tienen como fondo el boleto ilustrado del logo
@@ -170,3 +334,62 @@ rama destino.
   repository public") tanto para rulesets como para la protección clásica: el repositorio es
   privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
   ni pushear directo a `main`.
+
+## 2026-11-22 — etapa1-identity-service-clients (Etapa 1)
+
+**Resumen:** identity emite tokens para que los microservicios se identifiquen entre sí. Cada
+servicio que llama a otro se declara como cliente de servicio por variables de entorno
+(`SERVICE_CLIENTS`, `SERVICE_CLIENT_<ID>_SECRET`, `SERVICE_CLIENT_<ID>_ROLES`) y pide su token con
+`POST /api/v1/oauth/token` (OAuth 2.0 client credentials). El token se firma con la misma clave
+que los de usuario, dura 5 minutos, tiene `sub` `svc:<client_id>`, los roles del cliente y
+`token_use` `service`, y no tiene refresh token. El compose declara los clientes `sales` y
+`payments-simulador`.
+
+**Decisiones:**
+- Client credentials en lugar de una API key por servicio: el JWT se valida sin consultar a
+  identity, vence en minutos y lleva los roles.
+- Un cliente solo puede tener roles con prefijo de servicio (`payments:client`); un rol de negocio
+  hace fallar el arranque. Sin claim `aud`: el prefijo del rol ya acota el servicio destino.
+- Los clientes se sincronizan al arrancar con un advisory lock (réplicas simultáneas), se
+  desactivan si salen de la configuración y solo se guarda el hash argon2 del secreto.
+- Cliente inexistente, inactivo o secreto incorrecto responden igual (`invalid_client`) y
+  verifican contra un hash ficticio para no revelar por tiempo si el cliente existe.
+- Rate limit en Redis: 10 fallos por cliente e IP en 5 minutos y 30 pedidos por minuto por IP,
+  fail-open como el login.
+
+**Problemas:**
+- El middleware compartido de la bitácora rechaza con 401 cualquier `Authorization` que no sea
+  `Bearer`, así que HTTP Basic nunca llegaba al endpoint. Se resolvió en identity con un
+  middleware que, solo en `/api/v1/oauth/token`, saca el header `Authorization: Basic` antes de la
+  autenticación y lo deja en el estado del request. Los demás endpoints siguen rechazando Basic y
+  el secreto no llega a los logs.
+
+## 2026-11-22 — etapa1-platform-service-tokens (Etapa 1)
+
+**Resumen:** `ticketera-auth` distingue los tokens de usuario de los de servicio (claim
+`token_use`) y resuelve lo común a todos los servicios para usarlos. Del lado entrante, los
+endpoints y páginas de usuario rechazan los tokens de servicio, y hay dependencias para endpoints
+exclusivos de servicios (`require_service`) o mixtos (`require_roles(..., servicios=True)`). Del
+lado saliente, `ServiceTokenProvider` obtiene y cachea el token de identity y `ServiceAuth` lo
+adjunta a los requests de httpx. Se agregan helpers de prueba (`issue_service_token`,
+`fake_token_endpoint`).
+
+**Decisiones:**
+- Las dependencias existentes rechazan servicios por defecto (403): un endpoint nuevo queda
+  cerrado a servicios salvo que lo declare. 403 y no 401, para que el cliente no renueve y
+  reintente.
+- El tipo se resuelve en `TokenValidator`, así el rechazo de un token de servicio en la cookie
+  cubre a la vez la API, la bitácora y las páginas.
+- Caché del token por proceso, renovado al 80% de `expires_in` contado desde la recepción (no
+  depende del reloj de identity), con un solo pedido concurrente y 5 segundos de espera tras una
+  falla.
+- Ante un 401 del destino se reintenta una sola vez: es seguro porque el destino rechaza el token
+  antes de ejecutar el endpoint.
+- Credenciales por HTTP Basic, como recomienda RFC 6749, para que el secreto no vaya en el cuerpo.
+
+**Problemas:**
+- El timeout de httpx es por fase (conexión, lectura) y los transportes simulados no lo aplican,
+  así que un identity lento podía demorar el pedido más que el timeout configurado. Se acotó el
+  tiempo total con `asyncio.wait_for`.
+- `httpx` ya era dependencia del paquete (lo usaba el JWKS), así que la tarea de agregarlo se
+  redujo a verificar el lock.
