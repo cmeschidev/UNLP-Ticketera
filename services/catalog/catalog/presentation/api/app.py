@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from catalog.container import Container, get_container
-from catalog.presentation.api import health, sesion
+from catalog.presentation.api import events, health, sesion
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("catalog.api")
@@ -32,5 +32,6 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.state.container = container
     app.include_router(health.router)
     app.include_router(sesion.router)
+    app.include_router(events.router)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app
