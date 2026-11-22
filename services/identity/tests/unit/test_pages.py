@@ -30,7 +30,14 @@ REFRESH = "http://localhost:8001/api/v1/auth/refresh?next="
 
 
 def vista(id="u-1", roles=("customer",), activo=True, email="ana@example.com"):
-    return UsuarioView(id=id, email=email, nombre="Ana", roles=sorted(roles), activo=activo, creado_en=datetime(2026, 11, 20, tzinfo=UTC))
+    return UsuarioView(
+        id=id,
+        email=email,
+        nombre="Ana",
+        roles=sorted(roles),
+        activo=activo,
+        creado_en=datetime(2026, 11, 20, tzinfo=UTC),
+    )
 
 
 class FakeContainer:
@@ -120,7 +127,9 @@ async def test_registro_exitoso_redirige_al_login(c):
     c.respuestas[uc.RegistrarCliente] = vista()
     s = state(RegistroState)
 
-    evento = await RegistroState.registrar.fn(s, {"email": "ana@example.com", "nombre": "Ana", "password": "secreta123"})
+    evento = await RegistroState.registrar.fn(
+        s, {"email": "ana@example.com", "nombre": "Ana", "password": "secreta123"}
+    )
 
     assert redirect_url(evento) == "/login?registrado=1"
     assert c.llamadas == [("RegistrarCliente", {"email": "ana@example.com", "nombre": "Ana", "password": "secreta123"})]
@@ -195,7 +204,10 @@ async def test_cliente_ve_el_aviso_de_no_autorizado(c):
 
 async def test_admin_ve_el_listado(c):
     c.respuestas[uc.ListarUsuarios] = Pagina(
-        items=[vista("u-admin", ("admin", "customer"), email="admin@x.com"), vista("u-2", ("customer",), email="b@x.com")],
+        items=[
+            vista("u-admin", ("admin", "customer"), email="admin@x.com"),
+            vista("u-2", ("customer",), email="b@x.com"),
+        ],
         page=1,
         size=20,
         total=2,

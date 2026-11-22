@@ -6,8 +6,18 @@ from sqlalchemy import inspect, text
 pytestmark = pytest.mark.integration
 
 TABLAS_PAGOS = {
-    "intento_pago", "cobro", "idempotencia", "notificacion_gateway", "bitacora_intento", "outbox", "transaccion",
-    "asiento", "retencion_evento", "liquidacion", "liquidacion_linea", "fake_gw_cobro",
+    "intento_pago",
+    "cobro",
+    "idempotencia",
+    "notificacion_gateway",
+    "bitacora_intento",
+    "outbox",
+    "transaccion",
+    "asiento",
+    "retencion_evento",
+    "liquidacion",
+    "liquidacion_linea",
+    "fake_gw_cobro",
 }
 
 
@@ -44,7 +54,11 @@ def test_el_trigger_rechaza_una_transaccion_desbalanceada(db):
     with pytest.raises(IntegrityError, match="desbalanceada"):
         with db.begin() as conn:
             conn.execute(text("INSERT INTO transaccion VALUES ('t1', 'x', '1', 'mal', now())"))
-            conn.execute(text("INSERT INTO asiento (transaccion_id, cuenta, debe, haber) VALUES ('t1', 'a', 10, 0), ('t1', 'b', 0, 9.99)"))
+            conn.execute(
+                text(
+                    "INSERT INTO asiento (transaccion_id, cuenta, debe, haber) VALUES ('t1', 'a', 10, 0), ('t1', 'b', 0, 9.99)"
+                )
+            )
     with db.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM transaccion")).scalar() == 0
 
@@ -54,11 +68,14 @@ def test_el_ledger_es_inmutable(db):
 
     with db.begin() as conn:
         conn.execute(text("INSERT INTO transaccion VALUES ('t1', 'x', '1', 'ok', now())"))
-        conn.execute(text("INSERT INTO asiento (transaccion_id, cuenta, debe, haber) VALUES ('t1', 'a', 10, 0), ('t1', 'b', 0, 10)"))
+        conn.execute(
+            text(
+                "INSERT INTO asiento (transaccion_id, cuenta, debe, haber) VALUES ('t1', 'a', 10, 0), ('t1', 'b', 0, 10)"
+            )
+        )
     for sql in ("UPDATE asiento SET debe = 1", "DELETE FROM asiento", "UPDATE transaccion SET descripcion = 'x'"):
-        with pytest.raises(DBAPIError, match="inmutable"):
-            with db.begin() as conn:
-                conn.execute(text(sql))
+        with pytest.raises(DBAPIError, match="inmutable"), db.begin() as conn:
+            conn.execute(text(sql))
 
 
 def test_downgrade_y_vuelta(engine, database_url):
@@ -72,4 +89,4 @@ def test_downgrade_y_vuelta(engine, database_url):
     finally:
         result = run_migrations(database_url, "upgrade", "head")
         assert result.returncode == 0, result.stderr
-    assert TABLAS_PAGOS <= set(inspect(engine).get_table_names(schema="payments"))
+    assert set(inspect(engine).get_table_names(schema="payments")) >= TABLAS_PAGOS

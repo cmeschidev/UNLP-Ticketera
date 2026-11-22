@@ -5,7 +5,9 @@ from ticketera_dbtools import cli, provision, role_exists
 pytestmark = pytest.mark.integration
 
 
-def test_deprovision_con_confirmacion_no_afecta_otros_schemas(admin_conn, admin_url, service_name, connect_service, schema_exists):
+def test_deprovision_con_confirmacion_no_afecta_otros_schemas(
+    admin_conn, admin_url, service_name, connect_service, schema_exists
+):
     eventos, identity = service_name(), service_name()
     provision(admin_conn, eventos)
     provision(admin_conn, identity)

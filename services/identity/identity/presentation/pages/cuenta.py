@@ -3,7 +3,15 @@
 import reflex as rx
 
 from identity.application import use_cases as uc
-from identity.presentation.pages.common import aviso, boton_logout, contenedor, ejecutar, pagina, revisar_sesion, tarjeta
+from identity.presentation.pages.common import (
+    aviso,
+    boton_logout,
+    contenedor,
+    ejecutar,
+    pagina,
+    revisar_sesion,
+    tarjeta,
+)
 
 
 class CuentaState(rx.State):
@@ -64,7 +72,11 @@ def cuenta_page() -> rx.Component:
                 rx.center(rx.spinner(), padding_top="4em"),
             ),
         ),
-        items_barra=(rx.cond(CuentaState.es_admin, rx.link("Administrar usuarios", href="/admin/usuarios", class_name="tk-link")),),
+        items_barra=(
+            rx.cond(
+                CuentaState.es_admin, rx.link("Administrar usuarios", href="/admin/usuarios", class_name="tk-link")
+            ),
+        ),
     )
 
 

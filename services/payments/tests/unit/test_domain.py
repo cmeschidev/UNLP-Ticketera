@@ -164,7 +164,8 @@ def test_aprobacion_repetida_no_publica_otra_vez():
 
 
 @pytest.mark.parametrize(
-    ("externo", "esperado"), [(EstadoExterno.RECHAZADO, EstadoCobro.RECHAZADO), (EstadoExterno.ABANDONADO, EstadoCobro.ABANDONADO)]
+    ("externo", "esperado"),
+    [(EstadoExterno.RECHAZADO, EstadoCobro.RECHAZADO), (EstadoExterno.ABANDONADO, EstadoCobro.ABANDONADO)],
 )
 def test_rechazo_y_abandono_vuelven_a_pendiente(externo, esperado):
     i = intento()
@@ -225,7 +226,9 @@ def test_aprobado_y_vencido_son_excluyentes():
     vencido = intento()
     cobro, _ = vencido.iniciar_cobro("mercadopago", ahora=AHORA)
     vencido.vencer(ahora=AHORA + timedelta(hours=1), gracia=timedelta(0))
-    resultado, evento = vencido.aplicar_estado_externo(cobro.id, EstadoExterno.APROBADO, ahora=AHORA + timedelta(hours=2))
+    resultado, evento = vencido.aplicar_estado_externo(
+        cobro.id, EstadoExterno.APROBADO, ahora=AHORA + timedelta(hours=2)
+    )
     assert resultado is Resultado.APROBADO_FUERA_DE_TERMINO and evento is None
     assert vencido.estado is EstadoIntento.VENCIDO
 
@@ -243,8 +246,15 @@ def test_no_se_puede_pagar_un_intento_final():
 
 def test_asientos_del_pago_de_15000():
     t = transaccion_pago(
-        intento_id="i-1", gateway="mercadopago", owner_id="o-42", evento_id="7",
-        monto=D("15000.00"), comision=D("1500.00"), neto=D("13500.00"), en_disponible=False, ahora=AHORA,
+        intento_id="i-1",
+        gateway="mercadopago",
+        owner_id="o-42",
+        evento_id="7",
+        monto=D("15000.00"),
+        comision=D("1500.00"),
+        neto=D("13500.00"),
+        en_disponible=False,
+        ahora=AHORA,
     )
 
     assert (t.origen_tipo, t.origen_id) == ("pago", "i-1")
@@ -258,8 +268,15 @@ def test_asientos_del_pago_de_15000():
 
 def test_pago_en_disponible_si_ya_se_libero():
     t = transaccion_pago(
-        intento_id="i-1", gateway="modo", owner_id="o-42", evento_id="7",
-        monto=D("100.00"), comision=D("10.00"), neto=D("90.00"), en_disponible=True, ahora=AHORA,
+        intento_id="i-1",
+        gateway="modo",
+        owner_id="o-42",
+        evento_id="7",
+        monto=D("100.00"),
+        comision=D("10.00"),
+        neto=D("90.00"),
+        en_disponible=True,
+        ahora=AHORA,
     )
 
     assert cuenta_disponible("o-42") in {a.cuenta for a in t.asientos}
@@ -294,7 +311,9 @@ def test_correccion_por_transaccion_inversa():
 
 
 def test_liquidacion_por_evento():
-    t = transaccion_liquidacion(liquidacion_id="l-1", owner_id="o-42", lineas=[("7", D("100.00")), ("8", D("50.00"))], ahora=AHORA)
+    t = transaccion_liquidacion(
+        liquidacion_id="l-1", owner_id="o-42", lineas=[("7", D("100.00")), ("8", D("50.00"))], ahora=AHORA
+    )
 
     assert t.total == D("150.00") and len(t.asientos) == 4
 
@@ -304,7 +323,12 @@ def test_liquidacion_por_evento():
 
 def retencion() -> RetencionDeEvento:
     return RetencionDeEvento.crear(
-        evento_id="7", owner_id="o-42", evento_nombre="Recital X", fin_evento=datetime(2026, 12, 1, 23, tzinfo=UTC), dias=7, ahora=AHORA
+        evento_id="7",
+        owner_id="o-42",
+        evento_nombre="Recital X",
+        fin_evento=datetime(2026, 12, 1, 23, tzinfo=UTC),
+        dias=7,
+        ahora=AHORA,
     )
 
 
@@ -371,7 +395,18 @@ def test_liquidacion():
 
 # --- 2.5: el dominio es Python puro ------------------------------------------------------------------
 
-FORBIDDEN = {"reflex", "sqlmodel", "sqlalchemy", "fastapi", "starlette", "redis", "psycopg", "httpx", "pybreaker", "tenacity"}
+FORBIDDEN = {
+    "reflex",
+    "sqlmodel",
+    "sqlalchemy",
+    "fastapi",
+    "starlette",
+    "redis",
+    "psycopg",
+    "httpx",
+    "pybreaker",
+    "tenacity",
+}
 
 
 def test_el_dominio_no_importa_infraestructura():
@@ -380,5 +415,9 @@ def test_el_dominio_no_importa_infraestructura():
     for f in files:
         tree = ast.parse(f.read_text(encoding="utf-8"))
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.level == 0}
+        imported |= {
+            n.module.split(".")[0]
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.module and n.level == 0
+        }
         assert not imported & FORBIDDEN, f.name

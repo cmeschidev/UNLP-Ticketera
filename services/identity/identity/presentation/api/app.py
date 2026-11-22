@@ -10,12 +10,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from ticketera_logging import RequestLogMiddleware, get_logger
-
-from identity.application.errors import Conflicto, DatosInvalidos, LimiteExcedido, NoEncontrado
-from identity.application.errors import CredencialesInvalidas
+from identity.application.errors import Conflicto, CredencialesInvalidas, DatosInvalidos, LimiteExcedido, NoEncontrado
 from identity.container import Container, get_container
 from identity.presentation.api import auth, health, oauth, users
+from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("identity.api")
 

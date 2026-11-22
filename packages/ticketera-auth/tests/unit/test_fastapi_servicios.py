@@ -48,7 +48,8 @@ def app(keypair) -> FastAPI:
         return hit(p)
 
     app.add_middleware(
-        RequestLogMiddleware, authenticator=JwtAuthenticator(load_config({}), key_provider=StaticKeyProvider(keypair.jwks))
+        RequestLogMiddleware,
+        authenticator=JwtAuthenticator(load_config({}), key_provider=StaticKeyProvider(keypair.jwks)),
     )
     return app
 

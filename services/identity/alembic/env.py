@@ -18,11 +18,10 @@ import sqlalchemy
 from alembic import command, context, util
 from alembic.autogenerate.rewriter import Rewriter
 from alembic.operations import ops
-from reflex_base.config import get_config
-from reflex_base.environment import environment
-
 from reflex.model import ModelRegistry, get_engine
 from reflex.utils.migrations import invoked_by_reflex, load_app
+from reflex_base.config import get_config
+from reflex_base.environment import environment
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -50,9 +49,7 @@ def compares_models() -> bool:
         True under ``alembic revision --autogenerate`` and ``alembic check``.
     """
     cmd_opts = config.cmd_opts
-    return cmd_opts is not None and (
-        getattr(cmd_opts, "autogenerate", False) or cmd_opts.cmd[0] is command.check
-    )
+    return cmd_opts is not None and (getattr(cmd_opts, "autogenerate", False) or cmd_opts.cmd[0] is command.check)
 
 
 # Importing the app registers the models. Those that pages or plugin route hooks
@@ -78,9 +75,7 @@ def has_default_factory(op: ops.AddColumnOp) -> bool:
         True if a mapped dataclass gives the column's attribute a default factory.
     """
     registries = {
-        registry
-        for model in ModelRegistry.get_models()
-        if (registry := getattr(model, "registry", None)) is not None
+        registry for model in ModelRegistry.get_models() if (registry := getattr(model, "registry", None)) is not None
     }
     for registry in registries:
         for mapper in registry.mappers:
@@ -166,11 +161,7 @@ def process_revision_directives(
         if upgrade_ops.is_empty():
             directives[:] = []
             return
-        if dropped := [
-            repr(op.table_name)
-            for op in upgrade_ops.ops
-            if isinstance(op, ops.DropTableOp)
-        ]:
+        if dropped := [repr(op.table_name) for op in upgrade_ops.ops if isinstance(op, ops.DropTableOp)]:
             logger.warning(
                 f"The revision drops the tables {', '.join(dropped)} and all their "
                 "data: review it before running reflex db migrate."
@@ -178,9 +169,7 @@ def process_revision_directives(
     writer(context, revision, directives)
 
 
-def render_item(
-    type_: str, obj: object, autogen_context: AutogenContext
-) -> Literal[False]:
+def render_item(type_: str, obj: object, autogen_context: AutogenContext) -> Literal[False]:
     """Import sqlmodel in revision scripts that reference its column types.
 
     Args:

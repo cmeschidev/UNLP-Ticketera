@@ -19,7 +19,9 @@ class EventoDominio:
     event_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
 
-def pago_aprobado(*, intento_id: str, orden_id: str, monto: str, moneda: str, gateway: str, aprobado_en: datetime) -> EventoDominio:
+def pago_aprobado(
+    *, intento_id: str, orden_id: str, monto: str, moneda: str, gateway: str, aprobado_en: datetime
+) -> EventoDominio:
     return EventoDominio(
         PAGO_APROBADO,
         aprobado_en,

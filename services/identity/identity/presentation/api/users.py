@@ -2,11 +2,10 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from ticketera_auth import AUTH_RESPONSES, Principal, current_user, require_roles
-
 from identity.application import use_cases as uc
 from identity.container import Container
 from identity.presentation.api.schemas import ErrorOut, PaginaUsuarios, UsuarioOut
+from ticketera_auth import AUTH_RESPONSES, Principal, current_user, require_roles
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
@@ -43,7 +42,10 @@ def ver(usuario_id: str, request: Request, _: Principal = Depends(admin)) -> Usu
 
 
 @router.put(
-    "/{usuario_id}/roles/{rol}", summary="Asignar un rol", response_model=UsuarioOut, responses={**AUTH_RESPONSES, **E404}
+    "/{usuario_id}/roles/{rol}",
+    summary="Asignar un rol",
+    response_model=UsuarioOut,
+    responses={**AUTH_RESPONSES, **E404},
 )
 def asignar_rol(usuario_id: str, rol: str, request: Request, actor: Principal = Depends(admin)) -> UsuarioOut:
     return UsuarioOut.de(_c(request).caso(uc.AsignarRol)(actor_id=actor.user_id, usuario_id=usuario_id, rol=rol))
@@ -70,7 +72,10 @@ def desactivar(usuario_id: str, request: Request, actor: Principal = Depends(adm
 
 
 @router.post(
-    "/{usuario_id}/activate", summary="Reactivar un usuario", response_model=UsuarioOut, responses={**AUTH_RESPONSES, **E404}
+    "/{usuario_id}/activate",
+    summary="Reactivar un usuario",
+    response_model=UsuarioOut,
+    responses={**AUTH_RESPONSES, **E404},
 )
 def activar(usuario_id: str, request: Request, actor: Principal = Depends(admin)) -> UsuarioOut:
     return UsuarioOut.de(_c(request).caso(uc.ReactivarUsuario)(actor_id=actor.user_id, usuario_id=usuario_id))

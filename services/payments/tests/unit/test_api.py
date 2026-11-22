@@ -138,7 +138,13 @@ ENDPOINTS_PAGOS = [
     ("get", "/api/v1/owners/me/saldo", "owners", "SaldoOwnerOut", {"401", "403"}),
     ("post", "/fake-gw/{gateway}/api/cobros", "fake-gateways", "CobroOut", {"400", "404", "500", "503"}),
     ("get", "/fake-gw/{gateway}/api/cobros/{referencia}", "fake-gateways", "CobroOut", {"404", "500", "503"}),
-    ("post", "/fake-gw/{gateway}/api/cobros/{referencia}/resolver-automatico", "fake-gateways", "CobroOut", {"404", "500", "503"}),
+    (
+        "post",
+        "/fake-gw/{gateway}/api/cobros/{referencia}/resolver-automatico",
+        "fake-gateways",
+        "CobroOut",
+        {"404", "500", "503"},
+    ),
 ]
 
 
@@ -161,7 +167,9 @@ def test_endpoint_de_pagos_documentado(spec, method, path, tag, model, errors):
 
 def test_no_hay_endpoints_sin_documentar(spec):
     documentados = {(m, p) for m, p, *_ in ENDPOINTS_PAGOS} | {
-        ("get", "/health"), ("get", "/health/ready"), ("get", "/api/v1/sesion"),
+        ("get", "/health"),
+        ("get", "/health/ready"),
+        ("get", "/api/v1/sesion"),
     }
     publicados = {(m, p) for p, ops in spec["paths"].items() for m in ops}
     assert publicados == documentados

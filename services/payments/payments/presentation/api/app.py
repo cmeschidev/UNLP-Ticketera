@@ -10,8 +10,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from ticketera_logging import RequestLogMiddleware, get_logger
-
 from payments.application import casos as uc
 from payments.application.errores import (
     Conflicto,
@@ -22,9 +20,10 @@ from payments.application.errores import (
     SinPermiso,
 )
 from payments.container import Container, get_container
-from payments.infrastructure.tareas import TareaPeriodica
 from payments.fake_gateways import api as fake_gateways_api
+from payments.infrastructure.tareas import TareaPeriodica
 from payments.presentation.api import health, pagos, sesion, simulador
+from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("payments.api")
 

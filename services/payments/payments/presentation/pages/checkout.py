@@ -117,7 +117,9 @@ class ResultadoState(CheckoutBase):
         evento, intento = await self._entrar()
         if evento is not None:
             return evento
-        seguir = intento is not None and (intento.estado is EstadoIntento.EN_GATEWAY or intento.estado is EstadoIntento.APROBADO)
+        seguir = intento is not None and (
+            intento.estado is EstadoIntento.EN_GATEWAY or intento.estado is EstadoIntento.APROBADO
+        )
         return ResultadoState.seguir if seguir else None
 
     async def _paso(self) -> bool:
@@ -162,7 +164,14 @@ def medio(m: rx.Var) -> rx.Component:
     return rx.cond(
         m["disponible"],
         rx.button(m["etiqueta"], on_click=CheckoutState.elegir(m["nombre"]), size="3", width="100%"),
-        rx.button(rx.text(m["etiqueta"], " - No disponible por el momento"), disabled=True, size="3", width="100%", variant="soft", color_scheme="gray"),
+        rx.button(
+            rx.text(m["etiqueta"], " - No disponible por el momento"),
+            disabled=True,
+            size="3",
+            width="100%",
+            variant="soft",
+            color_scheme="gray",
+        ),
     )
 
 
@@ -181,7 +190,8 @@ def checkout_contenido() -> rx.Component:
                     s.hay_disponibles,
                     rx.fragment(),
                     rx.callout(
-                        "No hay medios de pago disponibles en este momento. Probá de nuevo en unos minutos.", color_scheme="orange"
+                        "No hay medios de pago disponibles en este momento. Probá de nuevo en unos minutos.",
+                        color_scheme="orange",
                     ),
                 ),
                 rx.cond(s.mensaje != "", rx.callout(s.mensaje, color_scheme="red")),
@@ -192,7 +202,10 @@ def checkout_contenido() -> rx.Component:
 
 
 def checkout_page() -> rx.Component:
-    return pagina(rx.cond(CheckoutState.estado == "ok", checkout_contenido(), aviso(CheckoutState.estado)), encabezado=encabezado())
+    return pagina(
+        rx.cond(CheckoutState.estado == "ok", checkout_contenido(), aviso(CheckoutState.estado)),
+        encabezado=encabezado(),
+    )
 
 
 def resultado_contenido() -> rx.Component:
@@ -201,7 +214,14 @@ def resultado_contenido() -> rx.Component:
         resumen(s),
         rx.match(
             s.intento_estado,
-            ("aprobado", rx.vstack(rx.callout("Pago aprobado", color_scheme="green"), rx.text("Te llevamos a la tienda en unos segundos."), boton_volver(s))),
+            (
+                "aprobado",
+                rx.vstack(
+                    rx.callout("Pago aprobado", color_scheme="green"),
+                    rx.text("Te llevamos a la tienda en unos segundos."),
+                    boton_volver(s),
+                ),
+            ),
             ("vencido", rx.vstack(rx.callout("El tiempo para pagar venció", color_scheme="orange"), boton_volver(s))),
             ("en_gateway", rx.hstack(rx.spinner(), rx.text("Estamos esperando la confirmación del medio de pago..."))),
             rx.vstack(
@@ -217,4 +237,7 @@ def resultado_contenido() -> rx.Component:
 
 
 def resultado_page() -> rx.Component:
-    return pagina(rx.cond(ResultadoState.estado == "ok", resultado_contenido(), aviso(ResultadoState.estado)), encabezado=encabezado())
+    return pagina(
+        rx.cond(ResultadoState.estado == "ok", resultado_contenido(), aviso(ResultadoState.estado)),
+        encabezado=encabezado(),
+    )

@@ -10,8 +10,6 @@ import asyncio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 
-from ticketera_auth import AUTH_RESPONSES, Principal, require_roles, require_service
-
 from payments.application import casos as uc
 from payments.domain.retencion import EstadoRetencion
 from payments.presentation.api.schemas import (
@@ -24,6 +22,7 @@ from payments.presentation.api.schemas import (
     SaldoOwnerOut,
     WebhookOut,
 )
+from ticketera_auth import AUTH_RESPONSES, Principal, require_roles, require_service
 
 E400 = {400: {"model": ErrorOut, "description": "Falta el header Idempotency-Key"}}
 E404 = {404: {"model": ErrorOut, "description": "No existe"}}
@@ -118,14 +117,20 @@ def listar_retenciones(
 
 
 @retenciones.post(
-    "/{evento_id}/bloqueo", summary="Bloquear la retención de un evento", response_model=RetencionOut, responses={**AUTH_RESPONSES, **E404, **E409}
+    "/{evento_id}/bloqueo",
+    summary="Bloquear la retención de un evento",
+    response_model=RetencionOut,
+    responses={**AUTH_RESPONSES, **E404, **E409},
 )
 def bloquear(evento_id: str, request: Request, _: Principal = Depends(admin)) -> dict:
     return _c(request).caso(uc.AdministrarRetencion).bloquear(evento_id)
 
 
 @retenciones.delete(
-    "/{evento_id}/bloqueo", summary="Desbloquear la retención de un evento", response_model=RetencionOut, responses={**AUTH_RESPONSES, **E404, **E409}
+    "/{evento_id}/bloqueo",
+    summary="Desbloquear la retención de un evento",
+    response_model=RetencionOut,
+    responses={**AUTH_RESPONSES, **E404, **E409},
 )
 def desbloquear(evento_id: str, request: Request, _: Principal = Depends(admin)) -> dict:
     return _c(request).caso(uc.AdministrarRetencion).desbloquear(evento_id)
@@ -159,7 +164,9 @@ def generar_liquidaciones(
 
 
 @liquidaciones.get("", summary="Listar liquidaciones", response_model=list[LiquidacionOut], responses=AUTH_RESPONSES)
-def listar_liquidaciones(request: Request, _: Principal = Depends(admin), owner_id: str | None = Query(default=None)) -> list[dict]:
+def listar_liquidaciones(
+    request: Request, _: Principal = Depends(admin), owner_id: str | None = Query(default=None)
+) -> list[dict]:
     return _c(request).caso(uc.ListarLiquidaciones)(owner_id)
 
 

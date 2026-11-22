@@ -1,9 +1,9 @@
 """Healthchecks y `/api/v1/sesion` con PostgreSQL y Redis reales."""
 
 import pytest
+from conftest import KEYPAIR
 
 from payments.infrastructure.redis_client import crear_cliente_redis
-from conftest import KEYPAIR
 from ticketera_auth.testing import issue_token
 
 pytestmark = pytest.mark.integration

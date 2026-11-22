@@ -28,7 +28,18 @@ def test_campo_anidado(stdout_events):
 
 
 @pytest.mark.parametrize(
-    "key", ["password", "PASSWORD", "token", "access_token", "Refresh_Token", "authorization", "Authorization", "secret", "api_key"]
+    "key",
+    [
+        "password",
+        "PASSWORD",
+        "token",
+        "access_token",
+        "Refresh_Token",
+        "authorization",
+        "Authorization",
+        "secret",
+        "api_key",
+    ],
 )
 def test_claves_sensibles_sin_distinguir_mayusculas(key):
     assert mask_value({key: "valor"}) == {key: "***"}

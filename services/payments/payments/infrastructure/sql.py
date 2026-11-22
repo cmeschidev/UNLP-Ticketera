@@ -63,22 +63,44 @@ class SqlIntentos:
         cobros: dict[str, list[Cobro]] = {i: [] for i in intento_ids}
         if intento_ids:
             rows = self.s.execute(
-                select(CobroRow).where(CobroRow.intento_id.in_(list(intento_ids))).order_by(CobroRow.creado_en, CobroRow.id)
+                select(CobroRow)
+                .where(CobroRow.intento_id.in_(list(intento_ids)))
+                .order_by(CobroRow.creado_en, CobroRow.id)
             ).scalars()
             for r in rows:
                 cobros[r.intento_id].append(
-                    Cobro(r.id, r.gateway, EstadoCobro(r.estado), r.referencia, r.url_pago, r.creado_en, r.actualizado_en)
+                    Cobro(
+                        r.id, r.gateway, EstadoCobro(r.estado), r.referencia, r.url_pago, r.creado_en, r.actualizado_en
+                    )
                 )
         return cobros
 
     def _a_dominio(self, r: IntentoPagoRow, cobros: list[Cobro]) -> IntentoDePago:
         monto = Dinero(r.monto, r.moneda)
-        comision = ComisionAplicada(r.comision_porcentaje, Dinero(r.comision_fija, r.moneda), Dinero(r.comision, r.moneda), Dinero(r.neto, r.moneda))
+        comision = ComisionAplicada(
+            r.comision_porcentaje,
+            Dinero(r.comision_fija, r.moneda),
+            Dinero(r.comision, r.moneda),
+            Dinero(r.neto, r.moneda),
+        )
         return IntentoDePago(
-            id=r.id, orden_id=r.orden_id, cliente_id=r.cliente_id, owner_id=r.owner_id, evento_id=r.evento_id,
-            evento_nombre=r.evento_nombre, fin_evento=r.fin_evento, descripcion=r.descripcion, monto=monto,
-            comision=comision, return_url=r.return_url, vence_en=r.vence_en, creado_en=r.creado_en,
-            estado=EstadoIntento(r.estado), aprobado_en=r.aprobado_en, gateway_aprobado=r.gateway_aprobado, cobros=cobros,
+            id=r.id,
+            orden_id=r.orden_id,
+            cliente_id=r.cliente_id,
+            owner_id=r.owner_id,
+            evento_id=r.evento_id,
+            evento_nombre=r.evento_nombre,
+            fin_evento=r.fin_evento,
+            descripcion=r.descripcion,
+            monto=monto,
+            comision=comision,
+            return_url=r.return_url,
+            vence_en=r.vence_en,
+            creado_en=r.creado_en,
+            estado=EstadoIntento(r.estado),
+            aprobado_en=r.aprobado_en,
+            gateway_aprobado=r.gateway_aprobado,
+            cobros=cobros,
         )
 
     def _uno(self, stmt, bloquear: bool) -> IntentoDePago | None:
@@ -93,12 +115,24 @@ class SqlIntentos:
             with self.s.begin_nested():
                 self.s.execute(
                     insert(IntentoPagoRow).values(
-                        id=intento.id, orden_id=intento.orden_id, cliente_id=intento.cliente_id, owner_id=intento.owner_id,
-                        evento_id=intento.evento_id, evento_nombre=intento.evento_nombre, fin_evento=intento.fin_evento,
-                        descripcion=intento.descripcion, monto=intento.monto.monto, moneda=intento.monto.moneda,
-                        comision_porcentaje=c.porcentaje, comision_fija=c.fija.monto, comision=c.comision.monto,
-                        neto=c.neto.monto, return_url=intento.return_url, estado=intento.estado.value,
-                        vence_en=intento.vence_en, creado_en=intento.creado_en,
+                        id=intento.id,
+                        orden_id=intento.orden_id,
+                        cliente_id=intento.cliente_id,
+                        owner_id=intento.owner_id,
+                        evento_id=intento.evento_id,
+                        evento_nombre=intento.evento_nombre,
+                        fin_evento=intento.fin_evento,
+                        descripcion=intento.descripcion,
+                        monto=intento.monto.monto,
+                        moneda=intento.monto.moneda,
+                        comision_porcentaje=c.porcentaje,
+                        comision_fija=c.fija.monto,
+                        comision=c.comision.monto,
+                        neto=c.neto.monto,
+                        return_url=intento.return_url,
+                        estado=intento.estado.value,
+                        vence_en=intento.vence_en,
+                        creado_en=intento.creado_en,
                     )
                 )
         except IntegrityError:
@@ -108,8 +142,14 @@ class SqlIntentos:
     def _guardar_cobros(self, intento: IntentoDePago) -> None:
         for c in intento.cobros:
             stmt = insert(CobroRow).values(
-                id=c.id, intento_id=intento.id, gateway=c.gateway, estado=c.estado.value, referencia=c.referencia,
-                url_pago=c.url_pago, creado_en=c.creado_en, actualizado_en=c.actualizado_en,
+                id=c.id,
+                intento_id=intento.id,
+                gateway=c.gateway,
+                estado=c.estado.value,
+                referencia=c.referencia,
+                url_pago=c.url_pago,
+                creado_en=c.creado_en,
+                actualizado_en=c.actualizado_en,
             )
             self.s.execute(
                 stmt.on_conflict_do_update(
@@ -134,7 +174,9 @@ class SqlIntentos:
         self.s.execute(
             update(IntentoPagoRow)
             .where(IntentoPagoRow.id == intento.id)
-            .values(estado=intento.estado.value, aprobado_en=intento.aprobado_en, gateway_aprobado=intento.gateway_aprobado)
+            .values(
+                estado=intento.estado.value, aprobado_en=intento.aprobado_en, gateway_aprobado=intento.gateway_aprobado
+            )
         )
         self._guardar_cobros(intento)
 
@@ -178,8 +220,12 @@ class SqlIdempotencia:
             with self.s.begin_nested():
                 self.s.execute(
                     insert(IdempotenciaRow).values(
-                        clave=clave, operacion=operacion, hash_cuerpo=registro.hash_cuerpo, codigo=registro.codigo,
-                        respuesta=registro.respuesta, creado_en=func.now(),
+                        clave=clave,
+                        operacion=operacion,
+                        hash_cuerpo=registro.hash_cuerpo,
+                        codigo=registro.codigo,
+                        respuesta=registro.respuesta,
+                        creado_en=func.now(),
                     )
                 )
         except IntegrityError:
@@ -194,8 +240,11 @@ class SqlLedger:
         insertada = self.s.execute(
             insert(TransaccionRow)
             .values(
-                id=transaccion.id, origen_tipo=transaccion.origen_tipo, origen_id=transaccion.origen_id,
-                descripcion=transaccion.descripcion[:300], creada_en=transaccion.creada_en,
+                id=transaccion.id,
+                origen_tipo=transaccion.origen_tipo,
+                origen_id=transaccion.origen_id,
+                descripcion=transaccion.descripcion[:300],
+                creada_en=transaccion.creada_en,
             )
             .on_conflict_do_nothing(index_elements=["origen_tipo", "origen_id"])
             .returning(TransaccionRow.id)
@@ -205,7 +254,13 @@ class SqlLedger:
         self.s.execute(
             insert(AsientoRow).values(
                 [
-                    {"transaccion_id": transaccion.id, "cuenta": a.cuenta, "debe": a.debe, "haber": a.haber, "evento_id": a.evento_id}
+                    {
+                        "transaccion_id": transaccion.id,
+                        "cuenta": a.cuenta,
+                        "debe": a.debe,
+                        "haber": a.haber,
+                        "evento_id": a.evento_id,
+                    }
                     for a in transaccion.asientos
                 ]
             )
@@ -229,7 +284,9 @@ class SqlLedger:
 
     def saldos(self) -> dict[str, Decimal]:
         rows = self.s.execute(
-            select(AsientoRow.cuenta, func.sum(AsientoRow.haber - AsientoRow.debe)).group_by(AsientoRow.cuenta).order_by(AsientoRow.cuenta)
+            select(AsientoRow.cuenta, func.sum(AsientoRow.haber - AsientoRow.debe))
+            .group_by(AsientoRow.cuenta)
+            .order_by(AsientoRow.cuenta)
         )
         return {c: Decimal(v).quantize(CERO) for c, v in rows}
 
@@ -251,16 +308,30 @@ class SqlRetenciones:
     @staticmethod
     def _a_dominio(r: RetencionEventoRow) -> RetencionDeEvento:
         return RetencionDeEvento(
-            r.evento_id, r.owner_id, r.evento_nombre, r.fin_evento, r.libera_en, EstadoRetencion(r.estado), r.version, r.creada_en, r.actualizada_en
+            r.evento_id,
+            r.owner_id,
+            r.evento_nombre,
+            r.fin_evento,
+            r.libera_en,
+            EstadoRetencion(r.estado),
+            r.version,
+            r.creada_en,
+            r.actualizada_en,
         )
 
     def asegurar(self, retencion: RetencionDeEvento) -> tuple[RetencionDeEvento, bool]:
         creada = self.s.execute(
             insert(RetencionEventoRow)
             .values(
-                evento_id=retencion.evento_id, owner_id=retencion.owner_id, evento_nombre=retencion.evento_nombre,
-                fin_evento=retencion.fin_evento, libera_en=retencion.libera_en, estado=retencion.estado.value,
-                version=retencion.version, creada_en=retencion.creada_en, actualizada_en=retencion.actualizada_en,
+                evento_id=retencion.evento_id,
+                owner_id=retencion.owner_id,
+                evento_nombre=retencion.evento_nombre,
+                fin_evento=retencion.fin_evento,
+                libera_en=retencion.libera_en,
+                estado=retencion.estado.value,
+                version=retencion.version,
+                creada_en=retencion.creada_en,
+                actualizada_en=retencion.actualizada_en,
             )
             .on_conflict_do_nothing(index_elements=["evento_id"])
             .returning(RetencionEventoRow.evento_id)
@@ -278,14 +349,22 @@ class SqlRetenciones:
         self.s.execute(
             update(RetencionEventoRow)
             .where(RetencionEventoRow.evento_id == r.evento_id)
-            .values(fin_evento=r.fin_evento, libera_en=r.libera_en, estado=r.estado.value, version=r.version, actualizada_en=r.actualizada_en)
+            .values(
+                fin_evento=r.fin_evento,
+                libera_en=r.libera_en,
+                estado=r.estado.value,
+                version=r.version,
+                actualizada_en=r.actualizada_en,
+            )
         )
 
     def ids_liberables(self, ahora: datetime, limite: int) -> list[str]:
         return list(
             self.s.execute(
                 select(RetencionEventoRow.evento_id)
-                .where(RetencionEventoRow.estado == EstadoRetencion.RETENIDA.value, RetencionEventoRow.libera_en <= ahora)
+                .where(
+                    RetencionEventoRow.estado == EstadoRetencion.RETENIDA.value, RetencionEventoRow.libera_en <= ahora
+                )
                 .order_by(RetencionEventoRow.libera_en)
                 .limit(limite)
             ).scalars()
@@ -306,9 +385,15 @@ class SqlLiquidaciones:
         self.s.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _lock_key(f"liquidacion:{owner_id}")})
 
     def agregar(self, liq: Liquidacion) -> None:
-        self.s.execute(insert(LiquidacionRow).values(id=liq.id, owner_id=liq.owner_id, monto=liq.monto, estado=liq.estado, creada_en=liq.creada_en))
         self.s.execute(
-            insert(LiquidacionLineaRow).values([{"liquidacion_id": liq.id, "evento_id": li.evento_id, "monto": li.monto} for li in liq.lineas])
+            insert(LiquidacionRow).values(
+                id=liq.id, owner_id=liq.owner_id, monto=liq.monto, estado=liq.estado, creada_en=liq.creada_en
+            )
+        )
+        self.s.execute(
+            insert(LiquidacionLineaRow).values(
+                [{"liquidacion_id": liq.id, "evento_id": li.evento_id, "monto": li.monto} for li in liq.lineas]
+            )
         )
 
     def listar(self, owner_id: str | None = None) -> list[Liquidacion]:
@@ -319,13 +404,17 @@ class SqlLiquidaciones:
         lineas: dict[str, list[LineaLiquidacion]] = {r.id: [] for r in rows}
         if rows:
             for li in self.s.execute(
-                select(LiquidacionLineaRow).where(LiquidacionLineaRow.liquidacion_id.in_(list(lineas))).order_by(LiquidacionLineaRow.evento_id)
+                select(LiquidacionLineaRow)
+                .where(LiquidacionLineaRow.liquidacion_id.in_(list(lineas)))
+                .order_by(LiquidacionLineaRow.evento_id)
             ).scalars():
                 lineas[li.liquidacion_id].append(LineaLiquidacion(li.evento_id, li.monto))
         return [Liquidacion(r.owner_id, tuple(lineas[r.id]), r.creada_en, r.estado, r.id) for r in rows]
 
     def total_liquidado(self, owner_id: str) -> Decimal:
-        total = self.s.execute(select(func.coalesce(func.sum(LiquidacionRow.monto), 0)).where(LiquidacionRow.owner_id == owner_id)).scalar_one()
+        total = self.s.execute(
+            select(func.coalesce(func.sum(LiquidacionRow.monto), 0)).where(LiquidacionRow.owner_id == owner_id)
+        ).scalar_one()
         return Decimal(total).quantize(CERO)
 
 
@@ -334,12 +423,20 @@ class SqlBitacora:
         self.s = s
 
     def registrar(self, intento_id: str | None, tipo: str, detalle: Mapping[str, Any], *, ts: datetime) -> None:
-        self.s.execute(insert(BitacoraIntentoRow).values(intento_id=intento_id, tipo=tipo, detalle=dict(detalle), ts=ts))
+        self.s.execute(
+            insert(BitacoraIntentoRow).values(intento_id=intento_id, tipo=tipo, detalle=dict(detalle), ts=ts)
+        )
 
-    def notificacion(self, *, gateway: str, referencia: str | None, firma_valida: bool, intento_id: str | None, ts: datetime) -> None:
+    def notificacion(
+        self, *, gateway: str, referencia: str | None, firma_valida: bool, intento_id: str | None, ts: datetime
+    ) -> None:
         self.s.execute(
             insert(NotificacionGatewayRow).values(
-                gateway=gateway, referencia=(referencia or None) and referencia[:64], firma_valida=firma_valida, intento_id=intento_id, recibida_en=ts
+                gateway=gateway,
+                referencia=(referencia or None) and referencia[:64],
+                firma_valida=firma_valida,
+                intento_id=intento_id,
+                recibida_en=ts,
             )
         )
 
@@ -363,8 +460,13 @@ class SqlOutbox:
         request_id = get_contextvars().get("request_id")
         self.s.execute(
             insert(OutboxRow).values(
-                event_id=evento.event_id, event_type=evento.event_type, version=evento.version, stream=evento.stream,
-                payload=outbox_payload(evento, request_id), occurred_at=evento.occurred_at, request_id=request_id,
+                event_id=evento.event_id,
+                event_type=evento.event_type,
+                version=evento.version,
+                stream=evento.stream,
+                payload=outbox_payload(evento, request_id),
+                occurred_at=evento.occurred_at,
+                request_id=request_id,
                 intento_id=evento.data.get("intento_id"),
             )
         )

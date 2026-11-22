@@ -15,10 +15,9 @@ import redis
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
-from ticketera_logging import get_logger
-
 from identity.infrastructure.models import OutboxRow
 from identity.infrastructure.sql import SqlUnitOfWork
+from ticketera_logging import get_logger
 
 log = get_logger("identity.outbox")
 

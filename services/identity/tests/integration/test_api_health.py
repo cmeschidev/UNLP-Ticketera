@@ -46,7 +46,9 @@ async def test_arranque_sobre_base_vacia_crea_admin_y_demo(make_container, make_
             emails = set(conn.execute(select(UsuarioRow.email)).scalars())
             roles = set(conn.execute(select(UsuarioRow.email, UsuarioRolRow.rol).join(UsuarioRolRow)).all())
         async with app_client as client:
-            login = await client.post("/api/v1/auth/login", json={"email": "admin@ticketera.local", "password": "admin1234"})
+            login = await client.post(
+                "/api/v1/auth/login", json={"email": "admin@ticketera.local", "password": "admin1234"}
+            )
 
     assert emails == {"admin@ticketera.local", "owner@ticketera.local", "cliente@ticketera.local"}
     assert ("admin@ticketera.local", "admin") in roles and ("owner@ticketera.local", "event_owner") in roles
@@ -70,4 +72,3 @@ async def test_dos_arranques_a_la_vez(make_container, db):
     with db.connect() as conn:
         admins = conn.execute(select(UsuarioRow.email).where(UsuarioRow.email == "admin@ticketera.local")).all()
     assert len(admins) == 1
-

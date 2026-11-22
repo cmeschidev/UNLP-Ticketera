@@ -7,9 +7,8 @@ from urllib.parse import quote
 
 import reflex as rx
 
-from ticketera_auth import PageSession, resolve_page_session
-
 from identity import container as container_module
+from ticketera_auth import PageSession, resolve_page_session
 
 T = TypeVar("T")
 

@@ -35,7 +35,9 @@ class FakeGatewayState(rx.State):
             self.estado = "no_encontrado"
             return None
         self.gw, self.ref_cobro = partes[1], partes[3]
-        cobro = await asyncio.to_thread(container_module.get_container().fake_gateways.consultar, self.gw, self.ref_cobro)
+        cobro = await asyncio.to_thread(
+            container_module.get_container().fake_gateways.consultar, self.gw, self.ref_cobro
+        )
         if cobro is None:
             self.estado = "no_encontrado"
             return None
@@ -68,7 +70,9 @@ class FakeGatewayState(rx.State):
 
 def _botones() -> rx.Component:
     def boton(texto: str, accion: str, color: str, variante: str = "solid") -> rx.Component:
-        return rx.button(texto, on_click=FakeGatewayState.accion(accion), color_scheme=color, variant=variante, size="3")
+        return rx.button(
+            texto, on_click=FakeGatewayState.accion(accion), color_scheme=color, variant=variante, size="3"
+        )
 
     return rx.cond(
         FakeGatewayState.cobro_estado == "iniciado",
@@ -107,6 +111,8 @@ def fake_gateway_page() -> rx.Component:
         rx.cond(
             FakeGatewayState.estado == "ok",
             contenido(),
-            rx.cond(FakeGatewayState.estado == "no_encontrado", no_encontrado("Cobro no encontrado"), rx.spinner(size="3")),
+            rx.cond(
+                FakeGatewayState.estado == "no_encontrado", no_encontrado("Cobro no encontrado"), rx.spinner(size="3")
+            ),
         )
     )

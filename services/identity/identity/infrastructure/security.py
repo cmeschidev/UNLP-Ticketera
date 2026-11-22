@@ -18,9 +18,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
-from ticketera_logging import get_logger
-
 from identity.application.ports import AccessToken
+from ticketera_logging import get_logger
 
 log = get_logger("identity.security")
 
