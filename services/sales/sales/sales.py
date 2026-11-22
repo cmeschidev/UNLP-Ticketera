@@ -2,11 +2,10 @@
 
 import reflex as rx
 
-from ticketera_logging import configure_logging
-
 from sales.infrastructure import models  # noqa: F401  (tablas para reflex db makemigrations)
 from sales.presentation.api.app import create_app
 from sales.presentation.pages.inicio import InicioState, inicio_page
+from ticketera_logging import configure_logging
 
 configure_logging("sales")
 

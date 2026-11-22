@@ -36,13 +36,15 @@ git switch -c feature/<servicio>/<change>
 El workflow solo marca el PR como fallido: **hoy GitHub no impide el merge ni los pushes
 directos**, porque la protección de ramas no está disponible en un repositorio privado de una
 cuenta gratuita. Hasta entonces, no mergear un PR con el check `origen-del-pr` en rojo y no
-pushear directo a `main`, `dev` ni `service/*`.
+pushear directo a `main`, `dev` ni `service/*`. Lo mismo vale para el check `ruff` del workflow
+`lint`.
 
 Si el repositorio pasa a GitHub Pro o a público, un administrador configura una vez, en
 **Settings → Rules → Rulesets**, una regla para `main`, `dev` y `service/*` con:
 
 - **Require a pull request before merging** (bloquea los pushes directos);
-- **Require status checks to pass**, con el check `origen-del-pr` del workflow `flujo-de-ramas`;
+- **Require status checks to pass**, con los checks `origen-del-pr` (workflow `flujo-de-ramas`)
+  y `ruff` (workflow `lint`);
 - **Block force pushes**.
 
 ## Changes y etapas
@@ -99,10 +101,41 @@ uv run pytest -m integration        # solo integración
 - Los tests de integración levantan PostgreSQL efímero con
   [testcontainers](https://testcontainers.com/); no usan la base del `docker-compose.yml`.
 
+### Lint y formato (ruff)
+
+Todo el código Python sigue una única configuración de [ruff](https://docs.astral.sh/ruff/),
+definida en el `pyproject.toml` raíz y válida para todos los servicios y paquetes. `uv sync`
+instala ruff con la versión fijada en `uv.lock`. Antes de commitear, desde la raíz o desde la
+carpeta de un servicio:
+
+```bash
+uv run ruff check --fix   # lint, con las correcciones automáticas seguras
+uv run ruff format        # formato
+uv run ruff check && uv run ruff format --check   # lo mismo que verifica la CI
+```
+
+- **Excepciones:** una regla se desactiva solo en la línea afectada, con su código y el motivo:
+  `except Exception:  # noqa: BLE001 - el relay no tiene que morir`. Un `# noqa` sin código es
+  un error.
+- **Editor:** en VS Code, la extensión **Ruff** (`charliermarsh.ruff`) muestra los hallazgos y
+  formatea al guardar con `"editor.formatOnSave": true` y
+  `"[python]": {"editor.defaultFormatter": "charliermarsh.ruff"}`. Usa la configuración
+  del repositorio.
+- **`git blame`:** el reformateo inicial está en [`.git-blame-ignore-revs`](.git-blame-ignore-revs).
+  Para que `git blame` lo saltee: `git config blame.ignoreRevsFile .git-blame-ignore-revs` (GitHub
+  lo hace solo).
+- **Ramas abiertas con conflictos de formato:** correr `uv run ruff format` y
+  `uv run ruff check --fix` en la rama, commitear, y recién después mergear la rama destino. Los
+  conflictos que queden son cambios reales.
+
 ## CI
 
 - [`flujo-de-ramas`](.github/workflows/flujo-de-ramas.yml): en cada PR contra `main`, `dev` o
   `service/*`, verifica que la rama de origen respete el recorrido de la sección "Branches".
+- [`lint`](.github/workflows/lint.yml): en cada PR contra `main`, `dev` o `service/*`, el check
+  `ruff` corre `ruff check` y `ruff format --check` con la versión de `uv.lock`, y marca los
+  hallazgos como anotaciones en el diff del PR. Instala solo ruff, sin las dependencias de los
+  servicios, así que tarda segundos. Un push nuevo cancela la ejecución anterior del mismo PR.
 
 > **Pendiente:** el resto de la CI se define en el change `etapa1-platform-ci`. Ejecutará en cada
 > PR `uv sync --locked --all-packages`, los tests de los miembros afectados y

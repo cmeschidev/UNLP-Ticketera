@@ -20,7 +20,7 @@ def test_evento_con_contexto_de_request(stdout_events):
     get_logger("identity.usuarios").info("usuario_creado", email="ana@example.com")
 
     [event] = stdout_events()
-    assert REQUIRED <= event.keys()
+    assert event.keys() >= REQUIRED
     assert event["service"] == "identity"
     assert event["level"] == "info"
     assert event["event"] == "usuario_creado"
@@ -36,7 +36,7 @@ def test_evento_fuera_de_un_request(stdout_events):
     get_logger("identity").info("servicio_iniciado")
 
     [event] = stdout_events()
-    assert REQUIRED <= event.keys()
+    assert event.keys() >= REQUIRED
     assert "request_id" not in event
     assert "user_id" not in event
 
@@ -48,7 +48,7 @@ def test_log_de_una_libreria(stdout_events):
     logging.getLogger("uvicorn.error").warning("Puerto %s en uso", 8001)
 
     [event] = stdout_events()
-    assert REQUIRED <= event.keys()
+    assert event.keys() >= REQUIRED
     assert event["logger"] == "uvicorn.error"
     assert event["level"] == "warning"
     assert event["event"] == "Puerto 8001 en uso"

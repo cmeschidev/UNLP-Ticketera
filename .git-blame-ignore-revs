@@ -1,0 +1,5 @@
+# Commits de puro reformateo que `git blame` debe saltear (ver CONTRIBUTE.md).
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: formato y correcciones automáticas de ruff (etapa1-platform-lint)
+2daeedabc8c72d4bed08cfba127ce5b2d674346b

@@ -69,7 +69,9 @@ def _origins(env: Mapping[str, str], name: str) -> frozenset[str]:
     origins = frozenset(o.strip().rstrip("/") for o in raw.split(",") if o.strip())
     for origin in origins:
         if not origin.startswith(("http://", "https://")):
-            raise AuthConfigError(f"{name} debe ser una lista de orígenes http(s) separados por comas (valor inválido: {origin!r})")
+            raise AuthConfigError(
+                f"{name} debe ser una lista de orígenes http(s) separados por comas (valor inválido: {origin!r})"
+            )
     return origins
 
 

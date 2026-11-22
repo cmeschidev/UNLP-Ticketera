@@ -9,10 +9,9 @@ from functools import cached_property, lru_cache
 import redis
 from sqlalchemy import Engine, create_engine
 
-from ticketera_auth import AuthConfig, JwksKeyProvider, JwtAuthenticator, KeyProvider, TokenValidator, get_auth_config
-
 from sales.infrastructure.redis_client import crear_cliente_redis
 from sales.settings import SalesSettings, load_settings
+from ticketera_auth import AuthConfig, JwksKeyProvider, JwtAuthenticator, KeyProvider, TokenValidator, get_auth_config
 
 
 class Container:

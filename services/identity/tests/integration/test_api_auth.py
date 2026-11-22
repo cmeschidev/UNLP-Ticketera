@@ -134,7 +134,9 @@ async def test_error_de_login_indistinguible(client, container):
     await registrar(client)
     await registrar(client, email="inactivo@example.com")
     admin = (await login(client, email="admin@ticketera.local", password="admin1234")).json()["access_token"]
-    inactivo = (await client.get("/api/v1/users", params={"email": "inactivo"}, headers={"Authorization": f"Bearer {admin}"})).json()["items"][0]
+    inactivo = (
+        await client.get("/api/v1/users", params={"email": "inactivo"}, headers={"Authorization": f"Bearer {admin}"})
+    ).json()["items"][0]
     await client.post(f"/api/v1/users/{inactivo['id']}/deactivate", headers={"Authorization": f"Bearer {admin}"})
     client.cookies.clear()
 
@@ -174,7 +176,12 @@ async def test_renovacion_exitosa(client, db):
     nuevas = cookies_de(response)
     assert {"access_token", "refresh_token"} <= set(nuevas) and nuevas["refresh_token"] != anterior
     with db.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(RefreshTokenRow).where(RefreshTokenRow.rotado_en.isnot(None))).scalar() == 1
+        assert (
+            conn.execute(
+                select(func.count()).select_from(RefreshTokenRow).where(RefreshTokenRow.rotado_en.isnot(None))
+            ).scalar()
+            == 1
+        )
 
 
 async def test_roles_actualizados_al_renovar(client):
@@ -205,7 +212,11 @@ async def test_refresh_invalido_redirige_y_borra_la_cookie(client, db, caso):
     respuesta_login = await login(client)
     if caso == "revocado":
         await client.post("/api/v1/auth/logout")
-        client.cookies.set("refresh_token", cookies_de(respuesta_login)["refresh_token"].split(";")[0].split("=", 1)[1], path="/api/v1/auth")
+        client.cookies.set(
+            "refresh_token",
+            cookies_de(respuesta_login)["refresh_token"].split(";")[0].split("=", 1)[1],
+            path="/api/v1/auth",
+        )
     elif caso == "vencido":
         with db.begin() as conn:
             conn.execute(text("UPDATE refresh_token SET vence_en = now() - interval '1 second'"))
@@ -256,7 +267,12 @@ async def test_reuso_revoca_la_familia(make_container, make_client, db, stdout_e
 
     assert reuso.status_code == 401 and vigente.status_code == 401
     with db.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.is_(None))).scalar() == 0
+        assert (
+            conn.execute(
+                select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.is_(None))
+            ).scalar()
+            == 0
+        )
     eventos = stdout_events()
     assert any(e["event"] == "refresh_reuse_detected" and e["level"] == "warning" for e in eventos)
     assert robado not in json.dumps(eventos)
@@ -269,7 +285,10 @@ async def test_dos_pestanias_renuevan_a_la_vez(client, db):
     client.cookies.clear()
 
     respuestas = await asyncio.gather(
-        *(client.get("/api/v1/auth/refresh", params={"next": NEXT}, cookies={"refresh_token": refresh}) for _ in range(2))
+        *(
+            client.get("/api/v1/auth/refresh", params={"next": NEXT}, cookies={"refresh_token": refresh})
+            for _ in range(2)
+        )
     )
 
     assert all(r.status_code == 302 and r.headers["location"].endswith("auth_refreshed=1") for r in respuestas)
@@ -277,7 +296,12 @@ async def test_dos_pestanias_renuevan_a_la_vez(client, db):
     assert sum("refresh_token" in cookies_de(r) for r in respuestas) == 1
     with db.connect() as conn:
         assert conn.execute(select(func.count()).select_from(RefreshTokenRow)).scalar() == 2
-        assert conn.execute(select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.isnot(None))).scalar() == 0
+        assert (
+            conn.execute(
+                select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.isnot(None))
+            ).scalar()
+            == 0
+        )
 
 
 # --- Logout --------------------------------------------------------------------------------------
@@ -341,7 +365,9 @@ async def test_reinicio_con_la_misma_clave(make_container, make_client):
 
     async with make_client(make_container()) as reiniciado:  # otra instancia, mismo volumen de la clave
         assert (await reiniciado.get("/api/v1/auth/jwks")).json()["keys"][0]["kid"] == kid
-        assert (await reiniciado.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})).status_code == 200
+        assert (
+            await reiniciado.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
+        ).status_code == 200
 
 
 async def test_ningun_log_contiene_tokens(client, stdout_events):
@@ -382,7 +408,10 @@ async def test_login_form_fallido(client):
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == f"{UI}/login?error=credenciales&next=http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos"
+    assert (
+        response.headers["location"]
+        == f"{UI}/login?error=credenciales&next=http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos"
+    )
     assert "set-cookie" not in response.headers
 
 

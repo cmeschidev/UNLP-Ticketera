@@ -71,7 +71,10 @@ def _basic(raw: str | None) -> tuple[str, str] | None | bool:
     response_model=TokenServicioOut,
     responses={
         400: {"model": OAuthErrorOut, "description": "`invalid_request` o `unsupported_grant_type`"},
-        401: {"model": OAuthErrorOut, "description": "`invalid_client`: cliente inexistente, inactivo o secreto incorrecto"},
+        401: {
+            "model": OAuthErrorOut,
+            "description": "`invalid_client`: cliente inexistente, inactivo o secreto incorrecto",
+        },
         429: {"model": OAuthErrorOut, "description": "`slow_down`: demasiados fallos (ver Retry-After)"},
     },
 )

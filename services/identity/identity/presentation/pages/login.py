@@ -59,6 +59,8 @@ def login_page() -> rx.Component:
                 on_submit=None,  # POST nativo: la respuesta 303 setea las cookies HttpOnly
                 width="100%",
             ),
-            rx.text("¿No tenés cuenta? ", rx.link("Registrate", href="/registro"), size="2", align="center", width="100%"),
+            rx.text(
+                "¿No tenés cuenta? ", rx.link("Registrate", href="/registro"), size="2", align="center", width="100%"
+            ),
         )
     )

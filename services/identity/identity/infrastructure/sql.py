@@ -85,7 +85,9 @@ class SqlUsuarios:
     def _roles(self, usuario_ids: Sequence[str]) -> dict[str, set[str]]:
         roles: dict[str, set[str]] = {uid: set() for uid in usuario_ids}
         if usuario_ids:
-            rows = self.s.execute(select(UsuarioRolRow.usuario_id, UsuarioRolRow.rol).where(UsuarioRolRow.usuario_id.in_(usuario_ids)))
+            rows = self.s.execute(
+                select(UsuarioRolRow.usuario_id, UsuarioRolRow.rol).where(UsuarioRolRow.usuario_id.in_(usuario_ids))
+            )
             for uid, rol in rows:
                 roles[uid].add(rol)
         return roles
@@ -195,7 +197,9 @@ class SqlSesiones:
             return None
         sesion = self.s.execute(select(SesionRefreshRow).where(SesionRefreshRow.id == token.sesion_id)).scalar_one()
         return (
-            SesionRefresh(id=sesion.id, usuario_id=sesion.usuario_id, creada_en=sesion.creada_en, revocada_en=sesion.revocada_en),
+            SesionRefresh(
+                id=sesion.id, usuario_id=sesion.usuario_id, creada_en=sesion.creada_en, revocada_en=sesion.revocada_en
+            ),
             RefreshToken(
                 id=token.id,
                 sesion_id=token.sesion_id,
@@ -279,7 +283,9 @@ class SqlClientes:
         ]
 
     def por_id(self, client_id: str) -> ClienteDeServicio | None:
-        row = self.s.execute(select(ClienteServicioRow).where(ClienteServicioRow.client_id == client_id)).scalar_one_or_none()
+        row = self.s.execute(
+            select(ClienteServicioRow).where(ClienteServicioRow.client_id == client_id)
+        ).scalar_one_or_none()
         return self._a_dominio([row])[0] if row else None
 
     def todos(self) -> list[ClienteDeServicio]:

@@ -10,15 +10,14 @@ from functools import cached_property, lru_cache
 import redis
 from sqlalchemy import Engine, create_engine
 
-from ticketera_auth import AuthConfig, JwtAuthenticator, StaticKeyProvider, TokenValidator, get_auth_config
-from ticketera_logging import AuthResult
-
 from identity.application import use_cases as uc
 from identity.infrastructure.outbox import OutboxRelay
 from identity.infrastructure.ratelimit import RedisRateLimiter, crear_cliente_redis
 from identity.infrastructure.security import Argon2Hasher, JwtTokenIssuer, load_or_create_signing_key
 from identity.infrastructure.sql import SqlUnitOfWork
 from identity.settings import IdentitySettings, load_settings
+from ticketera_auth import AuthConfig, JwtAuthenticator, StaticKeyProvider, TokenValidator, get_auth_config
+from ticketera_logging import AuthResult
 
 
 class SystemClock:

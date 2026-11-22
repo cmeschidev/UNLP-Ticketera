@@ -25,8 +25,7 @@ def validate_service_name(name: str) -> str:
     if not SERVICE_NAME_RE.fullmatch(name):
         raise InvalidServiceName(
             name,
-            "debe empezar con una letra minúscula y contener solo minúsculas, dígitos o '_' "
-            "(máximo 63 caracteres)",
+            "debe empezar con una letra minúscula y contener solo minúsculas, dígitos o '_' (máximo 63 caracteres)",
         )
     if name in RESERVED_NAMES or name.startswith(RESERVED_PREFIXES):
         raise InvalidServiceName(name, "es un nombre reservado de PostgreSQL")
