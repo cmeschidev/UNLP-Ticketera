@@ -46,12 +46,21 @@ class Tokens:
     def emitir(self, usuario_id, roles):
         return AccessToken(f"{usuario_id}:{','.join(sorted(roles))}", 900)
 
+    def emitir_servicio(self, sub, roles):
+        return AccessToken(f"{sub}:{','.join(sorted(roles))}", 300)
+
 
 class Limiter:
     def registrar_intento(self, ip, email):
         return None
 
     def registrar_fallo(self, email):
+        return None
+
+    def registrar_intento_cliente(self, ip, client_id):
+        return None
+
+    def registrar_fallo_cliente(self, ip, client_id):
         return None
 
 
@@ -224,3 +233,64 @@ def test_borrar_vencidos(deps, db):
         assert uow.sesiones.borrar_vencidos(datetime.now(UTC) + timedelta(days=8)) == 1
         uow.commit()
     assert count(db, select(func.count()).select_from(SesionRefreshRow)) == 0
+
+
+# --- 4.2: clientes de servicio ------------------------------------------------------------------
+
+from identity.application.use_cases import EmitirTokenDeServicio, SincronizarClientesDeServicio  # noqa: E402
+from identity.infrastructure.models import ClienteServicioRolRow, ClienteServicioRow  # noqa: E402
+from identity.settings import ConfigClienteServicio  # noqa: E402
+
+SALES = ConfigClienteServicio("sales", "secreto-de-sales-123", frozenset({"payments:client", "catalog:reader"}))
+
+
+def test_cliente_de_servicio_se_guarda_y_se_lee(deps, db):
+    SincronizarClientesDeServicio(deps)([SALES])
+
+    with SqlUnitOfWork(db) as uow:
+        cliente = uow.clientes.por_id("sales")
+        todos = uow.clientes.todos()
+    assert cliente.roles == {"payments:client", "catalog:reader"} and cliente.activo
+    assert cliente.secret_hash == Hasher().hash("secreto-de-sales-123")
+    assert [c.client_id for c in todos] == ["sales"]
+    access = EmitirTokenDeServicio(deps)(client_id="sales", client_secret="secreto-de-sales-123", ip="1.1.1.1")
+    assert access.token == "svc:sales:catalog:reader,payments:client"
+
+
+def test_guardar_actualiza_datos_y_roles(deps, db):
+    SincronizarClientesDeServicio(deps)([SALES])
+
+    SincronizarClientesDeServicio(deps)([ConfigClienteServicio("sales", "otro-secreto-123456", frozenset({"payments:client"}))])
+
+    assert count(db, select(func.count()).select_from(ClienteServicioRow)) == 1
+    with SqlUnitOfWork(db) as uow:
+        cliente = uow.clientes.por_id("sales")
+    assert cliente.roles == {"payments:client"}
+    assert cliente.secret_hash == Hasher().hash("otro-secreto-123456")
+
+
+def test_dos_sincronizaciones_simultaneas_dejan_un_solo_cliente(deps, db):
+    barrera = threading.Barrier(4)
+
+    def sincronizar():
+        barrera.wait()
+        return SincronizarClientesDeServicio(deps)([SALES])
+
+    with ThreadPoolExecutor(4) as pool:
+        resumenes = list(pool.map(lambda _: sincronizar(), range(4)))
+
+    assert sum(r["creados"] for r in resumenes) == 1
+    assert count(db, select(func.count()).select_from(ClienteServicioRow)) == 1
+    assert count(db, select(func.count()).select_from(ClienteServicioRolRow)) == 2
+
+
+def test_el_secreto_no_se_guarda_en_claro(db, database_url):
+    from identity.infrastructure.security import Argon2Hasher
+
+    real = Dependencias(uow=lambda: SqlUnitOfWork(db), hasher=Argon2Hasher(), tokens=Tokens(), limiter=Limiter(), clock=Clock())
+    SincronizarClientesDeServicio(real)([SALES])
+
+    with db.connect() as conn:
+        fila = conn.execute(text("SELECT * FROM cliente_servicio")).mappings().one()
+    assert "secreto-de-sales-123" not in str(dict(fila))
+    assert fila["secret_hash"].startswith("$argon2id$")

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from identity.application.ports import AccessToken, LimitadorNoDisponible
 from identity.application.use_cases import Dependencias
+from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
 from identity.domain.repositories import EmailDuplicado, FiltroUsuarios
 from identity.domain.sesion import RefreshToken, SesionRefresh
@@ -41,6 +42,9 @@ class FakeTokens:
     def emitir(self, usuario_id: str, roles) -> AccessToken:
         return AccessToken(f"access:{usuario_id}:{','.join(sorted(roles))}", 900)
 
+    def emitir_servicio(self, sub: str, roles) -> AccessToken:
+        return AccessToken(f"service:{sub}:{','.join(sorted(roles))}", 300)
+
 
 class FakeLimiter:
     """Mismas reglas que el limitador de Redis (30 por IP, 5 fallos por email), sin vencimiento."""
@@ -50,6 +54,8 @@ class FakeLimiter:
         self.limite_email = limite_email
         self.por_ip: dict[str, int] = {}
         self.fallos: dict[str, int] = {}
+        self.limite_cliente = 10
+        self.fallos_cliente: dict[tuple[str, str], int] = {}
         self.caido = False
 
     def registrar_intento(self, ip: str, email: str) -> int | None:
@@ -67,9 +73,22 @@ class FakeLimiter:
             raise LimitadorNoDisponible()
         self.fallos[email] = self.fallos.get(email, 0) + 1
 
+    def registrar_intento_cliente(self, ip: str, client_id: str) -> int | None:
+        if self.caido:
+            raise LimitadorNoDisponible()
+        if self.fallos_cliente.get((client_id, ip), 0) >= self.limite_cliente:
+            return 300
+        return None
+
+    def registrar_fallo_cliente(self, ip: str, client_id: str) -> None:
+        if self.caido:
+            raise LimitadorNoDisponible()
+        self.fallos_cliente[(client_id, ip)] = self.fallos_cliente.get((client_id, ip), 0) + 1
+
     def vencer(self) -> None:
         self.por_ip.clear()
         self.fallos.clear()
+        self.fallos_cliente.clear()
 
 
 @dataclass
@@ -78,6 +97,7 @@ class Store:
     sesiones: dict[str, SesionRefresh] = field(default_factory=dict)
     tokens: dict[str, RefreshToken] = field(default_factory=dict)  # por hash
     outbox: list[EventoDominio] = field(default_factory=list)
+    clientes: dict[str, ClienteDeServicio] = field(default_factory=dict)
 
 
 class _Usuarios:
@@ -166,6 +186,24 @@ class _Sesiones:
         return len(vencidos)
 
 
+class _Clientes:
+    def __init__(self, store: Store) -> None:
+        self.s = store
+
+    def bloquear_para_sincronizar(self) -> None:
+        pass
+
+    def por_id(self, client_id: str) -> ClienteDeServicio | None:
+        c = self.s.clientes.get(client_id)
+        return copy.deepcopy(c) if c else None
+
+    def todos(self) -> list[ClienteDeServicio]:
+        return [copy.deepcopy(c) for c in sorted(self.s.clientes.values(), key=lambda c: c.client_id)]
+
+    def guardar(self, cliente: ClienteDeServicio) -> None:
+        self.s.clientes[cliente.client_id] = copy.deepcopy(cliente)
+
+
 class _Outbox:
     def __init__(self, store: Store) -> None:
         self.s = store
@@ -184,6 +222,7 @@ class FakeUnitOfWork:
         self._work = copy.deepcopy(self._store)
         self.usuarios = _Usuarios(self._work)
         self.sesiones = _Sesiones(self._work)
+        self.clientes = _Clientes(self._work)
         self.outbox = _Outbox(self._work)
         return self
 

@@ -334,3 +334,32 @@ rama destino.
   repository public") tanto para rulesets como para la protección clásica: el repositorio es
   privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
   ni pushear directo a `main`.
+
+## 2026-11-22 — etapa1-identity-service-clients (Etapa 1)
+
+**Resumen:** identity emite tokens para que los microservicios se identifiquen entre sí. Cada
+servicio que llama a otro se declara como cliente de servicio por variables de entorno
+(`SERVICE_CLIENTS`, `SERVICE_CLIENT_<ID>_SECRET`, `SERVICE_CLIENT_<ID>_ROLES`) y pide su token con
+`POST /api/v1/oauth/token` (OAuth 2.0 client credentials). El token se firma con la misma clave
+que los de usuario, dura 5 minutos, tiene `sub` `svc:<client_id>`, los roles del cliente y
+`token_use` `service`, y no tiene refresh token. El compose declara los clientes `sales` y
+`payments-simulador`.
+
+**Decisiones:**
+- Client credentials en lugar de una API key por servicio: el JWT se valida sin consultar a
+  identity, vence en minutos y lleva los roles.
+- Un cliente solo puede tener roles con prefijo de servicio (`payments:client`); un rol de negocio
+  hace fallar el arranque. Sin claim `aud`: el prefijo del rol ya acota el servicio destino.
+- Los clientes se sincronizan al arrancar con un advisory lock (réplicas simultáneas), se
+  desactivan si salen de la configuración y solo se guarda el hash argon2 del secreto.
+- Cliente inexistente, inactivo o secreto incorrecto responden igual (`invalid_client`) y
+  verifican contra un hash ficticio para no revelar por tiempo si el cliente existe.
+- Rate limit en Redis: 10 fallos por cliente e IP en 5 minutos y 30 pedidos por minuto por IP,
+  fail-open como el login.
+
+**Problemas:**
+- El middleware compartido de la bitácora rechaza con 401 cualquier `Authorization` que no sea
+  `Bearer`, así que HTTP Basic nunca llegaba al endpoint. Se resolvió en identity con un
+  middleware que, solo en `/api/v1/oauth/token`, saca el header `Authorization: Basic` antes de la
+  autenticación y lo deja en el estado del request. Los demás endpoints siguen rechazando Basic y
+  el secreto no llega a los logs.

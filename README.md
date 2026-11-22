@@ -104,6 +104,13 @@ Solo para uso local (se cambian con las variables de `.env.example`):
 | `event_owner` (y `customer`) | `owner@ticketera.local` | `demo1234` |
 | `customer` | `cliente@ticketera.local` | `demo1234` |
 
+Clientes de servicio (los microservicios que se llaman entre sí), también solo para uso local:
+
+| Cliente | Secreto | Roles |
+|---|---|---|
+| `sales` | `dev-sales-secret-change-me` | `payments:client` |
+| `payments-simulador` | `dev-simulador-secret-change-me` | `payments:client` |
+
 Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo copiando
 `.env.example`) con el puerto nuevo, como `POSTGRES_PORT=5433`, y volver a levantar.
 
@@ -182,6 +189,17 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    2. En el mismo navegador, abrir `http://localhost:8002/api/v1/sesion` (y `:8003`, `:8004`): cada
       servicio valida la cookie de sesión con la clave pública de identity y responde
       `{"user_id":"...","roles":["admin","customer"]}`. Sin sesión responde 401.
+
+9. Token de servicio: un microservicio pide su token a identity con client credentials
+   (ver [Clientes de servicio](services/identity/README.md#clientes-de-servicio)):
+
+   ```bash
+   curl -s -u sales:dev-sales-secret-change-me -d grant_type=client_credentials      http://localhost:8001/api/v1/oauth/token
+   ```
+
+   Responde `{"access_token":"...","token_type":"Bearer","expires_in":300}`. El token tiene
+   `sub` `svc:sales`, el rol `payments:client` y `token_use` `service`. Con un secreto incorrecto
+   responde 401 con `{"error":"invalid_client"}`.
 
 ### Detener y resetear
 
