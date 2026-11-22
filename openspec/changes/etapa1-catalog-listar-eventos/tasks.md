@@ -26,7 +26,7 @@ Convención de nomenclatura cerrada:
 ## 1. Dominio y aplicación (`catalog`)
 
 - [x] 1.1 Definir las entidades `Evento` y `Sector` en `domain/` (validaciones de fecha solo de tipo: `date`/`time`/`datetime`, sin comparación `inicio_venta <= fecha_inicio` ni prohibición de fechas pasadas; capacidad y precio; nombres de sectores no únicos), el filtro de publicados, el cálculo de `precio_desde` (`None` si no hay sectores) y el puerto `RepositorioEventos`; no crear vistas intermedias; escribir tests unitarios de invariantes y del filtro, y verificarlos con `uv run pytest tests/unit`
-- [ ] 1.2 Implementar el caso de uso `ListarEventos` con normalización de `page`/`size`, orden por `fecha_inicio` e `id`, `total` de publicados y página vacía; agregar el error `CatalogoNoDisponible`; escribir tests unitarios con repositorio en memoria (paginación, orden, total y página vacía) y verificarlos con `uv run pytest tests/unit`
+- [x] 1.2 Implementar el caso de uso `ListarEventos` con normalización de `page`/`size`, orden por `fecha_inicio` e `id`, `total` de publicados y página vacía; agregar el error `CatalogoNoDisponible`; escribir tests unitarios con repositorio en memoria (paginación, orden, total y página vacía) y verificarlos con `uv run pytest tests/unit`
 
 ## 2. Infraestructura y migración (`catalog`)
 
