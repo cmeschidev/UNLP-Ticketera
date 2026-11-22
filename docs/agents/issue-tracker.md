@@ -1,6 +1,7 @@
 # Issue tracker: Markdown local
 
-Las specs e issues de este repo viven como archivos Markdown en `.scratch/`.
+Las specs e issues de este repo viven como archivos Markdown en `.scratch/`, que se versiona en git:
+los archivos nuevos se commitean junto con el trabajo que los origina.
 
 ## Convenciones
 
