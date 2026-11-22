@@ -112,15 +112,12 @@ def test_sector_no_tiene_unique_en_nombre(db):
     assert columns == SECTOR_COLUMNS
     assert inspector.get_unique_constraints("sector") == []
     assert not any(
-        indice["unique"] and indice["column_names"] == ["nombre"]
-        for indice in inspector.get_indexes("sector")
+        indice["unique"] and indice["column_names"] == ["nombre"] for indice in inspector.get_indexes("sector")
     )
 
 
 def test_checks_de_sector(db):
-    nombres = {
-        check["name"] for check in inspect(db.engine).get_check_constraints("sector")
-    }
+    nombres = {check["name"] for check in inspect(db.engine).get_check_constraints("sector")}
 
     assert {"ck_sector_capacidad_positiva", "ck_sector_precio_no_negativo"} <= nombres
 

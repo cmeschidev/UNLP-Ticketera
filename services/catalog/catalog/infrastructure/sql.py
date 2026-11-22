@@ -60,9 +60,7 @@ class RepositorioEventosSQL:
         if not evento_ids:
             return {}
         filas = (
-            session.execute(
-                select(SectorRow).where(SectorRow.evento_id.in_(evento_ids)).order_by(SectorRow.id)
-            )
+            session.execute(select(SectorRow).where(SectorRow.evento_id.in_(evento_ids)).order_by(SectorRow.id))
             .scalars()
             .all()
         )

@@ -16,9 +16,7 @@ def conteos(engine):
 def test_migracion_en_el_schema_propio(engine):
     inspector = inspect(engine)
 
-    assert {"log_entry", "alembic_version", "evento", "sector"} <= set(
-        inspector.get_table_names(schema="catalog")
-    )
+    assert {"log_entry", "alembic_version", "evento", "sector"} <= set(inspector.get_table_names(schema="catalog"))
     assert inspector.get_table_names(schema="public") == []
     with engine.connect() as conn:
         assert conn.execute(text("SELECT current_schema()")).scalar() == "catalog"

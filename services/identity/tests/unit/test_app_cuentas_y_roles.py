@@ -3,7 +3,7 @@
 import pytest
 from fakes import crear_entorno
 
-from identity.application.errors import Conflicto, DatosInvalidos, NoEncontrado
+from identity.application.errors import Conflicto, CredencialesInvalidas, DatosInvalidos, NoEncontrado, SesionInvalida
 from identity.application.use_cases import (
     AsignarRol,
     ConsultarCuenta,
@@ -15,7 +15,6 @@ from identity.application.use_cases import (
     RenovarSesion,
     RevocarRol,
 )
-from identity.application.errors import CredencialesInvalidas, SesionInvalida
 from identity.domain import events
 
 ADMIN = "admin-id"
@@ -149,7 +148,10 @@ def test_rol_invalido_da_422(env, rol):
 
 def test_permiso_con_prefijo_de_servicio(env):
     usuario = registrar(env)
-    assert "catalog:moderator" in AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="catalog:moderator").roles
+    assert (
+        "catalog:moderator"
+        in AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="catalog:moderator").roles
+    )
 
 
 @pytest.mark.parametrize("caso", [AsignarRol, RevocarRol])

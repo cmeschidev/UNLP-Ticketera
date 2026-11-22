@@ -10,15 +10,14 @@ from functools import cached_property, lru_cache
 import redis
 from sqlalchemy import Engine, create_engine
 
-from ticketera_auth import AuthConfig, JwtAuthenticator, StaticKeyProvider, TokenValidator, get_auth_config
-from ticketera_logging import AuthResult
-
 from identity.application import use_cases as uc
 from identity.infrastructure.outbox import OutboxRelay
 from identity.infrastructure.ratelimit import RedisRateLimiter, crear_cliente_redis
 from identity.infrastructure.security import Argon2Hasher, JwtTokenIssuer, load_or_create_signing_key
 from identity.infrastructure.sql import SqlUnitOfWork
 from identity.settings import IdentitySettings, load_settings
+from ticketera_auth import AuthConfig, JwtAuthenticator, StaticKeyProvider, TokenValidator, get_auth_config
+from ticketera_logging import AuthResult
 
 
 class SystemClock:
@@ -53,7 +52,12 @@ class Container:
     @cached_property
     def issuer(self) -> JwtTokenIssuer:
         key = load_or_create_signing_key(self.settings.signing_key_path)
-        return JwtTokenIssuer(key, issuer=self.auth_config.issuer, ttl_seconds=self.settings.access_token_ttl_seconds)
+        return JwtTokenIssuer(
+            key,
+            issuer=self.auth_config.issuer,
+            ttl_seconds=self.settings.access_token_ttl_seconds,
+            service_ttl_seconds=self.settings.service_token_ttl_seconds,
+        )
 
     @cached_property
     def validator(self) -> TokenValidator:
@@ -80,17 +84,23 @@ class Container:
     def iniciar_sesion(self) -> uc.IniciarSesion:
         return uc.IniciarSesion(self.deps)  # guarda el hash fijo entre requests
 
+    @cached_property
+    def emitir_token_servicio(self) -> uc.EmitirTokenDeServicio:
+        return uc.EmitirTokenDeServicio(self.deps)  # guarda el hash fijo entre requests
+
     def caso(self, cls: type):
         return cls(self.deps)
 
     # --- arranque ---
 
     def bootstrap(self) -> None:
-        """Carga la clave de firma, asegura el admin inicial y los datos demo."""
+        """Carga la clave de firma, asegura el admin inicial y los datos demo y sincroniza los
+        clientes de servicio."""
         _ = self.issuer
         s = self.settings
         uc.AsegurarAdminInicial(self.deps)(email=s.admin_email, password=s.admin_password, nombre=s.admin_nombre)
         uc.AsegurarUsuariosDemo(self.deps)(activado=s.demo_data)
+        uc.SincronizarClientesDeServicio(self.deps)(s.service_clients)
 
     def authenticator(self) -> "LazyJwtAuthenticator":
         return LazyJwtAuthenticator(self)

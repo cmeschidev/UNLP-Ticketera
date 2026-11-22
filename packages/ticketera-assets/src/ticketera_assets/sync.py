@@ -6,6 +6,7 @@ hace de forma atómica (archivo temporal + `os.replace`), para que dos procesos 
 dejen archivos a medio escribir.
 """
 
+import contextlib
 import logging
 import os
 import tempfile
@@ -78,10 +79,8 @@ def _remove_stale(target: Path, wanted: set[Path]) -> int:
         except FileNotFoundError:
             pass  # otro proceso ya lo borró
     for directory in sorted((p for p in target.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
-        try:
+        with contextlib.suppress(OSError):
             directory.rmdir()  # solo si quedó vacío
-        except OSError:
-            pass
     return removed
 
 

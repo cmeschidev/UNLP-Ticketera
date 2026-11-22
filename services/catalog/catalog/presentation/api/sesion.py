@@ -2,9 +2,8 @@
 
 from fastapi import APIRouter, Depends
 
-from ticketera_auth import AUTH_RESPONSES, Principal, current_user
-
 from catalog.presentation.api.schemas import ErrorOut, SesionOut
+from ticketera_auth import AUTH_RESPONSES, Principal, current_user
 
 router = APIRouter(prefix="/api/v1", tags=["sesion"])
 

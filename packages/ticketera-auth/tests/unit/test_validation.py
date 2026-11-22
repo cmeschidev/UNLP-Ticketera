@@ -96,3 +96,39 @@ async def test_token_malformado(validator, token):
 async def test_roles_vacios_son_validos(validator, keypair):
     result = await validator.validate(issue_token(keypair, roles=[]))
     assert isinstance(result, Principal) and result.roles == frozenset()
+
+
+# --- Tipo de token (etapa1-platform-service-tokens) ----------------------------------------------
+
+from ticketera_auth.principal import PrincipalKind  # noqa: E402
+
+
+async def test_token_sin_token_use_es_de_usuario(validator, keypair):
+    result = await validator.validate(issue_token(keypair, sub="u-1"))
+
+    assert result.kind is PrincipalKind.USUARIO and not result.is_service
+
+
+async def test_token_use_user_es_de_usuario(validator, keypair):
+    result = await validator.validate(issue_token(keypair, token_use="user"))
+
+    assert result.kind is PrincipalKind.USUARIO
+
+
+async def test_token_de_servicio(validator, keypair):
+    token = issue_token(keypair, sub="svc:sales", roles=["payments:client"], token_use="service")
+
+    result = await validator.validate(token, TokenSource.HEADER)
+
+    assert result.is_service and result.user_id == "svc:sales" and result.roles == {"payments:client"}
+
+
+@pytest.mark.parametrize("token_use", ["admin", "", 1, ["service"]])
+async def test_token_use_desconocido_es_invalido(validator, keypair, token_use):
+    assert await validator.validate(issue_token(keypair, token_use=token_use)) == INVALID
+
+
+async def test_token_de_servicio_en_la_cookie_es_invalido(validator, keypair):
+    token = issue_token(keypair, sub="svc:sales", roles=["payments:client"], token_use="service")
+
+    assert await validator.validate(token, TokenSource.COOKIE) == INVALID

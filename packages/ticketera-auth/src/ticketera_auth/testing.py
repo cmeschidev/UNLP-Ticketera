@@ -7,10 +7,17 @@ from ticketera_auth.testing import StaticKeyProvider, generate_keypair, issue_to
 keypair = generate_keypair()
 authenticator = JwtAuthenticator(load_config({}), key_provider=StaticKeyProvider([keypair.public_jwk]))
 token = issue_token(keypair, sub="u-1", roles=["event_owner"])
+
+# token de servicio y un identity simulado para el cliente de tokens
+service_token = issue_service_token(keypair, "sales", ["payments:client"])
+identity = fake_token_endpoint(keypair, {"sales": ("secreto-de-sales-123", ["payments:client"])})
+provider = ServiceTokenProvider(config, transport=identity)  # identity.requests cuenta los pedidos
 ```
 """
 
+import asyncio
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -19,7 +26,9 @@ import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import parse_qs
 
+import httpx
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -28,7 +37,15 @@ from jwt.algorithms import RSAAlgorithm
 from ticketera_auth.config import DEFAULT_ISSUER
 from ticketera_auth.keys import StaticKeyProvider
 
-__all__ = ["StaticKeyProvider", "TestKeypair", "generate_keypair", "issue_token"]
+__all__ = [
+    "FakeTokenEndpoint",
+    "StaticKeyProvider",
+    "TestKeypair",
+    "fake_token_endpoint",
+    "generate_keypair",
+    "issue_service_token",
+    "issue_token",
+]
 
 _DEFAULT = object()
 _HMAC = {"HS256": hashlib.sha256, "HS384": hashlib.sha384, "HS512": hashlib.sha512}
@@ -121,3 +138,73 @@ def issue_token(
     if alg == "none" or alg in _HMAC:
         return _encode_unchecked(payload, header, alg, key)
     return jwt.encode(payload, key, algorithm=alg, headers={k: v for k, v in header.items() if k != "alg"})
+
+
+def issue_service_token(
+    signing_key: TestKeypair | rsa.RSAPrivateKey,
+    client_id: str = "sales",
+    roles: Iterable[str] = ("payments:client",),
+    *,
+    ttl_seconds: float = 300,
+    **claims: Any,
+) -> str:
+    """Emite un token de servicio como el de identity (`sub` `svc:<client_id>`, `token_use` `service`)."""
+    return issue_token(
+        signing_key, sub=f"svc:{client_id}", roles=roles, ttl_seconds=ttl_seconds, token_use="service", **claims
+    )
+
+
+class FakeTokenEndpoint(httpx.MockTransport):
+    """`POST /api/v1/oauth/token` simulado: responde como identity y cuenta los pedidos.
+
+    - `clients`: `{client_id: (secreto, roles)}`; credenciales por HTTP Basic o en el cuerpo.
+    - `down=True` simula identity caído (error de conexión); `status`/`error` fuerzan una respuesta.
+    - `delay` (segundos) demora cada respuesta, para probar pedidos concurrentes.
+    """
+
+    def __init__(
+        self,
+        keypair: TestKeypair,
+        clients: Mapping[str, tuple[str, Iterable[str]]],
+        *,
+        expires_in: int = 300,
+        delay: float = 0,
+    ) -> None:
+        self.keypair = keypair
+        self.clients = {cid: (secret, list(roles)) for cid, (secret, roles) in clients.items()}
+        self.expires_in = expires_in
+        self.delay = delay
+        self.down = False
+        self.requests: list[httpx.Request] = []
+        self.issued: list[str] = []
+        super().__init__(self._handle)
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if self.down:
+            raise httpx.ConnectError("identity no responde", request=request)
+        form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+        client_id, secret = form.get("client_id"), form.get("client_secret")
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("basic "):
+            try:
+                client_id, _, secret = base64.b64decode(auth[6:]).decode().partition(":")
+            except (binascii.Error, UnicodeDecodeError):
+                return httpx.Response(400, json={"error": "invalid_request"})
+        if form.get("grant_type") != "client_credentials":
+            return httpx.Response(400, json={"error": "unsupported_grant_type"})
+        registrado = self.clients.get(client_id or "")
+        if registrado is None or registrado[0] != secret:
+            return httpx.Response(401, json={"error": "invalid_client"})
+        token = issue_service_token(self.keypair, client_id, registrado[1], ttl_seconds=self.expires_in)
+        self.issued.append(token)
+        return httpx.Response(200, json={"access_token": token, "token_type": "Bearer", "expires_in": self.expires_in})
+
+
+def fake_token_endpoint(
+    keypair: TestKeypair, clients: Mapping[str, tuple[str, Iterable[str]]], **kwargs: Any
+) -> FakeTokenEndpoint:
+    """Transporte httpx que simula el endpoint de token de identity (ver `FakeTokenEndpoint`)."""
+    return FakeTokenEndpoint(keypair, clients, **kwargs)

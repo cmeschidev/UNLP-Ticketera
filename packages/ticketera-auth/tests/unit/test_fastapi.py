@@ -60,7 +60,8 @@ def app(keypair) -> FastAPI:
 
     app.dependency_overrides[get_auth_config] = lambda: load_config({"AUTH_ALLOWED_ORIGINS": "http://localhost:3002"})
     app.add_middleware(
-        RequestLogMiddleware, authenticator=JwtAuthenticator(load_config({}), key_provider=StaticKeyProvider(keypair.jwks))
+        RequestLogMiddleware,
+        authenticator=JwtAuthenticator(load_config({}), key_provider=StaticKeyProvider(keypair.jwks)),
     )
     return app
 

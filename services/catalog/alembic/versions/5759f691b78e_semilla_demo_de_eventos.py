@@ -5,18 +5,19 @@ Revises: 2f647bd02629
 Create Date: 2026-11-22 16:57:28.068515
 
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = '5759f691b78e'
-down_revision: Union[str, Sequence[str], None] = '2f647bd02629'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision: str = "5759f691b78e"
+down_revision: str | Sequence[str] | None = "2f647bd02629"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
-EVENTOS = ('e-1', 'e-2', 'e-3')
-SECTORES = ('s-1', 's-2', 's-3', 's-4', 's-5', 's-6')
+EVENTOS = ("e-1", "e-2", "e-3")
+SECTORES = ("s-1", "s-2", "s-3", "s-4", "s-5", "s-6")
 
 
 def upgrade() -> None:

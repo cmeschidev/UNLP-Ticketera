@@ -10,18 +10,21 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Engine, delete, exists, func, select, update
+from sqlalchemy import Engine, delete, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from structlog.contextvars import get_contextvars
 
+from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
 from identity.domain.repositories import EmailDuplicado, FiltroUsuarios
 from identity.domain.sesion import RefreshToken, SesionRefresh
 from identity.domain.usuario import Usuario
 from identity.domain.values import Email
 from identity.infrastructure.models import (
+    ClienteServicioRolRow,
+    ClienteServicioRow,
     OutboxRow,
     RefreshTokenRow,
     SesionRefreshRow,
@@ -30,6 +33,8 @@ from identity.infrastructure.models import (
 )
 
 STREAM_USUARIO = "identity:events:usuario"
+# Clave del advisory lock que serializa la sincronización de clientes de servicio entre réplicas.
+LOCK_SINCRONIZAR_CLIENTES = 0x7C5E_0001
 
 
 def _escape_like(value: str) -> str:
@@ -80,7 +85,9 @@ class SqlUsuarios:
     def _roles(self, usuario_ids: Sequence[str]) -> dict[str, set[str]]:
         roles: dict[str, set[str]] = {uid: set() for uid in usuario_ids}
         if usuario_ids:
-            rows = self.s.execute(select(UsuarioRolRow.usuario_id, UsuarioRolRow.rol).where(UsuarioRolRow.usuario_id.in_(usuario_ids)))
+            rows = self.s.execute(
+                select(UsuarioRolRow.usuario_id, UsuarioRolRow.rol).where(UsuarioRolRow.usuario_id.in_(usuario_ids))
+            )
             for uid, rol in rows:
                 roles[uid].add(rol)
         return roles
@@ -190,7 +197,9 @@ class SqlSesiones:
             return None
         sesion = self.s.execute(select(SesionRefreshRow).where(SesionRefreshRow.id == token.sesion_id)).scalar_one()
         return (
-            SesionRefresh(id=sesion.id, usuario_id=sesion.usuario_id, creada_en=sesion.creada_en, revocada_en=sesion.revocada_en),
+            SesionRefresh(
+                id=sesion.id, usuario_id=sesion.usuario_id, creada_en=sesion.creada_en, revocada_en=sesion.revocada_en
+            ),
             RefreshToken(
                 id=token.id,
                 sesion_id=token.sesion_id,
@@ -243,6 +252,70 @@ class SqlSesiones:
         return result.rowcount
 
 
+class SqlClientes:
+    """Clientes de servicio. `client_id` es clave primaria: un cliente nunca existe dos veces."""
+
+    def __init__(self, session: Session) -> None:
+        self.s = session
+
+    def bloquear_para_sincronizar(self) -> None:
+        self.s.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_SINCRONIZAR_CLIENTES})
+
+    def _a_dominio(self, rows: Sequence[ClienteServicioRow]) -> list[ClienteDeServicio]:
+        roles: dict[str, set[str]] = {r.client_id: set() for r in rows}
+        if rows:
+            for client_id, rol in self.s.execute(
+                select(ClienteServicioRolRow.client_id, ClienteServicioRolRow.rol).where(
+                    ClienteServicioRolRow.client_id.in_(list(roles))
+                )
+            ):
+                roles[client_id].add(rol)
+        return [
+            ClienteDeServicio(
+                client_id=r.client_id,
+                secret_hash=r.secret_hash,
+                roles=frozenset(roles[r.client_id]),
+                activo=r.activo,
+                creado_en=r.creado_en,
+                actualizado_en=r.actualizado_en,
+            )
+            for r in rows
+        ]
+
+    def por_id(self, client_id: str) -> ClienteDeServicio | None:
+        row = self.s.execute(
+            select(ClienteServicioRow).where(ClienteServicioRow.client_id == client_id)
+        ).scalar_one_or_none()
+        return self._a_dominio([row])[0] if row else None
+
+    def todos(self) -> list[ClienteDeServicio]:
+        rows = self.s.execute(select(ClienteServicioRow).order_by(ClienteServicioRow.client_id)).scalars().all()
+        return self._a_dominio(rows)
+
+    def guardar(self, cliente: ClienteDeServicio) -> None:
+        valores = {
+            "client_id": cliente.client_id,
+            "secret_hash": cliente.secret_hash,
+            "activo": cliente.activo,
+            "creado_en": cliente.creado_en,
+            "actualizado_en": cliente.actualizado_en,
+        }
+        stmt = insert(ClienteServicioRow).values(**valores)
+        self.s.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["client_id"],
+                set_={k: stmt.excluded[k] for k in ("secret_hash", "activo", "actualizado_en")},
+            )
+        )
+        self.s.execute(delete(ClienteServicioRolRow).where(ClienteServicioRolRow.client_id == cliente.client_id))
+        if cliente.roles:
+            self.s.execute(
+                insert(ClienteServicioRolRow).values(
+                    [{"client_id": cliente.client_id, "rol": r} for r in sorted(cliente.roles)]
+                )
+            )
+
+
 def outbox_payload(evento: EventoDominio, request_id: str | None) -> dict:
     return {
         "event_id": evento.event_id,
@@ -282,6 +355,7 @@ class SqlUnitOfWork:
         self.session.begin()
         self.usuarios = SqlUsuarios(self.session)
         self.sesiones = SqlSesiones(self.session)
+        self.clientes = SqlClientes(self.session)
         self.outbox = SqlOutbox(self.session)
         return self
 

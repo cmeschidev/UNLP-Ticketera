@@ -76,9 +76,7 @@ def test_tabla_sin_schema_explicito_queda_en_el_schema_propio(admin_conn, admin_
     with connect_service(svc) as conn:
         conn.execute("CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY)")
 
-    schemas = admin_conn.execute(
-        "SELECT schemaname FROM pg_tables WHERE tablename = 'alembic_version'"
-    ).fetchall()
+    schemas = admin_conn.execute("SELECT schemaname FROM pg_tables WHERE tablename = 'alembic_version'").fetchall()
     assert schemas == [(svc,)]
 
 
@@ -103,6 +101,5 @@ def test_creacion_en_public_denegada(admin_conn, admin_url, service_name, connec
     svc = service_name()
     provision(admin_conn, svc)
 
-    with connect_service(svc) as conn:
-        with pytest.raises(errors.InsufficientPrivilege):
-            conn.execute("CREATE TABLE public.intrusa (id int)")
+    with connect_service(svc) as conn, pytest.raises(errors.InsufficientPrivilege):
+        conn.execute("CREATE TABLE public.intrusa (id int)")

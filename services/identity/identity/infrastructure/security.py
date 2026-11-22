@@ -18,9 +18,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
-from ticketera_logging import get_logger
-
 from identity.application.ports import AccessToken
+from ticketera_logging import get_logger
 
 log = get_logger("identity.security")
 
@@ -125,6 +124,7 @@ class JwtTokenIssuer:
         *,
         issuer: str = "identity",
         ttl_seconds: int = 900,
+        service_ttl_seconds: int = 300,
         now: Callable[[], float] = time.time,
     ) -> None:
         self._key = key
@@ -132,21 +132,31 @@ class JwtTokenIssuer:
         self.kid = self.jwk["kid"]
         self.issuer = issuer
         self.ttl_seconds = ttl_seconds
+        self.service_ttl_seconds = service_ttl_seconds
         self._now = now
 
     @property
     def jwks(self) -> dict[str, list[dict[str, str]]]:
         return {"keys": [self.jwk]}
 
-    def emitir(self, usuario_id: str, roles) -> AccessToken:
+    def _firmar(self, sub: str, roles, ttl: int, extra: dict | None = None) -> AccessToken:
         iat = int(self._now())
         claims = {
-            "sub": usuario_id,
+            "sub": sub,
             "roles": sorted(roles),
             "iat": iat,
-            "exp": iat + self.ttl_seconds,
+            "exp": iat + ttl,
             "iss": self.issuer,
             "jti": str(uuid.uuid4()),
+            **(extra or {}),
         }
         token = jwt.encode(claims, self._key, algorithm="RS256", headers={"kid": self.kid})
-        return AccessToken(token, self.ttl_seconds)
+        return AccessToken(token, ttl)
+
+    def emitir(self, usuario_id: str, roles) -> AccessToken:
+        """Token de usuario: sin `token_use` (`ticketera-auth` lo trata como token de usuario)."""
+        return self._firmar(usuario_id, roles, self.ttl_seconds)
+
+    def emitir_servicio(self, sub: str, roles) -> AccessToken:
+        """Token de servicio: `sub` `svc:<client_id>`, `token_use` `service` y vigencia corta."""
+        return self._firmar(sub, roles, self.service_ttl_seconds, {"token_use": "service"})

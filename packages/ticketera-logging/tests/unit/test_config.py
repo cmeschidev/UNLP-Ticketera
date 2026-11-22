@@ -14,7 +14,9 @@ def test_valores_por_defecto():
     assert config.database_url is None
 
 
-@pytest.mark.parametrize(("value", "level"), [("DEBUG", logging.DEBUG), ("warning", logging.WARNING), (" error ", logging.ERROR)])
+@pytest.mark.parametrize(
+    ("value", "level"), [("DEBUG", logging.DEBUG), ("warning", logging.WARNING), (" error ", logging.ERROR)]
+)
 def test_log_level(value, level):
     assert load_config("identity", env={"LOG_LEVEL": value}).level == level
 
@@ -37,7 +39,9 @@ def test_log_file_path():
     assert config.file_path == Path("/var/log/ticketera/x.log")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("true", True), ("TRUE", True), ("1", True), ("false", False), ("0", False), ("", False)])
+@pytest.mark.parametrize(
+    ("value", "expected"), [("true", True), ("TRUE", True), ("1", True), ("false", False), ("0", False), ("", False)]
+)
 def test_log_to_db(value, expected):
     env = {"LOG_TO_DB": value, "DATABASE_URL": "postgresql+psycopg://u:p@localhost/db"}
     assert load_config("identity", env=env).to_db is expected

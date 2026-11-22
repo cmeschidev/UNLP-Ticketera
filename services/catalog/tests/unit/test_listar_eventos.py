@@ -4,12 +4,12 @@ from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
 import pytest
+from fakes import RepositorioEventosEnMemoria
 
 from catalog.application.errors import CatalogoNoDisponible
 from catalog.application.use_cases import ListarEventos
 from catalog.domain.evento import Evento
 from catalog.domain.sector import Sector
-from fakes import RepositorioEventosEnMemoria
 
 FECHA = date(2026, 12, 15)
 HORA = time(20, 0)
@@ -81,10 +81,7 @@ def test_normaliza_page_y_size(page, size, normalizado):
 
 
 def test_segunda_pagina_con_total_general():
-    eventos = [
-        evento(id=f"e-{numero}", fecha_inicio=date(2026, 12, 10 + numero))
-        for numero in range(1, 6)
-    ]
+    eventos = [evento(id=f"e-{numero}", fecha_inicio=date(2026, 12, 10 + numero)) for numero in range(1, 6)]
     repositorio = RepositorioEventosEnMemoria(eventos)
 
     resultado = ListarEventos(repositorio)(page=2, size=2)
