@@ -120,3 +120,48 @@ async def test_ready_sin_base():
 
     assert response.status_code == 503
     assert response.json() == {"status": "unavailable", "database": False, "redis": True}
+
+
+# --- 6.4: endpoints de pagos documentados (etapa1-payments-core) ---------------------------------
+
+# (método, path, tag, modelo de la respuesta OK o None, códigos de error documentados)
+ENDPOINTS_PAGOS = [
+    ("post", "/api/v1/intentos-de-pago", "intentos", "IntentoOut", {"400", "401", "403", "409", "422"}),
+    ("get", "/api/v1/intentos-de-pago/{intento_id}", "intentos", "IntentoOut", {"401", "403", "404"}),
+    ("post", "/api/v1/webhooks/{gateway}", "webhooks", "WebhookOut", {"401", "404", "503"}),
+    ("get", "/api/v1/retenciones", "retenciones", None, {"401", "403"}),
+    ("post", "/api/v1/retenciones/{evento_id}/bloqueo", "retenciones", "RetencionOut", {"401", "403", "404", "409"}),
+    ("delete", "/api/v1/retenciones/{evento_id}/bloqueo", "retenciones", "RetencionOut", {"401", "403", "404", "409"}),
+    ("patch", "/api/v1/retenciones/{evento_id}", "retenciones", "RetencionOut", {"401", "403", "404", "409", "422"}),
+    ("post", "/api/v1/liquidaciones", "liquidaciones", None, {"400", "401", "403"}),
+    ("get", "/api/v1/liquidaciones", "liquidaciones", None, {"401", "403"}),
+    ("get", "/api/v1/owners/me/saldo", "owners", "SaldoOwnerOut", {"401", "403"}),
+    ("post", "/fake-gw/{gateway}/api/cobros", "fake-gateways", "CobroOut", {"400", "404", "500", "503"}),
+    ("get", "/fake-gw/{gateway}/api/cobros/{referencia}", "fake-gateways", "CobroOut", {"404", "500", "503"}),
+    ("post", "/fake-gw/{gateway}/api/cobros/{referencia}/resolver-automatico", "fake-gateways", "CobroOut", {"404", "500", "503"}),
+]
+
+
+@pytest.fixture(scope="module")
+def spec():
+    return TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
+
+
+@pytest.mark.parametrize(("method", "path", "tag", "model", "errors"), ENDPOINTS_PAGOS, ids=lambda v: str(v))
+def test_endpoint_de_pagos_documentado(spec, method, path, tag, model, errors):
+    operation = spec["paths"][path][method]
+
+    assert operation["tags"] == [tag] and operation.get("summary")
+    assert errors <= set(operation["responses"])
+    ok = next(code for code in operation["responses"] if code.startswith("2"))
+    assert "application/json" in operation["responses"][ok]["content"]
+    if model:
+        assert operation["responses"][ok]["content"]["application/json"]["schema"]["$ref"].endswith(f"/{model}")
+
+
+def test_no_hay_endpoints_sin_documentar(spec):
+    documentados = {(m, p) for m, p, *_ in ENDPOINTS_PAGOS} | {
+        ("get", "/health"), ("get", "/health/ready"), ("get", "/api/v1/sesion"),
+    }
+    publicados = {(m, p) for p, ops in spec["paths"].items() for m in ops}
+    assert publicados == documentados
