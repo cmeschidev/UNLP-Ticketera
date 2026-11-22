@@ -21,14 +21,14 @@ def _db_ok(request: Request) -> bool:
         with request.app.state.container.engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - cualquier falla de la base es "no listo"
         return False
 
 
 def _redis_ok(request: Request) -> bool:
     try:
         return bool(request.app.state.container.redis.ping())
-    except Exception:
+    except Exception:  # noqa: BLE001 - cualquier falla de Redis es "no listo"
         return False
 
 

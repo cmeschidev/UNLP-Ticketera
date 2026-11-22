@@ -30,8 +30,11 @@ class Reloj:
 
 def deps(db, ahora) -> uc.Dependencias:
     return uc.Dependencias(
-        uow=lambda: SqlUnitOfWork(db), gateways=None, reloj=Reloj(ahora),
-        politica=PoliticaDeComision(Decimal("10"), Dinero.cero()), return_url_origins=frozenset({"http://localhost:3003"}),
+        uow=lambda: SqlUnitOfWork(db),
+        gateways=None,
+        reloj=Reloj(ahora),
+        politica=PoliticaDeComision(Decimal("10"), Dinero.cero()),
+        return_url_origins=frozenset({"http://localhost:3003"}),
     )
 
 
@@ -56,12 +59,26 @@ def test_liberacion_simultanea_libera_una_vez(db):
     with SqlUnitOfWork(db) as uow:
         for evento_id in ("7", "8"):
             uow.retenciones.asegurar(
-                RetencionDeEvento.crear(evento_id=evento_id, owner_id="o-1", evento_nombre="E", fin_evento=ahora - timedelta(days=10), dias=7, ahora=ahora)
+                RetencionDeEvento.crear(
+                    evento_id=evento_id,
+                    owner_id="o-1",
+                    evento_nombre="E",
+                    fin_evento=ahora - timedelta(days=10),
+                    dias=7,
+                    ahora=ahora,
+                )
             )
             uow.ledger.registrar(
                 transaccion_pago(
-                    intento_id=f"i-{evento_id}", gateway="modo", owner_id="o-1", evento_id=evento_id, monto=Decimal("100.00"),
-                    comision=Decimal("10.00"), neto=Decimal("90.00"), en_disponible=False, ahora=ahora,
+                    intento_id=f"i-{evento_id}",
+                    gateway="modo",
+                    owner_id="o-1",
+                    evento_id=evento_id,
+                    monto=Decimal("100.00"),
+                    comision=Decimal("10.00"),
+                    neto=Decimal("90.00"),
+                    en_disponible=False,
+                    ahora=ahora,
                 )
             )
         uow.commit()
@@ -78,8 +95,16 @@ def test_vencimiento_simultaneo_vence_una_vez(db):
     for i in range(3):
         uc.CrearIntentoDePago(d)(
             uc.DatosIntento(
-                orden_id=f"orden-{i}", cliente_id="c", monto="100.00", moneda="ARS", evento_id="7", owner_id="o",
-                evento_nombre="E", fin_evento=ahora + timedelta(days=5), descripcion="x", return_url="http://localhost:3003/x",
+                orden_id=f"orden-{i}",
+                cliente_id="c",
+                monto="100.00",
+                moneda="ARS",
+                evento_id="7",
+                owner_id="o",
+                evento_nombre="E",
+                fin_evento=ahora + timedelta(days=5),
+                descripcion="x",
+                return_url="http://localhost:3003/x",
             ),
             f"k{i}",
         )

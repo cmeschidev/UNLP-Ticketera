@@ -62,8 +62,11 @@ def test_kid_rfc7638(key):
     assert jwk["use"] == "sig" and jwk["alg"] == "RS256"
     assert not {"d", "p", "q", "dp", "dq", "qi"} & set(jwk)
     # Thumbprint calculado con la implementación de PyJWT como referencia.
+    import base64
+    import hashlib
+    import json
+
     from jwt.algorithms import RSAAlgorithm
-    import base64, hashlib, json
 
     ref = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
     canonical = json.dumps({"e": ref["e"], "kty": "RSA", "n": ref["n"]}, separators=(",", ":"), sort_keys=True)

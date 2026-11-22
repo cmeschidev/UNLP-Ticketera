@@ -6,9 +6,7 @@ from urllib.parse import unquote_plus
 from structlog.typing import EventDict, WrappedLogger
 
 MASK = "***"
-SENSITIVE_KEYS = frozenset(
-    {"password", "token", "access_token", "refresh_token", "authorization", "secret", "api_key"}
-)
+SENSITIVE_KEYS = frozenset({"password", "token", "access_token", "refresh_token", "authorization", "secret", "api_key"})
 
 
 def is_sensitive(key: object) -> bool:

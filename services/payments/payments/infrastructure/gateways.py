@@ -22,8 +22,6 @@ import pybreaker
 import redis
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter, wait_none
 
-from ticketera_logging import get_logger, outgoing_headers
-
 from payments.domain.pago import EstadoExterno
 from payments.domain.puertos import (
     CobroIniciado,
@@ -34,6 +32,7 @@ from payments.domain.puertos import (
     PedidoDeCobro,
 )
 from payments.fake_gateways.protocolo import ETIQUETAS, FirmaNoValida, verificar_webhook
+from ticketera_logging import get_logger, outgoing_headers
 
 log = get_logger("payments.gateways")
 T = TypeVar("T")
@@ -53,7 +52,9 @@ class HttpGateway:
 
     def _pedir(self, metodo: str, path: str, **kwargs: Any) -> dict:
         try:
-            response = self.client.request(metodo, self.base + path, headers={**outgoing_headers(), **kwargs.pop("headers", {})}, **kwargs)
+            response = self.client.request(
+                metodo, self.base + path, headers={**outgoing_headers(), **kwargs.pop("headers", {})}, **kwargs
+            )
         except httpx.HTTPError as exc:
             raise GatewayNoDisponible(f"{self.nombre}: {type(exc).__name__}") from exc
         if response.status_code >= 500:
@@ -66,7 +67,12 @@ class HttpGateway:
         datos = self._pedir(
             "POST",
             "/cobros",
-            json={"monto": str(pedido.monto), "moneda": pedido.moneda, "descripcion": pedido.descripcion, "return_url": pedido.return_url},
+            json={
+                "monto": str(pedido.monto),
+                "moneda": pedido.moneda,
+                "descripcion": pedido.descripcion,
+                "return_url": pedido.return_url,
+            },
             headers={"X-Idempotency-Key": pedido.clave_idempotencia},
         )
         return CobroIniciado(datos["referencia"], datos["url_pago"])
@@ -98,12 +104,18 @@ def crear_breaker(nombre: str, client: redis.Redis | None) -> pybreaker.CircuitB
         log.warning("breaker_en_memoria", gateway=nombre, error_type=type(exc).__name__)
         storage = pybreaker.CircuitMemoryStorage(pybreaker.STATE_CLOSED)
     return pybreaker.CircuitBreaker(
-        fail_max=FAIL_MAX, reset_timeout=RESET_TIMEOUT, exclude=[GatewayRechazoPedido], state_storage=storage, name=nombre
+        fail_max=FAIL_MAX,
+        reset_timeout=RESET_TIMEOUT,
+        exclude=[GatewayRechazoPedido],
+        state_storage=storage,
+        name=nombre,
     )
 
 
 class GatewayResiliente:
-    def __init__(self, inner: HttpGateway, breaker: pybreaker.CircuitBreaker, *, esperar: bool = True, intentos: int = 3) -> None:
+    def __init__(
+        self, inner: HttpGateway, breaker: pybreaker.CircuitBreaker, *, esperar: bool = True, intentos: int = 3
+    ) -> None:
         self.inner = inner
         self.nombre = inner.nombre
         self.etiqueta = inner.etiqueta

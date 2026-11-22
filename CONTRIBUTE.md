@@ -36,13 +36,15 @@ git switch -c feature/<servicio>/<change>
 El workflow solo marca el PR como fallido: **hoy GitHub no impide el merge ni los pushes
 directos**, porque la protección de ramas no está disponible en un repositorio privado de una
 cuenta gratuita. Hasta entonces, no mergear un PR con el check `origen-del-pr` en rojo y no
-pushear directo a `main`, `dev` ni `service/*`.
+pushear directo a `main`, `dev` ni `service/*`. Lo mismo vale para el check `ruff` del workflow
+`lint`.
 
 Si el repositorio pasa a GitHub Pro o a público, un administrador configura una vez, en
 **Settings → Rules → Rulesets**, una regla para `main`, `dev` y `service/*` con:
 
 - **Require a pull request before merging** (bloquea los pushes directos);
-- **Require status checks to pass**, con el check `origen-del-pr` del workflow `flujo-de-ramas`;
+- **Require status checks to pass**, con los checks `origen-del-pr` (workflow `flujo-de-ramas`)
+  y `ruff` (workflow `lint`);
 - **Block force pushes**.
 
 ## Changes y etapas
@@ -80,6 +82,24 @@ etapas. Cada etapa se implementa como varios changes chicos de OpenSpec:
 Comandos útiles: `openspec list` (changes activos), `openspec status --change <change>` y
 `openspec validate <change> --strict`.
 
+## Skills de agentes
+
+Los skills (`SKILL.md`) del proyecto viven en **`.agents/skills/<nombre>/`**, la única fuente.
+Es la carpeta estándar de [`npx skills`](https://skills.sh/), así que los usan también otros
+clientes (Codex, Cursor, Gemini CLI, ...).
+
+- **Claude Code** no busca skills en `.agents/`: para cada uno hay un puntero en
+  `.claude/skills/<nombre>/SKILL.md`, con el mismo `name` y `description` y un cuerpo que manda a
+  leer y seguir `.agents/skills/<nombre>/SKILL.md`. Los scripts, licencias y demás archivos del
+  skill están solo en `.agents/`.
+- **Al agregar o modificar un skill:** se edita en `.agents/skills/`. Si cambian su `name` o su
+  `description`, se actualiza también el frontmatter del puntero.
+- **Excepción:** los skills `openspec-*` los genera el CLI de OpenSpec (`openspec init` /
+  `openspec update`) en `.claude/skills/` y se dejan ahí.
+- **Skills de terceros:** se copian sin cambios, con su `LICENSE` y el commit de origen en el
+  mensaje del commit. Antes de instalar un skill, se leen completos su `SKILL.md` y sus scripts
+  (ver el skill `skill-finder`).
+
 ## Tests
 
 Requisitos: [uv](https://docs.astral.sh/uv/) y, para los tests de integración, Docker.
@@ -99,10 +119,41 @@ uv run pytest -m integration        # solo integración
 - Los tests de integración levantan PostgreSQL efímero con
   [testcontainers](https://testcontainers.com/); no usan la base del `docker-compose.yml`.
 
+### Lint y formato (ruff)
+
+Todo el código Python sigue una única configuración de [ruff](https://docs.astral.sh/ruff/),
+definida en el `pyproject.toml` raíz y válida para todos los servicios y paquetes. `uv sync`
+instala ruff con la versión fijada en `uv.lock`. Antes de commitear, desde la raíz o desde la
+carpeta de un servicio:
+
+```bash
+uv run ruff check --fix   # lint, con las correcciones automáticas seguras
+uv run ruff format        # formato
+uv run ruff check && uv run ruff format --check   # lo mismo que verifica la CI
+```
+
+- **Excepciones:** una regla se desactiva solo en la línea afectada, con su código y el motivo:
+  `except Exception:  # noqa: BLE001 - el relay no tiene que morir`. Un `# noqa` sin código es
+  un error.
+- **Editor:** en VS Code, la extensión **Ruff** (`charliermarsh.ruff`) muestra los hallazgos y
+  formatea al guardar con `"editor.formatOnSave": true` y
+  `"[python]": {"editor.defaultFormatter": "charliermarsh.ruff"}`. Usa la configuración
+  del repositorio.
+- **`git blame`:** el reformateo inicial está en [`.git-blame-ignore-revs`](.git-blame-ignore-revs).
+  Para que `git blame` lo saltee: `git config blame.ignoreRevsFile .git-blame-ignore-revs` (GitHub
+  lo hace solo).
+- **Ramas abiertas con conflictos de formato:** correr `uv run ruff format` y
+  `uv run ruff check --fix` en la rama, commitear, y recién después mergear la rama destino. Los
+  conflictos que queden son cambios reales.
+
 ## CI
 
 - [`flujo-de-ramas`](.github/workflows/flujo-de-ramas.yml): en cada PR contra `main`, `dev` o
   `service/*`, verifica que la rama de origen respete el recorrido de la sección "Branches".
+- [`lint`](.github/workflows/lint.yml): en cada PR contra `main`, `dev` o `service/*`, el check
+  `ruff` corre `ruff check` y `ruff format --check` con la versión de `uv.lock`, y marca los
+  hallazgos como anotaciones en el diff del PR. Instala solo ruff, sin las dependencias de los
+  servicios, así que tarda segundos. Un push nuevo cancela la ejecución anterior del mismo PR.
 
 > **Pendiente:** el resto de la CI se define en el change `etapa1-platform-ci`. Ejecutará en cada
 > PR `uv sync --locked --all-packages`, los tests de los miembros afectados y
@@ -129,6 +180,23 @@ git push origin etapa-<N>
 ```
 
 El trabajo de la etapa N+1 no se mergea de `dev` a `main` antes de que exista el tag `etapa-<N>`.
+
+### Versiones de los componentes (semver)
+
+Cada servicio y paquete del workspace tiene su versión semántica en su `pyproject.toml`, su
+`CHANGELOG.md` y un tag `<componente>-vX.Y.Z` en `main` (por ejemplo `identity-v0.2.0`). La versión
+se calcula a partir de los commits convencionales que tocaron su carpeta desde su último tag. Un
+cambio incompatible (`!` o `BREAKING CHANGE:`) sube el major (el minor en 0.x), `feat` sube el
+minor y `fix`/`perf`/`revert` el patch. Los demás tipos no versionan.
+
+La release acompaña el paso `dev` → `main`. La prepara el skill
+[`semver`](.agents/skills/semver/SKILL.md): el commit `chore(release)` entra por
+`feature/platform/release-<fecha>` → `service/platform` → `dev` → `main`, y los tags se crean sobre
+`main` después del merge. Para ver qué versión toca sin cambiar nada:
+
+```bash
+python .agents/skills/semver/scripts/semver.py plan --ref origin/dev
+```
 
 ## Bitácora de documentación
 

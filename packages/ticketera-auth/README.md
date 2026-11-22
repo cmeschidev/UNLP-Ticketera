@@ -94,8 +94,7 @@ router = APIRouter(prefix="/api/v1/eventos", tags=["eventos"])
 
 
 @router.get("", summary="Listar eventos")
-async def listar(user: Principal | None = Depends(optional_user)):
-    ...
+async def listar(user: Principal | None = Depends(optional_user)): ...
 
 
 @router.post("", summary="Crear un evento", responses=AUTH_RESPONSES)
@@ -105,8 +104,7 @@ async def crear(user: Principal = Depends(require_roles("event_owner", "admin"))
 
 
 @router.get("/mios", summary="Mis eventos", responses=AUTH_RESPONSES)
-async def mios(user: Principal = Depends(current_user)):
-    ...
+async def mios(user: Principal = Depends(current_user)): ...
 ```
 
 | Dependencia | Acepta | Sin token | Tipo de token incorrecto | Sin el rol |
@@ -191,13 +189,13 @@ from ticketera_auth import Principal, require_roles, require_service
 
 
 @router.post("/api/v1/intentos-de-pago")
-async def crear(svc: Principal = Depends(require_service("payments:client"))):
-    ...  # svc.user_id == "svc:sales"
+async def crear(svc: Principal = Depends(require_service("payments:client"))): ...  # svc.user_id == "svc:sales"
 
 
 @router.get("/api/v1/eventos/{evento_id}")
-async def ver(p: Principal = Depends(require_roles("admin", "catalog:reader", servicios=True))):
-    ...  # un admin o un servicio con catalog:reader
+async def ver(
+    p: Principal = Depends(require_roles("admin", "catalog:reader", servicios=True)),
+): ...  # un admin o un servicio con catalog:reader
 ```
 
 ### Llamar a otro servicio
@@ -210,6 +208,7 @@ import httpx
 from ticketera_auth import ServiceAuth, ServiceTokenProvider, ServiceTokenUnavailable
 
 provider = ServiceTokenProvider.from_env()  # uno por proceso
+
 
 async def crear_intento(datos: dict) -> dict:
     async with httpx.AsyncClient(auth=ServiceAuth(provider), timeout=5) as client:
@@ -243,7 +242,12 @@ import httpx
 from fastapi import Depends, FastAPI
 
 from ticketera_auth import (
-    JwtAuthenticator, Principal, ServiceAuth, ServiceClientConfig, ServiceTokenProvider, load_config,
+    JwtAuthenticator,
+    Principal,
+    ServiceAuth,
+    ServiceClientConfig,
+    ServiceTokenProvider,
+    load_config,
     require_service,
 )
 from ticketera_auth.testing import StaticKeyProvider, fake_token_endpoint, generate_keypair, issue_service_token

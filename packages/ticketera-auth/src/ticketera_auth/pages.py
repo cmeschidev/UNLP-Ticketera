@@ -74,7 +74,9 @@ def _with_next(base_url: str, path: str, next_url: str) -> str:
 
 
 def _was_refreshed(page_url: str) -> bool:
-    return any(k == REFRESHED_PARAM and v == "1" for k, v in parse_qsl(urlsplit(page_url).query, keep_blank_values=True))
+    return any(
+        k == REFRESHED_PARAM and v == "1" for k, v in parse_qsl(urlsplit(page_url).query, keep_blank_values=True)
+    )
 
 
 def _without_refreshed(page_url: str) -> str:

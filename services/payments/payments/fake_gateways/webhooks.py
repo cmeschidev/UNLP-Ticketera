@@ -9,10 +9,9 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 
-from ticketera_logging import get_logger
-
 from payments.fake_gateways.fallas import FallasStore
 from payments.fake_gateways.protocolo import armar_webhook
+from ticketera_logging import get_logger
 
 log = get_logger("payments.fake_gateways")
 
@@ -53,9 +52,21 @@ class EnviadorDeWebhooks:
                     if response.is_success:
                         log.info("webhook_entregado", gateway=gateway, referencia=referencia, intento=intento)
                         return True
-                    log.warning("webhook_rechazado", gateway=gateway, referencia=referencia, status_code=response.status_code, intento=intento)
+                    log.warning(
+                        "webhook_rechazado",
+                        gateway=gateway,
+                        referencia=referencia,
+                        status_code=response.status_code,
+                        intento=intento,
+                    )
                 except httpx.HTTPError as exc:
-                    log.warning("webhook_no_entregado", gateway=gateway, referencia=referencia, error_type=type(exc).__name__, intento=intento)
+                    log.warning(
+                        "webhook_no_entregado",
+                        gateway=gateway,
+                        referencia=referencia,
+                        error_type=type(exc).__name__,
+                        intento=intento,
+                    )
                 if intento < INTENTOS:
                     await self.sleep(espera)
                     espera *= 2

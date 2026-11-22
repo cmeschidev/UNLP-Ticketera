@@ -8,10 +8,10 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from conftest import KEYPAIR
 from reflex.istate.data import ReflexURL
 
 import payments.container as container_module
-from conftest import KEYPAIR
 from payments.application import casos as uc
 from payments.presentation.pages.checkout import CheckoutBase, CheckoutState, ResultadoState
 from payments.presentation.pages.owner import OwnerSaldoState
@@ -32,9 +32,23 @@ def cookie(sub="c-42", roles=("customer",)) -> str:
 def estado(cls, path: str, cookie_header: str = ""):
     """Objeto con los campos del State y sus métodos auxiliares reales."""
     s = SimpleNamespace(
-        estado="cargando", id_intento="", evento_nombre="", descripcion="", monto_texto="", intento_estado="",
-        ultimo_cobro_estado="", volver="", medios=[], mensaje="", hay_disponibles=True, _usuario_id="",
-        retenido="", disponible="", liquidado="", eventos=[], liquidaciones=[],
+        estado="cargando",
+        id_intento="",
+        evento_nombre="",
+        descripcion="",
+        monto_texto="",
+        intento_estado="",
+        ultimo_cobro_estado="",
+        volver="",
+        medios=[],
+        mensaje="",
+        hay_disponibles=True,
+        _usuario_id="",
+        retenido="",
+        disponible="",
+        liquidado="",
+        eventos=[],
+        liquidaciones=[],
     )
     s.router = SimpleNamespace(headers=SimpleNamespace(cookie=cookie_header), url=ReflexURL(f"{UI}{path}"))
     for nombre in METODOS:
@@ -55,8 +69,16 @@ def c(servidor, monkeypatch):
 
 async def crear(c, orden_id="orden-1", cliente="c-42") -> str:
     datos = uc.DatosIntento(
-        orden_id=orden_id, cliente_id=cliente, monto="15000.00", moneda="ARS", evento_id="7", owner_id="o-42",
-        evento_nombre="Recital X", fin_evento=FIN, descripcion="2 entradas", return_url="http://localhost:3003/compra/orden-1",
+        orden_id=orden_id,
+        cliente_id=cliente,
+        monto="15000.00",
+        moneda="ARS",
+        evento_id="7",
+        owner_id="o-42",
+        evento_nombre="Recital X",
+        fin_evento=FIN,
+        descripcion="2 entradas",
+        return_url="http://localhost:3003/compra/orden-1",
     )
     _, r = await asyncio.to_thread(c.caso(uc.CrearIntentoDePago), datos, orden_id)
     return r["intento_id"]

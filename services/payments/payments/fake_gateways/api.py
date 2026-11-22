@@ -56,7 +56,9 @@ async def _gateway(request: Request, gateway: str) -> None:
 
 def _out(request: Request, cobro) -> CobroOut:
     return CobroOut(
-        referencia=cobro.referencia, estado=cobro.estado, monto=cobro.monto,
+        referencia=cobro.referencia,
+        estado=cobro.estado,
+        monto=cobro.monto,
         url_pago=_c(request).fake_gateways.url_pago(cobro.gateway, cobro.referencia),
     )
 
@@ -75,13 +77,20 @@ async def crear(
     if not x_idempotency_key:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Falta X-Idempotency-Key")
     cobro = await asyncio.to_thread(
-        _c(request).fake_gateways.crear, gateway, x_idempotency_key,
-        monto=body.monto, moneda=body.moneda, descripcion=body.descripcion, return_url=body.return_url,
+        _c(request).fake_gateways.crear,
+        gateway,
+        x_idempotency_key,
+        monto=body.monto,
+        moneda=body.moneda,
+        descripcion=body.descripcion,
+        return_url=body.return_url,
     )
     return _out(request, cobro)
 
 
-@router.get("/cobros/{referencia}", summary="Gateway simulado: consultar un cobro", response_model=CobroOut, responses=E_FALLAS)
+@router.get(
+    "/cobros/{referencia}", summary="Gateway simulado: consultar un cobro", response_model=CobroOut, responses=E_FALLAS
+)
 async def consultar(gateway: str, referencia: str, request: Request) -> CobroOut:
     await _gateway(request, gateway)
     cobro = await asyncio.to_thread(_c(request).fake_gateways.consultar, gateway, referencia)

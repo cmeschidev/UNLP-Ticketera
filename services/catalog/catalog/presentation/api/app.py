@@ -8,10 +8,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from ticketera_logging import RequestLogMiddleware, get_logger
-
 from catalog.container import Container, get_container
 from catalog.presentation.api import health, sesion
+from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("catalog.api")
 

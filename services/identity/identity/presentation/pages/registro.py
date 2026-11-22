@@ -64,6 +64,8 @@ def registro_page() -> rx.Component:
                 on_submit=RegistroState.registrar,
                 width="100%",
             ),
-            rx.text("¿Ya tenés cuenta? ", rx.link("Iniciá sesión", href="/login"), size="2", align="center", width="100%"),
+            rx.text(
+                "¿Ya tenés cuenta? ", rx.link("Iniciá sesión", href="/login"), size="2", align="center", width="100%"
+            ),
         )
     )

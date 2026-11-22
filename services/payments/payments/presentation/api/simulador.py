@@ -8,12 +8,11 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from ticketera_auth import AUTH_RESPONSES, Principal, require_roles
-
 from payments.application import casos as uc
 from payments.infrastructure.consultas import linea_de_tiempo
 from payments.presentation.api.schemas import ErrorOut, RetencionOut
 from payments.settings import FallasGateway
+from ticketera_auth import AUTH_RESPONSES, Principal, require_roles
 
 router = APIRouter(prefix="/api/v1/simulador", tags=["simulador"])
 admin = require_roles("admin")
@@ -52,21 +51,33 @@ def _gateway(request: Request, gateway: str) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Gateway desconocido")
 
 
-@router.get("/fallas/{gateway}", summary="Simulador: fallas de un gateway", response_model=FallasOut, responses={**AUTH_RESPONSES, **E404})
+@router.get(
+    "/fallas/{gateway}",
+    summary="Simulador: fallas de un gateway",
+    response_model=FallasOut,
+    responses={**AUTH_RESPONSES, **E404},
+)
 async def ver_fallas(gateway: str, request: Request, _: Principal = Depends(admin)) -> FallasOut:
     _gateway(request, gateway)
     fallas = await asyncio.to_thread(_c(request).fallas.obtener, gateway)
     return FallasOut(gateway=gateway, **asdict(fallas))
 
 
-@router.put("/fallas/{gateway}", summary="Simulador: cambiar las fallas de un gateway en caliente", response_model=FallasOut, responses={**AUTH_RESPONSES, **E404})
+@router.put(
+    "/fallas/{gateway}",
+    summary="Simulador: cambiar las fallas de un gateway en caliente",
+    response_model=FallasOut,
+    responses={**AUTH_RESPONSES, **E404},
+)
 async def cambiar_fallas(gateway: str, body: FallasIn, request: Request, _: Principal = Depends(admin)) -> FallasOut:
     _gateway(request, gateway)
     await asyncio.to_thread(_c(request).fallas.guardar, gateway, FallasGateway(**body.model_dump()))
     return FallasOut(gateway=gateway, **body.model_dump())
 
 
-@router.get("/breakers", summary="Simulador: estado de los circuitos", response_model=list[BreakerOut], responses=AUTH_RESPONSES)
+@router.get(
+    "/breakers", summary="Simulador: estado de los circuitos", response_model=list[BreakerOut], responses=AUTH_RESPONSES
+)
 async def breakers(request: Request, _: Principal = Depends(admin)) -> list[BreakerOut]:
     gws = _c(request).gateways.todos()
     estados = await asyncio.gather(*(asyncio.to_thread(g.estado_circuito) for g in gws))
@@ -83,6 +94,11 @@ def forzar_liberacion(evento_id: str, request: Request, _: Principal = Depends(a
     return _c(request).caso(uc.AdministrarRetencion).forzar_liberacion(evento_id)
 
 
-@router.get("/linea-de-tiempo/{intento_id}", summary="Simulador: línea de tiempo de un intento", response_model=list[EntradaOut], responses=AUTH_RESPONSES)
+@router.get(
+    "/linea-de-tiempo/{intento_id}",
+    summary="Simulador: línea de tiempo de un intento",
+    response_model=list[EntradaOut],
+    responses=AUTH_RESPONSES,
+)
 def ver_linea_de_tiempo(intento_id: str, request: Request, _: Principal = Depends(admin)) -> list[dict]:
     return linea_de_tiempo(_c(request).engine, intento_id)

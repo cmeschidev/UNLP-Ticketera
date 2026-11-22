@@ -70,7 +70,11 @@ async def test_valida_un_token_contra_el_jwks_real(jwks_server, keypair):
 
 async def test_servidor_detenido_despues_de_la_primera_consulta(jwks_server, keypair):
     provider = JwksKeyProvider(
-        jwks_server.jwks_url, ttl_seconds=0.1, min_interval_seconds=0.1, timeout_seconds=0.5, retry_backoff_seconds=(0.01,)
+        jwks_server.jwks_url,
+        ttl_seconds=0.1,
+        min_interval_seconds=0.1,
+        timeout_seconds=0.5,
+        retry_backoff_seconds=(0.01,),
     )
     validator = TokenValidator(provider, issuer="identity")
     assert isinstance(await validator.validate(issue_token(keypair)), Principal)

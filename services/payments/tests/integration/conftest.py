@@ -30,8 +30,19 @@ KEYPAIR = generate_keypair("k-int")
 
 
 TABLES = (
-    "asiento", "transaccion", "cobro", "intento_pago", "idempotencia", "notificacion_gateway",
-    "bitacora_intento", "outbox", "retencion_evento", "liquidacion_linea", "liquidacion", "fake_gw_cobro", "log_entry",
+    "asiento",
+    "transaccion",
+    "cobro",
+    "intento_pago",
+    "idempotencia",
+    "notificacion_gateway",
+    "bitacora_intento",
+    "outbox",
+    "retencion_evento",
+    "liquidacion_linea",
+    "liquidacion",
+    "fake_gw_cobro",
+    "log_entry",
 )
 
 
@@ -148,7 +159,9 @@ def servidor(db, database_url, redis_url, redis_client):
         reintentar_con_espera=False,
     )
     c.enviador_webhooks.espera_inicial = 0.05
-    server = uvicorn.Server(uvicorn.Config(create_app(c, run_lifespan=False), host="127.0.0.1", port=puerto, log_level="warning"))
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(c, run_lifespan=False), host="127.0.0.1", port=puerto, log_level="warning")
+    )
     hilo = threading.Thread(target=server.run, daemon=True)
     hilo.start()
     for _ in range(100):

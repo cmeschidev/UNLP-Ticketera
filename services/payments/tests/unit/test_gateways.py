@@ -19,7 +19,9 @@ from payments.infrastructure.redis_client import crear_cliente_redis
 from payments.settings import FallasGateway
 
 SECRETO = "secreto-de-webhooks-123"
-PEDIDO = PedidoDeCobro("cobro-1", Decimal("15000.00"), "ARS", "Recital X", "http://localhost:3004/checkout/i-1/resultado")
+PEDIDO = PedidoDeCobro(
+    "cobro-1", Decimal("15000.00"), "ARS", "Recital X", "http://localhost:3004/checkout/i-1/resultado"
+)
 
 
 # --- Protocolo y firmas (4.2) -------------------------------------------------------------------------
@@ -70,7 +72,10 @@ def test_firma_vencida_de_mercadopago():
         verificar_webhook("mercadopago", headers, cuerpo, SECRETO)
 
 
-@pytest.mark.parametrize(("monto", "estado"), [("1000.13", "rechazado"), ("1000.99", "pendiente"), ("1000.00", "aprobado"), ("0.13", "rechazado")])
+@pytest.mark.parametrize(
+    ("monto", "estado"),
+    [("1000.13", "rechazado"), ("1000.99", "pendiente"), ("1000.00", "aprobado"), ("0.13", "rechazado")],
+)
 def test_montos_de_prueba(monto, estado):
     assert estado_automatico(Decimal(monto)) == estado
 
@@ -99,8 +104,19 @@ class Gateway:
             raise c
         if c == "ok":
             if request.method == "POST":
-                return httpx.Response(201, json={"referencia": "fmp_1", "estado": "iniciado", "monto": "15000.00", "url_pago": "http://p/fmp_1"})
-            return httpx.Response(200, json={"referencia": "fmp_1", "estado": "aprobado", "monto": "15000.00", "url_pago": "http://p/fmp_1"})
+                return httpx.Response(
+                    201,
+                    json={
+                        "referencia": "fmp_1",
+                        "estado": "iniciado",
+                        "monto": "15000.00",
+                        "url_pago": "http://p/fmp_1",
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={"referencia": "fmp_1", "estado": "aprobado", "monto": "15000.00", "url_pago": "http://p/fmp_1"},
+            )
         return httpx.Response(c, json={"detail": "x"})
 
 
@@ -213,6 +229,8 @@ def test_verificar_notificacion_del_adaptador():
 
 
 def test_breaker_sin_redis_queda_en_memoria():
-    breaker = crear_breaker("mercadopago", crear_cliente_redis("redis://127.0.0.1:1/0", timeout_seconds=0.2, decode_responses=False))
+    breaker = crear_breaker(
+        "mercadopago", crear_cliente_redis("redis://127.0.0.1:1/0", timeout_seconds=0.2, decode_responses=False)
+    )
 
     assert isinstance(breaker._state_storage, pybreaker.CircuitMemoryStorage)

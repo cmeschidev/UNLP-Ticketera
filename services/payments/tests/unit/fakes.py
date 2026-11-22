@@ -67,13 +67,19 @@ class _Intentos:
         return next((copy.deepcopy(i) for i in self.s.intentos.values() if i.orden_id == orden_id), None)
 
     def por_cobro(self, gateway, referencia, *, bloquear=False):
-        return next((copy.deepcopy(i) for i in self.s.intentos.values() if i.cobro_por_referencia(gateway, referencia)), None)
+        return next(
+            (copy.deepcopy(i) for i in self.s.intentos.values() if i.cobro_por_referencia(gateway, referencia)), None
+        )
 
     def guardar(self, i):
         self.s.intentos[i.id] = copy.deepcopy(i)
 
     def ids_para_vencer(self, ahora, limite):
-        return [i.id for i in self.s.intentos.values() if i.estado in (EstadoIntento.PENDIENTE, EstadoIntento.EN_GATEWAY) and i.vence_en <= ahora][:limite]
+        return [
+            i.id
+            for i in self.s.intentos.values()
+            if i.estado in (EstadoIntento.PENDIENTE, EstadoIntento.EN_GATEWAY) and i.vence_en <= ahora
+        ][:limite]
 
     def cobros_sin_novedades(self, antes_de, limite):
         return [
@@ -113,7 +119,11 @@ class _Ledger:
 
     def saldo(self, cuenta, *, evento_id=None):
         return sum(
-            (a.haber - a.debe for a in self._asientos() if a.cuenta == cuenta and (evento_id is None or a.evento_id == evento_id)),
+            (
+                a.haber - a.debe
+                for a in self._asientos()
+                if a.cuenta == cuenta and (evento_id is None or a.evento_id == evento_id)
+            ),
             D("0.00"),
         )
 
@@ -131,7 +141,11 @@ class _Ledger:
         return dict(sorted(r.items()))
 
     def owners_con_disponible(self):
-        return [c.split(":")[1] for c, v in self.saldos().items() if c.startswith("owner:") and c.endswith(":disponible") and v > 0]
+        return [
+            c.split(":")[1]
+            for c, v in self.saldos().items()
+            if c.startswith("owner:") and c.endswith(":disponible") and v > 0
+        ]
 
 
 class _Retenciones:
@@ -155,7 +169,11 @@ class _Retenciones:
         return [r.evento_id for r in self.s.retenciones.values() if r.liberable(ahora)][:limite]
 
     def listar(self, estado=None):
-        return [copy.deepcopy(r) for r in sorted(self.s.retenciones.values(), key=lambda r: r.libera_en) if estado is None or r.estado is estado]
+        return [
+            copy.deepcopy(r)
+            for r in sorted(self.s.retenciones.values(), key=lambda r: r.libera_en)
+            if estado is None or r.estado is estado
+        ]
 
 
 class _Liquidaciones:

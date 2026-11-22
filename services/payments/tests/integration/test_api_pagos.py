@@ -7,9 +7,9 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from conftest import KEYPAIR
 from sqlalchemy import func, select
 
-from conftest import KEYPAIR
 from payments.application import casos as uc
 from payments.fake_gateways import webhooks as webhooks_module
 from payments.fake_gateways.protocolo import armar_webhook
@@ -24,9 +24,17 @@ FIN = (datetime.now(UTC) + timedelta(days=10)).replace(microsecond=0)
 
 def cuerpo(orden_id="orden-123", monto="15000.00", **kw) -> dict:
     return {
-        "orden_id": orden_id, "cliente_id": "c-42", "monto": monto, "moneda": "ARS", "evento_id": "7", "owner_id": "o-42",
-        "evento_nombre": "Recital X", "fin_evento": FIN.isoformat(), "descripcion": "2 entradas",
-        "return_url": "http://localhost:3003/compra/orden-123", **kw,
+        "orden_id": orden_id,
+        "cliente_id": "c-42",
+        "monto": monto,
+        "moneda": "ARS",
+        "evento_id": "7",
+        "owner_id": "o-42",
+        "evento_nombre": "Recital X",
+        "fin_evento": FIN.isoformat(),
+        "descripcion": "2 entradas",
+        "return_url": "http://localhost:3003/compra/orden-123",
+        **kw,
     }
 
 
@@ -107,7 +115,16 @@ async def test_idempotencia_y_conflictos(api, c):
     assert count(c.engine, IntentoPagoRow) == 1
 
 
-@pytest.mark.parametrize("cambio", [{"monto": "0"}, {"monto": "1.005"}, {"moneda": "USD"}, {"return_url": "https://evil.example/ok"}, {"fin_evento": "2026-12-01T23:00:00"}])
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        {"monto": "0"},
+        {"monto": "1.005"},
+        {"moneda": "USD"},
+        {"return_url": "https://evil.example/ok"},
+        {"fin_evento": "2026-12-01T23:00:00"},
+    ],
+)
 async def test_datos_invalidos(api, c, cambio):
     response = await api.post(INTENTOS, json=cuerpo(**cambio), headers={**servicio(), "Idempotency-Key": "k1"})
 
@@ -196,7 +213,9 @@ async def aprobado(api, c, orden_id="orden-123", clave="k1"):
     intento_id, ref = await intento_con_cobro(api, c, orden_id=orden_id, clave=clave)
     await asyncio.to_thread(c.fake_gateways.resolver, "mercadopago", ref, "aprobar")
     cuerpo_wh, headers = armar_webhook("mercadopago", ref, "aprobado", c.settings.webhook_secrets["mercadopago"])
-    assert (await api.post("/api/v1/webhooks/mercadopago", content=cuerpo_wh, headers=headers)).json()["resultado"] == "aprobado"
+    assert (await api.post("/api/v1/webhooks/mercadopago", content=cuerpo_wh, headers=headers)).json()[
+        "resultado"
+    ] == "aprobado"
     return intento_id
 
 
@@ -249,7 +268,9 @@ async def test_saldo_del_owner(api, c):
     assert (body["retenido"], body["disponible"], body["liquidado"]) == ("13500.00", "0.00", "0.00")
     assert [e["evento_id"] for e in body["eventos"]] == ["7"]
     assert (await api.get("/api/v1/owners/me/saldo", headers=usuario("customer"))).status_code == 403
-    assert (await api.get("/api/v1/owners/me/saldo", headers=usuario("event_owner", sub="otro"))).json()["eventos"] == []
+    assert (await api.get("/api/v1/owners/me/saldo", headers=usuario("event_owner", sub="otro"))).json()[
+        "eventos"
+    ] == []
 
 
 async def test_relay_publica_lo_aprobado(api, c, redis_client):
@@ -260,5 +281,9 @@ async def test_relay_publica_lo_aprobado(api, c, redis_client):
 
     [(_, campos)] = redis_client.xrange("payments.pago")
     data = json.loads(campos["data"])
-    assert campos["event_type"] == "payments.pago.aprobado" and data["orden_id"] == "orden-123" and data["monto"] == "15000.00"
+    assert (
+        campos["event_type"] == "payments.pago.aprobado"
+        and data["orden_id"] == "orden-123"
+        and data["monto"] == "15000.00"
+    )
     await asyncio.gather(*list(webhooks_module._pendientes))

@@ -4,9 +4,8 @@ from urllib.parse import quote
 
 import reflex as rx
 
-from ticketera_auth import get_auth_config, resolve_page_session
-
 from payments import container as container_module
+from ticketera_auth import get_auth_config, resolve_page_session
 
 NOMBRE = "Pagos"
 
@@ -60,7 +59,9 @@ def encabezado() -> rx.Component:
     _, ui = _urls_identity()
     return rx.el.header(
         rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
-        rx.hstack(rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"), boton_logout(), align="center", spacing="4"),
+        rx.hstack(
+            rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"), boton_logout(), align="center", spacing="4"
+        ),
         class_name="tk-encabezado",
     )
 
