@@ -54,6 +54,21 @@ def test_openapi_documenta_los_endpoints():
     assert sesion["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/SesionOut")
 
 
+def test_openapi_documenta_el_inventario():
+    spec = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
+
+    put = spec["paths"]["/api/v1/events/{event_id}/inventory"]["put"]
+    assert put["tags"] == ["inventario"] and put["summary"]
+    assert {"200", "401", "403", "404", "409", "422", "502", "503"} <= set(put["responses"])
+    assert put["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/SincronizacionOut")
+
+    get = spec["paths"]["/api/v1/events/{event_id}/availability"]["get"]
+    assert get["tags"] == ["disponibilidad"] and get["summary"]
+    assert {"200", "404", "422"} <= set(get["responses"])
+    assert get["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/DisponibilidadOut")
+    assert spec["paths"]["/api/v1/events/{event_id}/inventory"]["put"]["responses"]["404"]["content"]
+
+
 def test_swagger_ui():
     assert TestClient(create_app(container(), run_lifespan=False)).get("/docs").status_code == 200
 

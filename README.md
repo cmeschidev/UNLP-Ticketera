@@ -108,8 +108,9 @@ Clientes de servicio (los microservicios que se llaman entre sí), también solo
 
 | Cliente | Secreto | Roles |
 |---|---|---|
-| `sales` | `dev-sales-secret-change-me` | `payments:client` |
+| `sales` | `dev-sales-secret-change-me` | `payments:client`, `catalog:reader` |
 | `payments-simulador` | `dev-simulador-secret-change-me` | `payments:client` |
+| `catalog` | `dev-catalog-secret-change-me` | `sales:inventario` |
 
 Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo copiando
 `.env.example`) con el puerto nuevo, como `POSTGRES_PORT=5433`, y volver a levantar.
@@ -198,7 +199,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    ```
 
    Responde `{"access_token":"...","token_type":"Bearer","expires_in":300}`. El token tiene
-   `sub` `svc:sales`, el rol `payments:client` y `token_use` `service`. Con un secreto incorrecto
+   `sub` `svc:sales`, los roles `payments:client` y `catalog:reader` y `token_use` `service`. Con un secreto incorrecto
    responde 401 con `{"error":"invalid_client"}`.
 
 10. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
@@ -227,6 +228,38 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     Los secretos de los webhooks y del cliente de servicio son solo de desarrollo. Sin
     `PAYMENTS_SIMULADOR=true`, `/simulador` responde como página inexistente.
+
+11. Inventario y disponibilidad (`sales`). Al arrancar, sales siembra el evento demo `900001`
+    ("Recital demo tiketeAR", con la venta abierta) mientras catalog no le envía eventos reales.
+    1. Abrir `http://localhost:3003/eventos/900001`, sin necesidad de iniciar sesión: muestra el
+       evento "A la venta", "Platea" (numerada, $ 15.000,00) con el plano de 50 asientos
+       disponibles en las filas A a E y "Campo" (general, $ 8.000,00) con "200 disponibles de 200".
+       Todavía no se puede reservar. `http://localhost:3003/eventos/1` muestra "Evento no
+       encontrado".
+    2. La misma disponibilidad por la API, pública y sin caché:
+
+       ```bash
+       curl -i http://localhost:8003/api/v1/events/900001/availability
+       ```
+
+       Responde 200 con `Cache-Control: no-store`, `a_la_venta: true` y los dos sectores (los
+       asientos de "Platea" con su fila, número y estado). Un evento inexistente responde 404
+       `EVENT_NOT_FOUND`.
+    3. Notificación de catalog (`PUT /api/v1/events/{id}/inventory`, solo con un token de servicio
+       con el rol `sales:inventario`):
+
+       ```bash
+       curl -i -X PUT http://localhost:8003/api/v1/events/900001/inventory    # 401 sin token
+       TOKEN=$(curl -s -u catalog:dev-catalog-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -i -X PUT -H "Authorization: Bearer $TOKEN" \
+         http://localhost:8003/api/v1/events/900001/inventory
+       ```
+
+       Mientras catalog no publique su `sales-configuration` (contrato del change
+       `etapa1-sales-inventario`), sales responde 404 `EVENT_NOT_FOUND` y el evento demo no
+       cambia. Con catalog detenido (`docker compose stop catalog`) responde 503
+       `CATALOG_UNAVAILABLE` con `Retry-After`; `docker compose start catalog` lo vuelve a levantar.
 
 ### Detener y resetear
 

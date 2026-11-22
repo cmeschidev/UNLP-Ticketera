@@ -1133,8 +1133,11 @@ name = "sales"
 version = "0.1.0"
 source = { editable = "services/sales" }
 dependencies = [
+    { name = "httpx" },
+    { name = "pybreaker" },
     { name = "redis" },
     { name = "reflex", extra = ["db"] },
+    { name = "tenacity" },
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
@@ -1148,8 +1151,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pybreaker", specifier = ">=1.4" },
     { name = "redis", specifier = ">=6.4" },
     { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
+    { name = "tenacity", specifier = ">=9.1" },
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },

@@ -32,13 +32,18 @@ por defecto.
 
 #### Scenario: Migración inicial
 - **WHEN** se aplican las migraciones sobre una base aprovisionada
-- **THEN** el schema `sales` contiene `log_entry` y `alembic_version`, y el schema `public`
-  no tiene tablas
+- **THEN** el schema `sales` contiene `log_entry`, `alembic_version`, `estado_venta_evento`,
+  `inventario_sector` e `inventario_asiento`, y el schema `public` no tiene tablas
 
 #### Scenario: Migraciones repetidas
 - **GIVEN** la base ya migrada
 - **WHEN** se vuelven a aplicar las migraciones
 - **THEN** el comando termina bien sin cambios
+
+#### Scenario: Bajar la migración de inventario
+- **GIVEN** la base migrada hasta la última versión
+- **WHEN** se baja una versión
+- **THEN** el schema `sales` vuelve a tener solo `log_entry` y `alembic_version`
 
 ### Requirement: Healthchecks
 El servicio SHALL exponer `GET /health` (liveness, siempre 200 mientras el proceso responde) y
@@ -68,6 +73,12 @@ el resumen, los tags, el modelo de respuesta y las respuestas de error de cada e
 - **WHEN** se consulta `/openapi.json`
 - **THEN** documenta `GET /health`, `GET /health/ready` (200 y 503) y `GET /api/v1/sesion`
   (200 con `SesionOut`, 401, 403 y 503)
+
+#### Scenario: Endpoints de inventario documentados
+- **WHEN** se consulta `/openapi.json`
+- **THEN** documenta `PUT /api/v1/events/{event_id}/inventory` (200, 401, 403, 404, 409, 422,
+  502 y 503) y `GET /api/v1/events/{event_id}/availability` (200, 404 y 422), cada uno con su
+  modelo de respuesta
 
 ### Requirement: Usuario autenticado por la API
 `GET /api/v1/sesion` SHALL devolver el id y los roles del access token (header

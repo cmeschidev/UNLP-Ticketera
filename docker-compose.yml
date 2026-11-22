@@ -75,9 +75,11 @@ services:
       ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
       DEMO_DATA: ${DEMO_DATA:-true}
       # Clientes de servicio (client credentials); secretos solo de desarrollo
-      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador}
+      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
-      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client}
+      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader}
+      SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
+      SERVICE_CLIENT_CATALOG_ROLES: ${SERVICE_CLIENT_CATALOG_ROLES:-sales:inventario}
       SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET:-dev-simulador-secret-change-me}
       SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES:-payments:client}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
@@ -166,6 +168,15 @@ services:
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      # Inventario: catalog (contrato de sales-configuration) y cliente de servicio `sales` en identity
+      CATALOG_API_URL: ${CATALOG_API_URL:-http://catalog:8002}
+      CATALOG_TIMEOUT_SECONDS: ${CATALOG_TIMEOUT_SECONDS:-5}
+      SERVICE_CLIENT_ID: sales
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      # Evento demo (id 900001) que se siembra al arrancar mientras catalog no sincroniza eventos
+      SALES_DEMO_SEED: ${SALES_DEMO_SEED:-true}
+      SALES_DEMO_OWNER_ID: ${SALES_DEMO_OWNER_ID:-00000000-0000-4000-8000-000000000001}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
