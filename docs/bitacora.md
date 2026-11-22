@@ -227,6 +227,71 @@ compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
   proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
   navegador.
 
+## 2026-11-21 — etapa1-sales-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `sales` (Ventas, N = 3), con la interfaz en `:3003`
+y la API en `:8003`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
+## 2026-11-21 — etapa1-payments-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `payments` (Pagos, N = 4), con la interfaz en `:3004`
+y la API en `:8004`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- Como alternativa al build en paralelo, el README documenta construir las imágenes de a una y
+  levantar con `docker compose up --wait`. Se descartó por ahora una imagen base común, porque
+  los cuatro `reflex export` seguirían en paralelo.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- `COMPOSE_PARALLEL_LIMIT=1` no serializa el build: Compose 5.7 sigue construyendo en
+  paralelo, con y sin bake.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
 ## 2026-11-21 — etapa1-platform-background (Etapa 1)
 
 **Resumen:** las páginas de todas las interfaces tienen como fondo el boleto ilustrado del logo
@@ -269,3 +334,103 @@ rama destino.
   repository public") tanto para rulesets como para la protección clásica: el repositorio es
   privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
   ni pushear directo a `main`.
+
+## 2026-11-22 — etapa1-identity-service-clients (Etapa 1)
+
+**Resumen:** identity emite tokens para que los microservicios se identifiquen entre sí. Cada
+servicio que llama a otro se declara como cliente de servicio por variables de entorno
+(`SERVICE_CLIENTS`, `SERVICE_CLIENT_<ID>_SECRET`, `SERVICE_CLIENT_<ID>_ROLES`) y pide su token con
+`POST /api/v1/oauth/token` (OAuth 2.0 client credentials). El token se firma con la misma clave
+que los de usuario, dura 5 minutos, tiene `sub` `svc:<client_id>`, los roles del cliente y
+`token_use` `service`, y no tiene refresh token. El compose declara los clientes `sales` y
+`payments-simulador`.
+
+**Decisiones:**
+- Client credentials en lugar de una API key por servicio: el JWT se valida sin consultar a
+  identity, vence en minutos y lleva los roles.
+- Un cliente solo puede tener roles con prefijo de servicio (`payments:client`); un rol de negocio
+  hace fallar el arranque. Sin claim `aud`: el prefijo del rol ya acota el servicio destino.
+- Los clientes se sincronizan al arrancar con un advisory lock (réplicas simultáneas), se
+  desactivan si salen de la configuración y solo se guarda el hash argon2 del secreto.
+- Cliente inexistente, inactivo o secreto incorrecto responden igual (`invalid_client`) y
+  verifican contra un hash ficticio para no revelar por tiempo si el cliente existe.
+- Rate limit en Redis: 10 fallos por cliente e IP en 5 minutos y 30 pedidos por minuto por IP,
+  fail-open como el login.
+
+**Problemas:**
+- El middleware compartido de la bitácora rechaza con 401 cualquier `Authorization` que no sea
+  `Bearer`, así que HTTP Basic nunca llegaba al endpoint. Se resolvió en identity con un
+  middleware que, solo en `/api/v1/oauth/token`, saca el header `Authorization: Basic` antes de la
+  autenticación y lo deja en el estado del request. Los demás endpoints siguen rechazando Basic y
+  el secreto no llega a los logs.
+
+## 2026-11-22 — etapa1-platform-service-tokens (Etapa 1)
+
+**Resumen:** `ticketera-auth` distingue los tokens de usuario de los de servicio (claim
+`token_use`) y resuelve lo común a todos los servicios para usarlos. Del lado entrante, los
+endpoints y páginas de usuario rechazan los tokens de servicio, y hay dependencias para endpoints
+exclusivos de servicios (`require_service`) o mixtos (`require_roles(..., servicios=True)`). Del
+lado saliente, `ServiceTokenProvider` obtiene y cachea el token de identity y `ServiceAuth` lo
+adjunta a los requests de httpx. Se agregan helpers de prueba (`issue_service_token`,
+`fake_token_endpoint`).
+
+**Decisiones:**
+- Las dependencias existentes rechazan servicios por defecto (403): un endpoint nuevo queda
+  cerrado a servicios salvo que lo declare. 403 y no 401, para que el cliente no renueve y
+  reintente.
+- El tipo se resuelve en `TokenValidator`, así el rechazo de un token de servicio en la cookie
+  cubre a la vez la API, la bitácora y las páginas.
+- Caché del token por proceso, renovado al 80% de `expires_in` contado desde la recepción (no
+  depende del reloj de identity), con un solo pedido concurrente y 5 segundos de espera tras una
+  falla.
+- Ante un 401 del destino se reintenta una sola vez: es seguro porque el destino rechaza el token
+  antes de ejecutar el endpoint.
+- Credenciales por HTTP Basic, como recomienda RFC 6749, para que el secreto no vaya en el cuerpo.
+
+**Problemas:**
+- El timeout de httpx es por fase (conexión, lectura) y los transportes simulados no lo aplican,
+  así que un identity lento podía demorar el pedido más que el timeout configurado. Se acotó el
+  tiempo total con `asyncio.wait_for`.
+- `httpx` ya era dependencia del paquete (lo usaba el JWKS), así que la tarea de agregarlo se
+  redujo a verificar el lock.
+
+## 2026-11-22 — etapa1-payments-core (Etapa 1)
+
+**Resumen:** payments cobra las órdenes de sales a través de gateways de pago. sales crea un
+intento de pago por la API con su token de servicio y redirige al cliente al checkout de payments,
+que vuelve a sales al terminar. payments avisa el resultado con los eventos
+`payments.pago.aprobado` y `payments.pago.vencido` (outbox transaccional). Los gateways son
+simulados ("Mercado Pago (simulado)" y "MODO (simulado)") y recorren el flujo real: página de pago,
+webhook firmado, consulta de estado y fallas inyectables. Un ledger de doble entrada separa la
+comisión de tiketeAR de lo que le corresponde al owner, retiene el dinero de cada evento hasta su
+fin + N días, lo libera y lo liquida. El simulador (`/simulador`, admin) permite probar y mostrar
+todo el flujo sin sales.
+
+**Decisiones:**
+- La ticketera cobra todo y liquida después a los owners (en lugar de dividir el pago en el
+  gateway), con un ledger de doble entrada inmutable; la base exige el balance y rechaza
+  modificaciones con triggers.
+- El webhook es solo un aviso: se verifica la firma y se consulta el estado real al gateway. Una
+  conciliación periódica cubre los webhooks perdidos.
+- Resiliencia con librerías existentes: timeouts de `httpx`, reintentos de `tenacity` solo en
+  operaciones idempotentes (crear un cobro reusa su clave de idempotencia) y un circuit breaker de
+  `pybreaker` por gateway con estado en Redis. Los adaptadores son sincrónicos porque `pybreaker`
+  envuelve llamadas sincrónicas.
+- Un pago rechazado deja el intento `pendiente` para reintentar con otro medio; `aprobado` y
+  `vencido` son finales y excluyentes. Un pago aprobado después del vencimiento queda registrado
+  para devolverlo (Etapa III).
+- La fecha de fin del evento llega como snapshot desde sales; los eventos de catalog quedan
+  definidos en `etapa1-catalog-contrato-eventos`.
+- Bloqueo pesimista en las transiciones del intento (webhook, conciliación y vencimiento compiten
+  por él), con la llamada al gateway fuera del bloqueo.
+
+**Problemas:**
+- La interfaz de Reflex se compila en el build de la imagen, así que `/simulador` no podía
+  registrarse según una variable de arranque: la ruta existe siempre y sin
+  `PAYMENTS_SIMULADOR=true` muestra "Página no encontrada".
+- Reflex crea variables de estado con los nombres de los parámetros de las rutas dinámicas y los
+  mezcla con los de query: las páginas toman los ids de la URL y sus variables tienen otros nombres.
+- El almacenamiento en Redis de `pybreaker` necesita un cliente que devuelva bytes y su constructor
+  falla si Redis no responde: se usa un cliente propio y, sin Redis, un breaker en memoria.
+- `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
+  real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.

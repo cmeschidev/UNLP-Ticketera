@@ -4,14 +4,16 @@ Cada caso de uso que cambia un `Usuario` registra su evento en el outbox, dentro
 unidad de trabajo, solo si la escritura condicional cambió una fila.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import Protocol
 from datetime import timedelta
 from functools import cached_property
 
 from ticketera_logging import get_logger
 
 from identity.application.errors import (
+    ClienteInvalido,
     Conflicto,
     CredencialesInvalidas,
     DatosInvalidos,
@@ -19,8 +21,9 @@ from identity.application.errors import (
     NoEncontrado,
     SesionInvalida,
 )
-from identity.application.ports import Clock, LimitadorNoDisponible, PasswordHasher, RateLimiter, TokenIssuer
+from identity.application.ports import AccessToken, Clock, LimitadorNoDisponible, PasswordHasher, RateLimiter, TokenIssuer
 from identity.application.views import Pagina, SesionEmitida, UsuarioView
+from identity.domain.cliente_servicio import CLIENT_ID, CLIENT_ID_MAX, ClienteDeServicio
 from identity.domain.errors import DatoInvalido, OperacionNoPermitida
 from identity.domain.repositories import EmailDuplicado, FiltroUsuarios, UnitOfWork
 from identity.domain.sesion import SesionRefresh, TipoRenovacion, hash_refresh
@@ -320,7 +323,97 @@ class AsegurarUsuariosDemo(_AsegurarUsuario):
         return creados
 
 
+# --- Clientes de servicio ---------------------------------------------------------------------
+
+
+class ConfiguracionCliente(Protocol):
+    client_id: str
+    secret: str
+    roles: frozenset[str]
+
+
+class SincronizarClientesDeServicio(_CasoDeUso):
+    """Deja los clientes de servicio como dice la configuración. Idempotente y seguro con réplicas
+    que arrancan a la vez (la sincronización queda bloqueada hasta el commit)."""
+
+    def __call__(self, configurados: Iterable[ConfiguracionCliente]) -> dict[str, int]:
+        configurados = list(configurados)
+        ahora = self.deps.clock.ahora()
+        resumen = {"creados": 0, "actualizados": 0, "desactivados": 0}
+        with self.deps.uow() as uow:
+            uow.clientes.bloquear_para_sincronizar()
+            existentes = {c.client_id: c for c in uow.clientes.todos()}
+            for conf in configurados:
+                cliente = existentes.get(conf.client_id)
+                if cliente is None:
+                    nuevo = ClienteDeServicio.crear(
+                        client_id=conf.client_id,
+                        secret_hash=self.deps.hasher.hash(conf.secret),
+                        roles=conf.roles,
+                        ahora=ahora,
+                    )
+                    uow.clientes.guardar(nuevo)
+                    resumen["creados"] += 1
+                    continue
+                mismo_secreto = self.deps.hasher.verify(cliente.secret_hash, conf.secret)
+                secret_hash = None if mismo_secreto else self.deps.hasher.hash(conf.secret)
+                if cliente.reconfigurar(roles=conf.roles, secret_hash=secret_hash, ahora=ahora):
+                    uow.clientes.guardar(cliente)
+                    resumen["actualizados"] += 1
+            ids = {c.client_id for c in configurados}
+            for client_id, cliente in existentes.items():
+                if client_id not in ids and cliente.desactivar(ahora=ahora):
+                    uow.clientes.guardar(cliente)
+                    resumen["desactivados"] += 1
+            uow.commit()
+        log.info("clientes_de_servicio_sincronizados", **resumen)
+        return resumen
+
+
+class EmitirTokenDeServicio(_CasoDeUso):
+    """Client credentials: rate limit antes de verificar y el mismo error para cliente inexistente,
+    inactivo o secreto incorrecto (con un hash ficticio para igualar los tiempos)."""
+
+    @cached_property
+    def _hash_fijo(self) -> str:
+        return self.deps.hasher.hash("secreto-inexistente-para-igualar-tiempos")
+
+    def __call__(self, *, client_id: str, client_secret: str, ip: str) -> AccessToken:
+        client_id = (client_id or "")[:CLIENT_ID_MAX]
+        try:
+            retry_after = self.deps.limiter.registrar_intento_cliente(ip, client_id)
+        except LimitadorNoDisponible:
+            log.warning("rate_limit_no_aplicado", motivo="limitador_no_disponible")
+            retry_after = None
+        if retry_after is not None:
+            log.warning("token_servicio_limitado", client_id=client_id)
+            raise LimiteExcedido(retry_after)
+
+        with self.deps.uow() as uow:
+            cliente = uow.clientes.por_id(client_id) if CLIENT_ID.fullmatch(client_id) else None
+        if cliente is None or not cliente.activo:
+            self.deps.hasher.verify(self._hash_fijo, client_secret or "")
+            valido = False
+        else:
+            valido = self.deps.hasher.verify(cliente.secret_hash, client_secret or "")
+        if not valido:
+            self._fallo(ip, client_id)
+            raise ClienteInvalido()
+
+        log.info("token_servicio_emitido", client_id=client_id)
+        return self.deps.tokens.emitir_servicio(cliente.sub, cliente.roles)
+
+    def _fallo(self, ip: str, client_id: str) -> None:
+        log.info("token_servicio_rechazado", client_id=client_id, motivo="invalid_client")
+        try:
+            self.deps.limiter.registrar_fallo_cliente(ip, client_id)
+        except LimitadorNoDisponible:
+            log.warning("rate_limit_no_aplicado", motivo="limitador_no_disponible")
+
+
 __all__ = [
+    "EmitirTokenDeServicio",
+    "SincronizarClientesDeServicio",
     "AsegurarAdminInicial",
     "AsegurarUsuariosDemo",
     "AsignarRol",
