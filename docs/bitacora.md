@@ -363,3 +363,33 @@ que los de usuario, dura 5 minutos, tiene `sub` `svc:<client_id>`, los roles del
   middleware que, solo en `/api/v1/oauth/token`, saca el header `Authorization: Basic` antes de la
   autenticación y lo deja en el estado del request. Los demás endpoints siguen rechazando Basic y
   el secreto no llega a los logs.
+
+## 2026-11-22 — etapa1-platform-service-tokens (Etapa 1)
+
+**Resumen:** `ticketera-auth` distingue los tokens de usuario de los de servicio (claim
+`token_use`) y resuelve lo común a todos los servicios para usarlos. Del lado entrante, los
+endpoints y páginas de usuario rechazan los tokens de servicio, y hay dependencias para endpoints
+exclusivos de servicios (`require_service`) o mixtos (`require_roles(..., servicios=True)`). Del
+lado saliente, `ServiceTokenProvider` obtiene y cachea el token de identity y `ServiceAuth` lo
+adjunta a los requests de httpx. Se agregan helpers de prueba (`issue_service_token`,
+`fake_token_endpoint`).
+
+**Decisiones:**
+- Las dependencias existentes rechazan servicios por defecto (403): un endpoint nuevo queda
+  cerrado a servicios salvo que lo declare. 403 y no 401, para que el cliente no renueve y
+  reintente.
+- El tipo se resuelve en `TokenValidator`, así el rechazo de un token de servicio en la cookie
+  cubre a la vez la API, la bitácora y las páginas.
+- Caché del token por proceso, renovado al 80% de `expires_in` contado desde la recepción (no
+  depende del reloj de identity), con un solo pedido concurrente y 5 segundos de espera tras una
+  falla.
+- Ante un 401 del destino se reintenta una sola vez: es seguro porque el destino rechaza el token
+  antes de ejecutar el endpoint.
+- Credenciales por HTTP Basic, como recomienda RFC 6749, para que el secreto no vaya en el cuerpo.
+
+**Problemas:**
+- El timeout de httpx es por fase (conexión, lectura) y los transportes simulados no lo aplican,
+  así que un identity lento podía demorar el pedido más que el timeout configurado. Se acotó el
+  tiempo total con `asyncio.wait_for`.
+- `httpx` ya era dependencia del paquete (lo usaba el JWKS), así que la tarea de agregarlo se
+  redujo a verificar el lock.
