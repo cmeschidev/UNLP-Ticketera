@@ -74,6 +74,13 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
       ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
       DEMO_DATA: ${DEMO_DATA:-true}
+      # Clientes de servicio (client credentials); secretos solo de desarrollo
+      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador}
+      SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
+      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client}
+      SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET:-dev-simulador-secret-change-me}
+      SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES:-payments:client}
+      SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}

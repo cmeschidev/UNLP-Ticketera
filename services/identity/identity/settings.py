@@ -2,7 +2,12 @@
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from identity.domain.cliente_servicio import roles_de_servicio, validar_client_id
+from identity.domain.errors import DatoInvalido
+
+SECRETO_MINIMO = 16
 
 
 class SettingsError(ValueError):
@@ -39,6 +44,48 @@ def _str(env: Mapping[str, str], name: str, default: str | None) -> str | None:
 
 
 @dataclass(frozen=True)
+class ConfigClienteServicio:
+    """Un cliente de servicio declarado por variables de entorno. El secreto no sale en el repr."""
+
+    client_id: str
+    secret: str = field(repr=False)
+    roles: frozenset[str]
+
+
+def env_prefix(client_id: str) -> str:
+    """`payments-simulador` -> `SERVICE_CLIENT_PAYMENTS_SIMULADOR`."""
+    return "SERVICE_CLIENT_" + client_id.upper().replace("-", "_")
+
+
+def _service_clients(env: Mapping[str, str]) -> tuple[ConfigClienteServicio, ...]:
+    raw = (env.get("SERVICE_CLIENTS") or "").strip()
+    ids = [i.strip() for i in raw.split(",") if i.strip()]
+    if len(set(ids)) != len(ids):
+        raise SettingsError(f"SERVICE_CLIENTS tiene client_id repetidos (valor recibido: {raw!r})")
+    clientes = []
+    for client_id in ids:
+        try:
+            validar_client_id(client_id)
+        except DatoInvalido as exc:
+            raise SettingsError(f"SERVICE_CLIENTS: {client_id!r} no es válido. {exc.mensaje}") from None
+        prefix = env_prefix(client_id)
+        secret = (env.get(f"{prefix}_SECRET") or "").strip()
+        if not secret:
+            raise SettingsError(f"{prefix}_SECRET es obligatoria para el cliente de servicio {client_id!r}")
+        if len(secret) < SECRETO_MINIMO:
+            raise SettingsError(f"{prefix}_SECRET debe tener al menos {SECRETO_MINIMO} caracteres")
+        roles_raw = [r.strip() for r in (env.get(f"{prefix}_ROLES") or "").split(",") if r.strip()]
+        if not roles_raw:
+            raise SettingsError(f"{prefix}_ROLES debe tener al menos un rol <servicio>:<rol>")
+        try:
+            roles = roles_de_servicio(roles_raw)
+        except DatoInvalido as exc:
+            raise SettingsError(f"{prefix}_ROLES: {exc.mensaje}") from None
+        clientes.append(ConfigClienteServicio(client_id, secret, roles))
+    return tuple(clientes)
+
+
+@dataclass(frozen=True)
 class IdentitySettings:
     database_url: str = "postgresql+psycopg://identity:identity@db:5432/ticketera"
     redis_url: str = "redis://redis:6379/0"
@@ -52,6 +99,8 @@ class IdentitySettings:
     admin_password: str = "admin1234"
     admin_nombre: str = "Administrador"
     demo_data: bool = True
+    service_clients: tuple[ConfigClienteServicio, ...] = ()
+    service_token_ttl_seconds: int = 300
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> IdentitySettings:
@@ -70,4 +119,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> IdentitySettings:
         admin_password=_str(env, "ADMIN_PASSWORD", d.admin_password),
         admin_nombre=_str(env, "ADMIN_NOMBRE", d.admin_nombre),
         demo_data=_bool(env, "DEMO_DATA", d.demo_data),
+        service_clients=_service_clients(env),
+        service_token_ttl_seconds=_int(env, "SERVICE_TOKEN_TTL_SECONDS", d.service_token_ttl_seconds),
     )

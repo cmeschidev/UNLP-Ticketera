@@ -40,3 +40,7 @@ class LimiteExcedido(ApplicationError):
 
 class SesionInvalida(ApplicationError):
     """No hay un refresh token válido: falta, venció, fue revocado o reutilizado."""
+
+
+class ClienteInvalido(ApplicationError):
+    """401 `invalid_client`: cliente inexistente, inactivo o secreto incorrecto (indistinguibles)."""

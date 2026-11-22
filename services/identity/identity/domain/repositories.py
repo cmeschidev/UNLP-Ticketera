@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, Self
 
+from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
 from identity.domain.sesion import RefreshToken, SesionRefresh
 from identity.domain.usuario import Usuario
@@ -73,6 +74,20 @@ class SesionRepository(Protocol):
     def borrar_vencidos(self, antes_de: datetime) -> int: ...
 
 
+class ClienteDeServicioRepository(Protocol):
+    def bloquear_para_sincronizar(self) -> None:
+        """Bloquea hasta el final de la transacción: dos sincronizaciones no corren a la vez."""
+        ...
+
+    def por_id(self, client_id: str) -> ClienteDeServicio | None: ...
+
+    def todos(self) -> Sequence[ClienteDeServicio]: ...
+
+    def guardar(self, cliente: ClienteDeServicio) -> None:
+        """Inserta el cliente o reemplaza sus datos y roles si ya existe."""
+        ...
+
+
 class Outbox(Protocol):
     def registrar(self, evento: EventoDominio) -> None: ...
 
@@ -82,6 +97,7 @@ class UnitOfWork(Protocol):
 
     usuarios: UsuarioRepository
     sesiones: SesionRepository
+    clientes: ClienteDeServicioRepository
     outbox: Outbox
 
     def __enter__(self) -> Self: ...

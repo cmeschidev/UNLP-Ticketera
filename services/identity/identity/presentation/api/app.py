@@ -15,7 +15,7 @@ from ticketera_logging import RequestLogMiddleware, get_logger
 from identity.application.errors import Conflicto, DatosInvalidos, LimiteExcedido, NoEncontrado
 from identity.application.errors import CredencialesInvalidas
 from identity.container import Container, get_container
-from identity.presentation.api import auth, health, users
+from identity.presentation.api import auth, health, oauth, users
 
 log = get_logger("identity.api")
 
@@ -73,6 +73,9 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(users.router)
+    app.include_router(oauth.router)
     _error_handlers(app)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
+    # Va por fuera de la bitácora: le saca el `Authorization: Basic` al endpoint de token.
+    app.add_middleware(oauth.BasicCredentialsMiddleware)
     return app
