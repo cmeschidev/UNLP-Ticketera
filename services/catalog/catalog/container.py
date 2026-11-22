@@ -11,7 +11,9 @@ from sqlalchemy import Engine, create_engine
 
 from ticketera_auth import AuthConfig, JwksKeyProvider, JwtAuthenticator, KeyProvider, TokenValidator, get_auth_config
 
+from catalog.domain.repositories import RepositorioEventos
 from catalog.infrastructure.redis_client import crear_cliente_redis
+from catalog.infrastructure.sql import RepositorioEventosSQL
 from catalog.settings import CatalogSettings, load_settings
 
 
@@ -34,6 +36,10 @@ class Container:
     @cached_property
     def engine(self) -> Engine:
         return self._engine or create_engine(self.settings.database_url, pool_pre_ping=True, pool_size=10)
+
+    @cached_property
+    def repositorio_eventos(self) -> RepositorioEventos:
+        return RepositorioEventosSQL(self.engine)
 
     @cached_property
     def redis(self) -> redis.Redis:
