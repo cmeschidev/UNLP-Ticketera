@@ -30,7 +30,7 @@ Convención de nomenclatura cerrada:
 
 ## 2. Infraestructura y migración (`catalog`)
 
-- [ ] 2.1 Agregar los modelos SQLModel `EventoRow` y `SectorRow` en el schema `catalog` con índice en `(publicado, fecha_inicio, id)` y FK; sin restricción única sobre el nombre del sector; generar la migración con `reflex db makemigrations` y verificar el diff contra el diseño
+- [x] 2.1 Agregar los modelos SQLModel `EventoRow` y `SectorRow` en el schema `catalog` con índice en `(publicado, fecha_inicio, id)` y FK; sin restricción única sobre el nombre del sector; generar la migración con `reflex db makemigrations` y verificar el diff contra el diseño
 - [ ] 2.2 Agregar la semilla demo idempotente (tres eventos con ids fijos, sectores "Platea numerada"/"Campo no numerado", `ON CONFLICT (id) DO NOTHING`) y el `down_revision` correcto; escribir tests de integración con testcontainers de tablas, semilla, reinicio sin duplicados y downgrade, y ejecutarlos con `uv run pytest -m integration`
 - [ ] 2.3 Implementar `RepositorioEventosSQL` con parámetros enlazados (`COUNT` + `SELECT ... WHERE publicado = true ORDER BY fecha_inicio, id LIMIT/OFFSET`) y traducir fallos de conexión a `CatalogoNoDisponible`; conectarlo en el `Container`; escribir tests de integración de paginación, total, orden, página vacía, intento de inyección en parámetros y evento no publicado, y verificarlos con `uv run pytest -m integration`
 
