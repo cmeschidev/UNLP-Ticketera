@@ -188,7 +188,7 @@ que no aparece en el body.
 
 La migración nueva inserta tres eventos publicados con ids deterministas y sus sectores
 (`Platea numerada` y `Campo no numerado`) con `INSERT ... ON CONFLICT (id) DO NOTHING`, con el
-`down_revision` correcto sobre `a63b5652060a`. El downgrade elimina todo lo que agregó. Se eligió
+`down_revision` correcto dentro de la cadena `a63b5652060a` → `2f647bd02629` → `5759f691b78e`. El downgrade elimina todo lo que agregó. Se eligió
 la migración antes que un script de `entrypoint.sh`: corre en el arranque existente y es
 determinista. Trade-off: esos eventos también existen en un despliegue real; condicionarlos por
 variable queda para otro change.
@@ -273,5 +273,5 @@ No se publican eventos en Redis Streams ni se usa el outbox: no hay cambios de e
 
 Sobre un sistema ya levantado: aplicar la migración nueva al reiniciar `catalog` (el entrypoint ya
 corre `reflex db migrate`); las tablas y la semilla se crean sin tocar `log_entry`. Rollback:
-`reflex db downgrade` a `a63b5652060a` (o revertir el commit y borrar `sector` y `evento` del schema
+`reflex db downgrade` a `2f647bd02629` y luego a `a63b5652060a` (o revertir el commit y borrar `sector` y `evento` del schema
 `catalog`). No hay consumidores de este catálogo, así que no hay coordinación con otros servicios.
