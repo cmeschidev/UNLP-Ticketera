@@ -14,6 +14,7 @@ from reflex.istate.data import ReflexURL
 import payments.container as container_module
 from payments.application import casos as uc
 from payments.container import Container
+from payments.domain.puertos import GatewayNoDisponible
 from payments.infrastructure.outbox import OutboxRelay
 from payments.infrastructure.redis_client import crear_cliente_redis
 from payments.presentation.api.app import create_app
@@ -233,7 +234,7 @@ async def test_fallas_en_caliente_y_circuito(c):
 
     gw = c.gateways.obtener("mercadopago")
     for _ in range(5):
-        with pytest.raises(Exception):
+        with pytest.raises(GatewayNoDisponible):
             await asyncio.to_thread(gw.consultar, "x")
     await SimuladorState.refrescar.fn(s)
     assert {g["gateway"]: g["circuito"] for g in s.gateways}["mercadopago"] == "abierto"

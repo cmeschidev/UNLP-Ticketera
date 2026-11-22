@@ -12,6 +12,7 @@ from reflex.istate.data import ReflexURL
 
 import payments.container as container_module
 from payments.container import Container
+from payments.domain.puertos import GatewayNoDisponible
 from payments.fake_gateways import webhooks as webhooks_module
 from payments.fake_gateways.protocolo import verificar_webhook
 from payments.infrastructure.gateways import GatewayResiliente, HttpGateway, crear_breaker
@@ -280,7 +281,7 @@ def test_el_estado_del_circuito_se_comparte_entre_procesos(redis_url, redis_clie
 
     proceso_a, proceso_b = gateway(), gateway()
     for _ in range(5):
-        with pytest.raises(Exception):
+        with pytest.raises(GatewayNoDisponible):
             proceso_a.consultar("x")
 
     assert proceso_b.estado_circuito() == "abierto"

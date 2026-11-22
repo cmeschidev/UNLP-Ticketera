@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
 
 from identity.application.errors import Conflicto, SesionInvalida
 from identity.application.ports import AccessToken
@@ -157,7 +158,7 @@ def test_commit_que_falla_no_deja_el_rol_ni_el_evento(deps, db, monkeypatch):
         self.session.execute(text("SELECT 1/0"))  # error de la base al confirmar
 
     monkeypatch.setattr(SqlUnitOfWork, "commit", commit_roto)
-    with pytest.raises(Exception):
+    with pytest.raises(DBAPIError):
         AsignarRol(deps)(actor_id="admin", usuario_id=usuario.id, rol="event_owner")
     monkeypatch.undo()
 

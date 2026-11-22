@@ -2,15 +2,13 @@
 
 import asyncio
 from collections.abc import Callable, Iterable
-from typing import Any, TypeVar
+from typing import Any
 from urllib.parse import quote
 
 import reflex as rx
 
 from identity import container as container_module
 from ticketera_auth import PageSession, resolve_page_session
-
-T = TypeVar("T")
 
 
 def contenedor() -> Any:
@@ -23,7 +21,7 @@ def api_url() -> str:
     return rx.config.get_config().api_url.rstrip("/")
 
 
-async def ejecutar(fn: Callable[..., T], /, **kwargs: Any) -> T:
+async def ejecutar[T](fn: Callable[..., T], /, **kwargs: Any) -> T:
     """Corre un caso de uso (sincrónico) sin bloquear el event loop de Reflex."""
     return await asyncio.to_thread(fn, **kwargs)
 

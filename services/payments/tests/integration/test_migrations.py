@@ -51,14 +51,13 @@ def test_restricciones_del_ledger(engine):
 def test_el_trigger_rechaza_una_transaccion_desbalanceada(db):
     from sqlalchemy.exc import IntegrityError
 
-    with pytest.raises(IntegrityError, match="desbalanceada"):
-        with db.begin() as conn:
-            conn.execute(text("INSERT INTO transaccion VALUES ('t1', 'x', '1', 'mal', now())"))
-            conn.execute(
-                text(
-                    "INSERT INTO asiento (transaccion_id, cuenta, debe, haber) VALUES ('t1', 'a', 10, 0), ('t1', 'b', 0, 9.99)"
-                )
+    with pytest.raises(IntegrityError, match="desbalanceada"), db.begin() as conn:
+        conn.execute(text("INSERT INTO transaccion VALUES ('t1', 'x', '1', 'mal', now())"))
+        conn.execute(
+            text(
+                "INSERT INTO asiento (transaccion_id, cuenta, debe, haber) VALUES ('t1', 'a', 10, 0), ('t1', 'b', 0, 9.99)"
             )
+        )
     with db.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM transaccion")).scalar() == 0
 

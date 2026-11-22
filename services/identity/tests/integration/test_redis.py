@@ -169,7 +169,9 @@ async def test_loop_del_relay_con_backoff(db, redis_client, registrado, capsys):
     await asyncio.wait_for(task, 5)
 
     assert pendientes(db) == 0
-    avisos = [json.loads(l) for l in capsys.readouterr().out.splitlines() if "outbox_redis_no_disponible" in l]
+    avisos = [
+        json.loads(linea) for linea in capsys.readouterr().out.splitlines() if "outbox_redis_no_disponible" in linea
+    ]
     assert avisos and avisos[0]["level"] == "warning"
 
 
