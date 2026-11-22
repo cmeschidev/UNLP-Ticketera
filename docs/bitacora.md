@@ -434,3 +434,35 @@ todo el flujo sin sales.
   falla si Redis no responde: se usa un cliente propio y, sin Redis, un breaker en memoria.
 - `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
   real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.
+
+## 2026-11-22 — etapa1-platform-lint (Etapa 1)
+
+**Resumen:** el monorepo tiene un linter y formateador único, ruff. Su configuración está en el
+`pyproject.toml` raíz y vale para todos los servicios y paquetes. Ruff está en un grupo `lint` de
+`uv.lock`, que `uv sync` instala, y no entra en las imágenes Docker. Todo el código existente quedó
+formateado y sin hallazgos, sin cambios de comportamiento. El workflow `lint` (check `ruff`)
+verifica lint y formato en cada PR contra `main`, `dev` y `service/*`. Spec nueva:
+`platform/code-quality`.
+
+**Decisiones:**
+- Línea de 120, el estilo que ya tenía el código. Con 100 se reformateaban 174 archivos en vez de
+  90. `E501` queda ignorada porque el formateador mantiene el código en 120, y lo que sobra son
+  strings y comentarios.
+- Reglas `F`, `E`, `W`, `I`, `UP`, `B`, `SIM`, `BLE` y `PGH004`. Los `Depends`/`Query` de FastAPI y
+  las fábricas `require_roles`/`require_service` de ticketera-auth no cuentan como `B008`.
+- Las excepciones van en la línea afectada, con el código de la regla y el motivo. Los health
+  checks, el relay del outbox y las tareas periódicas mantienen `except Exception` porque capturar
+  todo es parte de su contrato.
+- Tres commits: reformateo automático (en `.git-blame-ignore-revs`), correcciones manuales, y CI
+  con documentación.
+- En la CI se instala solo el grupo `lint`, así que el check tarda unos 10 segundos. Las acciones
+  están fijadas por SHA y el workflow tiene permisos de solo lectura.
+
+**Problemas:**
+- Ruff 0.17 formatea también los bloques de código Python de los Markdown y había reformateado un
+  `design.md` de un change archivado. `openspec/` quedó excluido.
+- Si fallaba `ruff check`, el paso de formato no corría y el PR no informaba los archivos sin
+  formatear. Se descubrió en la prueba con un PR descartable y se corrigió con
+  `if: ${{ !cancelled() }}`.
+- La protección de ramas no está disponible en el plan actual del repositorio. El check `ruff`,
+  como `origen-del-pr`, marca el PR en rojo pero no bloquea el merge hasta que haya protección.
