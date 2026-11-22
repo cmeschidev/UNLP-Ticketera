@@ -109,11 +109,16 @@ async def mios(user: Principal = Depends(current_user)):
     ...
 ```
 
-| Dependencia | Sin token | Token válido sin el rol | Token válido con el rol |
-|---|---|---|---|
-| `optional_user` | `None` | `Principal` | `Principal` |
-| `current_user` | 401 | `Principal` | `Principal` |
-| `require_roles(*roles)` | 401 | 403 | `Principal` |
+| Dependencia | Acepta | Sin token | Tipo de token incorrecto | Sin el rol |
+|---|---|---|---|---|
+| `optional_user` | usuario o servicio | `None` | — | — |
+| `current_user` | usuario | 401 | 403 | — |
+| `require_roles(*roles)` | usuario | 401 | 403 | 403 |
+| `require_roles(*roles, servicios=True)` | usuario o servicio | 401 | — | 403 |
+| `require_service(*roles)` | servicio | 401 | 403 | 403 |
+| `current_principal` | usuario o servicio | 401 | — | — |
+
+Ver [Tokens de servicio](#tokens-de-servicio) para los endpoints que llaman otros servicios.
 
 - `require_roles` acepta si el usuario tiene **alguno** de los roles; la comparación es exacta
   (`catalog:moderator` no coincide con `moderator`).
@@ -165,6 +170,118 @@ class MisEventosState(rx.State):
 El parámetro `auth_refreshed=1`, que identity agrega al volver de una renovación, evita un bucle
 de redirecciones si el navegador no guardó la cookie nueva.
 
+## Tokens de servicio
+
+identity emite dos tipos de token, que `Principal.kind` distingue por el claim `token_use`:
+
+| Tipo | `token_use` | `user_id` | Cómo llega |
+|---|---|---|---|
+| Usuario (`PrincipalKind.USUARIO`) | sin claim o `user` | id del usuario | header o cookie |
+| Servicio (`PrincipalKind.SERVICIO`) | `service` | `svc:<client_id>` | solo header |
+
+- `current_user` y `require_roles` rechazan los tokens de servicio con 403: un endpoint nuevo
+  queda cerrado a servicios salvo que lo declare.
+- Un token de servicio en la cookie se rechaza como inválido (401), también en las páginas.
+- Otro valor de `token_use` hace el token inválido.
+
+### Endpoint que llaman otros servicios
+
+```python
+from ticketera_auth import Principal, require_roles, require_service
+
+
+@router.post("/api/v1/intentos-de-pago")
+async def crear(svc: Principal = Depends(require_service("payments:client"))):
+    ...  # svc.user_id == "svc:sales"
+
+
+@router.get("/api/v1/eventos/{evento_id}")
+async def ver(p: Principal = Depends(require_roles("admin", "catalog:reader", servicios=True))):
+    ...  # un admin o un servicio con catalog:reader
+```
+
+### Llamar a otro servicio
+
+`ServiceTokenProvider` pide el token a identity con client credentials y lo reutiliza;
+`ServiceAuth` lo adjunta a los requests de un `httpx.AsyncClient`:
+
+```python
+import httpx
+from ticketera_auth import ServiceAuth, ServiceTokenProvider, ServiceTokenUnavailable
+
+provider = ServiceTokenProvider.from_env()  # uno por proceso
+
+async def crear_intento(datos: dict) -> dict:
+    async with httpx.AsyncClient(auth=ServiceAuth(provider), timeout=5) as client:
+        response = await client.post("http://payments:8004/api/v1/intentos-de-pago", json=datos)
+    return response.json()
+```
+
+| Variable | Default | Uso |
+|---|---|---|
+| `SERVICE_CLIENT_ID` | — | `client_id` del servicio en identity (obligatoria al pedir un token) |
+| `SERVICE_CLIENT_SECRET` | — | su secreto (obligatoria al pedir un token) |
+| `AUTH_TOKEN_URL` | `http://identity:8001/api/v1/oauth/token` | endpoint de token de identity |
+| `AUTH_TOKEN_TIMEOUT_SECONDS` | `5` | tiempo máximo total del pedido |
+
+- El token se renueva cuando le queda menos del 20% de su vigencia; varias llamadas simultáneas
+  hacen un solo pedido a identity.
+- Si el destino responde 401, se pide un token nuevo y el request se reintenta **una** vez.
+- Si identity no responde o rechaza las credenciales, el request no sale y se lanza
+  `ServiceTokenUnavailable`; durante 5 segundos los siguientes fallan sin consultar a identity.
+  El caso de uso decide su comportamiento degradado (por ejemplo, responder 503).
+- `ServiceAuth` solo funciona con `httpx.AsyncClient`.
+
+### Tests con tokens de servicio
+
+`issue_service_token` emite un token de servicio y `fake_token_endpoint` simula el endpoint de
+token de identity (cuenta los pedidos en `.requests`):
+
+<!-- ejemplo-ejecutable: tests/unit/test_readme.py lo ejecuta -->
+```python
+import httpx
+from fastapi import Depends, FastAPI
+
+from ticketera_auth import (
+    JwtAuthenticator, Principal, ServiceAuth, ServiceClientConfig, ServiceTokenProvider, load_config,
+    require_service,
+)
+from ticketera_auth.testing import StaticKeyProvider, fake_token_endpoint, generate_keypair, issue_service_token
+from ticketera_logging import RequestLogMiddleware
+
+keypair = generate_keypair()
+app = FastAPI()
+
+
+@app.post("/api/v1/intentos-de-pago")
+async def crear(svc: Principal = Depends(require_service("payments:client"))):
+    return {"cliente": svc.user_id}
+
+
+app.add_middleware(
+    RequestLogMiddleware,
+    authenticator=JwtAuthenticator(load_config({}), key_provider=StaticKeyProvider(keypair.jwks)),
+)
+
+
+async def test_endpoint_de_servicios():
+    token = issue_service_token(keypair, "sales", ["payments:client"])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/v1/intentos-de-pago", headers={"Authorization": f"Bearer {token}"})
+    assert response.json() == {"cliente": "svc:sales"}
+
+
+async def test_token_de_servicio_con_identity_simulado():
+    identity = fake_token_endpoint(keypair, {"sales": ("secreto-de-sales-123", ["payments:client"])})
+    config = ServiceClientConfig(client_id="sales", client_secret="secreto-de-sales-123")
+    provider = ServiceTokenProvider(config, transport=identity)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test", auth=ServiceAuth(provider)
+    ) as client:
+        response = await client.post("/api/v1/intentos-de-pago")
+    assert response.json() == {"cliente": "svc:sales"} and len(identity.requests) == 1
+```
+
 ## Contrato con identity
 
 Identity implementa este contrato (`etapa1-identity-auth`):
@@ -174,7 +291,8 @@ Identity implementa este contrato (`etapa1-identity-auth`):
 | Cookie del access token | `access_token`; `HttpOnly`, `SameSite=Lax`, `Path=/`; `Secure` fuera de desarrollo |
 | Cookie del refresh token | `refresh_token`; `HttpOnly`, `SameSite=Lax`, `Path=/api/v1/auth` |
 | Algoritmo | RS256, con `kid` en el header |
-| Claims | `sub` (user_id, string), `roles` (lista de strings), `iat`, `exp`, `iss` (= `AUTH_ISSUER`), `jti` |
+| Claims | `sub` (user_id, string), `roles` (lista de strings), `iat`, `exp`, `iss` (= `AUTH_ISSUER`), `jti`; `token_use` `service` en los tokens de servicio |
+| Token de servicio | `POST /api/v1/oauth/token` (client credentials, HTTP Basic) → `{"access_token", "token_type": "Bearer", "expires_in"}` (`etapa1-identity-service-clients`) |
 | Tolerancia de reloj | 30 segundos para `exp` e `iat` |
 | JWKS | `GET /api/v1/auth/jwks` → `{"keys": [{"kty": "RSA", "kid", "use": "sig", "alg": "RS256", "n", "e"}]}`; público, sin auth |
 | Renovación | `GET /api/v1/auth/refresh?next=<url>` → 302 a `next` con `auth_refreshed=1` agregado, o 302 al login de la UI si no hay un refresh válido |

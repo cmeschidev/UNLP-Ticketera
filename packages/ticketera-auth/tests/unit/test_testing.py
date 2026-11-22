@@ -67,3 +67,29 @@ def test_sin_kid_y_otros_algoritmos(keypair):
 
 def test_cada_par_es_distinto():
     assert generate_keypair().public_jwk["n"] != generate_keypair().public_jwk["n"]
+
+
+def test_issue_service_token(keypair):
+    from ticketera_auth.testing import issue_service_token
+
+    claims = _decode(issue_service_token(keypair, "sales", ["payments:client"]), keypair, issuer="identity")
+
+    assert claims["sub"] == "svc:sales" and claims["roles"] == ["payments:client"]
+    assert claims["token_use"] == "service" and claims["exp"] - claims["iat"] == 300
+
+
+async def test_fake_token_endpoint_responde_como_identity(keypair):
+    import httpx
+
+    from ticketera_auth.testing import fake_token_endpoint
+
+    identity = fake_token_endpoint(keypair, {"sales": ("secreto-de-sales-123", ["payments:client"])})
+    async with httpx.AsyncClient(transport=identity) as client:
+        ok = await client.post("http://id/token", data={"grant_type": "client_credentials"}, auth=("sales", "secreto-de-sales-123"))
+        mal = await client.post("http://id/token", data={"grant_type": "client_credentials"}, auth=("sales", "otro"))
+        grant = await client.post("http://id/token", data={"grant_type": "password"}, auth=("sales", "secreto-de-sales-123"))
+
+    assert ok.status_code == 200 and _decode(ok.json()["access_token"], keypair)["sub"] == "svc:sales"
+    assert (mal.status_code, mal.json()) == (401, {"error": "invalid_client"})
+    assert grant.json() == {"error": "unsupported_grant_type"}
+    assert len(identity.requests) == 3
