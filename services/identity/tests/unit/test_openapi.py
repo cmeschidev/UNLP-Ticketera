@@ -24,6 +24,7 @@ ENDPOINTS = [
     ("delete", "/api/v1/users/{usuario_id}/roles/{rol}", "users", "UsuarioOut", {"401", "403", "404", "409", "422"}),
     ("post", "/api/v1/users/{usuario_id}/deactivate", "users", "UsuarioOut", {"401", "403", "404", "409"}),
     ("post", "/api/v1/users/{usuario_id}/activate", "users", "UsuarioOut", {"401", "403", "404"}),
+    ("post", "/api/v1/oauth/token", "oauth", "TokenServicioOut", {"400", "401", "429"}),
     ("get", "/health", "health", "HealthOut", set()),
     ("get", "/health/ready", "health", "ReadyOut", {"503"}),
 ]

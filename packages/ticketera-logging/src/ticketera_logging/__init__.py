@@ -6,9 +6,9 @@ from ticketera_logging.core import configure_logging, get_logger, shutdown_loggi
 from ticketera_logging.db import LogEntry
 from ticketera_logging.masking import SENSITIVE_KEYS
 from ticketera_logging.middleware import (
+    Authenticator,
     AuthOutcome,
     AuthResult,
-    Authenticator,
     RequestLogMiddleware,
     get_auth_result,
 )

@@ -62,8 +62,11 @@ def test_kid_rfc7638(key):
     assert jwk["use"] == "sig" and jwk["alg"] == "RS256"
     assert not {"d", "p", "q", "dp", "dq", "qi"} & set(jwk)
     # Thumbprint calculado con la implementación de PyJWT como referencia.
+    import base64
+    import hashlib
+    import json
+
     from jwt.algorithms import RSAAlgorithm
-    import base64, hashlib, json
 
     ref = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
     canonical = json.dumps({"e": ref["e"], "kty": "RSA", "n": ref["n"]}, separators=(",", ":"), sort_keys=True)
@@ -96,3 +99,37 @@ def test_ttl_configurable(key):
     claims = jwt.decode(issuer.emitir("u", set()).token, options={"verify_signature": False})
     assert (claims["iat"], claims["exp"]) == (1_000_000, 1_000_060)
     assert time.time() > 0
+
+
+# --- 3.1: tokens de servicio ----------------------------------------------------------------------
+
+
+async def test_token_de_servicio_valida_y_tiene_sus_claims(key):
+    issuer = JwtTokenIssuer(key, service_ttl_seconds=300)
+
+    access = issuer.emitir_servicio("svc:sales", {"payments:client"})
+
+    assert access.expires_in == 300
+    claims = jwt.decode(access.token, key.public_key(), algorithms=["RS256"], issuer="identity")
+    assert claims["sub"] == "svc:sales"
+    assert claims["roles"] == ["payments:client"]
+    assert claims["token_use"] == "service"
+    assert claims["exp"] == claims["iat"] + 300
+    assert claims["jti"]
+    result = await TokenValidator(StaticKeyProvider(issuer.jwks), issuer="identity").validate(access.token)
+    assert isinstance(result, Principal) and result.user_id == "svc:sales"
+
+
+def test_dos_tokens_de_servicio_tienen_distinto_jti(key):
+    issuer = JwtTokenIssuer(key)
+
+    a, b = (issuer.emitir_servicio("svc:sales", {"payments:client"}) for _ in range(2))
+
+    decode = lambda t: jwt.decode(t, options={"verify_signature": False})  # noqa: E731
+    assert decode(a.token)["jti"] != decode(b.token)["jti"]
+
+
+def test_token_de_usuario_no_tiene_token_use(key):
+    claims = jwt.decode(JwtTokenIssuer(key).emitir("u-1", {"customer"}).token, options={"verify_signature": False})
+
+    assert "token_use" not in claims

@@ -256,9 +256,7 @@ async def test_admin_con_cookie_desde_otro_origen(client):
     await client.post("/api/v1/auth/login", json={"email": "admin@ticketera.local", "password": "admin1234"})
     usuario_id = (await client.get("/api/v1/users", params={"email": "cliente@"})).json()["items"][0]["id"]
 
-    response = await client.put(
-        f"/api/v1/users/{usuario_id}/roles/admin", headers={"Origin": "https://evil.example"}
-    )
+    response = await client.put(f"/api/v1/users/{usuario_id}/roles/admin", headers={"Origin": "https://evil.example"})
 
     assert response.status_code == 403
 

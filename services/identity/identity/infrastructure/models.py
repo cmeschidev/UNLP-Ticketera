@@ -77,3 +77,24 @@ class OutboxRow(SQLModel, table=True):
     occurred_at: datetime = _ts()
     request_id: str | None = Field(default=None, max_length=128)
     published_at: datetime | None = _ts(nullable=True, index=True)
+
+
+class ClienteServicioRow(SQLModel, table=True):
+    """Cliente de servicio (client credentials). Solo guarda el hash del secreto."""
+
+    __tablename__ = "cliente_servicio"
+
+    client_id: str = Field(primary_key=True, max_length=64)
+    secret_hash: str = Field(max_length=255)
+    activo: bool = Field(default=True)
+    creado_en: datetime = _ts()
+    actualizado_en: datetime = _ts()
+
+
+class ClienteServicioRolRow(SQLModel, table=True):
+    __tablename__ = "cliente_servicio_rol"
+
+    client_id: str = Field(
+        sa_column=Column(String(64), ForeignKey("cliente_servicio.client_id", ondelete="CASCADE"), primary_key=True)
+    )
+    rol: str = Field(primary_key=True, max_length=64)

@@ -12,11 +12,13 @@ import jwt
 from jwt.exceptions import ExpiredSignatureError, InvalidTokenError
 
 from ticketera_auth.keys import ALGORITHM, KeyNotFound, KeyProvider, KeysUnavailable
-from ticketera_auth.principal import Principal, TokenSource
+from ticketera_auth.principal import Principal, PrincipalKind, TokenSource
 
 ACCESS_TOKEN_COOKIE = "access_token"
 LEEWAY_SECONDS = 30
 REQUIRED_CLAIMS = ("sub", "roles", "iat", "exp", "jti")
+# Claim `token_use`: sin claim (o `user`) es un token de usuario; `service`, uno de servicio.
+TOKEN_USE = {None: PrincipalKind.USUARIO, "user": PrincipalKind.USUARIO, "service": PrincipalKind.SERVICIO}
 
 
 class RejectionReason(StrEnum):
@@ -24,6 +26,7 @@ class RejectionReason(StrEnum):
     INVALID = "invalid"
     KEYS_UNAVAILABLE = "keys_unavailable"
     ORIGIN_NOT_ALLOWED = "origin_not_allowed"
+    TOKEN_TYPE_NOT_ALLOWED = "token_type_not_allowed"
 
 
 @dataclass(frozen=True)
@@ -129,4 +132,11 @@ class TokenValidator:
             return invalid
         if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
             return invalid
-        return Principal(user_id=sub, roles=frozenset(roles), jti=jti, source=source)
+        token_use = claims.get("token_use")
+        kind = TOKEN_USE.get(token_use) if token_use is None or isinstance(token_use, str) else None
+        if kind is None:
+            return invalid
+        # Los servicios mandan su token solo en el header: uno de servicio en la cookie no vale.
+        if kind is PrincipalKind.SERVICIO and source is TokenSource.COOKIE:
+            return invalid
+        return Principal(user_id=sub, roles=frozenset(roles), jti=jti, source=source, kind=kind)

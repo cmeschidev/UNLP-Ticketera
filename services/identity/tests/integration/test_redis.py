@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import redis
 from sqlalchemy import func, select
+from structlog.contextvars import bind_contextvars
 from testcontainers.community.redis import RedisContainer
 
 from identity.application.errors import CredencialesInvalidas, LimiteExcedido
@@ -18,7 +19,6 @@ from identity.infrastructure.outbox import OutboxRelay
 from identity.infrastructure.ratelimit import RedisRateLimiter, crear_cliente_redis
 from identity.infrastructure.security import Argon2Hasher
 from identity.infrastructure.sql import STREAM_USUARIO, SqlUnitOfWork
-from structlog.contextvars import bind_contextvars
 from ticketera_logging import configure_logging
 
 pytestmark = pytest.mark.integration
@@ -35,7 +35,9 @@ class Tokens:
 
 
 def make_deps(db, limiter):
-    return Dependencias(uow=lambda: SqlUnitOfWork(db), hasher=Argon2Hasher(), tokens=Tokens(), limiter=limiter, clock=Clock())
+    return Dependencias(
+        uow=lambda: SqlUnitOfWork(db), hasher=Argon2Hasher(), tokens=Tokens(), limiter=limiter, clock=Clock()
+    )
 
 
 @pytest.fixture
@@ -109,7 +111,9 @@ def test_redis_detenido_el_login_sigue(db, registrado, capsys):
 
 def pendientes(db):
     with db.connect() as conn:
-        return conn.execute(select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))).scalar_one()
+        return conn.execute(
+            select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))
+        ).scalar_one()
 
 
 def test_el_evento_llega_al_stream_con_el_contrato(db, redis_client, registrado):
@@ -165,7 +169,9 @@ async def test_loop_del_relay_con_backoff(db, redis_client, registrado, capsys):
     await asyncio.wait_for(task, 5)
 
     assert pendientes(db) == 0
-    avisos = [json.loads(l) for l in capsys.readouterr().out.splitlines() if "outbox_redis_no_disponible" in l]
+    avisos = [
+        json.loads(linea) for linea in capsys.readouterr().out.splitlines() if "outbox_redis_no_disponible" in linea
+    ]
     assert avisos and avisos[0]["level"] == "warning"
 
 
@@ -206,3 +212,43 @@ def test_limpieza_de_tokens_vencidos(db, redis_client, registrado):
     assert relay._cleanup_due()
     assert relay.limpiar_vencidos() == 1
     assert not relay._cleanup_due()
+
+
+# --- clientes de servicio (etapa1-identity-service-clients, 4.3) -------------------------------
+
+
+def test_limite_de_fallos_de_un_cliente_de_servicio(redis_client):
+    limiter = RedisRateLimiter(redis_client, client_limit=10, client_window_seconds=2)
+    for _ in range(10):
+        assert limiter.registrar_intento_cliente("10.0.0.1", "sales") is None
+        limiter.registrar_fallo_cliente("10.0.0.1", "sales")
+
+    assert 1 <= limiter.registrar_intento_cliente("10.0.0.1", "sales") <= 2
+    assert limiter.registrar_intento_cliente("10.0.0.1", "payments-simulador") is None  # otro cliente
+    assert limiter.registrar_intento_cliente("10.0.0.2", "sales") is None  # otra IP
+
+    claves = redis_client.keys("identity:ratelimit:oauth:client:*")
+    assert len(claves) == 1 and "sales" not in claves[0]  # el client_id va hasheado
+    assert redis_client.ttl(claves[0]) <= 2
+
+    time.sleep(2.2)
+    assert limiter.registrar_intento_cliente("10.0.0.1", "sales") is None
+
+
+def test_limite_por_ip_de_pedidos_de_token(redis_client):
+    limiter = RedisRateLimiter(redis_client, oauth_ip_limit=30, oauth_ip_window_seconds=60)
+    for _ in range(30):
+        assert limiter.registrar_intento_cliente("10.0.0.7", "sales") is None
+
+    assert limiter.registrar_intento_cliente("10.0.0.7", "sales") is not None
+    assert limiter.registrar_intento_cliente("10.0.0.8", "sales") is None
+
+
+def test_limitador_de_clientes_con_redis_caido():
+    from identity.application.ports import LimitadorNoDisponible
+
+    limiter = RedisRateLimiter(crear_cliente_redis("redis://localhost:1/0", timeout_seconds=0.2))
+    with pytest.raises(LimitadorNoDisponible):
+        limiter.registrar_intento_cliente("10.0.0.1", "sales")
+    with pytest.raises(LimitadorNoDisponible):
+        limiter.registrar_fallo_cliente("10.0.0.1", "sales")

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="760" viewBox="0 0 800 760" font-family="Helvetica, Arial, sans-serif">
+  <title>payments - /simulador</title>
+  <rect width="800" height="760" fill="#0d1117"/>
+  <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <text x="600" y="32" fill="#4fa8dc" font-size="13" text-decoration="underline">Simulador (admin)</text>
+  <rect x="690" y="13" width="90" height="26" rx="4" fill="none" stroke="#8b98ab"/>
+  <text x="735" y="31" text-anchor="middle" fill="#e8edf4" font-size="12">Cerrar sesión</text>
+  <text x="24" y="86" font-size="20" fill="#e8edf4" font-weight="bold" text-anchor="start">Simulador de pagos</text>
+  <text x="240" y="86" font-size="12" fill="#8b98ab" text-anchor="start">solo con PAYMENTS_SIMULADOR=true y rol admin</text>
+  <rect x="24" y="100" width="752" height="92" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="40" y="124" font-size="14" fill="#e8edf4" font-weight="bold" text-anchor="start">1. Orden simulada (hace de sales por la API real)</text>
+  <text x="40" y="150" font-size="11" fill="#8b98ab" text-anchor="start">Owner</text>
+  <rect x="40" y="156" width="135" height="26" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="48" y="174" font-size="12" fill="#e8edf4" text-anchor="start">owner demo</text>
+  <text x="190" y="150" font-size="11" fill="#8b98ab" text-anchor="start">Evento</text>
+  <rect x="190" y="156" width="135" height="26" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="198" y="174" font-size="12" fill="#e8edf4" text-anchor="start">Recital X</text>
+  <text x="340" y="150" font-size="11" fill="#8b98ab" text-anchor="start">Fin</text>
+  <rect x="340" y="156" width="135" height="26" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="348" y="174" font-size="12" fill="#e8edf4" text-anchor="start">2026-12-01</text>
+  <text x="490" y="150" font-size="11" fill="#8b98ab" text-anchor="start">Monto</text>
+  <rect x="490" y="156" width="135" height="26" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="498" y="174" font-size="12" fill="#e8edf4" text-anchor="start">15000.00</text>
+  <rect x="640" y="150" width="120" height="36" rx="4" fill="#4fa8dc" stroke="#4fa8dc"/>
+  <text x="700.0" y="173" font-size="13" fill="#0d1117" text-anchor="middle">Crear orden</text>
+  <rect x="24" y="206" width="752" height="92" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="40" y="230" font-size="14" fill="#e8edf4" font-weight="bold" text-anchor="start">2. Fallas de los gateways y circuitos</text>
+  <text x="40" y="258" font-size="12" fill="#e8edf4" text-anchor="start">Mercado Pago (simulado): [x] caído  latencia [0 ms]  error [0 %]  [ ] perder webhooks   circuito: ABIERTO</text>
+  <text x="40" y="282" font-size="12" fill="#e8edf4" text-anchor="start">MODO (simulado):         [ ] caído  latencia [0 ms]  error [0 %]  [x] perder webhooks   circuito: CERRADO</text>
+  <rect x="24" y="312" width="370" height="250" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="40" y="336" font-size="14" fill="#e8edf4" font-weight="bold" text-anchor="start">3. Línea de tiempo de la orden</text>
+  <text x="40" y="364" font-size="12" fill="#e8edf4" text-anchor="start">12:00:01  intento creado</text>
+  <text x="40" y="388" font-size="12" fill="#e8edf4" text-anchor="start">12:00:05  cobro iniciado (MODO)</text>
+  <text x="40" y="412" font-size="12" fill="#e8edf4" text-anchor="start">12:00:09  webhook recibido, firma válida</text>
+  <text x="40" y="436" font-size="12" fill="#e8edf4" text-anchor="start">12:00:09  estado aprobado (webhook)</text>
+  <text x="40" y="460" font-size="12" fill="#e8edf4" text-anchor="start">12:00:10  payments.pago.aprobado publicado</text>
+  <rect x="40" y="500" width="160" height="36" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="120.0" y="523" font-size="13" fill="#4fa8dc" text-anchor="middle">Ir al checkout</text>
+  <rect x="406" y="312" width="370" height="250" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="422" y="336" font-size="14" fill="#e8edf4" font-weight="bold" text-anchor="start">Eventos que vería sales</text>
+  <text x="422" y="364" font-size="12" fill="#e8edf4" text-anchor="start">payments.pago.aprobado  orden-sim-1</text>
+  <text x="422" y="388" font-size="12" fill="#8b98ab" text-anchor="start">event_id 7c1e...  monto 15000.00</text>
+  <rect x="24" y="576" width="752" height="140" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="40" y="600" font-size="14" fill="#e8edf4" font-weight="bold" text-anchor="start">4. Ledger y retenciones</text>
+  <text x="40" y="626" font-size="12" fill="#e8edf4" text-anchor="start">caja:gateway:modo  -15000.00   owner:...:retenido  13500.00   tiketear:comisiones  1500.00</text>
+  <text x="40" y="652" font-size="12" fill="#e8edf4" text-anchor="start">Recital X  retenida  libera 2026-12-08  $ 13.500,00</text>
+  <rect x="420" y="636" width="160" height="36" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="500.0" y="659" font-size="13" fill="#4fa8dc" text-anchor="middle">Forzar liberación</text>
+  <rect x="592" y="636" width="168" height="36" rx="4" fill="#4fa8dc" stroke="#4fa8dc"/>
+  <text x="676.0" y="659" font-size="13" fill="#0d1117" text-anchor="middle">Generar liquidaciones</text>
+  <text x="24" y="738" font-size="11" fill="#8b98ab" text-anchor="start">Todo pasa por la API real con el cliente de servicio payments-simulador (token de identity) y una Idempotency-Key por formulario.</text>
+</svg>
