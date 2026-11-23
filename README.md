@@ -189,16 +189,40 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    curl http://localhost:8001/api/v1/auth/jwks
    ```
 
-8. Servicios en construcción (`catalog` y `sales`, y la página inicial de `payments`): por ahora tienen la base común
+8. Servicios en construcción (`sales` y la página inicial de `payments`): por ahora tienen la base común
    (healthchecks, Swagger, validación de la sesión e interfaz inicial).
-   1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3002`,
-      `http://localhost:3003` y `http://localhost:3004`: cada página muestra el logo, el usuario
-      y sus roles. Sin sesión, redirigen al login de identity.
-   2. En el mismo navegador, abrir `http://localhost:8002/api/v1/sesion` (y `:8003`, `:8004`): cada
+   1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3003` y
+      `http://localhost:3004`: cada página muestra el logo, el usuario y sus roles. Sin sesión,
+      redirigen al login de identity.
+   2. En el mismo navegador, abrir `http://localhost:8003/api/v1/sesion` (y `:8004`): cada
       servicio valida la cookie de sesión con la clave pública de identity y responde
       `{"user_id":"...","roles":["admin","customer"]}`. Sin sesión responde 401.
 
-9. Token de servicio: un microservicio pide su token a identity con client credentials
+9. Catálogo público de eventos (`catalog`):
+   1. Abrir `http://localhost:3002/events` en una ventana sin sesión (o en modo incógnito): se ve
+      "Eventos", las etiquetas "Fecha", "Hora", "Lugar" y "Precio", las tres tarjetas demo y el
+      encabezado "Ingresar"/"Registrarse" (o "No hay eventos publicados por ahora." si la tabla
+      está vacía). No debe redirigir al login.
+   2. La API pública responde sin cookie:
+
+      ```bash
+      curl -s "http://localhost:8002/api/v1/events?page=1&size=20"
+      ```
+
+      Devuelve `{"items":[...],"page":1,"size":20,"total":3}` con los eventos ordenados por
+      `fecha_inicio` e `id`. `GET /api/v1/events` es la ruta real; `/api/v1/eventos` no existe.
+   3. Con un usuario logueado en `http://localhost:3001`, recargar `/events`: el encabezado pasa a
+      "Mi cuenta"/"Cerrar sesión"; "Cerrar sesión" vuelve al login de identity. Si la página llega
+      a ejecutar `on_load`, un token vencido o inválido, o identity caído, deja el encabezado de
+      visitante y no hay redirect; el middleware global puede responder 401/503 antes de que Reflex
+      hidrate (ver punto 4).
+   4. **Riesgo conocido (decisión 8 del design):** si queda una cookie vencida en el navegador, el
+      middleware global de logging/autenticación rechaza las peticiones de estado de Reflex con
+      401/503 antes de que cargue la página; `/events` puede no hidratarse. Para verificar el
+      catálogo, usar una sesión limpia o cerrar sesión/borrar la cookie. El middleware no se
+      modifica en este change.
+
+10. Token de servicio: un microservicio pide su token a identity con client credentials
    (ver [Clientes de servicio](services/identity/README.md#clientes-de-servicio)):
 
    ```bash
@@ -209,7 +233,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    `sub` `svc:sales`, el rol `payments:client` y `token_use` `service`. Con un secreto incorrecto
    responde 401 con `{"error":"invalid_client"}`.
 
-10. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
+11. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
     1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3004/simulador`.
        En "Orden simulada" elegir como owner a `owner@ticketera.local` (la lista viene de
        identity), dejar el monto en `15000.00` y presionar "Crear orden": la orden se crea por la
