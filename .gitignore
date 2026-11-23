@@ -30,3 +30,6 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Capturas y páginas guardadas de sitios de terceros usadas como referencia de diseño (no se versionan)
+docs/mockups/*/referencias/
