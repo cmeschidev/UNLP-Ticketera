@@ -6,6 +6,7 @@ import sys
 
 import pytest
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.integration
 
@@ -14,6 +15,7 @@ RESERVAS = {"reserva", "item_reserva", "intento_reserva", "outbox"}
 COMPRAS = {"orden", "ticket"}
 REVISION_INICIAL = "6cf94c69c60d"
 REVISION_RESERVAS = "2560b5bb9475"
+REVISION_COMPRAS = "b7d1c4e9a2f0"
 
 
 def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
@@ -39,6 +41,21 @@ def test_migracion_en_el_schema_propio(engine):
     with engine.connect() as conn:
         assert conn.execute(text("SELECT current_schema()")).scalar() == "sales"
         assert conn.execute(text("SELECT count(*) FROM sales.alembic_version")).scalar() == 1
+
+
+def test_modelos_y_migraciones_coinciden(engine, database_url):
+    """`alembic check` (tablas, columnas e índices) y, como el `env.py` de Reflex no compara tipos
+    (`compare_type=False`), los tipos de los ids de catalog de los modelos contra la base."""
+    from sqlmodel import SQLModel
+
+    import sales.infrastructure.models  # noqa: F401 - registra las tablas en SQLModel.metadata
+
+    result = alembic(database_url, "check")
+    assert result.returncode == 0, result.stdout + result.stderr
+    tipos = _tipos(engine)
+    for tabla, columna in [*COLUMNAS_ID, ("estado_venta_evento", "owner_id")]:
+        largo = SQLModel.metadata.tables[tabla].c[columna].type.length
+        assert tipos[(tabla, columna)] == f"character varying({largo})", (tabla, columna)
 
 
 def test_restricciones_e_indices_del_inventario(engine):
@@ -146,7 +163,7 @@ def test_bajar_la_migracion_de_compras(engine, database_url):
 
     _vaciar(engine)
     try:
-        result = alembic(database_url, "downgrade", "-1")
+        result = alembic(database_url, "downgrade", REVISION_RESERVAS)
         assert result.returncode == 0, result.stdout + result.stderr
         tablas = set(inspect(engine).get_table_names(schema="sales"))
         assert tablas == {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS
@@ -188,3 +205,159 @@ def test_bajar_hasta_antes_del_inventario(engine, database_url):
         result = run_migrations(database_url)
         assert result.returncode == 0, result.stdout + result.stderr
     assert set(inspect(engine).get_table_names(schema="sales")) >= INVENTARIO | RESERVAS | COMPRAS
+
+
+# --- etapa1-sales-ids-catalog: ids de catalog como texto ------------------------------------------
+
+OUTBOX_NUMERICO = (
+    '{"reserva_id": 902, "evento_id": 4242, "items": ['
+    '{"sector_evento_id": 42421, "asiento_evento_id": 424201, "cantidad": 1}, '
+    '{"sector_evento_id": 42422, "asiento_evento_id": null, "cantidad": 2}]}'
+)
+
+DATOS_NUMERICOS = [
+    "INSERT INTO estado_venta_evento VALUES (4242, 'Ids', '11111111-1111-4111-8111-111111111111', 'HABILITADO',"
+    " now() + interval '10 day', now() + interval '11 day', now() - interval '1 day', now() + interval '9 day',"
+    " now(), now())",
+    "INSERT INTO inventario_sector (id, evento_id, sector_evento_id, nombre, tipo_sector, capacidad, precio,"
+    " cantidad_vendida, creado_en, actualizado_en) VALUES (900, 4242, 42421, 'Platea', 'NUMERADO', 1, 100, 1, now(),"
+    " now())",
+    "INSERT INTO inventario_asiento (id, inventario_sector_id, asiento_evento_id, fila, numero, estado, creado_en,"
+    " actualizado_en) VALUES (901, 900, 424201, 'A', 1, 'VENDIDO', now(), now())",
+    "INSERT INTO reserva (id, evento_id, usuario_id, estado, vence_en, clave_idempotencia, hash_solicitud, confirmada_en, creado_en,"
+    " actualizado_en) VALUES (902, 4242, '44444444-4444-4444-8444-444444444444', 'CONFIRMADA', now() + interval '10 minute',"
+    " '55555555-5555-4555-8555-555555555555', 'h', now(), now(), now())",
+    "INSERT INTO item_reserva (id, reserva_id, inventario_sector_id, inventario_asiento_id, cantidad, precio_unitario,"
+    " creado_en) VALUES (903, 902, 900, 901, 1, 100, now())",
+    "INSERT INTO intento_reserva (clave_idempotencia, evento_id, usuario_id, resultado, creado_en)"
+    " VALUES ('55555555-5555-4555-8555-555555555555', 4242, '44444444-4444-4444-8444-444444444444', 'EXITO', now())",
+    "INSERT INTO orden (id, reserva_id, usuario_id, estado, monto_total, moneda, clave_idempotencia, hash_solicitud,"
+    " creado_en, actualizado_en, pagada_en) VALUES (904, 902, '44444444-4444-4444-8444-444444444444', 'PAGADA', 100,"
+    " 'ARS', '66666666-6666-4666-8666-666666666666', 'h', now(), now(), now())",
+    "INSERT INTO ticket (orden_id, item_reserva_id, evento_id, sector_evento_id, asiento_evento_id, usuario_id,"
+    " codigo_ticket, estado, precio_pagado, creado_en, actualizado_en) VALUES (904, 903, 4242, 42421, 424201,"
+    " '44444444-4444-4444-8444-444444444444', '77777777-7777-4777-8777-777777777777', 'VALIDO', 100, now(), now())",
+]
+
+COLUMNAS_ID = {
+    ("estado_venta_evento", "evento_id"),
+    ("inventario_sector", "evento_id"),
+    ("inventario_sector", "sector_evento_id"),
+    ("inventario_asiento", "asiento_evento_id"),
+    ("reserva", "evento_id"),
+    ("intento_reserva", "evento_id"),
+    ("ticket", "evento_id"),
+    ("ticket", "sector_evento_id"),
+    ("ticket", "asiento_evento_id"),
+}
+
+
+def _tipos(engine) -> dict[tuple[str, str], str]:
+    with engine.connect() as conn:
+        filas = conn.execute(
+            text(
+                "SELECT table_name, column_name, data_type, character_maximum_length FROM information_schema.columns"
+                " WHERE table_schema = 'sales' AND (column_name LIKE '%evento_id' OR column_name = 'owner_id')"
+            )
+        ).all()
+    return {(t, c): f"{d}({n})" if n else d for t, c, d, n in filas}
+
+
+def test_ids_de_catalog_migrados_a_texto(engine, database_url):
+    """Datos con ids numéricos: la migración los pasa a texto sin perder relaciones, y el downgrade vuelve."""
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        result = alembic(database_url, "downgrade", REVISION_COMPRAS)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _tipos(engine)[("estado_venta_evento", "evento_id")] == "bigint"
+        with engine.begin() as conn:
+            for sql in DATOS_NUMERICOS:
+                conn.execute(text(sql))
+            conn.execute(
+                text(
+                    "INSERT INTO outbox (id, tipo, version, ocurrido_en, datos, creado_en) VALUES"
+                    " ('88888888-8888-4888-8888-888888888888', 'ReservaCreada', 1, now(), CAST(:d AS jsonb), now())"
+                ),
+                {"d": OUTBOX_NUMERICO},
+            )
+
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+        tipos = _tipos(engine)
+        assert {tipos[c] for c in COLUMNAS_ID} == {"character varying(36)"}
+        assert tipos[("estado_venta_evento", "owner_id")] == "character varying(64)"
+        with engine.connect() as conn:
+            owner = conn.execute(text("SELECT owner_id FROM estado_venta_evento")).scalar()
+            assert owner == "11111111-1111-4111-8111-111111111111"
+            ticket = conn.execute(
+                text("SELECT evento_id, sector_evento_id, asiento_evento_id FROM ticket WHERE orden_id = 904")
+            ).one()
+            assert tuple(ticket) == ("4242", "42421", "424201")
+            # Las relaciones siguen: el join por evento_id encuentra la reserva y el sector.
+            unidos = conn.execute(
+                text(
+                    "SELECT count(*) FROM reserva r JOIN inventario_sector s ON s.evento_id = r.evento_id"
+                    " WHERE r.evento_id = '4242'"
+                )
+            ).scalar()
+            assert unidos == 1
+            datos = conn.execute(text("SELECT datos FROM outbox")).scalar()
+        assert datos["evento_id"] == "4242" and datos["reserva_id"] == 902
+        assert datos["items"] == [
+            {"sector_evento_id": "42421", "asiento_evento_id": "424201", "cantidad": 1},
+            {"sector_evento_id": "42422", "asiento_evento_id": None, "cantidad": 2},
+        ]
+        inspector = inspect(engine)
+        fks = {
+            fk["name"] for t in ("inventario_sector", "reserva") for fk in inspector.get_foreign_keys(t, schema="sales")
+        }
+        assert {"inventario_sector_evento_id_fkey", "reserva_evento_id_fkey"} <= fks
+        assert "uq_sales_ticket_asiento_evento" in {i["name"] for i in inspector.get_indexes("ticket", schema="sales")}
+        with pytest.raises(IntegrityError, match="uq_sales_ticket_asiento_evento"), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO ticket (orden_id, item_reserva_id, evento_id, sector_evento_id, asiento_evento_id,"
+                    " usuario_id, codigo_ticket, estado, precio_pagado, creado_en, actualizado_en) VALUES (904, 903,"
+                    " '4242', '42421', '424201', '44444444-4444-4444-8444-444444444444', gen_random_uuid(),"
+                    " 'VALIDO', 100, now(), now())"
+                )
+            )
+        with pytest.raises(IntegrityError, match="reserva_evento_id_fkey"), engine.begin() as conn:
+            conn.execute(text("UPDATE reserva SET evento_id = 'no-existe' WHERE id = 902"))
+
+        # Con ids numéricos, el downgrade vuelve a BIGINT y UUID.
+        result = alembic(database_url, "downgrade", REVISION_COMPRAS)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _tipos(engine)[("ticket", "asiento_evento_id")] == "bigint"
+        assert _tipos(engine)[("estado_venta_evento", "owner_id")] == "uuid"
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT datos->'evento_id' FROM outbox")).scalar() == 4242
+    finally:
+        _vaciar(engine)
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert _tipos(engine)[("ticket", "evento_id")] == "character varying(36)"
+
+
+def test_downgrade_rechaza_ids_de_texto(engine, database_url):
+    """Con un evento `e-1`, el downgrade falla, no cambia nada y nombra el valor que lo impide."""
+    _vaciar(engine)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO estado_venta_evento VALUES ('e-1', 'Texto', 'o-1', 'HABILITADO',"
+                    " now() + interval '10 day', now() + interval '11 day', now() - interval '1 day',"
+                    " now() + interval '9 day', now(), now())"
+                )
+            )
+        result = alembic(database_url, "downgrade", REVISION_COMPRAS)
+        assert result.returncode != 0
+        assert "estado_venta_evento.evento_id" in result.stderr and "'e-1'" in result.stderr
+        assert _tipos(engine)[("estado_venta_evento", "evento_id")] == "character varying(36)"
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT count(*) FROM estado_venta_evento WHERE evento_id = 'e-1'")).scalar() == 1
+    finally:
+        _vaciar(engine)

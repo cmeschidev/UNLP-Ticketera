@@ -46,6 +46,7 @@ tiene. El evento demo de sales desaparece. Cuando catalog publique los datos que
 | Ventana de venta | de `inicio_venta` al inicio del evento | issue 05 |
 | Estado | en venta mientras el evento está en el listado | issue 07 |
 | Aviso de cambios | consulta periódica del listado | issue 08 |
+| Owner del evento | `SALES_OWNER_PROVISORIO_ID` (el listado no expone `owner_id`) | issue 02 |
 
 ## Pendientes de catalog
 

@@ -35,8 +35,23 @@ def _ts(nullable: bool = False) -> Any:
     return Field(sa_column=Column(DateTime(timezone=True), nullable=nullable))
 
 
-def _bigint(nullable: bool = False, **kwargs: Any) -> Any:
-    return Field(sa_column=Column(BigInteger, nullable=nullable, **kwargs))
+# Ids que vienen de catalog: texto de hasta 36 caracteres, como en catalog (etapa1-sales-ids-catalog).
+LARGO_ID_CATALOGO = 36
+LARGO_OWNER_ID = 64
+
+
+def _id_catalogo(nullable: bool = False, **kwargs: Any) -> Any:
+    return Field(sa_column=Column(String(LARGO_ID_CATALOGO), nullable=nullable, **kwargs))
+
+
+def _evento_fk() -> Any:
+    return Field(
+        sa_column=Column(
+            String(LARGO_ID_CATALOGO),
+            ForeignKey("estado_venta_evento.evento_id", ondelete="CASCADE"),
+            nullable=False,
+        )
+    )
 
 
 def _identity() -> Any:
@@ -54,9 +69,9 @@ class EstadoVentaEventoRow(SQLModel, table=True):
         CheckConstraint("ventas_hasta <= inicia_en", name="ck_estado_venta_evento_venta_antes_del_inicio"),
     )
 
-    evento_id: int = Field(sa_column=Column(BigInteger, primary_key=True, autoincrement=False))
+    evento_id: str = Field(sa_column=Column(String(LARGO_ID_CATALOGO), primary_key=True))
     nombre: str = Field(sa_column=Column(String(200), nullable=False))
-    owner_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    owner_id: str = Field(sa_column=Column(String(LARGO_OWNER_ID), nullable=False))
     estado: str = Field(sa_column=Column(String(20), nullable=False))
     inicia_en: datetime = _ts()
     finaliza_en: datetime = _ts()
@@ -81,10 +96,8 @@ class InventarioSectorRow(SQLModel, table=True):
     )
 
     id: int | None = _identity()
-    evento_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("estado_venta_evento.evento_id", ondelete="CASCADE"), nullable=False)
-    )
-    sector_evento_id: int = _bigint(unique=True)
+    evento_id: str = _evento_fk()
+    sector_evento_id: str = _id_catalogo(unique=True)
     nombre: str = Field(sa_column=Column(String(100), nullable=False))
     tipo_sector: str = Field(sa_column=Column(String(20), nullable=False))
     capacidad: int = Field(sa_column=Column(Integer, nullable=False))
@@ -116,7 +129,7 @@ class InventarioAsientoRow(SQLModel, table=True):
     inventario_sector_id: int = Field(
         sa_column=Column(BigInteger, ForeignKey("inventario_sector.id", ondelete="CASCADE"), nullable=False)
     )
-    asiento_evento_id: int = _bigint(unique=True)
+    asiento_evento_id: str = _id_catalogo(unique=True)
     fila: str = Field(sa_column=Column(String(10), nullable=False))
     numero: int = Field(sa_column=Column(Integer, nullable=False))
     estado: str = Field(sa_column=Column(String(20), nullable=False))
@@ -146,9 +159,7 @@ class ReservaRow(SQLModel, table=True):
     )
 
     id: int | None = _identity()
-    evento_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("estado_venta_evento.evento_id", ondelete="CASCADE"), nullable=False)
-    )
+    evento_id: str = _evento_fk()
     usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
     estado: str = Field(sa_column=Column(String(25), nullable=False))
     vence_en: datetime = _ts()
@@ -198,7 +209,7 @@ class IntentoReservaRow(SQLModel, table=True):
 
     id: int | None = _identity()
     clave_idempotencia: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
-    evento_id: int = _bigint()
+    evento_id: str = _id_catalogo()
     usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
     reserva_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, ForeignKey("reserva.id", ondelete="SET NULL"), nullable=True)
@@ -283,9 +294,9 @@ class TicketRow(SQLModel, table=True):
     item_reserva_id: int = Field(
         sa_column=Column(BigInteger, ForeignKey("item_reserva.id", ondelete="CASCADE"), nullable=False)
     )
-    evento_id: int = _bigint()
-    sector_evento_id: int = _bigint()
-    asiento_evento_id: int | None = _bigint(nullable=True)
+    evento_id: str = _id_catalogo()
+    sector_evento_id: str = _id_catalogo()
+    asiento_evento_id: str | None = _id_catalogo(nullable=True)
     usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
     codigo_ticket: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
     estado: str = Field(sa_column=Column(String(20), nullable=False))

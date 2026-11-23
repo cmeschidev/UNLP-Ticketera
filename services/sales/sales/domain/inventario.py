@@ -6,7 +6,6 @@ inmutable en la Etapa I: solo cambian el estado, el nombre, el owner, las fechas
 los sectores.
 """
 
-import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -18,7 +17,7 @@ from sales.domain.valores import EstadoAsiento, EstadoVenta, Precio, TipoSector,
 
 @dataclass(frozen=True)
 class AsientoInventario:
-    asiento_evento_id: int
+    asiento_evento_id: str
     fila: str
     numero: int
     estado: EstadoAsiento = EstadoAsiento.DISPONIBLE
@@ -26,7 +25,7 @@ class AsientoInventario:
 
 @dataclass(frozen=True)
 class SectorInventario:
-    sector_evento_id: int
+    sector_evento_id: str
     nombre: str
     tipo: TipoSector
     capacidad: int
@@ -42,9 +41,9 @@ class SectorInventario:
 
 @dataclass(frozen=True)
 class InventarioDeEvento:
-    evento_id: int
+    evento_id: str
     nombre: str
-    owner_id: uuid.UUID
+    owner_id: str
     estado: EstadoVenta
     inicia_en: datetime
     finaliza_en: datetime
@@ -89,7 +88,7 @@ class Resultado(StrEnum):
     SIN_CAMBIOS = "sin_cambios"
 
 
-def _firma_comercial(sectores) -> dict[int, tuple]:
+def _firma_comercial(sectores) -> dict[str, tuple]:
     return {
         s.sector_evento_id: (
             s.tipo,

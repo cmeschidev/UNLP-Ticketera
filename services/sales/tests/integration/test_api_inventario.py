@@ -6,6 +6,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from sqlalchemy import text
 
 from sales.container import Container
 from sales.domain.errores import CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
+from sales.domain.listado import ParametrosProvisorios
 from sales.domain.valores import EstadoVenta, Precio
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.redis_client import crear_cliente_redis
@@ -25,7 +27,7 @@ from ticketera_auth.testing import issue_service_token, issue_token
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(70_000)
+_ids = map(str, itertools.count(70_000))  # ids de catalog: texto
 TOKEN_CATALOG = issue_service_token(KEYPAIR, "catalog", roles=["sales:inventario"])
 
 
@@ -33,8 +35,8 @@ def auth(token=TOKEN_CATALOG) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def cfg(eid: int, **kw):
-    return config(eid, sectores=(sector_numerado(eid * 10 + 1), sector_general(eid * 10 + 2)), **kw)
+def cfg(eid: int | str, **kw):
+    return config(eid, sectores=(sector_numerado(int(eid) * 10 + 1), sector_general(int(eid) * 10 + 2)), **kw)
 
 
 class CatalogoFalso:
@@ -142,7 +144,7 @@ async def test_servicio_sin_el_rol(api, evento_id):
     assert r.status_code == 403 and cat.consultas == 0
 
 
-@pytest.mark.parametrize("evento", ["abc", "0", "-3", "1.5"])
+@pytest.mark.parametrize("evento", ["x" * 37, "1.5", "e%201", "e~1"])
 async def test_id_no_valido(api, evento):
     cat = CatalogoFalso(None)
     async with api(cat) as c:
@@ -191,7 +193,11 @@ def catalogo_caido(llamadas: list) -> CatalogoResiliente:
         llamadas.append(request)
         return httpx.Response(503)
 
-    http = CatalogoHttp("http://catalog", token=lambda: "t", client=httpx.Client(transport=httpx.MockTransport(caido)))
+    http = CatalogoHttp(
+        "http://catalog",
+        provisorios=ParametrosProvisorios(timedelta(hours=3), "o-1"),
+        client=httpx.Client(transport=httpx.MockTransport(caido)),
+    )
     return CatalogoResiliente(http, crear_breaker(None), esperar=False, intentos=3)
 
 
@@ -221,11 +227,41 @@ async def test_catalog_caido_con_evento_conocido(api, evento_id):
     assert r.status_code == 503 and despues == antes and despues["estado"] == "HABILITADO"
 
 
-async def test_sin_token_de_servicio_propio(api, evento_id):
-    # Sin catalog inyectado y sin credenciales del cliente `sales`: no hay token → 503.
-    async with api(None, service_client=ServiceClientConfig()) as c:
-        r = await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
-    assert r.status_code == 503 and r.json()["code"] == "CATALOG_UNAVAILABLE"
+async def test_el_listado_no_pide_token_de_servicio(api, engine):
+    """El listado de catalog es público: sin credenciales del cliente `sales`, la notificación igual
+    sincroniza, y el pedido a catalog no lleva `Authorization` (etapa1-sales-eventos-catalog D1)."""
+    from datetime import timedelta
+
+    from sales.domain.listado import ParametrosProvisorios
+    from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
+
+    pedidos: list[httpx.Request] = []
+    item = {
+        "id": "e-71",
+        "nombre": "Listado",
+        "fecha_inicio": "2027-03-10",
+        "hora_inicio": "21:00:00",
+        "inicio_venta": "2026-11-01T00:00:00Z",
+        "sectores": [{"id": "e-71-c", "nombre": "Campo", "es_numerado": False, "capacidad": 10, "precio": "1.00"}],
+    }
+
+    def catalog(request: httpx.Request) -> httpx.Response:
+        pedidos.append(request)
+        return httpx.Response(200, json={"items": [item], "page": 1, "size": 100, "total": 1})
+
+    http = CatalogoHttp(
+        "http://catalog:8002",
+        provisorios=ParametrosProvisorios(timedelta(hours=3), "o-1"),
+        client=httpx.Client(transport=httpx.MockTransport(catalog)),
+    )
+    try:
+        async with api(CatalogoResiliente(http, crear_breaker(None)), service_client=ServiceClientConfig()) as c:
+            r = await c.put("/api/v1/events/e-71/inventory", headers=auth())
+        assert r.status_code == 200 and r.json()["resultado"] == "creado"
+        assert pedidos and all("Authorization" not in p.headers for p in pedidos)
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = 'e-71'"))
 
 
 # --- concurrencia (6.2) --------------------------------------------------------------------
@@ -305,13 +341,13 @@ async def test_disponibilidad_publica(api, evento_id, engine):
                 text(
                     "UPDATE inventario_sector SET cantidad_reservada = 30, cantidad_vendida = 70 WHERE sector_evento_id = :s"
                 ),
-                {"s": evento_id * 10 + 2},
+                {"s": str(int(evento_id) * 10 + 2)},
             )
         r = await c.get(f"/api/v1/events/{evento_id}/availability")
     assert r.status_code == 200
     assert r.headers["Cache-Control"] == "no-store"
     d = r.json()
-    assert d["evento_id"] == evento_id and d["a_la_venta"] is True
+    assert d["evento_id"] == evento_id and isinstance(d["evento_id"], str) and d["a_la_venta"] is True
     platea, campo = d["sectores"]
     assert platea["tipo_sector"] == "NUMERADO" and platea["precio"] == "15000.00" and platea["disponibles"] == 10
     assert [(a["fila"], a["numero"]) for a in platea["asientos"]] == [(f, n) for f in "AB" for n in range(1, 6)]
@@ -352,9 +388,38 @@ async def test_disponibilidad_de_evento_desconocido(api):
 
 
 async def test_disponibilidad_id_no_numerico(api):
+    """`abc` es un id con formato de catalog: un evento que sales no tiene responde 404."""
     async with api() as c:
         r = await c.get("/api/v1/events/abc/availability")
+    assert r.status_code == 404 and r.json()["code"] == "EVENT_NOT_FOUND"
+
+
+@pytest.mark.parametrize("evento", ["x" * 37, "e.1", "e%201"])
+async def test_disponibilidad_id_con_formato_invalido(api, evento):
+    async with api() as c:
+        r = await c.get(f"/api/v1/events/{evento}/availability")
     assert r.status_code == 422
+
+
+async def test_notificacion_con_id_de_texto(api, engine):
+    """Ids con el formato de catalog (`e-1`, `s-1`) y owner `o-1`, en la API y en la base."""
+    from dataclasses import replace as reemplazar
+
+    c_e1 = reemplazar(cfg(71_999), evento_id="e-1", owner_id="o-1")
+    try:
+        async with api(CatalogoFalso(c_e1)) as c:
+            r = await c.put("/api/v1/events/e-1/inventory", headers=auth())
+            d = await c.get("/api/v1/events/e-1/availability")
+        assert r.status_code == 200 and r.json()["evento_id"] == "e-1"
+        assert d.status_code == 200 and d.json()["evento_id"] == "e-1"
+        assert all(isinstance(s["sector_evento_id"], str) for s in d.json()["sectores"])
+        with engine.connect() as conn:
+            assert (
+                conn.execute(text("SELECT owner_id FROM estado_venta_evento WHERE evento_id = 'e-1'")).scalar() == "o-1"
+            )
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = 'e-1'"))
 
 
 async def test_consulta_durante_una_sincronizacion(api, evento_id):
@@ -362,8 +427,8 @@ async def test_consulta_durante_una_sincronizacion(api, evento_id):
     grande = config(
         evento_id,
         sectores=(
-            sector_numerado(evento_id * 10 + 1, filas="ABCDEFGHIJ", por_fila=50),
-            sector_general(evento_id * 10 + 2),
+            sector_numerado(int(evento_id) * 10 + 1, filas="ABCDEFGHIJ", por_fila=50),
+            sector_general(int(evento_id) * 10 + 2),
         ),
     )
     async with api(CatalogoFalso(grande)) as c:

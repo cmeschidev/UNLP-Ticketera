@@ -93,7 +93,7 @@ def marcar_vencida(s) -> None:
 class ReservaState(rx.State):
     estado: str = "cargando"  # cargando | ok | no_encontrada | no_disponible
     reserva_id: int = 0
-    evento_id: int = 0
+    evento_id: str = ""
     evento: str = ""
     evento_fecha: str = ""
     items: list[ItemVista] = []
@@ -214,7 +214,7 @@ class ReservaState(rx.State):
                 self.restante = formatear_restante(vence, ahora)
 
 
-def datos_del_evento(c, evento_id: int) -> tuple[str, str]:
+def datos_del_evento(c, evento_id: str) -> tuple[str, str]:
     """Nombre y fecha del evento para el encabezado; si la base no responde, solo el id."""
     try:
         with c.lectura() as repo:
@@ -357,7 +357,7 @@ def contenido() -> rx.Component:
                     rx.callout(
                         rx.vstack(
                             rx.text("Esta reserva está ", R.estado_texto, "."),
-                            rx.link("← Volver al evento", href="/eventos/" + R.evento_id.to_string()),
+                            rx.link("← Volver al evento", href="/eventos/" + R.evento_id),
                             spacing="1",
                         ),
                         color_scheme=R.estado_color,

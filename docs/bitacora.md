@@ -599,3 +599,72 @@ README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
   en `service/sales`; su PR se abre después de mergear el del checkout.
 - La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
   localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.
+
+## 2026-11-23 — etapa1-sales-ids-catalog (Etapa 1)
+
+**Resumen:** sales guarda los ids que vienen de catalog (`evento_id`, `sector_evento_id`,
+`asiento_evento_id`) como VARCHAR(36) y el `owner_id` como VARCHAR(64), igual que catalog, y la API
+los envía y recibe como strings JSON. Migración de Alembic con conversión de los datos existentes
+(incluido el outbox) y downgrade verificado. Es la Etapa 1 del plan de
+`.scratch/sales-integracion-catalog/spec.md`; el evento demo sigue, con ids de texto.
+
+**Decisiones:**
+- D1: se cambió `/api/v1` en el lugar, como excepción a la convención de `/api/v2`, porque la
+  Etapa I no está entregada y ningún otro servicio consume esos endpoints.
+- D2: un id de catalog tiene de 1 a 36 letras, dígitos, `-` o `_` (UUIDs y `e-1`); otro formato o un
+  número JSON responde 422. `abc` pasa a ser un id válido: un evento desconocido responde 404.
+- D3: el `owner_id` es texto de hasta 64 caracteres, sin validarse como UUID (catalog usa `o-1`).
+- D4: la migración borra y recrea las FKs hacia `estado_venta_evento.evento_id`; el downgrade
+  verifica antes que los ids sean numéricos y los owners UUID, y si no falla sin cambios.
+- D5: el hash de idempotencia de la reserva usa los ids como strings; una reserva hecha antes del
+  despliegue y reintentada después con la misma clave responde como contenido distinto (las
+  reservas duran 10 minutos).
+- D6: el evento demo conserva sus valores (`"900001"`, `"900101"`, `"900102"`), así las URLs y el
+  downgrade siguen funcionando.
+
+**Problemas:**
+- El `env.py` de Reflex configura `compare_type=False`, así que `alembic check` no detecta cambios
+  de tipo de columna. El test de migraciones compara además los tipos de los ids de los modelos
+  contra la base.
+- En las páginas, `.to_string()` sobre una variable de texto de Reflex agrega comillas JSON; los
+  links a `/eventos/` concatenan el string directamente.
+- La base local de desarrollo ya no existía, así que la migración sobre datos previos se verificó
+  con el test de integración que siembra ids numéricos (reserva, orden, ticket y outbox) y migra.
+  El stack se levantó con volúmenes nuevos desde el árbol de trabajo (no desde un clon limpio): la
+  reserva, el checkout y la compra aprobada en el gateway simulado funcionaron con los ids de
+  texto, y los asientos vendidos quedaron no disponibles.
+
+## 2026-11-23 — etapa1-sales-eventos-catalog (Etapa 1)
+
+**Resumen:** sales vende los eventos reales de catalog: los sincroniza al arrancar y cada 60 s
+desde el listado público `GET /api/v1/events`, completando con datos provisorios lo que el listado
+no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-integracion-catalog/`.
+
+**Decisiones:**
+- D1: un cliente del listado reemplaza al de `sales-configuration`; sin token, porque el listado es
+  público y así una caída de identity no frena la sincronización. Una página que falla después de
+  la primera deja el listado incompleto en lugar de fallar.
+- D2: datos provisorios en el dominio: inicio en UTC−3 fijo, fin = inicio + 3 h, venta hasta el
+  inicio, owner provisorio y asientos generados desde la capacidad en filas de 10 con ids `uuid5`
+  (un id `sector-fila-número` superaba los 36 caracteres con sectores UUID).
+- D3: el ciclo sincroniza cada evento con `SincronizarInventario` (mismo lock y conciliación); un
+  evento inválido o con cambio comercial se saltea con aviso. Un evento `CANCELADO` no se reactiva.
+- D4: `PUT .../inventory` se conserva como "sincronizá ya" sobre el listado.
+- D5: un evento `HABILITADO` que deja de publicarse pasa a `SUSPENDIDO`, solo con el listado
+  completo; un evento publicado pero inválido no se suspende.
+- D6: sin migración de datos para el evento demo: queda `SUSPENDIDO` por D5, con sus compras.
+- D7: variables nuevas `CATALOG_SYNC_INTERVALO_SEGUNDOS`, `SALES_DURACION_EVENTO_HORAS`,
+  `SALES_OWNER_PROVISORIO_ID` y `CATALOG_UI_URL`; se quitaron `SALES_DEMO_SEED` y
+  `SALES_DEMO_OWNER_ID`. La configuración comercial sigue inmutable (decisión del usuario).
+
+**Problemas:**
+- El listado de catalog no expone `owner_id`: payments liquida todas las ventas al owner
+  provisorio hasta que catalog lo agregue (sumado al issue 02).
+- Los tests que corren el `lifespan` ahora también lanzan la sincronización con catalog: usan un
+  catalog caído simulado para no tocar la red ni suspender sus eventos.
+- Verificación con Docker sobre la base local que ya tenía la compra del evento demo (no desde un
+  clon limpio): el primer ciclo creó `e-1`, `e-2` y `e-3` y suspendió `900001`, cuyos tickets
+  siguieron `VALIDO`; dos compras de `e-1` hechas desde la interfaz y aprobadas en el gateway
+  simulado quedaron `PAGADA` con sus tickets y los asientos `VENDIDO`.
+- La página `/compra/{id}` con el pago pendiente no ofrece un link para ir a pagar (ya pasaba
+  antes de este change): una orden creada por API no se puede pagar desde la interfaz.

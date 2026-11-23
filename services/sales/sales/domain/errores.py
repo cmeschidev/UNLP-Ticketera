@@ -79,7 +79,7 @@ class AsientosNoDisponibles(ErrorDeSales):
 
     code = "SEATS_NOT_AVAILABLE"
 
-    def __init__(self, asientos: list[int] | tuple[int, ...], mensaje: str | None = None) -> None:
+    def __init__(self, asientos: list[str] | tuple[str, ...], mensaje: str | None = None) -> None:
         self.asientos = sorted(asientos)
         super().__init__(mensaje or f"asientos no disponibles: {self.asientos}")
 
@@ -89,7 +89,7 @@ class CupoInsuficiente(ErrorDeSales):
 
     code = "INSUFFICIENT_CAPACITY"
 
-    def __init__(self, sectores: list[int] | tuple[int, ...], mensaje: str | None = None) -> None:
+    def __init__(self, sectores: list[str] | tuple[str, ...], mensaje: str | None = None) -> None:
         self.sectores = sorted(sectores)
         super().__init__(mensaje or f"cupo insuficiente en los sectores: {self.sectores}")
 

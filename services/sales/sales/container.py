@@ -5,6 +5,7 @@ build de la imagen) no conecta a la base ni a Redis ni consulta el JWKS de ident
 """
 
 import asyncio
+from datetime import timedelta
 from functools import cached_property, lru_cache
 
 import httpx
@@ -19,8 +20,10 @@ from sales.application.compras import (
     ConsultarTickets,
     IniciarCheckout,
 )
+from sales.application.inventario import SincronizarCatalogo
 from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas
-from sales.domain.puertos import CatalogoDeEventos, LocksRapidos, PasarelaDePagos
+from sales.domain.listado import ParametrosProvisorios
+from sales.domain.puertos import CatalogoDeEventos, ListadoDeEventos, LocksRapidos, PasarelaDePagos
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
 from sales.infrastructure.locks_redis import LocksRedis
@@ -54,7 +57,7 @@ class Container:
         key_provider: KeyProvider | None = None,
         service_client: ServiceClientConfig | None = None,
         service_tokens: ServiceTokenProvider | None = None,
-        catalogo: CatalogoDeEventos | None = None,
+        catalogo: CatalogoResiliente | None = None,
         locks: LocksRapidos | None = None,
         pagos: PasarelaDePagos | None = None,
     ) -> None:
@@ -173,16 +176,26 @@ class Container:
             client = None
         return crear_breaker(client)
 
-    async def catalogo(self) -> CatalogoDeEventos:
-        """Adaptador de catalog para una sincronización. Pide (o reutiliza) el token de servicio de
-        forma asíncrona, antes de entrar a la transacción. Lanza `ServiceTokenUnavailable` o
-        `AuthConfigError`."""
+    @cached_property
+    def provisorios(self) -> ParametrosProvisorios:
+        """Datos que sales completa mientras el listado de catalog no los trae (design D2)."""
+        return ParametrosProvisorios(
+            duracion=timedelta(hours=self.settings.duracion_evento_horas),
+            owner_id=self.settings.owner_provisorio_id,
+        )
+
+    def catalogo(self) -> CatalogoDeEventos | ListadoDeEventos:
+        """Cliente del listado público de catalog, con reintentos y circuit breaker. Sin token: el
+        listado es público (design D1 de etapa1-sales-eventos-catalog)."""
         if self._catalogo is not None:
             return self._catalogo
-        token = await self.service_tokens.get_token()
-        self._ultimo_token = token
-        http = CatalogoHttp(self.settings.catalog_api_url, token=lambda: token, client=self._catalog_http_client)
+        http = CatalogoHttp(
+            self.settings.catalog_api_url, provisorios=self.provisorios, client=self._catalog_http_client
+        )
         return CatalogoResiliente(http, self.catalog_breaker)
+
+    def sincronizar_catalogo(self) -> SincronizarCatalogo:
+        return SincronizarCatalogo(self.uow, self.catalogo(), self.provisorios)
 
     # --- payments --------------------------------------------------------------------------------
 
@@ -212,10 +225,6 @@ class Container:
         token = TokenDeServicio(await self.service_tokens.get_token(), self._renovar_token, asyncio.get_running_loop())
         http = PagosHttp(self.settings.payments_api_url, token=token, client=self._payments_http_client)
         return PagosResiliente(http, self.payments_breaker)
-
-    def invalidar_token_de_servicio(self) -> None:
-        if token := getattr(self, "_ultimo_token", None):
-            self.service_tokens.invalidate(token)
 
 
 @lru_cache(maxsize=1)

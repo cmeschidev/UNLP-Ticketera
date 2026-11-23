@@ -1,8 +1,6 @@
-import uuid
-
 import pytest
 
-from sales.settings import DEMO_OWNER_ID, SalesSettings, SettingsError, load_settings
+from sales.settings import OWNER_PROVISORIO_ID, SalesSettings, SettingsError, load_settings
 
 
 def test_valores_por_defecto_para_el_compose():
@@ -11,8 +9,9 @@ def test_valores_por_defecto_para_el_compose():
     assert s.database_url == "postgresql+psycopg://sales:sales@db:5432/ticketera"
     assert s.catalog_api_url == "http://catalog:8002"
     assert s.catalog_timeout_seconds == 5.0
-    assert s.demo_seed is True
-    assert s.demo_owner_id == DEMO_OWNER_ID
+    assert s.catalog_ui_url == "http://localhost:3002"
+    assert (s.catalog_sync_intervalo_segundos, s.duracion_evento_horas) == (60, 3)
+    assert s.owner_provisorio_id == OWNER_PROVISORIO_ID
     assert s.reserva_ttl_minutos == 10
     assert s.reserva_job_intervalo_segundos == 60
     assert s.reserva_max_entradas == 10
@@ -24,15 +23,16 @@ def test_valores_por_defecto_para_el_compose():
 
 
 def test_variables_de_entorno():
-    owner = uuid.uuid4()
     s = load_settings(
         {
             "DATABASE_URL": "postgresql+psycopg://x:y@h:1/d",
             "REDIS_URL": " redis://r:6379/1 ",
             "CATALOG_API_URL": "http://cat:9000/",
             "CATALOG_TIMEOUT_SECONDS": "2.5",
-            "SALES_DEMO_SEED": "false",
-            "SALES_DEMO_OWNER_ID": str(owner),
+            "CATALOG_UI_URL": "https://catalogo.example/",
+            "CATALOG_SYNC_INTERVALO_SEGUNDOS": "30",
+            "SALES_DURACION_EVENTO_HORAS": "5",
+            "SALES_OWNER_PROVISORIO_ID": " o-1 ",
             "RESERVA_TTL_MINUTOS": "1",
             "RESERVA_JOB_INTERVALO_SEGUNDOS": " 15 ",
             "RESERVA_MAX_ENTRADAS": "4",
@@ -47,8 +47,8 @@ def test_variables_de_entorno():
     assert s.redis_url == "redis://r:6379/1"
     assert s.catalog_api_url == "http://cat:9000"
     assert s.catalog_timeout_seconds == 2.5
-    assert s.demo_seed is False
-    assert s.demo_owner_id == owner
+    assert s.catalog_ui_url == "https://catalogo.example"
+    assert (s.catalog_sync_intervalo_segundos, s.duracion_evento_horas, s.owner_provisorio_id) == (30, 5, "o-1")
     assert (s.reserva_ttl_minutos, s.reserva_job_intervalo_segundos) == (1, 15)
     assert (s.reserva_max_entradas, s.reserva_lock_espera_ms) == (4, 250)
     assert (s.payments_api_url, s.payments_timeout_seconds) == ("http://pay:9004", 1.5)
@@ -63,8 +63,11 @@ def test_variables_de_entorno():
         ("CATALOG_TIMEOUT_SECONDS", "abc"),
         ("CATALOG_TIMEOUT_SECONDS", "0"),
         ("CATALOG_TIMEOUT_SECONDS", "-1"),
-        ("SALES_DEMO_SEED", "quizas"),
-        ("SALES_DEMO_OWNER_ID", "no-es-uuid"),
+        ("CATALOG_UI_URL", "localhost:3002"),
+        ("CATALOG_SYNC_INTERVALO_SEGUNDOS", "0"),
+        ("SALES_DURACION_EVENTO_HORAS", "2.5"),
+        ("SALES_DURACION_EVENTO_HORAS", "-3"),
+        ("SALES_OWNER_PROVISORIO_ID", "x" * 65),
         ("RESERVA_TTL_MINUTOS", "0"),
         ("RESERVA_TTL_MINUTOS", "1.5"),
         ("RESERVA_JOB_INTERVALO_SEGUNDOS", "-60"),
