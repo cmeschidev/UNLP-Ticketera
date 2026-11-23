@@ -1,0 +1,72 @@
+"""Tarea periódica: corre el trabajo, sobrevive a una falla y se detiene con `stop`."""
+
+import asyncio
+
+from sales.infrastructure.tareas import TareaPeriodica
+
+
+async def test_corre_periodicamente_y_se_detiene():
+    corridas = []
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(TareaPeriodica("t", lambda: corridas.append(1) or 1, intervalo=0.01).run(stop))
+    while len(corridas) < 3:
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)
+    assert tarea.done() and not tarea.exception()
+
+
+async def test_sobrevive_a_una_falla_y_vuelve_a_correr():
+    llamadas = []
+
+    def trabajo():
+        llamadas.append(1)
+        if len(llamadas) == 1:
+            raise ConnectionError("base caída")
+        return 0
+
+    stop = asyncio.Event()
+    t = TareaPeriodica("t", trabajo, intervalo=0.01, max_backoff=0.02)
+    tarea = asyncio.create_task(t.run(stop))
+    while len(llamadas) < 3:
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)
+    assert len(llamadas) >= 3
+
+
+async def test_stop_corta_la_espera():
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(TareaPeriodica("t", lambda: 0, intervalo=3600).run(stop))
+    await asyncio.sleep(0.05)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)
+
+
+async def test_trabajo_asincrono():
+    corridas = []
+
+    async def trabajo():
+        corridas.append(1)
+        if len(corridas) == 1:
+            raise ConnectionError("payments caído")
+        return 1
+
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(TareaPeriodica("t", trabajo, intervalo=0.01, max_backoff=0.02).run(stop))
+    while len(corridas) < 3:
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)
+    assert len(corridas) >= 3 and not tarea.exception()
+
+
+def test_el_lifespan_lanza_las_dos_tareas():
+    from sales.container import Container
+    from sales.presentation.api.app import tareas
+    from sales.settings import SalesSettings
+    from ticketera_auth import load_config
+
+    c = Container(SalesSettings(pagos_consulta_intervalo_segundos=7), load_config({}))
+    nombres = {t.nombre: t.intervalo for t in tareas(c)}
+    assert nombres == {"vencimiento_reservas": 60.0, "consulta_pagos": 7.0}

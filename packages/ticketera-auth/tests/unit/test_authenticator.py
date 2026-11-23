@@ -88,7 +88,9 @@ async def test_request_autenticado_registrado(authenticator, keypair, http_entri
 async def test_request_autenticado_con_cookie(authenticator, keypair, http_entries):
     token = issue_token(keypair, sub="u-cookie")
 
-    response = await client_for(make_app(authenticator)).get("/api/v1/eventos", headers={"Cookie": f"access_token={token}"})
+    response = await client_for(make_app(authenticator)).get(
+        "/api/v1/eventos", headers={"Cookie": f"access_token={token}"}
+    )
 
     assert response.status_code == 200
     [entry], _ = http_entries()

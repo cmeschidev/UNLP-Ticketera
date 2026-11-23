@@ -1,0 +1,60 @@
+import pytest
+
+from notifications.settings import NotificationsSettings, SettingsError, load_settings
+
+
+def test_valores_por_defecto_para_el_compose():
+    s = load_settings({})
+    assert s == NotificationsSettings()
+    assert s.database_url == "postgresql+psycopg://notifications:notifications@db:5432/ticketera"
+    assert (s.smtp_host, s.smtp_port) == ("mailpit", 1025)
+    assert s.identity_url == "http://identity:8001"
+    assert (s.backoff_segundos, s.max_intentos, s.reclamo_segundos) == (30, 6, 60)
+
+
+def test_variables_de_entorno():
+    s = load_settings(
+        {
+            "DATABASE_URL": "postgresql+psycopg://x:y@h:1/d",
+            "REDIS_URL": " redis://r:6379/1 ",
+            "NOTIFICATIONS_SMTP_HOST": "smtp.local",
+            "NOTIFICATIONS_SMTP_PORT": "2525",
+            "NOTIFICATIONS_REMITENTE": "Prueba <p@x>",
+            "NOTIFICATIONS_IDENTITY_URL": "http://id:9000/",
+            "AUTH_IDENTITY_UI_URL": "http://localhost:3001/",
+            "NOTIFICATIONS_MAX_INTENTOS": "3",
+            "NOTIFICATIONS_BACKOFF_SEGUNDOS": "1",
+        }
+    )
+    assert s.database_url == "postgresql+psycopg://x:y@h:1/d"
+    assert s.redis_url == "redis://r:6379/1"
+    assert (s.smtp_host, s.smtp_port, s.remitente) == ("smtp.local", 2525, "Prueba <p@x>")
+    assert s.identity_url == "http://id:9000"
+    assert s.identity_ui_url == "http://localhost:3001"
+    assert (s.max_intentos, s.backoff_segundos) == (3, 1)
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [
+        ("NOTIFICATIONS_SMTP_PORT", "puerto"),
+        ("NOTIFICATIONS_MAX_INTENTOS", "0"),
+        ("NOTIFICATIONS_IDENTITY_URL", "identity:8001"),
+        ("NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS", "-1"),
+    ],
+)
+def test_valores_invalidos_nombran_la_variable(variable, valor):
+    with pytest.raises(SettingsError, match=variable):
+        load_settings({variable: valor})
+
+
+def test_el_contenedor_arma_los_adaptadores_reales_sin_conectarse():
+    """Sin inyectar nada: arma SMTP, identity, breakers, casos de uso y consumidor (sin red)."""
+    from notifications.container import Container
+    from notifications.infrastructure.contactos import DirectorioIdentity
+    from notifications.infrastructure.email_smtp import CanalSmtp
+    from ticketera_auth import load_config
+
+    c = Container(load_settings({"REDIS_URL": "redis://127.0.0.1:1/0"}), load_config({}))
+    assert isinstance(c.canal, CanalSmtp) and isinstance(c.directorio, DirectorioIdentity)
+    assert c.deps.max_intentos == 6 and c.consumidor.streams == ["sales.cortesia"]

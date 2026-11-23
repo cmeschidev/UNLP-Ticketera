@@ -49,7 +49,9 @@ class PaginaUsuarios(BaseModel):
 
     @classmethod
     def de(cls, pagina: Pagina) -> "PaginaUsuarios":
-        return cls(items=[UsuarioOut.de(u) for u in pagina.items], page=pagina.page, size=pagina.size, total=pagina.total)
+        return cls(
+            items=[UsuarioOut.de(u) for u in pagina.items], page=pagina.page, size=pagina.size, total=pagina.total
+        )
 
 
 class Jwk(BaseModel):

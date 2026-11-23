@@ -85,3 +85,25 @@ def test_demo_desactivado():
     assert AsegurarUsuariosDemo(env.deps)(activado=False) == 0
 
     assert [u.email.valor for u in env.store.usuarios.values()] == ["admin@ticketera.local"]
+
+
+# --- 3.4: clientes de servicio en el arranque ---------------------------------------------------
+
+
+def test_bootstrap_sincroniza_los_clientes_de_servicio(tmp_path):
+    from identity.container import Container
+    from identity.settings import ConfigClienteServicio, IdentitySettings
+    from ticketera_auth import load_config
+
+    env = crear_entorno()
+    sales = ConfigClienteServicio("sales", "secreto-de-sales-123", frozenset({"payments:client"}))
+    settings = IdentitySettings(signing_key_path=str(tmp_path / "signing.pem"), service_clients=(sales,))
+    container = Container(settings, load_config({}))
+    container.__dict__["deps"] = env.deps  # casos de uso sobre los fakes en memoria
+
+    container.bootstrap()
+    container.bootstrap()
+
+    assert list(env.store.clientes) == ["sales"]
+    assert env.store.clientes["sales"].roles == {"payments:client"}
+    assert any(u.email == Email("admin@ticketera.local") for u in env.store.usuarios.values())

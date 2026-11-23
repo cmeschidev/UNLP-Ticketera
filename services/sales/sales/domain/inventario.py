@@ -1,0 +1,134 @@
+"""Agregado `InventarioDeEvento` y servicio de dominio `ConciliadorDeInventario`.
+
+El inventario de un evento es su estado de venta local más sus sectores y, en los numerados, sus
+asientos. La configuración comercial (sectores, tipos, capacidades, precios y asientos) es
+inmutable en la Etapa I: solo cambian el estado, el nombre, el owner, las fechas y los nombres de
+los sectores.
+"""
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+
+from sales.domain.configuracion import ConfiguracionDeVenta
+from sales.domain.errores import ConfiguracionInmutable
+from sales.domain.valores import EstadoAsiento, EstadoVenta, Precio, TipoSector, VentanaDeVentas
+
+
+@dataclass(frozen=True)
+class AsientoInventario:
+    asiento_evento_id: int
+    fila: str
+    numero: int
+    estado: EstadoAsiento = EstadoAsiento.DISPONIBLE
+
+
+@dataclass(frozen=True)
+class SectorInventario:
+    sector_evento_id: int
+    nombre: str
+    tipo: TipoSector
+    capacidad: int
+    precio: Precio
+    cantidad_reservada: int = 0
+    cantidad_vendida: int = 0
+    asientos: tuple[AsientoInventario, ...] = ()
+
+    @property
+    def disponibles(self) -> int:
+        return self.capacidad - self.cantidad_reservada - self.cantidad_vendida
+
+
+@dataclass(frozen=True)
+class InventarioDeEvento:
+    evento_id: int
+    nombre: str
+    owner_id: uuid.UUID
+    estado: EstadoVenta
+    inicia_en: datetime
+    finaliza_en: datetime
+    ventas: VentanaDeVentas
+    sectores: tuple[SectorInventario, ...] = field(default=())
+
+    def a_la_venta(self, ahora: datetime) -> bool:
+        return self.estado is EstadoVenta.HABILITADO and self.ventas.contiene(ahora)
+
+    @property
+    def cantidad_asientos(self) -> int:
+        return sum(len(s.asientos) for s in self.sectores)
+
+    @classmethod
+    def desde_configuracion(cls, config: ConfiguracionDeVenta) -> "InventarioDeEvento":
+        """Inventario inicial: cantidades en 0 y todos los asientos disponibles."""
+        return cls(
+            evento_id=config.evento_id,
+            nombre=config.nombre,
+            owner_id=config.owner_id,
+            estado=config.estado,
+            inicia_en=config.inicia_en,
+            finaliza_en=config.finaliza_en,
+            ventas=config.ventas,
+            sectores=tuple(
+                SectorInventario(
+                    sector_evento_id=s.sector_evento_id,
+                    nombre=s.nombre,
+                    tipo=s.tipo,
+                    capacidad=s.capacidad,
+                    precio=s.precio,
+                    asientos=tuple(AsientoInventario(a.asiento_evento_id, a.fila, a.numero) for a in s.asientos),
+                )
+                for s in config.sectores
+            ),
+        )
+
+
+class Resultado(StrEnum):
+    CREADO = "creado"
+    ACTUALIZADO = "actualizado"
+    SIN_CAMBIOS = "sin_cambios"
+
+
+def _firma_comercial(sectores) -> dict[int, tuple]:
+    return {
+        s.sector_evento_id: (
+            s.tipo,
+            s.capacidad,
+            s.precio,
+            frozenset((a.asiento_evento_id, a.fila, a.numero) for a in s.asientos),
+        )
+        for s in sectores
+    }
+
+
+class ConciliadorDeInventario:
+    """Decide qué hacer con una configuración de catalog frente al inventario local."""
+
+    @staticmethod
+    def conciliar(actual: InventarioDeEvento | None, config: ConfiguracionDeVenta) -> Resultado:
+        if actual is None:
+            return Resultado.CREADO
+        if _firma_comercial(actual.sectores) != _firma_comercial(config.sectores):
+            raise ConfiguracionInmutable(
+                f"la configuración comercial del evento {config.evento_id} cambió (sectores, capacidades, "
+                "precios o asientos) y no se puede modificar en la Etapa I"
+            )
+        datos_actuales = (
+            actual.nombre,
+            actual.owner_id,
+            actual.estado,
+            actual.inicia_en,
+            actual.finaliza_en,
+            actual.ventas,
+            {s.sector_evento_id: s.nombre for s in actual.sectores},
+        )
+        datos_nuevos = (
+            config.nombre,
+            config.owner_id,
+            config.estado,
+            config.inicia_en,
+            config.finaliza_en,
+            config.ventas,
+            {s.sector_evento_id: s.nombre for s in config.sectores},
+        )
+        return Resultado.SIN_CAMBIOS if datos_actuales == datos_nuevos else Resultado.ACTUALIZADO

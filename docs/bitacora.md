@@ -257,6 +257,41 @@ compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
   proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
   navegador.
 
+## 2026-11-21 — etapa1-payments-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `payments` (Pagos, N = 4), con la interfaz en `:3004`
+y la API en `:8004`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- Como alternativa al build en paralelo, el README documenta construir las imágenes de a una y
+  levantar con `docker compose up --wait`. Se descartó por ahora una imagen base común, porque
+  los cuatro `reflex export` seguirían en paralelo.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- `COMPOSE_PARALLEL_LIMIT=1` no serializa el build: Compose 5.7 sigue construyendo en
+  paralelo, con y sin bake.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
 ## 2026-11-21 — etapa1-platform-background (Etapa 1)
 
 **Resumen:** las páginas de todas las interfaces tienen como fondo el boleto ilustrado del logo
@@ -299,3 +334,268 @@ rama destino.
   repository public") tanto para rulesets como para la protección clásica: el repositorio es
   privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
   ni pushear directo a `main`.
+
+## 2026-11-22 — etapa1-identity-service-clients (Etapa 1)
+
+**Resumen:** identity emite tokens para que los microservicios se identifiquen entre sí. Cada
+servicio que llama a otro se declara como cliente de servicio por variables de entorno
+(`SERVICE_CLIENTS`, `SERVICE_CLIENT_<ID>_SECRET`, `SERVICE_CLIENT_<ID>_ROLES`) y pide su token con
+`POST /api/v1/oauth/token` (OAuth 2.0 client credentials). El token se firma con la misma clave
+que los de usuario, dura 5 minutos, tiene `sub` `svc:<client_id>`, los roles del cliente y
+`token_use` `service`, y no tiene refresh token. El compose declara los clientes `sales` y
+`payments-simulador`.
+
+**Decisiones:**
+- Client credentials en lugar de una API key por servicio: el JWT se valida sin consultar a
+  identity, vence en minutos y lleva los roles.
+- Un cliente solo puede tener roles con prefijo de servicio (`payments:client`); un rol de negocio
+  hace fallar el arranque. Sin claim `aud`: el prefijo del rol ya acota el servicio destino.
+- Los clientes se sincronizan al arrancar con un advisory lock (réplicas simultáneas), se
+  desactivan si salen de la configuración y solo se guarda el hash argon2 del secreto.
+- Cliente inexistente, inactivo o secreto incorrecto responden igual (`invalid_client`) y
+  verifican contra un hash ficticio para no revelar por tiempo si el cliente existe.
+- Rate limit en Redis: 10 fallos por cliente e IP en 5 minutos y 30 pedidos por minuto por IP,
+  fail-open como el login.
+
+**Problemas:**
+- El middleware compartido de la bitácora rechaza con 401 cualquier `Authorization` que no sea
+  `Bearer`, así que HTTP Basic nunca llegaba al endpoint. Se resolvió en identity con un
+  middleware que, solo en `/api/v1/oauth/token`, saca el header `Authorization: Basic` antes de la
+  autenticación y lo deja en el estado del request. Los demás endpoints siguen rechazando Basic y
+  el secreto no llega a los logs.
+
+## 2026-11-22 — etapa1-platform-service-tokens (Etapa 1)
+
+**Resumen:** `ticketera-auth` distingue los tokens de usuario de los de servicio (claim
+`token_use`) y resuelve lo común a todos los servicios para usarlos. Del lado entrante, los
+endpoints y páginas de usuario rechazan los tokens de servicio, y hay dependencias para endpoints
+exclusivos de servicios (`require_service`) o mixtos (`require_roles(..., servicios=True)`). Del
+lado saliente, `ServiceTokenProvider` obtiene y cachea el token de identity y `ServiceAuth` lo
+adjunta a los requests de httpx. Se agregan helpers de prueba (`issue_service_token`,
+`fake_token_endpoint`).
+
+**Decisiones:**
+- Las dependencias existentes rechazan servicios por defecto (403): un endpoint nuevo queda
+  cerrado a servicios salvo que lo declare. 403 y no 401, para que el cliente no renueve y
+  reintente.
+- El tipo se resuelve en `TokenValidator`, así el rechazo de un token de servicio en la cookie
+  cubre a la vez la API, la bitácora y las páginas.
+- Caché del token por proceso, renovado al 80% de `expires_in` contado desde la recepción (no
+  depende del reloj de identity), con un solo pedido concurrente y 5 segundos de espera tras una
+  falla.
+- Ante un 401 del destino se reintenta una sola vez: es seguro porque el destino rechaza el token
+  antes de ejecutar el endpoint.
+- Credenciales por HTTP Basic, como recomienda RFC 6749, para que el secreto no vaya en el cuerpo.
+
+**Problemas:**
+- El timeout de httpx es por fase (conexión, lectura) y los transportes simulados no lo aplican,
+  así que un identity lento podía demorar el pedido más que el timeout configurado. Se acotó el
+  tiempo total con `asyncio.wait_for`.
+- `httpx` ya era dependencia del paquete (lo usaba el JWKS), así que la tarea de agregarlo se
+  redujo a verificar el lock.
+
+## 2026-11-22 — etapa1-payments-core (Etapa 1)
+
+**Resumen:** payments cobra las órdenes de sales a través de gateways de pago. sales crea un
+intento de pago por la API con su token de servicio y redirige al cliente al checkout de payments,
+que vuelve a sales al terminar. payments avisa el resultado con los eventos
+`payments.pago.aprobado` y `payments.pago.vencido` (outbox transaccional). Los gateways son
+simulados ("Mercado Pago (simulado)" y "MODO (simulado)") y recorren el flujo real: página de pago,
+webhook firmado, consulta de estado y fallas inyectables. Un ledger de doble entrada separa la
+comisión de tiketeAR de lo que le corresponde al owner, retiene el dinero de cada evento hasta su
+fin + N días, lo libera y lo liquida. El simulador (`/simulador`, admin) permite probar y mostrar
+todo el flujo sin sales.
+
+**Decisiones:**
+- La ticketera cobra todo y liquida después a los owners (en lugar de dividir el pago en el
+  gateway), con un ledger de doble entrada inmutable; la base exige el balance y rechaza
+  modificaciones con triggers.
+- El webhook es solo un aviso: se verifica la firma y se consulta el estado real al gateway. Una
+  conciliación periódica cubre los webhooks perdidos.
+- Resiliencia con librerías existentes: timeouts de `httpx`, reintentos de `tenacity` solo en
+  operaciones idempotentes (crear un cobro reusa su clave de idempotencia) y un circuit breaker de
+  `pybreaker` por gateway con estado en Redis. Los adaptadores son sincrónicos porque `pybreaker`
+  envuelve llamadas sincrónicas.
+- Un pago rechazado deja el intento `pendiente` para reintentar con otro medio; `aprobado` y
+  `vencido` son finales y excluyentes. Un pago aprobado después del vencimiento queda registrado
+  para devolverlo (Etapa III).
+- La fecha de fin del evento llega como snapshot desde sales; los eventos de catalog quedan
+  definidos en `etapa1-catalog-contrato-eventos`.
+- Bloqueo pesimista en las transiciones del intento (webhook, conciliación y vencimiento compiten
+  por él), con la llamada al gateway fuera del bloqueo.
+
+**Problemas:**
+- La interfaz de Reflex se compila en el build de la imagen, así que `/simulador` no podía
+  registrarse según una variable de arranque: la ruta existe siempre y sin
+  `PAYMENTS_SIMULADOR=true` muestra "Página no encontrada".
+- Reflex crea variables de estado con los nombres de los parámetros de las rutas dinámicas y los
+  mezcla con los de query: las páginas toman los ids de la URL y sus variables tienen otros nombres.
+- El almacenamiento en Redis de `pybreaker` necesita un cliente que devuelva bytes y su constructor
+  falla si Redis no responde: se usa un cliente propio y, sin Redis, un breaker en memoria.
+- `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
+  real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.
+
+## 2026-11-22 — etapa1-sales-reservas (Etapa 1)
+
+**Resumen:** sales permite a un cliente (`customer`) reservar por 10 minutos asientos numerados y
+entradas generales de un evento, todo o nada y sin sobreventa, por la API
+(`POST /api/v1/reservations` con `Idempotency-Key` y `GET /api/v1/reservations/{id}`) y desde la
+página del evento, que ahora permite seleccionar lugares y lleva a `/reservas/{id}` con la cuenta
+regresiva. Una tarea periódica vence las reservas y libera el inventario. Cada intento queda en
+`intento_reserva` y los eventos `ReservaCreada` / `ReservaVencida` se registran en el outbox (se
+publican en la Etapa III). El checkout con payments, las órdenes y los tickets son el próximo
+change de sales.
+
+**Decisiones:**
+- Bloqueo pesimista con un orden global de locks (reserva → evento → asientos → sectores):
+  `SELECT ... FOR UPDATE` de los asientos y `UPDATE` condicional del cupo general, con los `CHECK`
+  de la base como garantía final. El evento se bloquea `FOR SHARE`, así una reserva nunca se
+  confirma sobre un evento que se está cancelando.
+- Locks cortos en Redis, tomados antes de abrir la transacción: un asiento tomado falla rápido
+  (409); un sector general espera hasta 1 s y, si se agota la espera, sigue sin el lock y decide
+  PostgreSQL (la espera nunca es un error). Si Redis no responde, se reserva solo con la base. El
+  único 503 es `RESERVATION_BUSY`, por `lock_timeout` o deadlock de PostgreSQL.
+- Idempotencia: advisory lock por usuario y clave, `UNIQUE(usuario_id, clave_idempotencia)` y hash
+  canónico de la solicitud; el token del lock de Redis se deriva de la clave para que un reintento
+  simultáneo no se rechace a sí mismo. Un rechazo no consume la clave.
+- Solo el job (cada 60 s) libera el inventario vencido: hasta entonces los lugares siguen
+  apartados. Consultar la reserva la muestra "Vencida" desde `vence_en`, sin escribir.
+- Un evento existente que no está a la venta responde 409 `EVENT_NOT_ON_SALE` (no 404); una
+  reserva ajena responde 404, igual que una inexistente. Máximo de 10 entradas por reserva (y por
+  compra), sin límite por usuario. Las reglas entre tablas se validan en el caso de uso: no se usan
+  triggers. Estas decisiones también quedaron en `docs/sales/modelo-de-datos.md`.
+
+**Problemas:**
+- La rama se apiló sobre `feature/sales/etapa1-sales-inventario` porque el inventario todavía no
+  estaba en `service/sales`; el PR se abre después de mergear el de inventario.
+- La FK nueva de `inventario_asiento.reserva_id` rompió dos tests de inventario que usaban un
+  `reserva_id` inventado; ahora crean una reserva real.
+- En la verificación con `RESERVA_TTL_MINUTOS=1` quedó ese valor activo y una reserva de prueba
+  duró un minuto; el README aclara cómo volver a los 10 minutos.
+
+## 2026-11-22 — etapa1-sales-checkout (Etapa I)
+
+**Resumen:** se completó el flujo de compra de entradas en `sales`: checkout idempotente de una
+reserva con payments, una orden por reserva, aplicación única de pagos aprobados o vencidos,
+emisión de tickets, consultas de órdenes y entradas, páginas de compra y "Mis entradas", variables
+de compose y documentación del recorrido completo.
+
+**Decisiones:**
+- D1: el checkout usa transacción A para crear o recuperar la orden, payments fuera de toda
+  transacción y transacción B para vincular el intento condicionado a `PENDIENTE` sin intento.
+- D3: el resultado final se aplica bajo locks de reserva y orden; una orden ya pagada o vencida
+  no confirma ni emite tickets otra vez.
+- D5: las reservas `PROCESANDO_PAGO` no las vence el job de reservas; las resuelve payments o
+  una orden sin intento al llegar `vence_en`.
+- D6: se agregaron las tablas `orden` y `ticket` en el schema `sales`, con unicidad por reserva,
+  clave de usuario, intento y código, además del índice único parcial de asiento vendido.
+- D7: la lectura de compras expone solo datos públicos de tickets y nunca el id interno.
+- Payments se consulta desde la página de regreso y desde una tarea periódica; el estado de la
+  URL no se considera prueba de aprobación.
+
+**Problemas:**
+- Las páginas nuevas necesitan el mismo patrón de sesión y caché nulo que las páginas de
+  reservas existentes, para no consultar payments ni revelar compras ajenas.
+- El test viejo de la página de reserva esperaba el texto deshabilitado anterior; se actualizó
+  para comprobar el botón "Pagar" habilitado.
+
+## 2026-11-22 — etapa1-platform-lint (Etapa 1)
+
+**Resumen:** el monorepo tiene un linter y formateador único, ruff. Su configuración está en el
+`pyproject.toml` raíz y vale para todos los servicios y paquetes. Ruff está en un grupo `lint` de
+`uv.lock`, que `uv sync` instala, y no entra en las imágenes Docker. Todo el código existente quedó
+formateado y sin hallazgos, sin cambios de comportamiento. El workflow `lint` (check `ruff`)
+verifica lint y formato en cada PR contra `main`, `dev` y `service/*`. Spec nueva:
+`platform/code-quality`.
+
+**Decisiones:**
+- Línea de 120, el estilo que ya tenía el código. Con 100 se reformateaban 174 archivos en vez de
+  90. `E501` queda ignorada porque el formateador mantiene el código en 120, y lo que sobra son
+  strings y comentarios.
+- Reglas `F`, `E`, `W`, `I`, `UP`, `B`, `SIM`, `BLE` y `PGH004`. Los `Depends`/`Query` de FastAPI y
+  las fábricas `require_roles`/`require_service` de ticketera-auth no cuentan como `B008`.
+- Las excepciones van en la línea afectada, con el código de la regla y el motivo. Los health
+  checks, el relay del outbox y las tareas periódicas mantienen `except Exception` porque capturar
+  todo es parte de su contrato.
+- Tres commits: reformateo automático (en `.git-blame-ignore-revs`), correcciones manuales, y CI
+  con documentación.
+- En la CI se instala solo el grupo `lint`, así que el check tarda unos 10 segundos. Las acciones
+  están fijadas por SHA y el workflow tiene permisos de solo lectura.
+
+**Problemas:**
+- Ruff 0.17 formatea también los bloques de código Python de los Markdown y había reformateado un
+  `design.md` de un change archivado. `openspec/` quedó excluido.
+- Si fallaba `ruff check`, el paso de formato no corría y el PR no informaba los archivos sin
+  formatear. Se descubrió en la prueba con un PR descartable y se corrigió con
+  `if: ${{ !cancelled() }}`.
+- La protección de ramas no está disponible en el plan actual del repositorio. El check `ruff`,
+  como `origen-del-pr`, marca el PR en rojo pero no bloquea el merge hasta que haya protección.
+
+## 2026-11-22 — etapa1-notifications-service (Etapa 1)
+
+**Resumen:** nuevo microservicio `notifications` (N = 5, interfaz `:3005`, API `:8005`), el único que se
+comunica con las personas. Consume los eventos de dominio de Redis Streams con el grupo
+`notifications`, genera una sola notificación por `event_id` y la entrega por email con plantillas en
+español. Primera regla: `sales.cortesia.emitida` v1, que avisa al invitado que tiene una cortesía. Para
+los mensajes con secretos (el link de un solo uso para completar el registro), identity pide un envío
+directo con `POST /api/v1/envios`, que es idempotente y no guarda el secreto. En local, los mails llegan
+a Mailpit (`:8025`). El admin consulta los envíos en `/api/v1/envios` y en la página `/envios`. Specs
+nuevas: `notifications/service-base`, `notifications/event-notifications`, `notifications/direct-send`
+y `notifications/delivery`.
+
+**Decisiones:**
+- Se adelanta a la Etapa I como alcance adicional (no figura en el enunciado), para que los usuarios
+  provisionales y las cortesías encuentren el servicio listo. Los productores reales (sales e identity)
+  se conectan en sus propios changes; acá se definen sus contratos y se prueban con fakes.
+- Los productores no conocen a notifications: este decide qué notificar a partir de los eventos. La
+  excepción son los mensajes con secretos, que identity pide por llamada sincrónica para que el token
+  no quede en el outbox ni en Redis.
+- En el envío directo, identity manda el email en el pedido (volver a pedírselo sería circular). Se
+  envía en el momento y, si el servidor de mail falla, responde 503 sin reintentos propios.
+- Una notificación por evento con `UNIQUE (event_id, plantilla)` y el `XACK` después de registrar.
+  Entrega con `FOR UPDATE SKIP LOCKED`, backoff exponencial y estado `fallida` después de N intentos.
+  Envío directo idempotente con `INSERT ... ON CONFLICT` y `FOR UPDATE` de la clave.
+- El email del destinatario se pide a identity por `user_id` al entregar (el vigente, sin guardarlo).
+  El token de servicio, que es asincrónico en `ticketera-auth`, se obtiene en un loop propio en un hilo.
+- Mailpit (`axllent/mailpit:v1.33.1`) como servidor simulado, con el mismo criterio que los gateways
+  de payments.
+
+**Problemas:**
+- identity no arrancaba: sus roles solo admiten minúsculas, dígitos y `_`, así que
+  `identity:contact-reader` pasó a `identity:contact_reader`.
+- El cliente de Redis copiado de sales no aceptaba `decode_responses`, que necesita el breaker de
+  `pybreaker`. Los tests inyectaban los adaptadores y no lo detectaron; se sumó un test que arma el
+  contenedor real.
+- Hasta que identity tenga `GET /api/v1/usuarios/{id}/contacto`, responde 404 y un evento de cortesía
+  termina `fallida` con `destinatario_inexistente`. El envío directo funciona de punta a punta.
+- Al recrear `ticketera-clean`, `db-init` falló una vez porque no resolvió el host `db` (DNS
+  transitorio de Docker); al reintentar anduvo.
+
+## 2026-11-23 — etapa1-sales-tickets (Etapa I)
+
+**Resumen:** se agregó el detalle de una entrada en `sales`: `POST /api/v1/tickets/consulta`
+(dueño o `admin`) con el código del ticket en el cuerpo, la página `/entradas` sin el código en la
+URL y el acceso al detalle desde "Mis entradas" y la compra. Mockup `entrada.svg` y paso 14 del
+README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
+
+**Decisiones:**
+- D1: la lectura por código reutiliza la consulta de tickets existente; `TicketVista` suma el
+  dueño (solo para decidir el acceso) y el fin del evento.
+- D2: un ticket ajeno responde 404 `TICKET_NOT_FOUND`, igual que uno inexistente y sin el código en
+  el mensaje, porque el código va a ser el contenido del QR de la Etapa III.
+- D3: el código viaja en el cuerpo de un `POST` (lectura sin efectos, desvío deliberado de REST)
+  para que no quede en URLs, historial ni bitácora de solicitudes; no exige `Idempotency-Key`.
+- D5: la página guarda el código en el estado de la sesión de Reflex y navega a `/entradas`;
+  abierta directamente, vuelve a "Mis entradas".
+
+**Problemas:**
+- El design inicial suponía que la bitácora de solicitudes registraba solo la plantilla de la
+  ruta, pero `ticketera-logging` guarda también el path crudo. Se cambió el endpoint de
+  `GET /api/v1/tickets/{codigo_ticket}` a `POST` con cuerpo y la página a `/entradas`, y la
+  corrección general del middleware quedó planificada en el change aparte
+  `etapa1-platform-log-ruta`.
+- La rama `feature/sales/etapa1-sales-tickets` quedó apilada sobre
+  `feature/sales/etapa1-sales-checkout`, porque inventario, reservas y checkout todavía no están
+  en `service/sales`; su PR se abre después de mergear el del checkout.
+- La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
+  localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.

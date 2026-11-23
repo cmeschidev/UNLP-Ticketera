@@ -2,14 +2,13 @@
 
 import reflex as rx
 
-from ticketera_logging import configure_logging
-
 from identity.infrastructure import models  # noqa: F401  (tablas para reflex db makemigrations)
 from identity.presentation.api.app import create_app
 from identity.presentation.pages.admin_usuarios import AdminUsuariosState, admin_usuarios_page
 from identity.presentation.pages.cuenta import CuentaState, IndexState, cuenta_page, index_page
 from identity.presentation.pages.login import login_page
 from identity.presentation.pages.registro import registro_page
+from ticketera_logging import configure_logging
 
 configure_logging("identity")
 
