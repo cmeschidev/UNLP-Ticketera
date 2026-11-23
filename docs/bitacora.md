@@ -599,3 +599,32 @@ README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
   en `service/sales`; su PR se abre después de mergear el del checkout.
 - La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
   localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.
+
+## 2026-11-23 — etapa1-sales-ids-catalog (Etapa 1)
+
+**Resumen:** sales guarda los ids que vienen de catalog (`evento_id`, `sector_evento_id`,
+`asiento_evento_id`) como VARCHAR(36) y el `owner_id` como VARCHAR(64), igual que catalog, y la API
+los envía y recibe como strings JSON. Migración de Alembic con conversión de los datos existentes
+(incluido el outbox) y downgrade verificado. Es la Etapa 1 del plan de
+`.scratch/sales-integracion-catalog/spec.md`; el evento demo sigue, con ids de texto.
+
+**Decisiones:**
+- D1: se cambió `/api/v1` en el lugar, como excepción a la convención de `/api/v2`, porque la
+  Etapa I no está entregada y ningún otro servicio consume esos endpoints.
+- D2: un id de catalog tiene de 1 a 36 letras, dígitos, `-` o `_` (UUIDs y `e-1`); otro formato o un
+  número JSON responde 422. `abc` pasa a ser un id válido: un evento desconocido responde 404.
+- D3: el `owner_id` es texto de hasta 64 caracteres, sin validarse como UUID (catalog usa `o-1`).
+- D4: la migración borra y recrea las FKs hacia `estado_venta_evento.evento_id`; el downgrade
+  verifica antes que los ids sean numéricos y los owners UUID, y si no falla sin cambios.
+- D5: el hash de idempotencia de la reserva usa los ids como strings; una reserva hecha antes del
+  despliegue y reintentada después con la misma clave responde como contenido distinto (las
+  reservas duran 10 minutos).
+- D6: el evento demo conserva sus valores (`"900001"`, `"900101"`, `"900102"`), así las URLs y el
+  downgrade siguen funcionando.
+
+**Problemas:**
+- El `env.py` de Reflex configura `compare_type=False`, así que `alembic check` no detecta cambios
+  de tipo de columna. El test de migraciones compara además los tipos de los ids de los modelos
+  contra la base.
+- En las páginas, `.to_string()` sobre una variable de texto de Reflex agrega comillas JSON; los
+  links a `/eventos/` concatenan el string directamente.

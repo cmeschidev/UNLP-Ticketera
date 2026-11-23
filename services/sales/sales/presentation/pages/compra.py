@@ -111,7 +111,7 @@ class CompraState(rx.State):
     estado: str = "cargando"
     orden_id: int = 0
     reserva_id: int = 0
-    evento_id: int = 0
+    evento_id: str = ""
     evento: str = ""
     estado_orden: str = ""
     monto: str = ""
@@ -238,7 +238,7 @@ def compra_contenido() -> rx.Component:
             ),
             rx.cond(
                 vencida,
-                rx.link("← Volver al evento", href="/eventos/" + C.evento_id.to_string()),
+                rx.link("← Volver al evento", href="/eventos/" + C.evento_id),
                 rx.fragment(),
             ),
         ),

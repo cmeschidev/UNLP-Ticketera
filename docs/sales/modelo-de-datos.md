@@ -69,9 +69,9 @@ Estado comercial local del evento, sincronizado desde Catalog. También guarda l
 
 | Campo | Tipo | Restricción / significado |
 |---|---|---|
-| `evento_id` | BIGINT | PK. Referencia lógica al evento de Catalog |
+| `evento_id` | VARCHAR(36) | PK. Referencia lógica al evento de Catalog (id de texto, ver §11 punto 1) |
 | `nombre` | VARCHAR(200) | Nombre del evento (se envía a Payments como `evento_nombre`) |
-| `owner_id` | UUID | Referencia lógica al event owner en Identity (se envía a Payments) |
+| `owner_id` | VARCHAR(64) | Referencia lógica al event owner, tal como lo informa Catalog (se envía a Payments) |
 | `estado` | VARCHAR(20) | `PENDIENTE`, `HABILITADO`, `SUSPENDIDO`, `CANCELADO` |
 | `inicia_en` | TIMESTAMPTZ | Inicio del evento |
 | `finaliza_en` | TIMESTAMPTZ | Fin del evento (se envía a Payments como `fin_evento`, para la retención del dinero) |
@@ -89,8 +89,8 @@ Inventario por sector de un evento. Los sectores generales y los numerados manti
 | Campo | Tipo | Restricción / significado |
 |---|---|---|
 | `id` | BIGINT | PK identity |
-| `evento_id` | BIGINT | FK a `estado_venta_evento.evento_id` |
-| `sector_evento_id` | BIGINT | UNIQUE. Referencia lógica al sector de Catalog |
+| `evento_id` | VARCHAR(36) | FK a `estado_venta_evento.evento_id` |
+| `sector_evento_id` | VARCHAR(36) | UNIQUE. Referencia lógica al sector de Catalog |
 | `nombre` | VARCHAR(100) | Nombre del sector (por ejemplo "Platea", "Campo") |
 | `tipo_sector` | VARCHAR(20) | `NUMERADO` o `GENERAL` |
 | `capacidad` | INTEGER | Mayor o igual a 0 |
@@ -110,7 +110,7 @@ Una fila por asiento numerado del evento.
 |---|---|---|
 | `id` | BIGINT | PK identity |
 | `inventario_sector_id` | BIGINT | FK al sector numerado |
-| `asiento_evento_id` | BIGINT | UNIQUE. Referencia lógica al asiento de Catalog |
+| `asiento_evento_id` | VARCHAR(36) | UNIQUE. Referencia lógica al asiento de Catalog |
 | `fila` | VARCHAR(10) | Fila del asiento, para mostrar |
 | `numero` | INTEGER | Número del asiento, para mostrar |
 | `estado` | VARCHAR(20) | `DISPONIBLE`, `RESERVADO`, `VENDIDO` |
@@ -128,7 +128,7 @@ Cabecera de la reserva de un único evento. Tiene el vencimiento de la reserva c
 | Campo | Tipo | Restricción / significado |
 |---|---|---|
 | `id` | BIGINT | PK identity |
-| `evento_id` | BIGINT | FK a `estado_venta_evento` |
+| `evento_id` | VARCHAR(36) | FK a `estado_venta_evento` |
 | `usuario_id` | UUID | Referencia lógica al usuario de Identity |
 | `estado` | VARCHAR(25) | `PENDIENTE`, `PROCESANDO_PAGO`, `CONFIRMADA`, `VENCIDA`, `CANCELADA` |
 | `vence_en` | TIMESTAMPTZ | Fecha límite de la reserva (creación + 10 minutos, configurable) |
@@ -217,9 +217,9 @@ Entrada emitida después del pago confirmado. Una fila por entrada, aunque el í
 | `id` | BIGINT | PK identity |
 | `orden_id` | BIGINT | FK a `orden.id` |
 | `item_reserva_id` | BIGINT | FK a `item_reserva.id` |
-| `evento_id` | BIGINT | Referencia lógica al evento de Catalog (redundancia útil para consultas) |
-| `sector_evento_id` | BIGINT | Referencia lógica al sector de Catalog |
-| `asiento_evento_id` | BIGINT NULL | Referencia lógica al asiento numerado |
+| `evento_id` | VARCHAR(36) | Referencia lógica al evento de Catalog (redundancia útil para consultas) |
+| `sector_evento_id` | VARCHAR(36) | Referencia lógica al sector de Catalog |
+| `asiento_evento_id` | VARCHAR(36) NULL | Referencia lógica al asiento numerado |
 | `usuario_id` | UUID | Dueño del ticket (redundancia útil para "mis entradas") |
 | `codigo_ticket` | UUID | UNIQUE. Código público no secuencial |
 | `estado` | VARCHAR(20) | `VALIDO`, `CANCELADO`, `DEVUELTO` |
@@ -243,7 +243,7 @@ Registro de cada ejecución de una solicitud de reserva, incluidos los reintento
 |---|---|---|
 | `id` | BIGINT | PK identity |
 | `clave_idempotencia` | UUID | K1 enviada por el frontend; **no** es UNIQUE en esta tabla |
-| `evento_id` | BIGINT | Referencia lógica al evento pedido |
+| `evento_id` | VARCHAR(36) | Referencia lógica al evento pedido |
 | `usuario_id` | UUID | Referencia lógica al cliente |
 | `reserva_id` | BIGINT NULL | FK a la reserva, si existe |
 | `resultado` | VARCHAR(20) | `EXITO`, `REPETIDA`, `RECHAZADO`, `ERROR` |
@@ -619,7 +619,7 @@ Los nombres y códigos definitivos se formalizan en las specs y el OpenAPI de Sa
 
 ## 11. Puntos abiertos
 
-1. **Tipos de los ids de Catalog (desalineado, a decidir con Catalog).** Sales guarda `evento_id`, `sector_evento_id` y `asiento_evento_id` como BIGINT. Catalog, ya integrado en `dev`, usa ids de texto (`evento.id` y `sector.id` VARCHAR(36), UUID) y todavía no tiene asientos individuales. Payments guarda `evento_id` como VARCHAR(64). Antes de integrar Sales con eventos reales de Catalog hace falta un change de Sales que migre esos ids a texto (VARCHAR(64), para aceptar los 36 de Catalog sin acotar a Payments) y adapte el cliente de Catalog y el evento demo. Ver `docs/modelo-de-datos/05-decisiones-pendientes.md`, decisiones 4 y 12.
+1. **Tipos de los ids de Catalog (resuelto del lado de Sales, `etapa1-sales-ids-catalog`).** Sales guarda `evento_id`, `sector_evento_id` y `asiento_evento_id` como VARCHAR(36), el mismo tipo que Catalog, y el `owner_id` como VARCHAR(64), como Catalog y Payments. Un id de Catalog SHALL tener de 1 a 36 letras, dígitos, `-` o `_` (cubre UUIDs y los ids actuales `e-1`, `s-1`); la API los envía y recibe como strings JSON. Sigue pendiente del lado de Catalog que los ids sean UUID y que el `owner_id` sea el id de usuario de Identity (`.scratch/sales-integracion-catalog/issues/01` y `02`). Ver `docs/modelo-de-datos/05-decisiones-pendientes.md`, decisiones 4 y 12.
 2. **Contrato de Catalog (desalineado, a decidir con Catalog).** Sales supone `PUT /api/v1/events/{event_id}/inventory` (notificación) y `GET /api/v1/events/{event_id}/sales-configuration` con asientos paginados. Catalog no implementa ninguno de los dos. Lo que Catalog sí expone (spec `catalog/event-catalog`) es el listado público `GET /api/v1/events`, paginado y sin autenticación: cada evento trae `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `inicio_venta`, `precio_desde` y `sectores` con `id`, `nombre`, `es_numerado`, `capacidad` y `precio`. Es decir, los sectores con su tipo, capacidad y precio ya existen, pero solo en el listado: no hay consulta de un evento por id. Su change `etapa1-catalog-contrato-eventos` propone además el stream `catalog.evento` (publicado, reprogramado, cancelado) y `GET /api/v1/eventos/{evento_id}` con el rol `catalog:reader` (owner, nombre, estado, inicio, fin y `version_evento`, sin sectores); esa ruta en español no coincide con la del listado (`/events`). Sigue faltando en Catalog: asientos por fila y número, fin del evento, fin de la venta y los estados suspendido o cancelado. Hay que acordar con Catalog cómo obtiene Sales la configuración de venta completa de un evento (sectores, asientos y ventana de ventas) y por qué ruta. Hasta entonces Sales funciona con su evento demo.
 3. **Cliente de servicio de Catalog.** Sales exige el rol `sales:inventario` en la notificación y declara el cliente `catalog` en `docker-compose.yml` (con `sales:inventario`). Sales tiene `catalog:reader`, el rol que pide el endpoint de consulta del contrato de Catalog. Si se adopta el contrato por eventos, `sales:inventario` deja de hacer falta.
 4. **Respuesta de la notificación.** 202 (la sincronización sigue en segundo plano) o 200 (cuando terminó).

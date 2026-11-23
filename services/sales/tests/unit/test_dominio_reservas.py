@@ -30,8 +30,8 @@ from sales.domain.reservas import (
 )
 from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta, TipoSector
 
-PLATEA, CAMPO = 11, 12  # sector_numerado(11): asientos 11000..11009 (A1..A5, B1..B5)
-A1, A2, A3 = 11000, 11001, 11002
+PLATEA, CAMPO = "11", "12"  # sector_numerado(11): asientos 11000..11009 (A1..A5, B1..B5)
+A1, A2, A3 = "11000", "11001", "11002"
 USUARIO = uuid.UUID("22222222-2222-4222-8222-222222222222")
 K1 = ClaveIdempotencia(uuid.UUID("33333333-3333-4333-8333-333333333333"))
 TTL = timedelta(minutes=10)
@@ -43,15 +43,15 @@ def inventario(**kw) -> InventarioDeEvento:
     )
 
 
-def solicitud(*items: ItemSolicitado, evento_id: int = 101) -> SolicitudDeReserva:
+def solicitud(*items: ItemSolicitado, evento_id: str = "101") -> SolicitudDeReserva:
     return SolicitudDeReserva.desde_items(evento_id, items)
 
 
-def asiento(a: int, s: int = PLATEA) -> ItemSolicitado:
+def asiento(a: str, s: str = PLATEA) -> ItemSolicitado:
     return ItemSolicitado(s, asiento_evento_id=a)
 
 
-def general(n: int, s: int = CAMPO) -> ItemSolicitado:
+def general(n: int, s: str = CAMPO) -> ItemSolicitado:
     return ItemSolicitado(s, cantidad=n)
 
 
@@ -114,7 +114,7 @@ def test_total_de_entradas():
         (general(0),),
         (general(-1),),
         (ItemSolicitado(0, cantidad=1),),
-        (ItemSolicitado(PLATEA, asiento_evento_id=0),),
+        (ItemSolicitado(PLATEA, asiento_evento_id=""),),
     ],
     ids=[
         "vacia",
@@ -130,7 +130,7 @@ def test_total_de_entradas():
 )
 def test_solicitud_mal_formada(items):
     with pytest.raises(SolicitudInvalida):
-        SolicitudDeReserva.desde_items(101, items)
+        SolicitudDeReserva.desde_items("101", items)
 
 
 # --- 2.2 validador -----------------------------------------------------------------------------
@@ -267,5 +267,5 @@ def test_eventos_de_dominio():
         "precio_unitario": "8000.00",
     }
     vencida = reserva_vencida(r, AHORA)
-    assert vencida.datos == {"reserva_id": 500, "evento_id": 101}
+    assert vencida.datos == {"reserva_id": 500, "evento_id": "101"}
     assert creada.id != vencida.id

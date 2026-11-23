@@ -19,12 +19,12 @@ class TicketEntradaVista:
     sector: str = ""
     lugar: str = ""
     precio: str = ""
-    evento_id: int = 0
+    evento_id: str = ""
 
 
 @dataclasses.dataclass
 class EventoEntradasVista:
-    evento_id: int = 0
+    evento_id: str = ""
     nombre: str = ""
     tickets: list[TicketEntradaVista] = dataclasses.field(default_factory=list)
 

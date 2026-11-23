@@ -15,7 +15,7 @@ from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(60_000)
+_ids = map(str, itertools.count(60_000))  # ids de catalog: texto
 
 
 @pytest.fixture
@@ -26,9 +26,9 @@ def evento_id(engine):
         conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), {"e": eid})
 
 
-def cfg(eid: int, **kw):
+def cfg(eid: int | str, **kw):
     # Ids de sectores y asientos derivados del evento, para que no choquen entre tests.
-    return config(eid, sectores=(sector_numerado(eid * 10 + 1), sector_general(eid * 10 + 2)), **kw)
+    return config(eid, sectores=(sector_numerado(int(eid) * 10 + 1), sector_general(int(eid) * 10 + 2)), **kw)
 
 
 def test_crear_y_obtener(engine, evento_id):
@@ -89,7 +89,7 @@ def test_ids_de_otro_evento_es_configuracion_invalida(engine, evento_id):
         repo.crear(cfg(evento_id), AHORA)
     otro = next(_ids)
     try:
-        robado = config(otro, sectores=(sector_general(evento_id * 10 + 2),))
+        robado = config(otro, sectores=(sector_general(int(evento_id) * 10 + 2),))
         with pytest.raises(ConfiguracionInvalida), uow() as repo:
             repo.crear(robado, AHORA)
         with LecturaSql(engine)() as repo:
@@ -115,7 +115,7 @@ def test_mismo_evento_se_serializa_y_eventos_distintos_no(engine, evento_id):
         # Otro evento: no espera.
         inicio = time.monotonic()
         with UnidadDeTrabajoSql(engine)() as repo:
-            repo.bloquear_evento(evento_id + 1)
+            repo.bloquear_evento(evento_id + "-otro")
         assert time.monotonic() - inicio < 1
 
         # El mismo evento: espera hasta que el primero termina.

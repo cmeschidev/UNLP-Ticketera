@@ -13,7 +13,7 @@ from ticketera_auth.testing import issue_service_token, issue_token
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(99_000)
+_ids = map(str, itertools.count(99_000))  # ids de catalog: texto
 U1, U2 = str(uuid.uuid4()), str(uuid.uuid4())
 
 

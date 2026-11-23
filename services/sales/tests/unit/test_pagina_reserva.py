@@ -31,7 +31,7 @@ def reserva(creada: datetime) -> Reserva:
         **{**inv.__dict__, "ventas": inv.ventas.__class__(creada - timedelta(days=1), inv.ventas.hasta)}
     )
     sol = SolicitudDeReserva.desde_items(
-        101, [ItemSolicitado(11, asiento_evento_id=11000), ItemSolicitado(12, cantidad=2)]
+        "101", [ItemSolicitado("11", asiento_evento_id="11000"), ItemSolicitado("12", cantidad=2)]
     )
     plan = ValidadorDeSolicitud(10).planificar(inv, sol, creada)
     r = Reserva.nueva(plan, uuid.UUID(DUENO), ClaveIdempotencia(uuid.uuid4()), sol.hash, creada, timedelta(minutes=10))
@@ -127,7 +127,7 @@ async def test_reserva_vencida(usar):
     s = state(f"{UI}/reservas/7")
     assert await ReservaState.on_load.fn(s) is None
     assert (s.estado_reserva, s.estado_texto, s.estado_color) == ("VENCIDA", "Vencida", "red")
-    assert s.evento_id == 101  # para el link "Volver al evento"
+    assert s.evento_id == "101"  # para el link "Volver al evento"
 
 
 async def test_admin_ve_la_reserva(usar):

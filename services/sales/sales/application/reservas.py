@@ -98,7 +98,7 @@ class ReservarEntradas:
         self.reloj = reloj or RelojSistema()
 
     def ejecutar(
-        self, usuario_id: uuid.UUID, clave: ClaveIdempotencia, evento_id: int, items: Sequence[ItemSolicitado]
+        self, usuario_id: uuid.UUID, clave: ClaveIdempotencia, evento_id: str, items: Sequence[ItemSolicitado]
     ) -> ResultadoReserva:
         inicio = time.monotonic()
         resultado: ResultadoReserva | None = None
@@ -113,7 +113,7 @@ class ReservarEntradas:
             self._registrar(usuario_id, clave, evento_id, inicio, resultado, error)
 
     def _reservar(
-        self, usuario_id: uuid.UUID, clave: ClaveIdempotencia, evento_id: int, items: Sequence[ItemSolicitado]
+        self, usuario_id: uuid.UUID, clave: ClaveIdempotencia, evento_id: str, items: Sequence[ItemSolicitado]
     ) -> ResultadoReserva:
         solicitud = SolicitudDeReserva.desde_items(evento_id, items)
         ahora = self.reloj.ahora()

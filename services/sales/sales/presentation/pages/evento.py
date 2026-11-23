@@ -28,7 +28,7 @@ from sales.domain.errores import (
     ReservaOcupada,
 )
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
-from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector
+from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector, es_id_catalogo
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -55,7 +55,7 @@ MENSAJE_REINTENTAR = "No pudimos completar la reserva. Intentá de nuevo: no se 
 
 @dataclasses.dataclass
 class AsientoVista:
-    asiento_id: int = 0
+    asiento_id: str = ""
     numero: int = 0
     estado: str = ""
     simbolo: str = ""
@@ -71,7 +71,7 @@ class FilaVista:
 
 @dataclasses.dataclass
 class SectorVista:
-    sector_id: int = 0
+    sector_id: str = ""
     nombre: str = ""
     tipo: str = ""
     precio: str = ""
@@ -145,11 +145,11 @@ def sectores_vista(d: Disponibilidad) -> list[SectorVista]:
     return vistas
 
 
-def evento_id_de_url(url: object) -> int | None:
+def evento_id_de_url(url: object) -> str | None:
+    """Id de catalog del segmento `/eventos/{id}`; `None` si no cumple el formato de catalog."""
     partes = [p for p in urlsplit(str(url)).path.split("/") if p]
-    if len(partes) == 2 and partes[0] == "eventos" and partes[1].isdigit():
-        valor = int(partes[1])
-        return valor if 0 < valor <= 2**63 - 1 else None
+    if len(partes) == 2 and partes[0] == "eventos" and es_id_catalogo(partes[1]):
+        return partes[1]
     return None
 
 
@@ -160,7 +160,7 @@ def _asientos(s) -> dict[int, tuple[SectorVista, FilaVista, AsientoVista]]:
     return {a.asiento_id: (sec, f, a) for sec in s.sectores for f in sec.filas for a in f.asientos}
 
 
-def nombre_de_asiento(s, asiento_id: int) -> str:
+def nombre_de_asiento(s, asiento_id: str) -> str:
     sec, f, a = _asientos(s).get(asiento_id, (None, None, None))
     return f"{sec.nombre} {f.fila}{a.numero}" if a else str(asiento_id)
 
@@ -192,7 +192,7 @@ def aplicar_seleccion(s) -> None:
     s.total = formatear_ars(total)
 
 
-def alternar_asiento(s, asiento_id: int) -> None:
+def alternar_asiento(s, asiento_id: str) -> None:
     if not s.a_la_venta or s.enviando:
         return
     encontrado = _asientos(s).get(asiento_id)
@@ -210,7 +210,7 @@ def alternar_asiento(s, asiento_id: int) -> None:
     aplicar_seleccion(s)
 
 
-def cambiar_cantidad(s, sector_id: int, delta: int) -> None:
+def cambiar_cantidad(s, sector_id: str, delta: int) -> None:
     if not s.a_la_venta or s.enviando:
         return
     sec = next((x for x in s.sectores if x.sector_id == sector_id and not x.numerado), None)
@@ -245,7 +245,7 @@ def _ids_del_sector(sec: SectorVista) -> set[int]:
     return {a.asiento_id for f in sec.filas for a in f.asientos}
 
 
-async def cargar_disponibilidad(s, evento_id: int, *, conservar: bool = False) -> None:
+async def cargar_disponibilidad(s, evento_id: str, *, conservar: bool = False) -> None:
     """Carga la disponibilidad. Con `conservar`, mantiene la selección que sigue siendo válida."""
     c = container_module.get_container()
     caso = ConsultarDisponibilidad(c.lectura)
@@ -280,7 +280,7 @@ async def cargar_disponibilidad(s, evento_id: int, *, conservar: bool = False) -
 
 class EventoDisponibilidadState(rx.State):
     estado: str = "cargando"  # cargando | ok | no_encontrado | error
-    evento_id: int = 0
+    evento_id: str = ""
     nombre: str = ""
     fechas: str = ""
     ventana: str = ""
@@ -290,7 +290,7 @@ class EventoDisponibilidadState(rx.State):
     sectores: list[SectorVista] = []
     # Selección y reserva.
     max_entradas: int = 10
-    seleccion: list[int] = []
+    seleccion: list[str] = []
     cantidades: dict[str, int] = {}
     resumen: list[str] = []
     total: str = ""
@@ -310,11 +310,11 @@ class EventoDisponibilidadState(rx.State):
         return None
 
     @rx.event
-    def alternar_asiento(self, asiento_id: int):
+    def alternar_asiento(self, asiento_id: str):
         alternar_asiento(self, asiento_id)
 
     @rx.event
-    def cambiar_cantidad(self, sector_id: int, delta: int):
+    def cambiar_cantidad(self, sector_id: str, delta: int):
         cambiar_cantidad(self, sector_id, delta)
 
     @rx.event

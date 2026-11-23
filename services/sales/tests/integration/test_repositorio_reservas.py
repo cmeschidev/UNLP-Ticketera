@@ -28,7 +28,7 @@ from sales.infrastructure.sql import UnidadDeTrabajoSql
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(80_000)
+_ids = map(str, itertools.count(80_000))  # ids de catalog: texto
 USUARIO = uuid.UUID("66666666-6666-4666-8666-666666666666")
 
 
@@ -45,7 +45,7 @@ def evento(engine):
     """Evento a la venta (ventana de ayer a dentro de 30 días) con "Platea" de 10 asientos y "Campo" de 5."""
     eid = next(_ids)
     ahora = datetime.now(UTC)
-    cfg = config(eid, sectores=(sector_numerado(eid * 10 + 1), sector_general(eid * 10 + 2, capacidad=5)))
+    cfg = config(eid, sectores=(sector_numerado(int(eid) * 10 + 1), sector_general(int(eid) * 10 + 2, capacidad=5)))
     cfg = replace(cfg, ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta))
     with UnidadDeTrabajoSql(engine)() as repo:
         repo.crear(cfg, ahora)
@@ -160,7 +160,7 @@ def test_cupo_insuficiente_no_deja_cambios(engine, evento):
 
 def test_evento_inexistente(engine):
     with UnidadDeTrabajoReservasSql(engine)() as repo:
-        assert repo.inventario_para_reservar(999_999_999) is None
+        assert repo.inventario_para_reservar("999999999") is None
 
 
 def test_lock_timeout_es_reserva_ocupada(engine, evento):

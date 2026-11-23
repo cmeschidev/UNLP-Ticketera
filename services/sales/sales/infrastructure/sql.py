@@ -33,7 +33,7 @@ class SqlInventario:
         self.s = s
         self.lock_timeout_ms = lock_timeout_ms
 
-    def bloquear_evento(self, evento_id: int) -> None:
+    def bloquear_evento(self, evento_id: str) -> None:
         try:
             self.s.execute(text(f"SET LOCAL lock_timeout = {int(self.lock_timeout_ms)}"))
             self.s.execute(
@@ -42,7 +42,7 @@ class SqlInventario:
         except OperationalError as exc:  # lock_not_available
             raise CatalogoNoDisponible(f"otra sincronización del evento {evento_id} sigue en curso") from exc
 
-    def obtener(self, evento_id: int) -> InventarioDeEvento | None:
+    def obtener(self, evento_id: str) -> InventarioDeEvento | None:
         ev = self.s.get(EstadoVentaEventoRow, evento_id)
         if ev is None:
             return None

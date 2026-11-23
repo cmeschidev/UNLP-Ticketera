@@ -92,8 +92,11 @@ async def client(container):
         yield client
 
 
-def sembrar_evento(engine: Engine, evento_id: int, *, campo: int = 200, filas: str = "AB", por_fila: int = 5) -> dict:
-    """Crea un evento a la venta desde ayer, con "Platea" numerada y "Campo" general."""
+def sembrar_evento(
+    engine: Engine, evento_id: int | str, *, campo: int = 200, filas: str = "AB", por_fila: int = 5
+) -> dict:
+    """Crea un evento a la venta desde ayer, con "Platea" numerada y "Campo" general. Los ids son texto:
+    `sembrar_evento(engine, 99000)` crea el evento `"99000"`."""
     from dataclasses import replace
     from datetime import UTC, datetime, timedelta
 
@@ -103,14 +106,14 @@ def sembrar_evento(engine: Engine, evento_id: int, *, campo: int = 200, filas: s
     from sales.infrastructure.sql import UnidadDeTrabajoSql
 
     ahora = datetime.now(UTC)
-    platea = sector_numerado(evento_id * 10 + 1, filas=filas, por_fila=por_fila)
-    general = sector_general(evento_id * 10 + 2, capacidad=campo)
+    platea = sector_numerado(int(evento_id) * 10 + 1, filas=filas, por_fila=por_fila)
+    general = sector_general(int(evento_id) * 10 + 2, capacidad=campo)
     cfg = config(evento_id, sectores=(platea, general))
     cfg = replace(cfg, ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta))
     with UnidadDeTrabajoSql(engine)() as repo:
         repo.crear(cfg, ahora)
     return {
-        "id": evento_id,
+        "id": cfg.evento_id,
         "config": cfg,
         "platea": platea.sector_evento_id,
         "campo": general.sector_evento_id,
@@ -118,10 +121,11 @@ def sembrar_evento(engine: Engine, evento_id: int, *, campo: int = 200, filas: s
     }
 
 
-def borrar_evento(engine: Engine, evento_id: int) -> None:
+def borrar_evento(engine: Engine, evento_id: int | str) -> None:
     from sqlalchemy import text
 
     with engine.begin() as conn:
-        conn.execute(text("DELETE FROM intento_reserva WHERE evento_id = :e"), {"e": evento_id})
-        conn.execute(text("DELETE FROM outbox WHERE (datos->>'evento_id')::bigint = :e"), {"e": evento_id})
-        conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), {"e": evento_id})
+        e = {"e": str(evento_id)}
+        conn.execute(text("DELETE FROM intento_reserva WHERE evento_id = :e"), e)
+        conn.execute(text("DELETE FROM outbox WHERE datos->>'evento_id' = :e"), e)
+        conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), e)

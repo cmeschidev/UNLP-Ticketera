@@ -39,7 +39,9 @@ la base.
 - La configuración comercial (sectores, capacidades, precios y asientos) es inmutable: solo se
   sincronizan el estado, el nombre, el owner y las fechas (reprogramación y cancelación).
 - **Evento demo:** con `SALES_DEMO_SEED=true` (por defecto) se crea al arrancar, si no existe, el
-  evento `900001` con "Platea" (numerada, 50 asientos) y "Campo" (general, 200).
+  evento `900001` con "Platea" (numerada, 50 asientos) y "Campo" (general, 200). Los ids de catalog
+  (evento, sector y asiento) son texto en la base y strings en el JSON de la API, por ejemplo
+  `"evento_id": "900001"` (`etapa1-sales-ids-catalog`).
 
 | Variable | Por defecto | Uso |
 |---|---|---|

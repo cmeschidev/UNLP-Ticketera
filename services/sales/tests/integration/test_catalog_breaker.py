@@ -32,12 +32,12 @@ def test_circuito_compartido_en_redis(redis_url):
     assert isinstance(a.breaker._state_storage, pybreaker.CircuitRedisStorage)
     for _ in range(5):
         with pytest.raises(CatalogoNoDisponible):
-            a.obtener_configuracion(101)
+            a.obtener_configuracion("101")
     total = len(llamadas)
 
     # La otra instancia ve el circuito abierto y no llama a catalog.
     with pytest.raises(CatalogoNoDisponible, match="circuito"):
-        b.obtener_configuracion(101)
+        b.obtener_configuracion("101")
     assert len(llamadas) == total
     assert any(b"sales:breaker:catalog" in k for k in raw.keys("*"))
     raw.flushdb()

@@ -313,7 +313,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        CLAVE=11111111-2222-4333-8444-555555555555
        curl -i -X POST http://localhost:8003/api/v1/reservations \
          -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE" -H 'Content-Type: application/json' \
-         -d '{"evento_id":900001,"items":[{"sector_evento_id":900101,"asiento_evento_id":9001005}]}'
+         -d '{"evento_id":"900001","items":[{"sector_evento_id":"900101","asiento_evento_id":"9001005"}]}'
        ```
 
        La primera vez responde 201 con la reserva (`"estado":"PENDIENTE"`, `"total":"15000.00"`).

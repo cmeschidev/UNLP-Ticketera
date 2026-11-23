@@ -17,7 +17,6 @@ transacción que retiene el advisory lock del evento. El token de servicio lo ob
 llama, de forma asíncrona, y lo entrega con `token`.
 """
 
-import uuid
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, TypeVar
@@ -29,7 +28,7 @@ from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait
 
 from sales.domain.configuracion import AsientoConfig, ConfiguracionDeVenta, SectorConfig
 from sales.domain.errores import CatalogoNoDisponible, CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
-from sales.domain.valores import EstadoVenta, Precio, TipoSector, VentanaDeVentas
+from sales.domain.valores import EstadoVenta, Precio, TipoSector, VentanaDeVentas, id_catalogo
 from ticketera_logging import get_logger, outgoing_headers
 
 log = get_logger("sales.catalog")
@@ -75,7 +74,7 @@ class CatalogoHttp:
         except ValueError as exc:
             raise ConfiguracionInvalida("catalog respondió un cuerpo que no es JSON") from exc
 
-    def _asientos(self, evento_id: int, sector_id: int) -> tuple[AsientoConfig, ...]:
+    def _asientos(self, evento_id: str, sector_id: str) -> tuple[AsientoConfig, ...]:
         asientos: list[AsientoConfig] = []
         for page in range(1, MAX_PAGINAS + 1):
             datos = self._get(
@@ -96,7 +95,7 @@ class CatalogoHttp:
                 return tuple(asientos)
         raise ConfiguracionInvalida(f"el sector {sector_id} tiene demasiadas páginas de asientos")
 
-    def obtener_configuracion(self, evento_id: int) -> ConfiguracionDeVenta:
+    def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
         datos = self._get(f"/api/v1/events/{evento_id}/sales-configuration")
         try:
             if datos["evento_id"] != evento_id:
@@ -106,17 +105,16 @@ class CatalogoHttp:
             sectores = []
             for s in datos["sectores"]:
                 tipo = _tipo(s["tipo"])
-                asientos = self._asientos(evento_id, s["sector_evento_id"]) if tipo is TipoSector.NUMERADO else ()
+                sector_id = id_catalogo(s["sector_evento_id"], "sector_evento_id")  # antes de usarlo en la URL
+                asientos = self._asientos(evento_id, sector_id) if tipo is TipoSector.NUMERADO else ()
                 sectores.append(
-                    SectorConfig(
-                        s["sector_evento_id"], s["nombre"], tipo, s["capacidad"], Precio.de(s["precio"]), asientos
-                    )
+                    SectorConfig(sector_id, s["nombre"], tipo, s["capacidad"], Precio.de(s["precio"]), asientos)
                 )
             inicia = _fecha(datos["inicia_en"])
             return ConfiguracionDeVenta(
                 evento_id=evento_id,
                 nombre=datos["nombre"],
-                owner_id=uuid.UUID(str(datos["owner_id"])),
+                owner_id=datos["owner_id"],
                 estado=EstadoVenta.desde_catalog(str(datos["estado"])),
                 inicia_en=inicia,
                 finaliza_en=_fecha(datos["finaliza_en"]),
@@ -185,7 +183,7 @@ class CatalogoResiliente:
 
         return llamada
 
-    def obtener_configuracion(self, evento_id: int) -> ConfiguracionDeVenta:
+    def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
         try:
             return self.breaker.call(self._con_reintentos(lambda: self.inner.obtener_configuracion(evento_id)))
         except pybreaker.CircuitBreakerError as exc:

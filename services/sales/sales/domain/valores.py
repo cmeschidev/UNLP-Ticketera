@@ -1,11 +1,40 @@
 """Value objects del inventario de sales."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 
 from sales.domain.errores import ConfiguracionInvalida
+
+# Ids que vienen de catalog (evento, sector y asiento): texto opaco, como `VARCHAR(36)` en catalog
+# (design D2 de etapa1-sales-ids-catalog). Cubre UUIDs y los ids actuales (`e-1`, `s-1`).
+PATRON_ID_CATALOGO = r"^[A-Za-z0-9_-]{1,36}$"
+MAX_OWNER_ID = 64
+_ID_CATALOGO = re.compile(PATRON_ID_CATALOGO)
+
+IdCatalogo = str  # alias: un id de catalog es un str que cumple PATRON_ID_CATALOGO
+
+
+def es_id_catalogo(valor: object) -> bool:
+    return isinstance(valor, str) and _ID_CATALOGO.fullmatch(valor) is not None
+
+
+def id_catalogo(valor: object, nombre: str = "id") -> IdCatalogo:
+    """Valida un id de catalog; lanza `ConfiguracionInvalida` si no cumple el formato."""
+    if not es_id_catalogo(valor):
+        raise ConfiguracionInvalida(
+            f"{nombre} debe ser un texto de 1 a 36 letras, dígitos, '-' o '_' (valor recibido: {valor!r})"
+        )
+    return str(valor)
+
+
+def owner_id(valor: object) -> str:
+    """Valida el owner del evento: texto de 1 a 64 caracteres (como en catalog y payments)."""
+    if not isinstance(valor, str) or not valor.strip() or len(valor.strip()) > MAX_OWNER_ID:
+        raise ConfiguracionInvalida(f"owner_id debe ser un texto de 1 a {MAX_OWNER_ID} caracteres")
+    return valor.strip()
 
 
 class EstadoVenta(StrEnum):

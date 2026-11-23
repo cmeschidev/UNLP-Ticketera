@@ -94,7 +94,7 @@ def base():
     return Base()
 
 
-def sincronizar(base, respuesta, evento_id=101):
+def sincronizar(base, respuesta, evento_id="101"):
     return SincronizarInventario(base, Reloj()).ejecutar(evento_id, Catalogo(respuesta))
 
 
@@ -104,7 +104,7 @@ def sincronizar(base, respuesta, evento_id=101):
 def test_primera_sincronizacion_crea_el_evento(base):
     r = sincronizar(base, config())
     assert (r.resultado, r.estado, r.sectores, r.asientos) == (Resultado.CREADO, EstadoVenta.HABILITADO, 2, 10)
-    assert base.datos[101].sectores[1].disponibles == 200
+    assert base.datos["101"].sectores[1].disponibles == 200
 
 
 def test_notificacion_repetida_sin_cambios(base):
@@ -118,14 +118,14 @@ def test_reprogramacion_actualiza_fechas(base):
     sincronizar(base, config())
     nueva = reprogramar(config(), 3)
     assert sincronizar(base, nueva).resultado is Resultado.ACTUALIZADO
-    assert base.datos[101].inicia_en == nueva.inicia_en
-    assert len(base.datos[101].sectores[0].asientos) == 10
+    assert base.datos["101"].inicia_en == nueva.inicia_en
+    assert len(base.datos["101"].sectores[0].asientos) == 10
 
 
 def test_cancelacion(base):
     sincronizar(base, config())
     r = sincronizar(base, replace(config(), estado=EstadoVenta.CANCELADO))
-    assert r.resultado is Resultado.ACTUALIZADO and base.datos[101].estado is EstadoVenta.CANCELADO
+    assert r.resultado is Resultado.ACTUALIZADO and base.datos["101"].estado is EstadoVenta.CANCELADO
 
 
 def test_configuracion_inmutable_no_cambia_nada(base):
@@ -153,14 +153,14 @@ def test_catalog_caido_con_evento_conocido_lo_deja_igual(base):
     antes = copy.deepcopy(base.datos)
     with pytest.raises(CatalogoNoDisponible):
         sincronizar(base, CatalogoNoDisponible("caído"))
-    assert base.datos == antes and base.datos[101].estado is EstadoVenta.HABILITADO
+    assert base.datos == antes and base.datos["101"].estado is EstadoVenta.HABILITADO
 
 
 def test_falla_en_la_segunda_pagina_no_escribe(base):
     # El adaptador HTTP junta todas las páginas antes de devolver: si una falla, no hay configuración.
     with pytest.raises(CatalogoNoDisponible):
         sincronizar(base, CatalogoNoDisponible("página 2 falló"))
-    assert 101 not in base.datos
+    assert "101" not in base.datos
 
 
 def test_toma_el_lock_antes_de_consultar_a_catalog(base):
@@ -179,22 +179,22 @@ def test_toma_el_lock_antes_de_consultar_a_catalog(base):
     def uow():
         yield RepoQueAnota({})
 
-    SincronizarInventario(uow, Reloj()).ejecutar(101, CatalogoQueAnota(config()))
+    SincronizarInventario(uow, Reloj()).ejecutar("101", CatalogoQueAnota(config()))
     assert orden == ["lock", "catalog"]
 
 
 # --- ConsultarDisponibilidad ---------------------------------------------------------------
 
 
-def disponibilidad(base, momento=AHORA, evento_id=101):
+def disponibilidad(base, momento=AHORA, evento_id="101"):
     return ConsultarDisponibilidad(base, Reloj(momento)).ejecutar(evento_id)
 
 
 def test_disponibilidad_con_reservados_y_vendidos(base):
     sincronizar(base, config())
-    inv = base.datos[101]
+    inv = base.datos["101"]
     platea, campo = inv.sectores
-    base.datos[101] = replace(inv, sectores=(platea, replace(campo, cantidad_reservada=30, cantidad_vendida=70)))
+    base.datos["101"] = replace(inv, sectores=(platea, replace(campo, cantidad_reservada=30, cantidad_vendida=70)))
     d = disponibilidad(base)
     assert d.a_la_venta is True
     assert [s.disponibles for s in d.inventario.sectores] == [10, 100]
@@ -231,7 +231,7 @@ def test_sembrar_crea_el_evento_demo(base):
     platea, campo = demo.sectores
     assert (platea.nombre, platea.capacidad, len(platea.asientos)) == ("Platea", 50, 50)
     assert (campo.nombre, campo.capacidad) == ("Campo", 200)
-    assert demo.a_la_venta(AHORA) and demo.owner_id == OWNER
+    assert demo.a_la_venta(AHORA) and demo.owner_id == str(OWNER)
     assert {a.fila for a in platea.asientos} == set("ABCDE")
 
 

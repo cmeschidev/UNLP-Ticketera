@@ -3,7 +3,6 @@
 Son sincrónicos: la API los ejecuta en un hilo (`asyncio.to_thread`).
 """
 
-import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -24,7 +23,7 @@ class RelojSistema:
 
 @dataclass(frozen=True)
 class ResultadoSincronizacion:
-    evento_id: int
+    evento_id: str
     estado: EstadoVenta
     sectores: int
     asientos: int
@@ -42,7 +41,7 @@ class SincronizarInventario:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
 
-    def ejecutar(self, evento_id: int, catalogo: CatalogoDeEventos) -> ResultadoSincronizacion:
+    def ejecutar(self, evento_id: str, catalogo: CatalogoDeEventos) -> ResultadoSincronizacion:
         with self.uow() as repo:
             repo.bloquear_evento(evento_id)
             config = catalogo.obtener_configuracion(evento_id)
@@ -76,7 +75,7 @@ class ConsultarDisponibilidad:
         self.lectura = lectura
         self.reloj = reloj or RelojSistema()
 
-    def ejecutar(self, evento_id: int) -> Disponibilidad:
+    def ejecutar(self, evento_id: str) -> Disponibilidad:
         with self.lectura() as repo:
             inventario = repo.obtener(evento_id)
         if inventario is None:
@@ -87,7 +86,7 @@ class ConsultarDisponibilidad:
 class SembrarEventoDemo:
     """Crea el evento demo si no existe; si ya existe no lo toca. Seguro con réplicas simultáneas."""
 
-    def __init__(self, uow: UnidadDeTrabajo, owner_id: uuid.UUID, reloj: Reloj | None = None) -> None:
+    def __init__(self, uow: UnidadDeTrabajo, owner_id: str, reloj: Reloj | None = None) -> None:
         self.uow = uow
         self.owner_id = owner_id
         self.reloj = reloj or RelojSistema()

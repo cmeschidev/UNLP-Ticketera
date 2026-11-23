@@ -23,7 +23,7 @@ from sales.infrastructure.sql import UnidadDeTrabajoSql
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(90_000)
+_ids = map(str, itertools.count(90_000))  # ids de catalog: texto
 
 
 @pytest.fixture

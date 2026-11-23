@@ -22,7 +22,7 @@ from sales.domain.errores import (
     ErrorDeSales,
     EventoNoEncontrado,
 )
-from sales.domain.valores import TipoSector
+from sales.domain.valores import PATRON_ID_CATALOGO, TipoSector
 from sales.presentation.api.schemas import AsientoOut, DisponibilidadOut, ErrorOut, SectorOut, SincronizacionOut
 from ticketera_auth import AUTH_RESPONSES, AuthConfigError, Principal, ServiceTokenUnavailable, require_service
 from ticketera_logging import get_logger
@@ -35,7 +35,9 @@ ROL_NOTIFICACION = "sales:inventario"
 RETRY_AFTER_SEGUNDOS = 10
 NO_STORE = {"Cache-Control": "no-store"}
 
-EventId = Annotated[int, Path(ge=1, le=2**63 - 1, description="Id del evento en catalog")]
+EventId = Annotated[
+    str, Path(pattern=PATRON_ID_CATALOGO, description="Id del evento en catalog (texto)", examples=["900001"])
+]
 
 _ESTADOS = {
     EventoNoEncontrado: 404,
