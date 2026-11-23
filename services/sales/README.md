@@ -90,8 +90,14 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 | `GET /api/v1/orders/{order_id}` | dueño o `admin` | Consulta el estado de la orden sin llamar a payments |
 | `GET /api/v1/orders/{order_id}/tickets` | dueño o `admin` | Lista los tickets emitidos por una orden |
 | `GET /api/v1/tickets` | rol `customer` | Lista las entradas del usuario, más recientes primero |
+| `POST /api/v1/tickets/consulta` | dueño o `admin` | Detalle de un ticket, con `{"codigo_ticket": "<uuid>"}` en el cuerpo. 200, 401, 403, 404 `TICKET_NOT_FOUND` (ajeno o inexistente, misma respuesta), 422 cuerpo inválido |
 
-- Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]` y `/mis-entradas`.
+- Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]`, `/mis-entradas` y `/entradas` (detalle
+  de una entrada).
+- El detalle de un ticket usa `POST` aunque es una lectura sin efectos: así el código (que en la
+  Etapa III va a ser el contenido del QR) no queda en la URL, en el historial ni en la bitácora de
+  solicitudes. Por lo mismo, la página `/entradas` no lleva el código en la URL: la entrada se elige
+  en "Mis entradas" o en la compra y el código queda en el estado de la sesión.
 - Una orden sin intento se completa con payments en el checkout posterior o en la tarea periódica.
   Si llega `vence_en`, reserva y orden pasan a `VENCIDA` y se libera el inventario.
 - La tarea `ConsultarPagosEnCurso` consulta órdenes pendientes cada

@@ -11,6 +11,7 @@ from sales.presentation.pages.inicio import InicioState, inicio_page
 from sales.presentation.pages.reserva import ReservaState, reserva_page
 from sales.presentation.pages.compra import CompraState, compra_page
 from sales.presentation.pages.mis_entradas import MisEntradasState, mis_entradas_page
+from sales.presentation.pages.entrada import EntradaState, entrada_page
 
 configure_logging("sales")
 
@@ -44,4 +45,10 @@ app.add_page(
     route="/mis-entradas",
     title="Mis entradas | tiketeAR",
     on_load=MisEntradasState.on_load,
+)
+app.add_page(
+    entrada_page,
+    route="/entradas",
+    title="Entrada | tiketeAR",
+    on_load=EntradaState.on_load,
 )

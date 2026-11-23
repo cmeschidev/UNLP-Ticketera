@@ -31,6 +31,7 @@ from sales.domain.errores import (
     PagosRechazo,
     ReservaNoEncontrada,
     ReservaNoPagable,
+    TicketNoEncontrado,
 )
 from sales.domain.puertos import (
     FabricaLecturaDeCompras,
@@ -309,6 +310,15 @@ class ConsultarTickets:
     def de_usuario(self, usuario_id: uuid.UUID) -> list[TicketVista]:
         with self.lectura() as repo:
             return repo.tickets_de_usuario(usuario_id, self.limite)
+
+    def por_codigo(self, codigo: uuid.UUID, usuario_id: uuid.UUID | None, es_admin: bool) -> TicketVista:
+        """El ticket para su dueño o un `admin`. Inexistente o ajeno → `TicketNoEncontrado` con el mismo
+        mensaje, sin el código (etapa1-sales-tickets, design D2)."""
+        with self.lectura() as repo:
+            ticket = repo.ticket_por_codigo(codigo)
+        if ticket is None or not (es_admin or (usuario_id is not None and ticket.usuario_id == usuario_id)):
+            raise TicketNoEncontrado("no existe el ticket")
+        return ticket
 
 
 @dataclass(frozen=True)

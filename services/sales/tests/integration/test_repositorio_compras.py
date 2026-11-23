@@ -201,3 +201,26 @@ def test_orden_vencida_no_cambia_el_monto(engine, evento):
     with LecturaDeComprasSql(engine)() as repo:
         leida = repo.obtener_orden(o.id)
     assert leida.estado is EstadoOrden.VENCIDA and str(leida.monto_total) == "15000.00"
+
+
+# --- etapa1-sales-tickets: ticket por código --------------------------------------------------
+
+
+def test_ticket_por_codigo(engine, evento):
+    r = reservar(engine, evento, [seat(evento, 0), campo(evento, 2)])
+    o = crear_orden(engine, r)
+    emitidos = confirmar(engine, r.id, o.id)
+    numerado = next(t for t in emitidos if t.asiento_evento_id is not None)
+    general = next(t for t in emitidos if t.asiento_evento_id is None)
+    with LecturaDeComprasSql(engine)() as repo:
+        n = repo.ticket_por_codigo(numerado.codigo)
+        g = repo.ticket_por_codigo(general.codigo)
+        assert repo.ticket_por_codigo(uuid.uuid4()) is None
+        lista_orden = repo.tickets_de_orden(o.id)
+        lista_usuario = [t for t in repo.tickets_de_usuario(USUARIO, 200) if t.orden_id == o.id]
+    assert (n.fila, n.numero, n.sector_nombre, n.precio_pagado, n.orden_id) == ("A", 1, "Platea", "15000.00", o.id)
+    assert n.evento_nombre == "Recital X" and n.evento_finaliza_en > n.evento_inicia_en
+    assert n.usuario_id == USUARIO
+    assert (g.asiento_evento_id, g.fila, g.numero, g.sector_nombre) == (None, None, None, "Campo")
+    assert {t.codigo for t in lista_orden} == {t.codigo for t in lista_usuario} == {t.codigo for t in emitidos}
+    assert all(t.usuario_id == USUARIO and t.evento_finaliza_en for t in lista_orden)

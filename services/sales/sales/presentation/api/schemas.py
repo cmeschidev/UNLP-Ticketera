@@ -156,3 +156,13 @@ class TicketOut(BaseModel):
     numero: int | None
     precio_pagado: str = Field(examples=["15000.00"])
     creado_en: datetime
+
+
+class ConsultaTicketIn(BaseModel):
+    codigo_ticket: uuid.UUID = Field(description="Código público del ticket (UUID v4)")
+
+
+class TicketDetalleOut(TicketOut):
+    """Detalle de un ticket (etapa1-sales-tickets): agrega el fin del evento."""
+
+    evento_finaliza_en: datetime

@@ -10,6 +10,7 @@ editor de texto o con Inkscape) y se ve en el navegador.
 | `/reservas/[reserva_id]` | dueño de la reserva o `admin` | [reserva.svg](reserva.svg) |
 | `/compra/[orden_id]` | dueño de la compra o `admin` | [compra.svg](compra.svg) |
 | `/mis-entradas` | sesión con rol `customer` | [mis-entradas.svg](mis-entradas.svg) |
+| `/entradas` | dueño de la entrada o `admin` (la entrada se elige en "Mis entradas" o en la compra; el código no va en la URL) | [entrada.svg](entrada.svg) |
 
 La ruta `/` sigue siendo la página inicial con la sesión del usuario.
 
@@ -22,3 +23,5 @@ La ruta `/` sigue siendo la página inicial con la sesión del usuario.
   vencida.
 - `compra.svg`: el estado procesando, confirmado o vencido de una orden y sus tickets.
 - `mis-entradas.svg`: las entradas del cliente agrupadas por evento.
+- `entrada.svg`: el detalle de una entrada (evento, lugar, estado, precio y código) y la variante
+  "Entrada no encontrada".

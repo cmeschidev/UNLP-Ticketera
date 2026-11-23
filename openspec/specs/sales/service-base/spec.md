@@ -107,6 +107,11 @@ el resumen, los tags, el modelo de respuesta y las respuestas de error de cada e
   `GET /api/v1/orders/{order_id}` y `GET /api/v1/orders/{order_id}/tickets` (200, 401, 403, 404 y
   422) y `GET /api/v1/tickets` (200, 401 y 403), cada uno con su modelo de respuesta
 
+#### Scenario: Detalle de un ticket documentado
+- **WHEN** se consulta `/openapi.json`
+- **THEN** documenta `POST /api/v1/tickets/consulta` (200 con `TicketDetalleOut`, 401, 403, 404 y
+  422), con el cuerpo `ConsultaTicketIn` y el código como UUID
+
 ### Requirement: Usuario autenticado por la API
 `GET /api/v1/sesion` SHALL devolver el id y los roles del access token (header
 `Authorization: Bearer` o cookie `access_token`), validado con las claves públicas de identity.

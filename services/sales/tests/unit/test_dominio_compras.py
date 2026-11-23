@@ -27,6 +27,7 @@ from sales.domain.errores import (
     PagosNoDisponible,
     PagosRechazo,
     ReservaNoPagable,
+    TicketNoEncontrado,
     TokenRechazado,
     TransicionInvalida,
 )
@@ -79,6 +80,7 @@ def test_estados_del_intento():
         (PagosNoDisponible, "PAYMENTS_UNAVAILABLE"),
         (PagosRechazo, "PAYMENTS_REJECTED"),
         (TokenRechazado, "PAYMENTS_REJECTED"),
+        (TicketNoEncontrado, "TICKET_NOT_FOUND"),
     ],
 )
 def test_codigos_de_error(error, code):

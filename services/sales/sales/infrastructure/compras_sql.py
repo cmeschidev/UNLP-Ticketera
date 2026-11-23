@@ -219,6 +219,8 @@ def _select_tickets():
             TicketRow.evento_id,
             EstadoVentaEventoRow.nombre.label("evento_nombre"),
             EstadoVentaEventoRow.inicia_en.label("evento_inicia_en"),
+            EstadoVentaEventoRow.finaliza_en.label("evento_finaliza_en"),
+            TicketRow.usuario_id,
             TicketRow.sector_evento_id,
             InventarioSectorRow.nombre.label("sector_nombre"),
             TicketRow.asiento_evento_id,
@@ -249,6 +251,8 @@ def _ticket(f) -> TicketVista:
         numero=f.numero,
         precio_pagado=str(Precio.de(f.precio_pagado)),
         creado_en=f.creado_en,
+        usuario_id=f.usuario_id,
+        evento_finaliza_en=f.evento_finaliza_en,
     )
 
 
@@ -274,6 +278,11 @@ class SqlLecturaCompras:
             .limit(limite)
         ).all()
         return [_ticket(f) for f in filas]
+
+    def ticket_por_codigo(self, codigo: uuid.UUID) -> TicketVista | None:
+        """Por el `UNIQUE(codigo_ticket)` existente (etapa1-sales-tickets, design D1)."""
+        fila = self.s.execute(_select_tickets().where(TicketRow.codigo_ticket == codigo)).first()
+        return _ticket(fila) if fila else None
 
 
 class LecturaDeComprasSql:

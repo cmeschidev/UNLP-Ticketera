@@ -85,3 +85,12 @@ def test_paginas_de_compra_y_mis_entradas_se_construyen():
     entradas = json.dumps(mis_entradas_page().render(), default=str, ensure_ascii=False)
     assert "Compra no encontrada" in compra
     assert "Todav" in entradas and "entradas" in entradas
+
+
+@pytest.mark.parametrize("pagina", [compra_page, mis_entradas_page])
+def test_cada_ticket_abre_su_detalle_sin_el_codigo_en_la_url(pagina):
+    """etapa1-sales-tickets 5.3: el acceso al detalle es el evento `EntradaState.abrir`, no un link con
+    el código en la URL."""
+    render = json.dumps(pagina().render(), default=str, ensure_ascii=False)
+    assert "entrada_state.abrir" in render
+    assert "/entradas/" not in render

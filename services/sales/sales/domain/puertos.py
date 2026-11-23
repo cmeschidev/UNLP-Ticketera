@@ -214,6 +214,8 @@ class TicketVista:
     numero: int | None
     precio_pagado: str
     creado_en: datetime
+    usuario_id: uuid.UUID | None = None  # dueño del ticket, para decidir el acceso (no se expone)
+    evento_finaliza_en: datetime | None = None
 
 
 class LecturaDeCompras(Protocol):
@@ -224,6 +226,10 @@ class LecturaDeCompras(Protocol):
     def tickets_de_orden(self, orden_id: int) -> list[TicketVista]: ...
 
     def tickets_de_usuario(self, usuario_id: uuid.UUID, limite: int) -> list[TicketVista]: ...
+
+    def ticket_por_codigo(self, codigo: uuid.UUID) -> TicketVista | None:
+        """El ticket con ese código público, o None."""
+        ...
 
 
 # `with lectura() as repo:` abre una transacción de solo lectura.

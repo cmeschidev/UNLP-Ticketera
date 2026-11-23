@@ -5,6 +5,9 @@
 - `GET /api/v1/orders/{order_id}` y `GET /api/v1/orders/{order_id}/tickets`: dueño o `admin`; una
   orden ajena responde 404 igual que una inexistente. Solo leen la base de sales.
 - `GET /api/v1/tickets`: los tickets del usuario (`customer`).
+- `POST /api/v1/tickets/consulta`: el detalle de un ticket para su dueño o un `admin`, con el código en el
+  cuerpo para que no quede en la URL ni en la bitácora; uno ajeno responde 404 igual que uno
+  inexistente (etapa1-sales-tickets, design D3).
 """
 
 import asyncio
@@ -29,11 +32,12 @@ from sales.domain.errores import (
     ReservaNoEncontrada,
     ReservaNoPagable,
     ReservaOcupada,
+    TicketNoEncontrado,
 )
 from sales.domain.puertos import PasarelaDePagos, TicketVista
 from sales.domain.reservas import ClaveIdempotencia
 from sales.presentation.api.reservas import NO_STORE, ReservationId, _respuesta, _usuario_invalido, usuario_de
-from sales.presentation.api.schemas import ErrorOut, OrdenOut, TicketOut
+from sales.presentation.api.schemas import ConsultaTicketIn, ErrorOut, OrdenOut, TicketDetalleOut, TicketOut
 
 log = get_logger("sales.api.compras")
 
@@ -49,6 +53,7 @@ _ESTADOS: list[tuple[type[ErrorDeSales], int]] = [
     (ClaveIdempotenciaInvalida, 400),
     (ReservaNoEncontrada, 404),
     (OrdenNoEncontrada, 404),
+    (TicketNoEncontrado, 404),
     (ReservaNoPagable, 409),
     (EventoNoALaVenta, 409),
     (ClaveIdempotenciaReutilizada, 409),
@@ -250,3 +255,35 @@ async def mis_tickets(request: Request, response: Response, principal: Principal
     tickets = await asyncio.to_thread(c.consultar_tickets().de_usuario, usuario)
     response.headers.update(NO_STORE)
     return [ticket_out(t) for t in tickets]
+
+
+@router.post(
+    "/api/v1/tickets/consulta",
+    tags=["tickets"],
+    summary="Detalle de un ticket (consulta sin efectos)",
+    description="Un ticket por su código público (UUID), enviado en el cuerpo para que no quede en URLs ni en "
+    "la bitácora de solicitudes. Es una lectura: no cambia nada y no exige `Idempotency-Key`. Solo para el "
+    "dueño o un `admin`; un ticket ajeno responde 404 igual que uno inexistente, sin revelar si el código "
+    "existe.",
+    response_model=TicketDetalleOut,
+    responses={
+        **AUTH_RESPONSES,
+        404: _respuesta(ErrorOut, "`TICKET_NOT_FOUND`", "no existe o es de otro usuario"),
+    },
+)
+async def detalle_ticket(
+    cuerpo: ConsultaTicketIn,
+    request: Request,
+    response: Response,
+    principal: Principal = Depends(current_user),
+):
+    c = request.app.state.container
+    es_admin = principal.has_any_role(frozenset({"admin"}))
+    try:
+        t = await asyncio.to_thread(
+            c.consultar_tickets().por_codigo, cuerpo.codigo_ticket, usuario_de(principal), es_admin
+        )
+    except TicketNoEncontrado as exc:
+        return _error(exc)
+    response.headers.update(NO_STORE)
+    return TicketDetalleOut(**ticket_out(t).model_dump(), evento_finaliza_en=t.evento_finaliza_en)

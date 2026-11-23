@@ -275,3 +275,86 @@ async def test_reserva_informa_su_orden(client, ev, pagos):
     orden = (await checkout(client, rid)).json()
     despues = (await client.get(f"/api/v1/reservations/{rid}", headers=headers())).json()
     assert (despues["estado"], despues["orden_id"]) == ("PROCESANDO_PAGO", orden["orden_id"])
+
+
+# --- etapa1-sales-tickets: detalle de un ticket ---------------------------------------------
+
+
+async def consultar_ticket(client, codigo, **kw):
+    h = headers(clave=None, **kw)
+    return await client.post("/api/v1/tickets/consulta", json={"codigo_ticket": str(codigo)}, headers=h)
+
+
+async def test_detalle_de_un_ticket(client, container, ev, pagos):
+    orden = await pagada(client, container, ev, pagos)
+    tickets = (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers())).json()
+    numerado = next(t for t in tickets if t["asiento_evento_id"])
+    general = next(t for t in tickets if not t["asiento_evento_id"])
+
+    r = await consultar_ticket(client, numerado["codigo_ticket"])
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    body = r.json()
+    assert (body["estado"], body["sector_nombre"], body["fila"], body["numero"], body["precio_pagado"]) == (
+        "VALIDO", "Platea", "A", 1, "15000.00",
+    )
+    assert body["orden_id"] == orden["orden_id"] and body["evento_finaliza_en"] > body["evento_inicia_en"]
+    assert "id" not in body and "usuario_id" not in body
+    assert (await consultar_ticket(client, numerado["codigo_ticket"])).json() == body  # repetida, igual
+
+    g = (await consultar_ticket(client, general["codigo_ticket"])).json()
+    assert (g["sector_nombre"], g["asiento_evento_id"], g["fila"], g["numero"]) == ("Campo", None, None, None)
+
+    admin = await consultar_ticket(client, numerado["codigo_ticket"], sub=str(uuid.uuid4()), roles=("admin",))
+    assert admin.status_code == 200
+    assert len((await client.get("/api/v1/tickets", headers=headers())).json()) >= 4
+
+
+async def test_ticket_ajeno_inexistente_o_invalido(client, container, ev, pagos):
+    orden = await pagada(client, container, ev, pagos, asiento=3)
+    codigo = (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers())).json()[0]["codigo_ticket"]
+    ajeno = await consultar_ticket(client, codigo, sub=U2)
+    inexistente = await consultar_ticket(client, uuid.uuid4())
+    assert ajeno.status_code == inexistente.status_code == 404
+    assert ajeno.json() == inexistente.json() and ajeno.json()["code"] == "TICKET_NOT_FOUND"
+    assert codigo not in ajeno.text
+    h = headers(clave=None)
+    assert (await client.post("/api/v1/tickets/consulta", json={"codigo_ticket": "abc"}, headers=h)).status_code == 422
+    assert (await client.post("/api/v1/tickets/consulta", json={}, headers=h)).status_code == 422
+    assert (await client.post("/api/v1/tickets/consulta", headers=h)).status_code == 422
+    assert (await client.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo})).status_code == 401
+    servicio_h = {"Authorization": servicio()["Authorization"]}
+    assert (await client.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo}, headers=servicio_h)).status_code == 403
+
+
+class LoggerQueCaptura:
+    def __init__(self):
+        self.entradas: list[dict] = []
+
+    def log(self, level, event, **campos):
+        self.entradas.append({"level": level, "event": event, **campos})
+
+    def __getattr__(self, nombre):  # info/warning/... que el middleware pudiera usar
+        return lambda event, **campos: self.entradas.append({"event": event, **campos})
+
+
+async def test_la_bitacora_no_registra_el_codigo(container, engine, ev, pagos, monkeypatch, client):
+    import httpx as _httpx
+
+    import ticketera_logging.middleware as middleware
+    from sales.presentation.api.app import create_app
+
+    orden = await pagada(client, container, ev, pagos, asiento=4)
+    codigo = (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers())).json()[0]["codigo_ticket"]
+
+    capturador = LoggerQueCaptura()
+    monkeypatch.setattr(middleware, "get_logger", lambda *a, **k: capturador)
+    app = create_app(container, run_lifespan=False)
+    async with _httpx.AsyncClient(transport=_httpx.ASGITransport(app=app), base_url="http://testserver") as c:
+        ok = await consultar_ticket(c, codigo)
+        rechazada = await consultar_ticket(c, codigo, sub=U2)
+    assert (ok.status_code, rechazada.status_code) == (200, 404)
+    http = [e for e in capturador.entradas if e["event"] == "http_request"]
+    assert [e["status_code"] for e in http] == [200, 404]
+    assert all(e["path"] == "/api/v1/tickets/consulta" and "query" not in e for e in http)
+    assert [e.get("user_id") for e in http] == [U1, U2]
+    assert codigo not in repr(capturador.entradas)

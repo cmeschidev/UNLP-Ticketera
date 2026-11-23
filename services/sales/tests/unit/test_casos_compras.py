@@ -28,6 +28,7 @@ from sales.domain.errores import (
     PagosRechazo,
     ReservaNoEncontrada,
     ReservaNoPagable,
+    TicketNoEncontrado,
 )
 from sales.domain.puertos import TicketVista
 from sales.domain.reservas import ClaveIdempotencia, ItemReserva, Reserva
@@ -138,10 +139,14 @@ class Lectura:
     def tickets_de_usuario(self, usuario_id, limite):
         return [_vista(t) for t in self.e.tickets if t.usuario_id == usuario_id][:limite]
 
+    def ticket_por_codigo(self, codigo):
+        return next((_vista(t) for t in self.e.tickets if t.codigo == codigo), None)
+
 
 def _vista(t) -> TicketVista:
     return TicketVista(t.codigo, t.estado.value, t.orden_id, t.evento_id, "Recital X", AHORA, t.sector_evento_id,
-                       "Campo", t.asiento_evento_id, None, None, str(t.precio_pagado), t.creado_en)
+                       "Campo", t.asiento_evento_id, None, None, str(t.precio_pagado), t.creado_en,
+                       usuario_id=t.usuario_id)
 
 
 class Mundo:
@@ -526,3 +531,23 @@ def test_consultar_reserva_informa_su_orden(m):
     orden = m.checkout().ejecutar(U1, r.id, clave(), Pagos()).orden
     vista = consultar.ejecutar(r.id, U1, False)
     assert (vista.orden_id, vista.estado_efectivo, vista.checkout_url) == (orden.id, "PROCESANDO_PAGO", orden.checkout_url)
+
+
+# --- etapa1-sales-tickets: detalle por código ---------------------------------------------
+
+
+def test_ticket_por_codigo(m):
+    _, orden, pagos = en_pago(m)
+    pagos.poner(orden.intento_pago_id, "aprobado", aprobado_en=AHORA)
+    aplicar(m, orden, pagos)
+    codigo = m.e.tickets[0].codigo
+    tickets = ConsultarTickets(m.lectura)
+    assert tickets.por_codigo(codigo, U1, False).codigo == codigo
+    assert tickets.por_codigo(codigo, U2, True).codigo == codigo
+    with pytest.raises(TicketNoEncontrado) as ajeno:
+        tickets.por_codigo(codigo, U2, False)
+    with pytest.raises(TicketNoEncontrado) as inexistente:
+        tickets.por_codigo(uuid.uuid4(), U1, False)
+    with pytest.raises(TicketNoEncontrado):
+        tickets.por_codigo(codigo, None, False)
+    assert str(ajeno.value) == str(inexistente.value) and str(codigo) not in str(ajeno.value)

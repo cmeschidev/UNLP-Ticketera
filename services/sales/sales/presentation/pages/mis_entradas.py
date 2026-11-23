@@ -9,6 +9,7 @@ import reflex as rx
 from ticketera_auth import resolve_page_session
 
 from sales import container as container_module
+from sales.presentation.pages.entrada import EntradaState
 from sales.presentation.pages.evento import encabezado, formatear_ars
 
 
@@ -78,6 +79,8 @@ def ticket_mis_entradas(t: TicketEntradaVista) -> rx.Component:
         rx.text(t.sector, " · ", t.lugar),
         rx.text(t.estado, " · ", t.precio),
         rx.code(t.codigo),
+        # El detalle se abre por estado de la sesión: el código no va en la URL (etapa1-sales-tickets).
+        rx.button("Ver la entrada", on_click=EntradaState.abrir(t.codigo), variant="soft", size="1"),
     )
 
 

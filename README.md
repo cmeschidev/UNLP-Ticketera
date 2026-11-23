@@ -324,6 +324,30 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Con `RESERVA_TTL_MINUTOS=1`, iniciar un pago y no aprobarlo: al vencer el plazo la reserva
     queda `VENCIDA`, el asiento vuelve a `DISPONIBLE` y la orden vencida no ofrece "Pagar".
 
+14. Detalle de una entrada (`sales`). Después de la compra del paso 13, en
+    `http://localhost:3003/mis-entradas` (o en la compra) presionar "Ver la entrada": la página
+    `http://localhost:3003/entradas` muestra el evento, el lugar, el estado, el precio y el código.
+    El código no aparece en la URL; abrir `/entradas` directamente vuelve a "Mis entradas", y con
+    otro usuario la entrada se ve como "Entrada no encontrada".
+
+    Por API, el código va en el cuerpo de `POST /api/v1/tickets/consulta` (una consulta sin
+    efectos), para que no quede en la URL ni en la bitácora de solicitudes:
+
+    ```bash
+    CODIGO=$(curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8003/api/v1/tickets \
+      | sed 's/^\[{"codigo_ticket":"\([^"]*\)".*/\1/')
+    # 200 con el detalle
+    curl -i -X POST http://localhost:8003/api/v1/tickets/consulta \
+      -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"codigo_ticket\": \"$CODIGO\"}"
+    # 401 sin token
+    curl -i -X POST http://localhost:8003/api/v1/tickets/consulta \
+      -H 'Content-Type: application/json' -d "{\"codigo_ticket\": \"$CODIGO\"}"
+    ```
+
+    Un código inexistente o de otro usuario responde 404 `TICKET_NOT_FOUND`, igual en los dos
+    casos.
+
 ### Detener y resetear
 
 ```bash

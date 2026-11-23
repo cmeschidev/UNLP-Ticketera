@@ -12,6 +12,7 @@ from ticketera_logging import get_logger
 
 from sales import container as container_module
 from sales.domain.errores import OrdenNoEncontrada
+from sales.presentation.pages.entrada import EntradaState
 from sales.presentation.pages.evento import _fecha, encabezado, formatear_ars
 
 log = get_logger("sales.pages.compra")
@@ -163,6 +164,7 @@ def fila_ticket(t: TicketCompraVista) -> rx.Component:
         rx.table.cell(t.lugar),
         rx.table.cell(t.precio),
         rx.table.cell(t.codigo),
+        rx.table.cell(rx.button("Ver", on_click=EntradaState.abrir(t.codigo), variant="soft", size="1")),
     )
 
 
@@ -207,6 +209,7 @@ def compra_contenido() -> rx.Component:
                         rx.table.column_header_cell("Lugar"),
                         rx.table.column_header_cell("Precio"),
                         rx.table.column_header_cell("Código"),
+                        rx.table.column_header_cell("Detalle"),
                     )),
                     rx.table.body(rx.foreach(C.tickets, fila_ticket)),
                     width="100%",

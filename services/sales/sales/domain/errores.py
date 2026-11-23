@@ -122,6 +122,12 @@ class ReservaNoPagable(ErrorDeSales):
     code = "RESERVATION_NOT_PAYABLE"
 
 
+class TicketNoEncontrado(ErrorDeSales):
+    """El ticket no existe o es de otro usuario (no se revela cuál de los dos)."""
+
+    code = "TICKET_NOT_FOUND"
+
+
 class OrdenNoEncontrada(ErrorDeSales):
     """La orden no existe o es de otro usuario (no se revela cuál de los dos)."""
 

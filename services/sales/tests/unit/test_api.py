@@ -113,6 +113,20 @@ def test_openapi_documenta_checkout_ordenes_y_tickets():
     assert "orden_id" in spec["components"]["schemas"]["ReservaOut"]["properties"]
 
 
+def test_openapi_documenta_el_detalle_de_un_ticket():
+    spec = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
+
+    post = spec["paths"]["/api/v1/tickets/consulta"]["post"]
+    assert post["tags"] == ["tickets"] and "sin efectos" in post["summary"]
+    assert {"200", "401", "403", "404", "422"} <= set(post["responses"])
+    assert post["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/TicketDetalleOut")
+    assert post["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith("/ConsultaTicketIn")
+    cuerpo = spec["components"]["schemas"]["ConsultaTicketIn"]
+    assert cuerpo["required"] == ["codigo_ticket"] and cuerpo["properties"]["codigo_ticket"]["format"] == "uuid"
+    assert "evento_finaliza_en" in spec["components"]["schemas"]["TicketDetalleOut"]["properties"]
+    assert not any("{codigo" in path for path in spec["paths"])  # el código nunca va en la URL
+
+
 def test_swagger_ui():
     assert TestClient(create_app(container(), run_lifespan=False)).get("/docs").status_code == 200
 

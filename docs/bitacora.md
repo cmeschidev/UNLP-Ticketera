@@ -498,3 +498,32 @@ de compose y documentación del recorrido completo.
   reservas existentes, para no consultar payments ni revelar compras ajenas.
 - El test viejo de la página de reserva esperaba el texto deshabilitado anterior; se actualizó
   para comprobar el botón "Pagar" habilitado.
+
+## 2026-11-23 — etapa1-sales-tickets (Etapa I)
+
+**Resumen:** se agregó el detalle de una entrada en `sales`: `POST /api/v1/tickets/consulta`
+(dueño o `admin`) con el código del ticket en el cuerpo, la página `/entradas` sin el código en la
+URL y el acceso al detalle desde "Mis entradas" y la compra. Mockup `entrada.svg` y paso 14 del
+README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
+
+**Decisiones:**
+- D1: la lectura por código reutiliza la consulta de tickets existente; `TicketVista` suma el
+  dueño (solo para decidir el acceso) y el fin del evento.
+- D2: un ticket ajeno responde 404 `TICKET_NOT_FOUND`, igual que uno inexistente y sin el código en
+  el mensaje, porque el código va a ser el contenido del QR de la Etapa III.
+- D3: el código viaja en el cuerpo de un `POST` (lectura sin efectos, desvío deliberado de REST)
+  para que no quede en URLs, historial ni bitácora de solicitudes; no exige `Idempotency-Key`.
+- D5: la página guarda el código en el estado de la sesión de Reflex y navega a `/entradas`;
+  abierta directamente, vuelve a "Mis entradas".
+
+**Problemas:**
+- El design inicial suponía que la bitácora de solicitudes registraba solo la plantilla de la
+  ruta, pero `ticketera-logging` guarda también el path crudo. Se cambió el endpoint de
+  `GET /api/v1/tickets/{codigo_ticket}` a `POST` con cuerpo y la página a `/entradas`, y la
+  corrección general del middleware quedó planificada en el change aparte
+  `etapa1-platform-log-ruta`.
+- La rama `feature/sales/etapa1-sales-tickets` quedó apilada sobre
+  `feature/sales/etapa1-sales-checkout`, porque inventario, reservas y checkout todavía no están
+  en `service/sales`; su PR se abre después de mergear el del checkout.
+- La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
+  localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.
