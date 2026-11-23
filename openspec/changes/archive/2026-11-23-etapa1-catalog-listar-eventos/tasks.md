@@ -47,8 +47,8 @@ Convención de nomenclatura cerrada:
 
 ## 5. Verificación final
 
-- [ ] 5.1 Desde un clon limpio y solo con Docker, ejecutar `docker compose up --build --wait` y verificar: `catalog` `healthy`, `GET /api/v1/events` en `:8002` devuelve los eventos demo paginados y ordenados con los campos `nombre`/`fecha_inicio`/`precio_desde`/`sectores`, `/docs` los documenta bajo el tag `events`, `http://localhost:3002/events` los muestra sin sesión con encabezado de visitante y etiquetas en español, el reinicio no duplica la semilla, un parámetro con SQL da 422 y un nombre con `<script>` se ve como texto
-- [ ] 5.2 Ejecutar `uv run pytest` completo en `services/catalog` y `openspec validate etapa1-catalog-listar-eventos --strict` y `openspec validate --specs --strict`; verificar que no hay errores
+- [x] 5.1 Desde un clon limpio y solo con Docker, ejecutar `docker compose up --build --wait` y verificar: `catalog` `healthy`, `GET /api/v1/events` en `:8002` devuelve los eventos demo paginados y ordenados con los campos `nombre`/`fecha_inicio`/`precio_desde`/`sectores`, `/docs` los documenta bajo el tag `events`, `http://localhost:3002/events` los muestra sin sesión con encabezado de visitante y etiquetas en español, el reinicio no duplica la semilla, un parámetro con SQL da 422 y un nombre con `<script>` se ve como texto
+- [x] 5.2 Ejecutar `uv run pytest` completo en `services/catalog` y `openspec validate etapa1-catalog-listar-eventos --strict` y `openspec validate --specs --strict`; verificar que no hay errores
 
 ## Workflow follow-up
 
