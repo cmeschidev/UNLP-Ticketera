@@ -34,8 +34,8 @@ y los tests que nombra antes de seguir con el próximo.
 ## 6. Verificación integral
 
 - [x] 6.1 Correr la suite completa de sales con la base y Redis (`uv run --package sales pytest services/sales/tests -q`), `uv run ruff check .`, `uv run ruff format --check .` y `openspec validate etapa1-sales-eventos-catalog --strict`; verificar que todo pasa
-- [ ] 6.2 Con Docker: `docker compose up --build -d --wait` y comprobar que sales sincroniza `e-1`, `e-2` y `e-3` (disponibilidad con 100 asientos generados en "Platea numerada" de `e-1`), que una compra completa de `e-1` funciona con payments y que `900001`, si existía, queda `SUSPENDIDO` con sus tickets visibles
-- [ ] 6.3 Desde un clon limpio y solo con Docker: `docker compose up --build` levanta todo el sistema y los pasos de sales del README ("Cómo levantar y verificar") funcionan como están escritos
+- [x] 6.2 Con Docker: `docker compose up --build -d --wait` y comprobar que sales sincroniza `e-1`, `e-2` y `e-3` (disponibilidad con 100 asientos generados en "Platea numerada" de `e-1`), que una compra completa de `e-1` funciona con payments y que `900001`, si existía, queda `SUSPENDIDO` con sus tickets visibles
+- [x] 6.3 Desde un clon limpio y solo con Docker: `docker compose up --build` levanta todo el sistema y los pasos de sales del README ("Cómo levantar y verificar") funcionan como están escritos
 
 ## Workflow follow-up
 

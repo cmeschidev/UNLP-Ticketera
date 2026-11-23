@@ -662,3 +662,9 @@ no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-i
   provisorio hasta que catalog lo agregue (sumado al issue 02).
 - Los tests que corren el `lifespan` ahora también lanzan la sincronización con catalog: usan un
   catalog caído simulado para no tocar la red ni suspender sus eventos.
+- Verificación con Docker sobre la base local que ya tenía la compra del evento demo (no desde un
+  clon limpio): el primer ciclo creó `e-1`, `e-2` y `e-3` y suspendió `900001`, cuyos tickets
+  siguieron `VALIDO`; dos compras de `e-1` hechas desde la interfaz y aprobadas en el gateway
+  simulado quedaron `PAGADA` con sus tickets y los asientos `VENDIDO`.
+- La página `/compra/{id}` con el pago pendiente no ofrece un link para ir a pagar (ya pasaba
+  antes de este change): una orden creada por API no se puede pagar desde la interfaz.
