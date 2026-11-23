@@ -28,6 +28,7 @@ from sales.domain.puertos import (
     RegistroDeIntentos,
     Reloj,
     UnidadDeTrabajo,
+    UnidadDeTrabajoCompras,
     UnidadDeTrabajoReservas,
 )
 from sales.domain.reservas import (
@@ -198,21 +199,30 @@ class ReservarEntradas:
 class VistaReserva:
     reserva: Reserva
     estado_efectivo: str
+    orden_id: int | None = None
+    checkout_url: str | None = None
 
 
 class ConsultarReserva:
-    """La reserva con su estado efectivo, solo para su dueño o un `admin` (design D5 y D9)."""
+    """La reserva con su estado efectivo y su orden (si la tiene), solo para su dueño o un `admin`
+    (design D5 y D9; la orden, change etapa1-sales-checkout)."""
 
-    def __init__(self, uow: UnidadDeTrabajoReservas, reloj: Reloj | None = None) -> None:
+    def __init__(self, uow: UnidadDeTrabajoCompras, reloj: Reloj | None = None) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
 
     def ejecutar(self, reserva_id: int, usuario_id: uuid.UUID | None, es_admin: bool) -> VistaReserva:
         with self.uow() as repo:
             reserva = repo.obtener(reserva_id)
-        if reserva is None or not (es_admin or reserva.usuario_id == usuario_id):
-            raise ReservaNoEncontrada(f"no existe la reserva {reserva_id}")
-        return VistaReserva(reserva, reserva.estado_efectivo(self.reloj.ahora()).value)
+            if reserva is None or not (es_admin or reserva.usuario_id == usuario_id):
+                raise ReservaNoEncontrada(f"no existe la reserva {reserva_id}")
+            orden = repo.orden_de_reserva(reserva_id)
+        return VistaReserva(
+            reserva,
+            reserva.estado_efectivo(self.reloj.ahora()).value,
+            orden.id if orden else None,
+            orden.checkout_url if orden else None,
+        )
 
 
 class VencerReservas:

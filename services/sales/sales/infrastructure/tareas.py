@@ -3,13 +3,16 @@
 | Tarea | Intervalo | Trabajo |
 |---|---|---|
 | vencimiento de reservas | `RESERVA_JOB_INTERVALO_SEGUNDOS` (60) | vence las `PENDIENTE` vencidas y libera su inventario |
+| consulta de pagos | `PAGOS_CONSULTA_INTERVALO_SEGUNDOS` (15) | aplica el resultado de los intentos de las órdenes en curso |
 
-Cada ciclo corre el trabajo (sincrónico) en un hilo. Un error (la base o Redis caídos) no mata la
+Cada ciclo corre el trabajo: uno sincrónico, en un hilo; uno asíncrono (por ejemplo, el que primero
+pide el token de servicio), en el event loop. Un error (la base o Redis caídos) no mata la
 tarea: espera con backoff exponencial hasta `max_backoff` y vuelve a intentar. Con varias réplicas,
 cada reserva se procesa una sola vez porque el caso de uso la bloquea y vuelve a mirar su estado.
 """
 
 import asyncio
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -29,7 +32,10 @@ class TareaPeriodica:
         espera = self.intervalo
         while not stop.is_set():
             try:
-                resultado = await asyncio.to_thread(self.trabajo)
+                if inspect.iscoroutinefunction(self.trabajo):
+                    resultado = await self.trabajo()
+                else:
+                    resultado = await asyncio.to_thread(self.trabajo)
                 if resultado:
                     log.info("tarea_ejecutada", tarea=self.nombre, procesados=resultado)
                 espera = self.intervalo

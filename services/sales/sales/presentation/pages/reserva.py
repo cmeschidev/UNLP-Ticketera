@@ -18,8 +18,9 @@ from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
 from sales import container as container_module
-from sales.domain.errores import ReservaNoEncontrada
+from sales.domain.errores import ErrorDeSales, ReservaNoEncontrada
 from sales.domain.reservas import Reserva
+from sales.domain.reservas import ClaveIdempotencia
 from sales.domain.valores import EstadoReserva
 from sales.presentation.pages.evento import _fecha, _hora, encabezado, formatear_ars
 
@@ -105,6 +106,11 @@ class ReservaState(rx.State):
     vence_hora: str = ""
     vence_en_iso: str = ""
     restante: str = ""
+    orden_id: int = 0
+    checkout_url: str = ""
+    clave_checkout: str = ""
+    enviando: bool = False
+    pago_mensaje: str = ""
 
     @rx.event
     async def on_load(self):
@@ -137,8 +143,60 @@ class ReservaState(rx.State):
             return None
         nombre, fecha = await asyncio.to_thread(datos_del_evento, c, vista.reserva.evento_id)
         mostrar(self, vista.reserva, EstadoReserva(vista.estado_efectivo), datetime.now(UTC), nombre, fecha)
+        self.orden_id = vista.orden_id or 0
+        self.checkout_url = vista.checkout_url or ""
         if self.estado_reserva == EstadoReserva.PENDIENTE.value:
             return ReservaState.cuenta_regresiva
+        return None
+
+    @rx.event
+    async def pagar(self):
+        if self.enviando:
+            return None
+        self.enviando = True
+        self.pago_mensaje = ""
+        if not self.clave_checkout:
+            self.clave_checkout = str(uuid.uuid4())
+        c = container_module.get_container()
+        session = await resolve_page_session(
+            self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
+        )
+        if session.redirect_to:
+            self.enviando = False
+            return rx.redirect(session.redirect_to)
+        try:
+            usuario = uuid.UUID(session.principal.user_id)
+        except (AttributeError, ValueError):
+            self.enviando = False
+            return rx.redirect("/")
+        try:
+            pagos = await c.pagos()
+            r = await asyncio.to_thread(
+                c.iniciar_checkout().ejecutar,
+                usuario,
+                self.reserva_id,
+                ClaveIdempotencia(uuid.UUID(self.clave_checkout)),
+                pagos,
+            )
+        except ErrorDeSales as exc:
+            self.pago_mensaje = (
+                "El servicio de pagos no está disponible, intentá de nuevo"
+                if exc.code == "PAYMENTS_UNAVAILABLE"
+                else str(exc)
+            )
+            self.enviando = False
+            return None
+        except Exception as exc:  # noqa: BLE001 - el checkout no se completa
+            log.error("checkout_desde_pagina_fallido", reserva_id=self.reserva_id, error_type=type(exc).__name__)
+            self.pago_mensaje = "El servicio de pagos no está disponible, intentá de nuevo"
+            self.enviando = False
+            return None
+        self.orden_id = r.orden.id or 0
+        self.checkout_url = r.orden.checkout_url or ""
+        self.enviando = False
+        if self.checkout_url:
+            return rx.redirect(self.checkout_url)
+        self.pago_mensaje = "El servicio de pagos no está disponible, intentá de nuevo"
         return None
 
     @rx.event(background=True)
@@ -186,6 +244,8 @@ def fila_item(i: ItemVista) -> rx.Component:
 def contenido() -> rx.Component:
     R = ReservaState
     pendiente = R.estado_reserva == EstadoReserva.PENDIENTE.value
+    en_pago = R.estado_reserva == EstadoReserva.PROCESANDO_PAGO.value
+    confirmada = R.estado_reserva == EstadoReserva.CONFIRMADA.value
     return rx.vstack(
         rx.el.div(
             rx.hstack(
@@ -239,8 +299,18 @@ def contenido() -> rx.Component:
             pendiente,
             rx.el.div(
                 rx.hstack(
-                    rx.button("Pagar", disabled=True, size="3"),
-                    rx.text("Pago disponible próximamente", color="var(--tk-color-texto-suave)"),
+                    rx.button(
+                        "Pagar",
+                        on_click=R.pagar,
+                        disabled=R.enviando,
+                        loading=R.enviando,
+                        size="3",
+                    ),
+                    rx.cond(
+                        R.pago_mensaje != "",
+                        rx.text(R.pago_mensaje, color="var(--tk-color-aviso)"),
+                        rx.text("Ingresá al checkout seguro de pagos", color="var(--tk-color-texto-suave)"),
+                    ),
                     align="center",
                     spacing="4",
                     wrap="wrap",
@@ -248,14 +318,44 @@ def contenido() -> rx.Component:
                 class_name="tk-tarjeta",
                 width="100%",
             ),
-            rx.callout(
-                rx.vstack(
-                    rx.text("Esta reserva está ", R.estado_texto, "."),
-                    rx.link("← Volver al evento", href="/eventos/" + R.evento_id.to_string()),
-                    spacing="1",
+            rx.cond(
+                en_pago,
+                rx.el.div(
+                    rx.heading("Pago en curso", size="4"),
+                    rx.cond(
+                        R.checkout_url != "",
+                        rx.link("Continuar el pago", href=R.checkout_url, is_external=True, size="3"),
+                        rx.text("El checkout todavía no está disponible"),
+                    ),
+                    rx.cond(
+                        R.orden_id > 0,
+                        rx.link("Ver la compra", href="/compra/" + R.orden_id.to_string()),
+                    ),
+                    class_name="tk-tarjeta",
+                    width="100%",
                 ),
-                color_scheme=R.estado_color,
-                width="100%",
+                rx.cond(
+                    confirmada,
+                    rx.el.div(
+                        rx.heading("Compra confirmada", size="4"),
+                        rx.cond(
+                            R.orden_id > 0,
+                            rx.link("Ver tickets", href="/compra/" + R.orden_id.to_string()),
+                            rx.text("La compra fue confirmada"),
+                        ),
+                        class_name="tk-tarjeta",
+                        width="100%",
+                    ),
+                    rx.callout(
+                        rx.vstack(
+                            rx.text("Esta reserva está ", R.estado_texto, "."),
+                            rx.link("← Volver al evento", href="/eventos/" + R.evento_id.to_string()),
+                            spacing="1",
+                        ),
+                        color_scheme=R.estado_color,
+                        width="100%",
+                    ),
+                ),
             ),
         ),
         spacing="4",

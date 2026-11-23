@@ -1,5 +1,6 @@
 """DTOs de la API (Pydantic)."""
 
+import uuid
 from datetime import datetime
 from typing import Literal
 
@@ -118,8 +119,40 @@ class ReservaOut(BaseModel):
     total: str = Field(examples=["54000.00"])
     moneda: Literal["ARS"] = "ARS"
     items: list[ItemReservaOut]
+    orden_id: int | None = Field(default=None, description="Orden de la reserva, si ya se inició el pago")
 
 
 class ConflictoReservaOut(ErrorOut):
     asientos_evento_id: list[int] = Field(default_factory=list, description="Asientos no disponibles")
     sectores_evento_id: list[int] = Field(default_factory=list, description="Sectores generales sin cupo")
+
+
+# --- Compras: órdenes y tickets ------------------------------------------------------------------
+
+
+class OrdenOut(BaseModel):
+    orden_id: int
+    reserva_id: int
+    evento_id: int
+    estado: Literal["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"]
+    monto_total: str = Field(examples=["39000.00"])
+    moneda: Literal["ARS"] = "ARS"
+    checkout_url: str | None = Field(description="Checkout de payments al que se redirige al cliente; null si payments todavía no creó el intento")
+    creada_en: datetime
+    pagada_en: datetime | None
+
+
+class TicketOut(BaseModel):
+    codigo_ticket: uuid.UUID = Field(description="Código público del ticket (UUID v4)")
+    estado: Literal["VALIDO", "CANCELADO", "DEVUELTO"]
+    orden_id: int
+    evento_id: int
+    evento_nombre: str
+    evento_inicia_en: datetime
+    sector_evento_id: int
+    sector_nombre: str
+    asiento_evento_id: int | None
+    fila: str | None
+    numero: int | None
+    precio_pagado: str = Field(examples=["15000.00"])
+    creado_en: datetime

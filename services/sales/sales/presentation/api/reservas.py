@@ -82,7 +82,7 @@ def _respuesta(modelo, codigos: str, descripcion: str) -> dict:
     return {"model": modelo, "description": f"{codigos}: {descripcion}"}
 
 
-def reserva_out(reserva: Reserva, ahora: datetime) -> ReservaOut:
+def reserva_out(reserva: Reserva, ahora: datetime, orden_id: int | None = None) -> ReservaOut:
     return ReservaOut(
         reserva_id=reserva.id,
         evento_id=reserva.evento_id,
@@ -104,6 +104,7 @@ def reserva_out(reserva: Reserva, ahora: datetime) -> ReservaOut:
             )
             for i in reserva.items
         ],
+        orden_id=orden_id,
     )
 
 
@@ -179,7 +180,7 @@ async def reservar(
 @router.get(
     "/{reservation_id}",
     summary="Consultar una reserva",
-    description="Estado, ítems, total y vencimiento. Solo para el dueño o un `admin`; una reserva ajena "
+    description="Estado, ítems, total, vencimiento y la orden (si ya se inició el pago). Solo para el dueño o un `admin`; una reserva ajena "
     "responde 404 igual que una inexistente. Una `PENDIENTE` vencida se informa `VENCIDA`.",
     response_model=ReservaOut,
     responses={
@@ -197,4 +198,4 @@ async def consultar(
     except ReservaNoEncontrada as exc:
         return _error(exc)
     response.headers.update(NO_STORE)
-    return reserva_out(v.reserva, datetime.now(UTC))
+    return reserva_out(v.reserva, datetime.now(UTC), v.orden_id)

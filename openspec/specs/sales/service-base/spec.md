@@ -33,16 +33,23 @@ por defecto.
 #### Scenario: Migración inicial
 - **WHEN** se aplican las migraciones sobre una base aprovisionada
 - **THEN** el schema `sales` contiene `log_entry`, `alembic_version`, `estado_venta_evento`,
-  `inventario_sector`, `inventario_asiento`, `reserva`, `item_reserva`, `intento_reserva` y
-  `outbox`, y el schema `public` no tiene tablas
+  `inventario_sector`, `inventario_asiento`, `reserva`, `item_reserva`, `intento_reserva`,
+  `outbox`, `orden` y `ticket`, y el schema `public` no tiene tablas
 
 #### Scenario: Migraciones repetidas
 - **GIVEN** la base ya migrada
 - **WHEN** se vuelven a aplicar las migraciones
 - **THEN** el comando termina bien sin cambios
 
-#### Scenario: Bajar la migración de reservas
+#### Scenario: Bajar la migración de órdenes y tickets
 - **GIVEN** la base migrada hasta la última versión
+- **WHEN** se baja una versión
+- **THEN** el schema `sales` vuelve a tener solo `log_entry`, `alembic_version`,
+  `estado_venta_evento`, `inventario_sector`, `inventario_asiento`, `reserva`, `item_reserva`,
+  `intento_reserva` y `outbox`
+
+#### Scenario: Bajar la migración de reservas
+- **GIVEN** la base migrada hasta la versión de reservas
 - **WHEN** se baja una versión
 - **THEN** el schema `sales` vuelve a tener solo `log_entry`, `alembic_version`,
   `estado_venta_evento`, `inventario_sector` e `inventario_asiento`
@@ -92,6 +99,13 @@ el resumen, los tags, el modelo de respuesta y las respuestas de error de cada e
 - **THEN** documenta `POST /api/v1/reservations` (201, 200, 400, 401, 403, 404, 409, 422 y 503),
   con el header `Idempotency-Key`, y `GET /api/v1/reservations/{reservation_id}` (200, 401, 403,
   404 y 422), cada uno con su modelo de respuesta
+
+#### Scenario: Endpoints de checkout, órdenes y tickets documentados
+- **WHEN** se consulta `/openapi.json`
+- **THEN** documenta `POST /api/v1/reservations/{reservation_id}/checkout` (201, 200, 400, 401,
+  403, 404, 409, 422, 502 y 503) con el header `Idempotency-Key`,
+  `GET /api/v1/orders/{order_id}` y `GET /api/v1/orders/{order_id}/tickets` (200, 401, 403, 404 y
+  422) y `GET /api/v1/tickets` (200, 401 y 403), cada uno con su modelo de respuesta
 
 ### Requirement: Usuario autenticado por la API
 `GET /api/v1/sesion` SHALL devolver el id y los roles del access token (header

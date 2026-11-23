@@ -267,8 +267,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        `http://localhost:3003/eventos/900001`. Elegir los asientos A1 y A2 de "Platea" (quedan
        marcados con ✓) y 2 entradas de "Campo" con "+": el resumen muestra "Total: $ 46.000,00 · 4
        de 10 entradas". "Reservar" crea la reserva y lleva a `/reservas/{id}`, con las entradas,
-       el total, el estado "Pendiente de pago", la cuenta regresiva y "Pagar" deshabilitado ("Pago
-       disponible próximamente"). Sin sesión, "Reservar" lleva al login y vuelve al evento.
+       el total, el estado "Pendiente de pago", la cuenta regresiva y "Pagar". Sin sesión,
+       "Reservar" lleva al login y vuelve al evento.
     2. Volver a `http://localhost:3003/eventos/900001`: A1 y A2 figuran "Reservado" y "Campo"
        informa "198 disponibles de 200". Lo mismo por la API:
        `curl -s http://localhost:8003/api/v1/events/900001/availability`.
@@ -296,6 +296,33 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        página de la reserva muestra "Vencida" y, a lo sumo 60 s después, los asientos vuelven a
        "Disponible". Después, `docker compose up -d sales` (sin la variable) vuelve a la vigencia
        normal de 10 minutos.
+
+13. Compra completa (`sales` + `payments`). En la página de una reserva de
+    `cliente@ticketera.local`, presionar "Pagar": sales crea la orden con una clave
+    `Idempotency-Key` K2 y redirige al checkout de payments. Elegir "Mercado Pago (simulado)" y
+    aprobarlo. Payments vuelve a `/compra/{orden_id}` de sales, que muestra "Compra confirmada",
+    los tickets emitidos y el link "Mis entradas". También se puede entrar a
+    `http://localhost:3003/mis-entradas`.
+
+    El checkout se puede repetir por API con la misma clave; después del primer 201 la segunda
+    llamada responde 200 con la misma orden:
+
+    ```bash
+    TOKEN=$(curl -s -H 'Content-Type: application/json' \
+      -d '{"email":"cliente@ticketera.local","password":"demo1234"}' \
+      http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+    CLAVE=11111111-2222-4333-8444-555555555556
+    curl -i -X POST http://localhost:8003/api/v1/reservations/7/checkout \
+      -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE"
+    ```
+
+    Repetir el comando debe devolver 200. Con payments detenido:
+    `docker compose stop payments`, el checkout vigente responde 503
+    `PAYMENTS_UNAVAILABLE` con `Retry-After`; al revivirlo con
+    `docker compose start payments`, el mismo checkout puede completar el intento.
+
+    Con `RESERVA_TTL_MINUTOS=1`, iniciar un pago y no aprobarlo: al vencer el plazo la reserva
+    queda `VENCIDA`, el asiento vuelve a `DISPONIBLE` y la orden vencida no ofrece "Pagar".
 
 ### Detener y resetear
 

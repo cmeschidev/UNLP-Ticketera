@@ -41,3 +41,33 @@ async def test_stop_corta_la_espera():
     await asyncio.sleep(0.05)
     stop.set()
     await asyncio.wait_for(tarea, timeout=1)
+
+
+async def test_trabajo_asincrono():
+    corridas = []
+
+    async def trabajo():
+        corridas.append(1)
+        if len(corridas) == 1:
+            raise ConnectionError("payments caído")
+        return 1
+
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(TareaPeriodica("t", trabajo, intervalo=0.01, max_backoff=0.02).run(stop))
+    while len(corridas) < 3:
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)
+    assert len(corridas) >= 3 and not tarea.exception()
+
+
+def test_el_lifespan_lanza_las_dos_tareas():
+    from ticketera_auth import load_config
+
+    from sales.container import Container
+    from sales.presentation.api.app import tareas
+    from sales.settings import SalesSettings
+
+    c = Container(SalesSettings(pagos_consulta_intervalo_segundos=7), load_config({}))
+    nombres = {t.nombre: t.intervalo for t in tareas(c)}
+    assert nombres == {"vencimiento_reservas": 60.0, "consulta_pagos": 7.0}

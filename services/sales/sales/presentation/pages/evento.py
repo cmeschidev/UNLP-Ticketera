@@ -373,6 +373,7 @@ async def reservar(s):
 def encabezado() -> rx.Component:
     return rx.el.header(
         rx.link(rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href="/"),
+        rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link"),
         class_name="tk-encabezado",
     )
 

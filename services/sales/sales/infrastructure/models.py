@@ -222,3 +222,70 @@ class OutboxRow(SQLModel, table=True):
     datos: Any = Field(sa_column=Column(JSONB, nullable=False))
     publicado_en: datetime | None = _ts(nullable=True)
     creado_en: datetime = _ts()
+
+
+class OrdenRow(SQLModel, table=True):
+    """Orden de una reserva completa (`docs/sales/modelo-de-datos.md` §2.6): una por reserva y con
+    como máximo un intento de pago en payments."""
+
+    __tablename__ = "orden"
+    __table_args__ = (
+        CheckConstraint("estado IN ('PENDIENTE', 'PAGADA', 'VENCIDA', 'CANCELADA')", name="ck_orden_estado"),
+        CheckConstraint("monto_total > 0", name="ck_orden_monto"),
+        CheckConstraint("moneda = 'ARS'", name="ck_orden_moneda"),
+        CheckConstraint("(estado = 'PAGADA') = (pagada_en IS NOT NULL)", name="ck_orden_pagada_en"),
+        UniqueConstraint("reserva_id", name="uq_orden_reserva"),
+        UniqueConstraint("usuario_id", "clave_idempotencia", name="uq_orden_usuario_clave"),
+        UniqueConstraint("intento_pago_id", name="uq_orden_intento_pago"),
+        Index("ix_sales_orden_usuario", "usuario_id", text("creado_en DESC")),
+    )
+
+    id: int | None = _identity()
+    reserva_id: int = Field(sa_column=Column(BigInteger, ForeignKey("reserva.id", ondelete="CASCADE"), nullable=False))
+    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    estado: str = Field(sa_column=Column(String(20), nullable=False))
+    monto_total: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+    moneda: str = Field(sa_column=Column(String(3), nullable=False))
+    clave_idempotencia: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    hash_solicitud: str = Field(sa_column=Column(String(64), nullable=False))
+    intento_pago_id: str | None = Field(default=None, sa_column=Column(String(64), nullable=True))
+    checkout_url: str | None = Field(default=None, sa_column=Column(String(500), nullable=True))
+    creado_en: datetime = _ts()
+    actualizado_en: datetime = _ts()
+    pagada_en: datetime | None = _ts(nullable=True)
+
+
+class TicketRow(SQLModel, table=True):
+    """Una entrada emitida después del pago (§2.7). `codigo_ticket` (UUID v4) es su id público; un
+    asiento numerado no genera dos tickets, aunque uno esté cancelado o devuelto."""
+
+    __tablename__ = "ticket"
+    __table_args__ = (
+        CheckConstraint("estado IN ('VALIDO', 'CANCELADO', 'DEVUELTO')", name="ck_ticket_estado"),
+        CheckConstraint("precio_pagado >= 0", name="ck_ticket_precio"),
+        UniqueConstraint("codigo_ticket", name="uq_ticket_codigo"),
+        Index(
+            "uq_sales_ticket_asiento_evento",
+            "asiento_evento_id",
+            unique=True,
+            postgresql_where=text("asiento_evento_id IS NOT NULL"),
+        ),
+        Index("ix_sales_ticket_orden", "orden_id"),
+        Index("ix_sales_ticket_item_reserva", "item_reserva_id"),
+        Index("ix_sales_ticket_usuario", "usuario_id", text("creado_en DESC")),
+    )
+
+    id: int | None = _identity()
+    orden_id: int = Field(sa_column=Column(BigInteger, ForeignKey("orden.id", ondelete="CASCADE"), nullable=False))
+    item_reserva_id: int = Field(
+        sa_column=Column(BigInteger, ForeignKey("item_reserva.id", ondelete="CASCADE"), nullable=False)
+    )
+    evento_id: int = _bigint()
+    sector_evento_id: int = _bigint()
+    asiento_evento_id: int | None = _bigint(nullable=True)
+    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    codigo_ticket: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    estado: str = Field(sa_column=Column(String(20), nullable=False))
+    precio_pagado: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+    creado_en: datetime = _ts()
+    actualizado_en: datetime = _ts()

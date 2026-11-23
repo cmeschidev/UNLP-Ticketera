@@ -87,6 +87,32 @@ def test_openapi_documenta_las_reservas():
     assert get["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/ReservaOut")
 
 
+def test_openapi_documenta_checkout_ordenes_y_tickets():
+    spec = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
+
+    post = spec["paths"]["/api/v1/reservations/{reservation_id}/checkout"]["post"]
+    assert post["tags"] == ["compras"] and post["summary"] == "Iniciar el pago de una reserva"
+    assert {"201", "200", "400", "401", "403", "404", "409", "422", "502", "503"} <= set(post["responses"])
+    for codigo in ("201", "200"):
+        assert post["responses"][codigo]["content"]["application/json"]["schema"]["$ref"].endswith("/OrdenOut")
+    header = next(p for p in post["parameters"] if p["name"] == "Idempotency-Key")
+    assert header["in"] == "header"
+
+    for path in ("/api/v1/orders/{order_id}", "/api/v1/orders/{order_id}/tickets"):
+        get = spec["paths"][path]["get"]
+        assert get["tags"] == ["compras"] and get["summary"]
+        assert {"200", "401", "403", "404", "422"} <= set(get["responses"])
+    orden = spec["paths"]["/api/v1/orders/{order_id}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert orden["$ref"].endswith("/OrdenOut")
+    tickets = spec["paths"]["/api/v1/orders/{order_id}/tickets"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert tickets["items"]["$ref"].endswith("/TicketOut")
+
+    mis = spec["paths"]["/api/v1/tickets"]["get"]
+    assert mis["tags"] == ["tickets"] and {"200", "401", "403"} <= set(mis["responses"])
+    assert mis["responses"]["200"]["content"]["application/json"]["schema"]["items"]["$ref"].endswith("/TicketOut")
+    assert "orden_id" in spec["components"]["schemas"]["ReservaOut"]["properties"]
+
+
 def test_swagger_ui():
     assert TestClient(create_app(container(), run_lifespan=False)).get("/docs").status_code == 200
 

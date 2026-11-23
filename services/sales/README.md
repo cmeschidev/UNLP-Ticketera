@@ -82,6 +82,31 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 | `RESERVA_MAX_ENTRADAS` | `10` | Máximo de entradas por reserva (y por compra) |
 | `RESERVA_LOCK_ESPERA_MS` | `1000` | Espera máxima del lock de Redis de un sector general |
 
+## Compras y tickets (Etapa I)
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `POST /api/v1/reservations/{reservation_id}/checkout` | rol `customer`, header `Idempotency-Key` (UUID) | Crea o recupera una sola orden y crea el intento en payments. 201 nueva, 200 repetida, 400 clave inválida, 404 reserva ajena, 409 reserva no pagable o clave reutilizada, 502 rechazo de payments, 503 payments no disponible |
+| `GET /api/v1/orders/{order_id}` | dueño o `admin` | Consulta el estado de la orden sin llamar a payments |
+| `GET /api/v1/orders/{order_id}/tickets` | dueño o `admin` | Lista los tickets emitidos por una orden |
+| `GET /api/v1/tickets` | rol `customer` | Lista las entradas del usuario, más recientes primero |
+
+- Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]` y `/mis-entradas`.
+- Una orden sin intento se completa con payments en el checkout posterior o en la tarea periódica.
+  Si llega `vence_en`, reserva y orden pasan a `VENCIDA` y se libera el inventario.
+- La tarea `ConsultarPagosEnCurso` consulta órdenes pendientes cada
+  `PAGOS_CONSULTA_INTERVALO_SEGUNDOS` (15 por defecto), aplica aprobados/vencidos una sola vez
+  y continúa ante fallas de una orden.
+- `OrdenCreada`, `CompraConfirmada` y `ReservaVencida` se guardan en `outbox` en la misma
+  transacción. En la Etapa I no se publican.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `PAYMENTS_API_URL` | `http://payments:8004` | API interna de payments |
+| `PAYMENTS_TIMEOUT_SECONDS` | `5` | Timeout de creación y consulta de intentos |
+| `SALES_UI_URL` | `http://localhost:3003` | Base pública de la interfaz para `return_url` |
+| `PAGOS_CONSULTA_INTERVALO_SEGUNDOS` | `15` | Intervalo de consulta de pagos en curso |
+
 ## Estructura
 
 ```text

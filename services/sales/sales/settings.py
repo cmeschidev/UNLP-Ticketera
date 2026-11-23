@@ -90,6 +90,11 @@ class SalesSettings:
     reserva_job_intervalo_segundos: int = 60
     reserva_max_entradas: int = 10
     reserva_lock_espera_ms: int = 1000
+    # Checkout y pagos (design D4, D9 y D16 de etapa1-sales-checkout).
+    payments_api_url: str = "http://payments:8004"
+    payments_timeout_seconds: float = 5.0
+    sales_ui_url: str = "http://localhost:3003"
+    pagos_consulta_intervalo_segundos: int = 15
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
@@ -108,4 +113,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
         ),
         reserva_max_entradas=_entero_positivo(env, "RESERVA_MAX_ENTRADAS", d.reserva_max_entradas),
         reserva_lock_espera_ms=_entero_positivo(env, "RESERVA_LOCK_ESPERA_MS", d.reserva_lock_espera_ms),
+        payments_api_url=_url(env, "PAYMENTS_API_URL", d.payments_api_url),
+        payments_timeout_seconds=_positivo(env, "PAYMENTS_TIMEOUT_SECONDS", d.payments_timeout_seconds),
+        sales_ui_url=_url(env, "SALES_UI_URL", d.sales_ui_url),
+        pagos_consulta_intervalo_segundos=_entero_positivo(
+            env, "PAGOS_CONSULTA_INTERVALO_SEGUNDOS", d.pagos_consulta_intervalo_segundos
+        ),
     )

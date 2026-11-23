@@ -6,7 +6,8 @@
 - `ValidadorDeSolicitud`: decide, con el inventario del evento, si la solicitud se puede intentar
   y arma el `PlanDeReserva` con los precios vigentes. También hace el pre-chequeo sin lock de
   disponibilidad, para fallar rápido.
-- Agregado `Reserva` con sus `ItemReserva`: total, estado efectivo y vencimiento.
+- Agregado `Reserva` con sus `ItemReserva`: total, estado efectivo, vencimiento y las transiciones
+  del pago (`iniciar_pago`, `confirmar`, `vencer_pago`, change etapa1-sales-checkout).
 - Eventos de dominio `ReservaCreada` y `ReservaVencida` (se registran en el outbox).
 """
 
@@ -25,6 +26,7 @@ from sales.domain.errores import (
     CupoInsuficiente,
     DemasiadasEntradas,
     EventoNoALaVenta,
+    ReservaNoPagable,
     SolicitudInvalida,
     TransicionInvalida,
 )
@@ -214,6 +216,7 @@ class ItemReserva:
     asiento_evento_id: int | None = None
     fila: str | None = None
     numero: int | None = None
+    id: int | None = None  # id de `item_reserva` (None antes de guardarse)
 
     @property
     def subtotal(self) -> Decimal:
@@ -233,6 +236,7 @@ class Reserva:
     clave: uuid.UUID
     hash_solicitud: str
     items: tuple[ItemReserva, ...] = field(default=())
+    confirmada_en: datetime | None = None
 
     @classmethod
     def nueva(
@@ -273,6 +277,25 @@ class Reserva:
     def vencer(self, ahora: datetime) -> "Reserva":
         if not self.vencida(ahora):
             raise TransicionInvalida(f"la reserva {self.id} no está PENDIENTE y vencida")
+        return replace(self, estado=EstadoReserva.VENCIDA)
+
+    # --- pago (etapa1-sales-checkout, design D1–D3) --------------------------------------------
+
+    def iniciar_pago(self, ahora: datetime) -> "Reserva":
+        """`PENDIENTE` vigente → `PROCESANDO_PAGO`. Una reserva vencida (aunque la tarea no haya
+        corrido) o en otro estado no se puede pagar."""
+        if self.estado is not EstadoReserva.PENDIENTE or self.vencida(ahora):
+            raise ReservaNoPagable(f"la reserva {self.id} no está pendiente y vigente")
+        return replace(self, estado=EstadoReserva.PROCESANDO_PAGO)
+
+    def confirmar(self, ahora: datetime) -> "Reserva":
+        if self.estado is not EstadoReserva.PROCESANDO_PAGO:
+            raise TransicionInvalida(f"la reserva {self.id} no está PROCESANDO_PAGO")
+        return replace(self, estado=EstadoReserva.CONFIRMADA, confirmada_en=ahora)
+
+    def vencer_pago(self) -> "Reserva":
+        if self.estado is not EstadoReserva.PROCESANDO_PAGO:
+            raise TransicionInvalida(f"la reserva {self.id} no está PROCESANDO_PAGO")
         return replace(self, estado=EstadoReserva.VENCIDA)
 
 

@@ -171,6 +171,10 @@ services:
       # Inventario: catalog (contrato de sales-configuration) y cliente de servicio `sales` en identity
       CATALOG_API_URL: ${CATALOG_API_URL:-http://catalog:8002}
       CATALOG_TIMEOUT_SECONDS: ${CATALOG_TIMEOUT_SECONDS:-5}
+      PAYMENTS_API_URL: ${PAYMENTS_API_URL:-http://payments:8004}
+      PAYMENTS_TIMEOUT_SECONDS: ${PAYMENTS_TIMEOUT_SECONDS:-5}
+      SALES_UI_URL: ${SALES_UI_URL:-http://localhost:3003}
+      PAGOS_CONSULTA_INTERVALO_SEGUNDOS: ${PAGOS_CONSULTA_INTERVALO_SEGUNDOS:-15}
       SERVICE_CLIENT_ID: sales
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
       AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}

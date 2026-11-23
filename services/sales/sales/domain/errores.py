@@ -110,3 +110,40 @@ class TransicionInvalida(ErrorDeSales):
     """Cambio de estado no permitido por el agregado (error de programación)."""
 
     code = "INVALID_TRANSITION"
+
+
+# --- Checkout, órdenes y pagos --------------------------------------------------------------
+
+
+class ReservaNoPagable(ErrorDeSales):
+    """La reserva no tiene orden y no está `PENDIENTE` vigente, o su orden quedó sin intento de pago
+    al llegar el vencimiento."""
+
+    code = "RESERVATION_NOT_PAYABLE"
+
+
+class OrdenNoEncontrada(ErrorDeSales):
+    """La orden no existe o es de otro usuario (no se revela cuál de los dos)."""
+
+    code = "ORDER_NOT_FOUND"
+
+
+class PagosNoDisponible(ErrorDeSales):
+    """Payments no respondió, respondió 5xx, su circuito está abierto o no hay token de servicio:
+    se puede reintentar."""
+
+    code = "PAYMENTS_UNAVAILABLE"
+
+
+class PagosRechazo(ErrorDeSales):
+    """Payments rechazó el pedido con un 4xx o respondió fuera de contrato: no se reintenta."""
+
+    code = "PAYMENTS_REJECTED"
+
+    def __init__(self, mensaje: str, status_code: int | None = None) -> None:
+        self.status_code = status_code
+        super().__init__(mensaje)
+
+
+class TokenRechazado(PagosRechazo):
+    """Payments respondió 401: el token de servicio venció o se revocó; se renueva una vez."""

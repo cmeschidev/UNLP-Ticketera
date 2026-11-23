@@ -11,7 +11,9 @@ pytestmark = pytest.mark.integration
 
 INVENTARIO = {"estado_venta_evento", "inventario_sector", "inventario_asiento"}
 RESERVAS = {"reserva", "item_reserva", "intento_reserva", "outbox"}
+COMPRAS = {"orden", "ticket"}
 REVISION_INICIAL = "6cf94c69c60d"
+REVISION_RESERVAS = "2560b5bb9475"
 
 
 def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
@@ -30,7 +32,9 @@ def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
 def test_migracion_en_el_schema_propio(engine):
     inspector = inspect(engine)
 
-    assert {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS == set(inspector.get_table_names(schema="sales"))
+    assert {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS | COMPRAS == set(
+        inspector.get_table_names(schema="sales")
+    )
     assert inspector.get_table_names(schema="public") == []
     with engine.connect() as conn:
         assert conn.execute(text("SELECT current_schema()")).scalar() == "sales"
@@ -101,10 +105,50 @@ def test_restricciones_e_indices_de_reservas(engine):
         assert indice in definiciones
 
 
+def test_restricciones_e_indices_de_compras(engine):
+    inspector = inspect(engine)
+    checks = {c["name"] for t in COMPRAS for c in inspector.get_check_constraints(t, schema="sales")}
+    assert {
+        "ck_orden_estado",
+        "ck_orden_monto",
+        "ck_orden_moneda",
+        "ck_orden_pagada_en",
+        "ck_ticket_estado",
+        "ck_ticket_precio",
+    } <= checks
+    uniques = {u["name"] for t in COMPRAS for u in inspector.get_unique_constraints(t, schema="sales")}
+    assert {"uq_orden_reserva", "uq_orden_usuario_clave", "uq_orden_intento_pago", "uq_ticket_codigo"} <= uniques
+    with engine.connect() as conn:
+        definiciones = dict(
+            conn.execute(text("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'sales'")).all()
+        )
+    unico = definiciones["uq_sales_ticket_asiento_evento"]
+    assert "UNIQUE" in unico and "WHERE (asiento_evento_id IS NOT NULL)" in unico
+    assert "creado_en DESC" in definiciones["ix_sales_orden_usuario"]
+    assert "creado_en DESC" in definiciones["ix_sales_ticket_usuario"]
+    for indice in ("ix_sales_ticket_orden", "ix_sales_ticket_item_reserva"):
+        assert indice in definiciones
+
+
 def _vaciar(engine) -> None:
     # La base de la sesión es compartida: se vacían los datos para poder bajar y se vuelve a subir.
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE estado_venta_evento, intento_reserva, outbox CASCADE"))
+
+
+def test_bajar_la_migracion_de_compras(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        result = alembic(database_url, "downgrade", "-1")
+        assert result.returncode == 0, result.stdout + result.stderr
+        tablas = set(inspect(engine).get_table_names(schema="sales"))
+        assert tablas == {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert COMPRAS <= set(inspect(engine).get_table_names(schema="sales"))
 
 
 def test_bajar_la_migracion_de_reservas(engine, database_url):
@@ -112,6 +156,8 @@ def test_bajar_la_migracion_de_reservas(engine, database_url):
 
     _vaciar(engine)
     try:
+        result = alembic(database_url, "downgrade", REVISION_RESERVAS)
+        assert result.returncode == 0, result.stdout + result.stderr
         result = alembic(database_url, "downgrade", "-1")
         assert result.returncode == 0, result.stdout + result.stderr
         tablas = set(inspect(engine).get_table_names(schema="sales"))
@@ -121,7 +167,7 @@ def test_bajar_la_migracion_de_reservas(engine, database_url):
     finally:
         result = run_migrations(database_url)
         assert result.returncode == 0, result.stdout + result.stderr
-    assert RESERVAS <= set(inspect(engine).get_table_names(schema="sales"))
+    assert RESERVAS | COMPRAS <= set(inspect(engine).get_table_names(schema="sales"))
 
 
 def test_bajar_hasta_antes_del_inventario(engine, database_url):
@@ -136,4 +182,4 @@ def test_bajar_hasta_antes_del_inventario(engine, database_url):
     finally:
         result = run_migrations(database_url)
         assert result.returncode == 0, result.stdout + result.stderr
-    assert INVENTARIO | RESERVAS <= set(inspect(engine).get_table_names(schema="sales"))
+    assert INVENTARIO | RESERVAS | COMPRAS <= set(inspect(engine).get_table_names(schema="sales"))

@@ -4,6 +4,7 @@ Todo se crea de forma perezosa: importar la app (por ejemplo, en `reflex export`
 build de la imagen) no conecta a la base ni a Redis ni consulta el JWKS de identity.
 """
 
+import asyncio
 from functools import cached_property, lru_cache
 
 import httpx
@@ -23,9 +24,19 @@ from ticketera_auth import (
     load_service_client_config,
 )
 
+from sales.application.compras import (
+    ActualizarCompra,
+    ConsultarOrden,
+    ConsultarPagosEnCurso,
+    ConsultarTickets,
+    IniciarCheckout,
+)
 from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas
-from sales.domain.puertos import CatalogoDeEventos, LocksRapidos
+from sales.domain.puertos import CatalogoDeEventos, LocksRapidos, PasarelaDePagos
+from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
+from sales.infrastructure.payments_client import PagosHttp, PagosResiliente, TokenDeServicio
+from sales.infrastructure.payments_client import crear_breaker as crear_breaker_pagos
 from sales.infrastructure.locks_redis import LocksRedis
 from sales.infrastructure.redis_client import crear_cliente_redis
 from sales.infrastructure.reservas_sql import RegistroDeIntentosSql, UnidadDeTrabajoReservasSql
@@ -46,6 +57,7 @@ class Container:
         service_tokens: ServiceTokenProvider | None = None,
         catalogo: CatalogoDeEventos | None = None,
         locks: LocksRapidos | None = None,
+        pagos: PasarelaDePagos | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
@@ -56,6 +68,7 @@ class Container:
         self._service_tokens = service_tokens
         self._catalogo = catalogo
         self._locks = locks
+        self._pagos = pagos
 
     @cached_property
     def engine(self) -> Engine:
@@ -118,10 +131,35 @@ class Container:
         )
 
     def consultar_reserva(self) -> ConsultarReserva:
-        return ConsultarReserva(self.uow_reservas)
+        return ConsultarReserva(self.uow_compras)
 
     def vencer_reservas(self) -> VencerReservas:
         return VencerReservas(self.uow_reservas)
+
+    # --- compras ------------------------------------------------------------------------------
+
+    @cached_property
+    def uow_compras(self) -> UnidadDeTrabajoComprasSql:
+        return UnidadDeTrabajoComprasSql(self.engine)
+
+    @cached_property
+    def lectura_compras(self) -> LecturaDeComprasSql:
+        return LecturaDeComprasSql(self.engine)
+
+    def iniciar_checkout(self) -> IniciarCheckout:
+        return IniciarCheckout(self.uow_compras, sales_ui_url=self.settings.sales_ui_url)
+
+    def consultar_pagos_en_curso(self) -> ConsultarPagosEnCurso:
+        return ConsultarPagosEnCurso(self.uow_compras, sales_ui_url=self.settings.sales_ui_url)
+
+    def actualizar_compra(self) -> ActualizarCompra:
+        return ActualizarCompra(self.uow_compras, self.lectura_compras)
+
+    def consultar_orden(self) -> ConsultarOrden:
+        return ConsultarOrden(self.lectura_compras)
+
+    def consultar_tickets(self) -> ConsultarTickets:
+        return ConsultarTickets(self.lectura_compras)
 
     @cached_property
     def _catalog_http_client(self) -> httpx.Client:
@@ -146,6 +184,35 @@ class Container:
         self._ultimo_token = token
         http = CatalogoHttp(self.settings.catalog_api_url, token=lambda: token, client=self._catalog_http_client)
         return CatalogoResiliente(http, self.catalog_breaker)
+
+    # --- payments --------------------------------------------------------------------------------
+
+    @cached_property
+    def _payments_http_client(self) -> httpx.Client:
+        t = self.settings.payments_timeout_seconds
+        return httpx.Client(timeout=httpx.Timeout(t, connect=min(2.0, t)))
+
+    @cached_property
+    def payments_breaker(self) -> pybreaker.CircuitBreaker:
+        try:
+            client = crear_cliente_redis(self.settings.redis_url, decode_responses=False)
+        except redis.RedisError:
+            client = None
+        return crear_breaker_pagos(client)
+
+    async def _renovar_token(self, rechazado: str) -> str:
+        self.service_tokens.invalidate(rechazado)
+        return await self.service_tokens.get_token()
+
+    async def pagos(self) -> PasarelaDePagos:
+        """Adaptador de payments para un caso de uso que corre en un hilo. Pide (o reutiliza) el
+        token de servicio de forma asíncrona antes de entrar al hilo; si payments lo rechaza, el hilo
+        lo renueva una vez en este event loop. Lanza `ServiceTokenUnavailable` o `AuthConfigError`."""
+        if self._pagos is not None:
+            return self._pagos
+        token = TokenDeServicio(await self.service_tokens.get_token(), self._renovar_token, asyncio.get_running_loop())
+        http = PagosHttp(self.settings.payments_api_url, token=token, client=self._payments_http_client)
+        return PagosResiliente(http, self.payments_breaker)
 
     def invalidar_token_de_servicio(self) -> None:
         if token := getattr(self, "_ultimo_token", None):

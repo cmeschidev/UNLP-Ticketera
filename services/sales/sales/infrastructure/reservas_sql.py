@@ -212,7 +212,9 @@ class SqlReservas:
 
     def guardar_estado(self, reserva: Reserva, ahora: datetime) -> None:
         self.s.execute(
-            update(ReservaRow).where(ReservaRow.id == reserva.id).values(estado=reserva.estado.value, actualizado_en=ahora)
+            update(ReservaRow)
+            .where(ReservaRow.id == reserva.id)
+            .values(estado=reserva.estado.value, confirmada_en=reserva.confirmada_en, actualizado_en=ahora)
         )
 
     def registrar_evento(self, evento: EventoDeDominio) -> None:
@@ -234,6 +236,7 @@ class SqlReservas:
     def _reserva(self, row: ReservaRow) -> Reserva:
         filas = self.s.execute(
             select(
+                ItemReservaRow.id,
                 ItemReservaRow.cantidad,
                 ItemReservaRow.precio_unitario,
                 InventarioSectorRow.sector_evento_id,
@@ -257,6 +260,7 @@ class SqlReservas:
             vence_en=row.vence_en,
             clave=row.clave_idempotencia,
             hash_solicitud=row.hash_solicitud,
+            confirmada_en=row.confirmada_en,
             items=tuple(
                 ItemReserva(
                     sector_evento_id=f.sector_evento_id,
@@ -267,6 +271,7 @@ class SqlReservas:
                     asiento_evento_id=f.asiento_evento_id,
                     fila=f.fila,
                     numero=f.numero,
+                    id=f.id,
                 )
                 for f in filas
             ),
@@ -277,6 +282,8 @@ class UnidadDeTrabajoReservasSql:
     """`with uow() as repo:` abre una transacción con `lock_timeout`; COMMIT al salir bien y
     ROLLBACK ante una excepción. Un lock no obtenido a tiempo o un deadlock → `ReservaOcupada`."""
 
+    repo_cls: type[SqlReservas] = SqlReservas
+
     def __init__(self, engine: Engine, *, lock_timeout_ms: int = LOCK_TIMEOUT_MS) -> None:
         self.engine = engine
         self.lock_timeout_ms = lock_timeout_ms
@@ -286,7 +293,7 @@ class UnidadDeTrabajoReservasSql:
         try:
             with Session(self.engine, expire_on_commit=False) as s, s.begin():
                 s.execute(text(f"SET LOCAL lock_timeout = {int(self.lock_timeout_ms)}"))
-                yield SqlReservas(s)
+                yield self.repo_cls(s)
         except DBAPIError as exc:
             if _sqlstate(exc) in SQLSTATES_REINTENTABLES:
                 raise ReservaOcupada("la base no pudo bloquear el inventario a tiempo; reintentar") from exc

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, ResultadoDePago, Ticket
 from sales.domain.configuracion import ConfiguracionDeVenta
 from sales.domain.inventario import InventarioDeEvento
 from sales.domain.reservas import EventoDeDominio, PlanDeReserva, Reserva
@@ -89,7 +90,9 @@ class RepositorioReservas(Protocol):
         """Asientos `RESERVADO` de la reserva → `DISPONIBLE` y resta de `cantidad_reservada`."""
         ...
 
-    def guardar_estado(self, reserva: Reserva, ahora: datetime) -> None: ...
+    def guardar_estado(self, reserva: Reserva, ahora: datetime) -> None:
+        """Estado y `confirmada_en` de la reserva."""
+        ...
 
     def registrar_evento(self, evento: EventoDeDominio) -> None:
         """Inserta el evento en el outbox, en esta misma transacción."""
@@ -136,3 +139,92 @@ class RegistroDeIntentos(Protocol):
     def registrar(self, intento: IntentoDeReserva) -> None:
         """En su propia transacción. Nunca lanza: una falla solo se loguea."""
         ...
+
+
+# --- Checkout, órdenes y tickets (etapa1-sales-checkout) -------------------------------------
+
+
+class RepositorioCompras(RepositorioReservas, Protocol):
+    """Operaciones de órdenes y tickets en la misma transacción que las de reservas. Orden global de
+    locks: reserva → orden → estado_venta_evento → inventario_asiento → inventario_sector (design D2)."""
+
+    def datos_evento(self, evento_id: int) -> DatosDeEvento | None:
+        """`estado_venta_evento` con `FOR SHARE`."""
+        ...
+
+    def orden_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Orden | None: ...
+
+    def orden_de_reserva(self, reserva_id: int) -> Orden | None: ...
+
+    def orden(self, orden_id: int) -> Orden | None:
+        """La orden sin bloquearla."""
+        ...
+
+    def bloquear_orden(self, orden_id: int) -> Orden | None:
+        """`SELECT ... FOR UPDATE` de la orden."""
+        ...
+
+    def guardar_orden_nueva(self, orden: Orden) -> Orden:
+        """Inserta la orden. La misma clave del usuario en otra orden → `ClaveIdempotenciaReutilizada`."""
+        ...
+
+    def vincular_intento(self, orden_id: int, intento_id: str, checkout_url: str) -> bool:
+        """Guarda el intento solo si la orden sigue `PENDIENTE` y sin intento. Devuelve si lo guardó."""
+        ...
+
+    def guardar_estado_orden(self, orden: Orden, ahora: datetime) -> None: ...
+
+    def ordenes_en_curso(self, limite: int) -> list[int]:
+        """Ids de órdenes `PENDIENTE` cuya reserva está `PROCESANDO_PAGO`, las más viejas primero."""
+        ...
+
+    def confirmar_inventario(self, reserva: Reserva, ahora: datetime) -> None:
+        """Asientos de la reserva `RESERVADO` → `VENDIDO` y, por sector, reservadas → vendidas."""
+        ...
+
+    def guardar_tickets(self, tickets: Sequence[Ticket]) -> None: ...
+
+
+UnidadDeTrabajoCompras = Callable[[], AbstractContextManager[RepositorioCompras]]
+
+
+class PasarelaDePagos(Protocol):
+    """Payments (contrato `payments/payment-intents`). Lanza `PagosNoDisponible` (reintentable),
+    `PagosRechazo` (4xx o fuera de contrato) o `TokenRechazado` (401)."""
+
+    def crear_intento(self, pedido: PedidoDeIntento, clave: uuid.UUID) -> ResultadoDePago:
+        """Idempotente por `clave` (`Idempotency-Key`)."""
+        ...
+
+    def consultar_intento(self, intento_id: str) -> ResultadoDePago: ...
+
+
+@dataclass(frozen=True)
+class TicketVista:
+    codigo: uuid.UUID
+    estado: str
+    orden_id: int
+    evento_id: int
+    evento_nombre: str
+    evento_inicia_en: datetime
+    sector_evento_id: int
+    sector_nombre: str
+    asiento_evento_id: int | None
+    fila: str | None
+    numero: int | None
+    precio_pagado: str
+    creado_en: datetime
+
+
+class LecturaDeCompras(Protocol):
+    """Consultas de órdenes y tickets, sin locks ni efectos."""
+
+    def obtener_orden(self, orden_id: int) -> Orden | None: ...
+
+    def tickets_de_orden(self, orden_id: int) -> list[TicketVista]: ...
+
+    def tickets_de_usuario(self, usuario_id: uuid.UUID, limite: int) -> list[TicketVista]: ...
+
+
+# `with lectura() as repo:` abre una transacción de solo lectura.
+FabricaLecturaDeCompras = Callable[[], AbstractContextManager[LecturaDeCompras]]

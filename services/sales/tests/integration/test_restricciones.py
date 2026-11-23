@@ -254,3 +254,135 @@ def test_resultado_de_intento_desconocido(engine, evento):
         " VALUES (:k, :e, :u, 'RARO', now())",
         k=CLAVE, e=EVENTO, u=USUARIO,
     )
+
+
+# --- órdenes y tickets (etapa1-sales-checkout) ------------------------------------------------
+
+K2 = uuid.UUID("66666666-6666-4666-8666-666666666666")
+
+
+def insertar_orden(conn, reserva_id, *, usuario=USUARIO, clave=K2, estado="PENDIENTE", monto="100.00",
+                   moneda="ARS", intento=None, pagada=False):
+    return conn.execute(
+        text(
+            "INSERT INTO orden (reserva_id, usuario_id, estado, monto_total, moneda, clave_idempotencia,"
+            " hash_solicitud, intento_pago_id, creado_en, actualizado_en, pagada_en)"
+            " VALUES (:r, :u, :estado, :m, :moneda, :k, 'h', :i, now(), now(), CASE WHEN :p THEN now() END)"
+            " RETURNING id"
+        ),
+        {"r": reserva_id, "u": usuario, "estado": estado, "m": monto, "moneda": moneda, "k": clave, "i": intento, "p": pagada},
+    ).scalar()
+
+
+def otra_reserva(engine) -> int:
+    with engine.begin() as conn:
+        return insertar_reserva(conn, USUARIO, uuid.uuid4())
+
+
+def rechaza_orden(engine, reserva_id, **kw) -> None:
+    with pytest.raises(IntegrityError):
+        with engine.begin() as conn:
+            insertar_orden(conn, reserva_id, **kw)
+
+
+def test_orden_valida(engine, evento):
+    with engine.begin() as conn:
+        assert insertar_orden(conn, evento["reserva"])
+        assert insertar_orden(conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), clave=uuid.uuid4(),
+                              estado="PAGADA", pagada=True)
+
+
+def test_segunda_orden_de_la_misma_reserva(engine, evento):
+    with engine.begin() as conn:
+        insertar_orden(conn, evento["reserva"])
+    rechaza_orden(engine, evento["reserva"], clave=uuid.uuid4())
+
+
+def test_misma_clave_de_orden_en_el_mismo_usuario(engine, evento):
+    with engine.begin() as conn:
+        insertar_orden(conn, evento["reserva"])
+    rechaza_orden(engine, otra_reserva(engine))
+
+
+def test_misma_clave_de_orden_en_otro_usuario(engine, evento):
+    with engine.begin() as conn:
+        insertar_orden(conn, evento["reserva"])
+        assert insertar_orden(conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), usuario=uuid.uuid4())
+
+
+def test_mismo_intento_en_dos_ordenes(engine, evento):
+    with engine.begin() as conn:
+        insertar_orden(conn, evento["reserva"], intento="int-1")
+    rechaza_orden(engine, otra_reserva(engine), clave=uuid.uuid4(), intento="int-1")
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        {"estado": "RARA"},
+        {"monto": "0.00"},
+        {"monto": "-1.00"},
+        {"moneda": "USD"},
+        {"estado": "PAGADA", "pagada": False},
+        {"estado": "PENDIENTE", "pagada": True},
+    ],
+)
+def test_orden_invalida(engine, evento, cambio):
+    rechaza_orden(engine, evento["reserva"], **cambio)
+
+
+def insertar_ticket(conn, orden_id, item_id, *, asiento=None, codigo=None, estado="VALIDO", precio="100.00"):
+    return conn.execute(
+        text(
+            "INSERT INTO ticket (orden_id, item_reserva_id, evento_id, sector_evento_id, asiento_evento_id,"
+            " usuario_id, codigo_ticket, estado, precio_pagado, creado_en, actualizado_en)"
+            " VALUES (:o, :i, :e, 50012, :a, :u, :c, :estado, :p, now(), now()) RETURNING id"
+        ),
+        {"o": orden_id, "i": item_id, "e": EVENTO, "a": asiento, "u": USUARIO, "c": codigo or uuid.uuid4(),
+         "estado": estado, "p": precio},
+    ).scalar()
+
+
+@pytest.fixture
+def orden_con_item(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+        item_id = conn.execute(
+            text(
+                "INSERT INTO item_reserva (reserva_id, inventario_sector_id, cantidad, precio_unitario, creado_en)"
+                " VALUES (:r, :s, 2, 100, now()) RETURNING id"
+            ),
+            {"r": evento["reserva"], "s": evento["general"]},
+        ).scalar()
+    return orden_id, item_id
+
+
+def rechaza_ticket(engine, orden_con_item, **kw) -> None:
+    with pytest.raises(IntegrityError):
+        with engine.begin() as conn:
+            insertar_ticket(conn, *orden_con_item, **kw)
+
+
+def test_tickets_generales_sin_asiento(engine, orden_con_item):
+    with engine.begin() as conn:
+        insertar_ticket(conn, *orden_con_item)
+        insertar_ticket(conn, *orden_con_item)
+
+
+def test_codigo_de_ticket_duplicado(engine, orden_con_item):
+    codigo = uuid.uuid4()
+    with engine.begin() as conn:
+        insertar_ticket(conn, *orden_con_item, codigo=codigo)
+    rechaza_ticket(engine, orden_con_item, codigo=codigo)
+
+
+@pytest.mark.parametrize("estado_previo", ["VALIDO", "CANCELADO", "DEVUELTO"])
+def test_asiento_vendido_dos_veces(engine, orden_con_item, estado_previo):
+    with engine.begin() as conn:
+        insertar_ticket(conn, *orden_con_item, asiento=7001, estado=estado_previo)
+    rechaza_ticket(engine, orden_con_item, asiento=7001)
+
+
+@pytest.mark.parametrize("cambio", [{"estado": "USADO"}, {"precio": "-1.00"}])
+def test_ticket_invalido(engine, orden_con_item, cambio):
+    rechaza_ticket(engine, orden_con_item, **cambio)

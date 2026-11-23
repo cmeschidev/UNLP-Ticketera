@@ -99,6 +99,9 @@ class Repo:
 
     bloquear_reserva = obtener
 
+    def orden_de_reserva(self, reserva_id):
+        return None
+
     def ids_vencidas(self, ahora, limite):
         return sorted(r.id for r in self.b.reservas.values() if r.vencida(ahora))[:limite]
 

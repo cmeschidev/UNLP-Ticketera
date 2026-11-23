@@ -39,7 +39,7 @@ def usar(monkeypatch):
     def _usar(r: Reserva | None, inv: InventarioDeEvento | None = None):
         @contextmanager
         def uow():
-            yield SimpleNamespace(obtener=lambda rid: r if r and rid == r.id else None)
+            yield SimpleNamespace(obtener=lambda rid: r if r and rid == r.id else None, orden_de_reserva=lambda rid: None)
 
         @contextmanager
         def lectura():
@@ -68,9 +68,9 @@ def redirect_url(evento) -> str:
     return json.loads(args["path"])
 
 
-def test_la_pagina_se_construye_con_el_pago_deshabilitado():
+def test_la_pagina_se_construye_con_el_pago_habilitado():
     render = json.dumps(reserva_page().render(), default=str, ensure_ascii=False)
-    assert "Pago disponible pr" in render and "ximamente" in render and "Reserva no encontrada" in render
+    assert "Pagar" in render and "Reserva no encontrada" in render
 
 
 @pytest.mark.parametrize(

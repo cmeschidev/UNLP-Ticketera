@@ -472,3 +472,29 @@ change de sales.
   `reserva_id` inventado; ahora crean una reserva real.
 - En la verificación con `RESERVA_TTL_MINUTOS=1` quedó ese valor activo y una reserva de prueba
   duró un minuto; el README aclara cómo volver a los 10 minutos.
+
+## 2026-11-22 — etapa1-sales-checkout (Etapa I)
+
+**Resumen:** se completó el flujo de compra de entradas en `sales`: checkout idempotente de una
+reserva con payments, una orden por reserva, aplicación única de pagos aprobados o vencidos,
+emisión de tickets, consultas de órdenes y entradas, páginas de compra y "Mis entradas", variables
+de compose y documentación del recorrido completo.
+
+**Decisiones:**
+- D1: el checkout usa transacción A para crear o recuperar la orden, payments fuera de toda
+  transacción y transacción B para vincular el intento condicionado a `PENDIENTE` sin intento.
+- D3: el resultado final se aplica bajo locks de reserva y orden; una orden ya pagada o vencida
+  no confirma ni emite tickets otra vez.
+- D5: las reservas `PROCESANDO_PAGO` no las vence el job de reservas; las resuelve payments o
+  una orden sin intento al llegar `vence_en`.
+- D6: se agregaron las tablas `orden` y `ticket` en el schema `sales`, con unicidad por reserva,
+  clave de usuario, intento y código, además del índice único parcial de asiento vendido.
+- D7: la lectura de compras expone solo datos públicos de tickets y nunca el id interno.
+- Payments se consulta desde la página de regreso y desde una tarea periódica; el estado de la
+  URL no se considera prueba de aprobación.
+
+**Problemas:**
+- Las páginas nuevas necesitan el mismo patrón de sesión y caché nulo que las páginas de
+  reservas existentes, para no consultar payments ni revelar compras ajenas.
+- El test viejo de la página de reserva esperaba el texto deshabilitado anterior; se actualizó
+  para comprobar el botón "Pagar" habilitado.
