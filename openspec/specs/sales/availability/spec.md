@@ -20,10 +20,10 @@ asientos con id, fila, número y estado. Los ids de catalog SHALL ser strings.
   "Campo" sin lista de asientos y con 200 disponibles
 
 #### Scenario: Ids como strings
-- **GIVEN** el evento demo `900001` con el sector `900101` y el asiento `9001001`
-- **WHEN** se consulta `GET /api/v1/events/900001/availability`
-- **THEN** la respuesta tiene `"evento_id": "900001"`, el sector `"900101"` y el asiento
-  `"9001001"`, todos como strings
+- **GIVEN** el evento `e-1` de catalog con el sector numerado `s-1`
+- **WHEN** se consulta `GET /api/v1/events/e-1/availability`
+- **THEN** la respuesta tiene `"evento_id": "e-1"`, el sector `"s-1"` y los ids de sus asientos,
+  todos como strings
 
 #### Scenario: Asientos ordenados
 - **WHEN** se consulta la disponibilidad de un sector numerado
@@ -114,7 +114,8 @@ numerados, el plano de asientos por fila con su estado. Solo cuando el evento es
 SHALL ofrecer la selección de asientos `DISPONIBLE` y de cantidades generales para reservar.
 
 #### Scenario: Evento a la venta
-- **WHEN** se abre `http://localhost:3003/eventos/{id del evento demo}` sin sesión
+- **GIVEN** un evento a la venta con "Platea" numerada de 50 asientos y "Campo" general de 200
+- **WHEN** se abre `http://localhost:3003/eventos/{evento_id}` sin sesión
 - **THEN** la página muestra "Platea" con la grilla de 50 asientos y "Campo" con 200 disponibles,
   sin redirigir al login
 

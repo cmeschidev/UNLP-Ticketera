@@ -110,57 +110,123 @@ rol `sales:inventario`.
 - **WHEN** llega la notificación con un `event_id` de más de 36 caracteres con un token válido
 - **THEN** responde 422 y no consulta a catalog
 
-### Requirement: Aplicación de la configuración vigente
-Ante cada notificación, sales SHALL consultar la configuración de venta vigente del evento en
-catalog (con todos sus asientos) y SHALL aplicarla en una sola transacción: crea lo que falta y
-actualiza el estado y las fechas. El evento SHALL quedar `HABILITADO` solo si toda la
-configuración se aplicó.
+### Requirement: Sincronización desde el listado de catalog
+Al arrancar y cada `CATALOG_SYNC_INTERVALO_SEGUNDOS` (60 por defecto), sales SHALL leer todas las
+páginas del listado público `GET /api/v1/events` de catalog, sin token, y SHALL sincronizar cada
+evento por separado: todo o nada por evento, serializado por evento y sin frenar a los demás.
 
-#### Scenario: Notificación repetida sin cambios
-- **GIVEN** el evento 101 ya sincronizado
-- **WHEN** catalog vuelve a enviar la notificación y la configuración no cambió
-- **THEN** responde 200 con `resultado` `sin_cambios` y el inventario queda igual
+#### Scenario: Primer ciclo con eventos publicados
+- **GIVEN** catalog publica los eventos `e-1`, `e-2` y `e-3`, que sales no conoce
+- **WHEN** corre el ciclo de sincronización
+- **THEN** sales tiene los tres eventos `HABILITADO` con sus sectores y asientos
 
-#### Scenario: Asientos en varias páginas
-- **GIVEN** un sector numerado cuyos asientos catalog devuelve en 3 páginas
+#### Scenario: Ciclo repetido sin cambios
+- **GIVEN** los eventos de catalog ya sincronizados
+- **WHEN** corre otro ciclo y el listado no cambió
+- **THEN** el inventario queda igual
+
+#### Scenario: Eventos en varias páginas
+- **GIVEN** catalog devuelve el listado en 3 páginas
+- **WHEN** corre el ciclo
+- **THEN** sales sincroniza los eventos de las 3 páginas
+
+#### Scenario: Catalog caído durante el ciclo
+- **GIVEN** catalog no responde, o falla al pedir la segunda página
+- **WHEN** corre el ciclo
+- **THEN** el inventario no cambia, ningún evento pasa a `SUSPENDIDO` y el ciclo se reintenta con
+  espera creciente
+
+#### Scenario: Dos réplicas a la vez
+- **WHEN** dos réplicas de sales corren el ciclo al mismo tiempo sobre un evento nuevo
+- **THEN** el evento queda con una sola fila por sector y por asiento
+
+### Requirement: Datos provisorios del listado
+Mientras catalog no los publique, sales SHALL completar: el inicio con `fecha_inicio` y
+`hora_inicio` en hora de Argentina (UTC−3); el fin, inicio + `SALES_DURACION_EVENTO_HORAS` (3);
+la venta, de `inicio_venta` al inicio; el owner, `SALES_OWNER_PROVISORIO_ID`; y los asientos de un
+sector numerado, generados desde su capacidad en filas de 10 con ids estables.
+
+#### Scenario: Fechas del evento
+- **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00 e `inicio_venta`
+  2026-11-01T00:00:00Z
 - **WHEN** se sincroniza
-- **THEN** sales guarda todos los asientos de las 3 páginas
+- **THEN** sales guarda el inicio 2026-12-15T23:00Z, el fin 2026-12-16T02:00Z y la venta desde
+  2026-11-01T00:00Z hasta el inicio
 
-#### Scenario: Falla a mitad de la consulta
-- **GIVEN** catalog responde la configuración pero falla al pedir la segunda página de asientos
-- **WHEN** se sincroniza un evento nuevo
-- **THEN** no queda ninguna fila del evento y responde 503
+#### Scenario: Asientos generados
+- **GIVEN** un sector numerado de capacidad 25
+- **WHEN** se sincroniza
+- **THEN** sales tiene 25 asientos: A1..A10, B1..B10 y C1..C5, todos `DISPONIBLE`
 
-### Requirement: Estado de venta según catalog
-Sales SHALL derivar el estado local del estado de catalog: `publicado` → `HABILITADO`,
-`suspendido` → `SUSPENDIDO`, `cancelado` → `CANCELADO` y cualquier otro → `PENDIENTE`.
+#### Scenario: Ids de asiento estables
+- **GIVEN** un evento ya sincronizado
+- **WHEN** se vuelve a sincronizar sin cambios
+- **THEN** cada asiento conserva su id y el resultado es `sin_cambios`
 
-#### Scenario: Evento suspendido
-- **GIVEN** el evento 101 `HABILITADO`
-- **WHEN** catalog lo informa `suspendido` y envía la notificación
-- **THEN** el evento queda `SUSPENDIDO` y responde 200 con `resultado` `actualizado`
+#### Scenario: Owner provisorio
+- **WHEN** se compra una entrada de un evento sincronizado desde el listado
+- **THEN** sales envía a payments `SALES_OWNER_PROVISORIO_ID` como owner del evento
 
-#### Scenario: Estado desconocido
-- **WHEN** catalog informa un estado que sales no conoce
-- **THEN** el evento queda `PENDIENTE`
+### Requirement: Evento que deja de publicarse
+Si un ciclo leyó el listado completo y un evento `HABILITADO` de sales no está en él, sales SHALL
+pasarlo a `SUSPENDIDO` sin borrar reservas, órdenes ni tickets. Si vuelve a aparecer SHALL volver a
+`HABILITADO`. Un evento `CANCELADO` SHALL quedar `CANCELADO`.
+
+#### Scenario: Evento despublicado
+- **GIVEN** el evento `e-2` `HABILITADO` con tickets vendidos
+- **WHEN** catalog deja de publicarlo y corre el ciclo
+- **THEN** `e-2` queda `SUSPENDIDO`, deja de estar a la venta y sus tickets siguen `VALIDO`
+
+#### Scenario: Evento que vuelve a publicarse
+- **GIVEN** el evento `e-2` `SUSPENDIDO` porque no estaba en el listado
+- **WHEN** catalog lo vuelve a publicar sin cambios comerciales y corre el ciclo
+- **THEN** `e-2` vuelve a `HABILITADO`
+
+#### Scenario: Evento demo de una base anterior
+- **GIVEN** una base con el evento demo `900001` y compras
+- **WHEN** corre el primer ciclo
+- **THEN** `900001` queda `SUSPENDIDO` y sus compras y tickets siguen visibles
+
+### Requirement: Evento inválido en el listado
+Un evento del listado que no se puede convertir (campos faltantes, `inicio_venta` posterior al
+inicio, capacidad o precio negativos, ids repetidos o con formato inválido) SHALL saltearse con un
+aviso en el log, sin cambios en ese evento y sin frenar la sincronización de los demás.
+
+#### Scenario: Venta que empieza después del evento
+- **GIVEN** un evento cuyo `inicio_venta` es posterior a su inicio
+- **WHEN** corre el ciclo
+- **THEN** ese evento no se sincroniza y los demás sí
+
+#### Scenario: Sector con id inválido
+- **WHEN** el listado trae un sector con un id de más de 36 caracteres
+- **THEN** su evento no se sincroniza y se registra un aviso
+
+#### Scenario: Notificación de un evento inválido
+- **GIVEN** el evento `e-9` del listado con `inicio_venta` posterior a su inicio
+- **WHEN** llega `PUT /api/v1/events/e-9/inventory` con un token válido
+- **THEN** responde 502 `CATALOG_INVALID_CONFIGURATION` y no crea filas
+
 
 ### Requirement: Reprogramación y cancelación
-Sales SHALL aplicar los cambios de fechas del evento y de la ventana de ventas y el paso a
-`CANCELADO`, sin modificar sectores, asientos ni cantidades.
+Sales SHALL aplicar los cambios de fechas del evento y de la ventana de ventas que informa el
+listado, sin modificar sectores, asientos ni cantidades. Un evento `CANCELADO` en sales SHALL
+quedar `CANCELADO`: la sincronización no lo reactiva.
 
 #### Scenario: Evento reprogramado
-- **GIVEN** el evento 101 sincronizado
-- **WHEN** catalog cambia el inicio, el fin y la ventana de ventas y envía la notificación
+- **GIVEN** el evento `e-1` sincronizado
+- **WHEN** catalog cambia su `fecha_inicio`, `hora_inicio` o `inicio_venta` y corre el ciclo
 - **THEN** sales guarda las fechas nuevas y los sectores y asientos no cambian
 
 #### Scenario: Evento cancelado
-- **WHEN** catalog cancela el evento 101 y envía la notificación
-- **THEN** el evento queda `CANCELADO`
+- **GIVEN** el evento `e-1` `CANCELADO` en sales
+- **WHEN** corre el ciclo y `e-1` sigue en el listado
+- **THEN** el evento sigue `CANCELADO`
 
 ### Requirement: Configuración comercial inmutable
 Para un evento ya sincronizado, sales SHALL rechazar con 409 `IMMUTABLE_CONFIGURATION` una
 configuración que agrega o quita sectores o asientos, o cambia su tipo, capacidad, precio, fila o
-número, sin aplicar ningún cambio, tampoco de estado o fechas.
+número, sin aplicar ningún cambio, tampoco de estado o fechas. En la sincronización periódica el
+evento SHALL quedar como estaba, con un aviso en el log.
 
 #### Scenario: Precio cambiado
 - **GIVEN** el evento 101 sincronizado con el sector "Campo" a 8000.00
@@ -171,41 +237,33 @@ número, sin aplicar ningún cambio, tampoco de estado o fechas.
 - **WHEN** catalog agrega un sector a un evento ya sincronizado
 - **THEN** responde 409 `IMMUTABLE_CONFIGURATION`
 
-### Requirement: Configuración inválida de catalog
-Sales SHALL rechazar con 502 `CATALOG_INVALID_CONFIGURATION`, sin cambios, una configuración que
-no cumple el contrato: campos faltantes, fechas incoherentes, capacidad o precio negativos, tipo
-de sector desconocido, ids repetidos o un sector numerado cuya capacidad no es su cantidad de
-asientos.
-
-#### Scenario: Capacidad que no coincide con los asientos
-- **WHEN** catalog informa un sector numerado de capacidad 50 con 48 asientos
-- **THEN** responde 502 `CATALOG_INVALID_CONFIGURATION` y no guarda el evento
-
-#### Scenario: Venta que termina después del inicio
-- **WHEN** catalog informa `ventas_hasta` posterior a `inicia_en`
-- **THEN** responde 502 `CATALOG_INVALID_CONFIGURATION`
+#### Scenario: Cambio comercial en el ciclo periódico
+- **GIVEN** el evento `e-1` sincronizado con "Campo" a 50.00
+- **WHEN** catalog publica "Campo" a 60.00 y corre el ciclo
+- **THEN** `e-1` sigue con "Campo" a 50.00, se registra un aviso y los demás eventos se sincronizan
 
 ### Requirement: Consulta rechazada por catalog
-Si catalog rechaza la consulta con un 4xx distinto de 404 (por ejemplo 401 o 403 por el token de
-servicio de sales), sales SHALL responder 502 `CATALOG_REJECTED` sin reintentar y sin cambios.
+Si catalog rechaza la consulta del listado con un 4xx distinto de 404, sales SHALL responder 502
+`CATALOG_REJECTED` a la notificación, sin reintentar y sin cambios; en el ciclo periódico SHALL
+registrar el rechazo y no cambiar nada.
 
 #### Scenario: Sales sin permiso en catalog
-- **GIVEN** el cliente de servicio `sales` no tiene el rol que exige catalog
+- **GIVEN** catalog responde 403 al listado
 - **WHEN** llega la notificación
-- **THEN** catalog responde 403, sales responde 502 `CATALOG_REJECTED` y no reintenta
+- **THEN** sales responde 502 `CATALOG_REJECTED` y no reintenta
 
 ### Requirement: Evento inexistente en catalog
-Si catalog responde 404 para el evento, sales SHALL responder 404 `EVENT_NOT_FOUND` sin cambiar el
-inventario local.
+Si el evento de una notificación no está en el listado completo de catalog, sales SHALL responder
+404 `EVENT_NOT_FOUND` sin cambiar ese evento en el inventario local.
 
 #### Scenario: Evento no publicado
-- **WHEN** llega la notificación de un evento que catalog no encuentra
+- **WHEN** llega la notificación de un evento que no está en el listado de catalog
 - **THEN** responde 404 `EVENT_NOT_FOUND` y no crea filas
 
 ### Requirement: Catalog no disponible
-Si catalog no responde dentro del timeout, responde 5xx después de los reintentos, el circuito
-hacia catalog está abierto o no se obtiene el token de servicio, sales SHALL responder 503
-`CATALOG_UNAVAILABLE` con `Retry-After`, sin cambios en el inventario, para que catalog reintente.
+Si catalog no responde dentro del timeout, responde 5xx después de los reintentos o el circuito
+hacia catalog está abierto, sales SHALL responder 503 `CATALOG_UNAVAILABLE` con `Retry-After` a la
+notificación, sin cambios en el inventario. La consulta al listado no usa token de servicio.
 
 #### Scenario: Catalog caído con un evento nuevo
 - **GIVEN** catalog no responde
@@ -246,28 +304,3 @@ hasta la escritura local. Las de eventos distintos SHALL poder ejecutarse a la v
 #### Scenario: Eventos distintos en paralelo
 - **WHEN** llegan a la vez notificaciones de los eventos 101 y 104
 - **THEN** la del 104 no espera a que termine la del 101
-
-### Requirement: Datos demo
-Al arrancar, con `SALES_DEMO_SEED` activado (por defecto), sales SHALL crear, si no existe, un
-evento demo `HABILITADO` con la venta abierta, un sector numerado y uno general. Si el evento demo
-ya existe, el arranque SHALL dejarlo sin cambios.
-
-#### Scenario: Primer arranque
-- **GIVEN** una base recién migrada
-- **WHEN** arranca sales
-- **THEN** existe el evento demo con el sector numerado "Platea" de 50 asientos y el sector
-  general "Campo" de capacidad 200, con la venta abierta
-
-#### Scenario: Reinicio
-- **GIVEN** el evento demo ya creado
-- **WHEN** se reinicia sales
-- **THEN** el evento demo, sus sectores y sus asientos no cambian
-
-#### Scenario: Réplicas simultáneas
-- **WHEN** dos réplicas de sales arrancan a la vez sobre la misma base
-- **THEN** existe un solo evento demo con un solo juego de sectores y asientos
-
-#### Scenario: Seed desactivado
-- **GIVEN** `SALES_DEMO_SEED=false`
-- **WHEN** arranca sales sobre una base vacía
-- **THEN** no se crea el evento demo
