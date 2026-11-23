@@ -1,8 +1,14 @@
-"""Pagina `/compra/[orden_id]`: estado de la compra y sus tickets."""
+"""Pagina `/compra/[orden_id]`: estado de la compra y sus tickets.
+
+La carga, el botón "Actualizar" y la consulta periódica resuelven la sesión y consultan la compra con
+`consultar_compra`, que no toca el estado de la página: así la tarea en segundo plano solo modifica
+el estado dentro de `async with self`, como exige Reflex.
+"""
 
 import asyncio
 import dataclasses
 import uuid
+from typing import Any
 from urllib.parse import urlsplit
 
 import reflex as rx
@@ -16,6 +22,9 @@ from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.compra")
 
+INTERVALO_CONSULTA_SEGUNDOS = 5
+CONSULTAS_MAXIMAS = 24
+
 
 @dataclasses.dataclass
 class TicketCompraVista:
@@ -26,12 +35,76 @@ class TicketCompraVista:
     precio: str = ""
 
 
+@dataclasses.dataclass(frozen=True)
+class ResultadoConsulta:
+    """Lo que hay que hacer con la página: redirigir, mostrar la compra o un aviso."""
+
+    redirect_to: str | None = None
+    vista: Any = None
+    no_encontrada: bool = False
+    no_disponible: bool = False
+
+
 def compra_id_de_url(url: object) -> int | None:
     partes = [p for p in urlsplit(str(url)).path.split("/") if p]
     if len(partes) == 2 and partes[0] == "compra" and partes[1].isdigit():
         valor = int(partes[1])
         return valor if 0 < valor <= 2**63 - 1 else None
     return None
+
+
+def usuario_y_rol(principal) -> tuple[uuid.UUID | None, bool]:
+    """Usuario de la sesión y si es admin (el admin puede ver y actualizar compras ajenas)."""
+    try:
+        usuario = uuid.UUID(principal.user_id)
+    except (AttributeError, TypeError, ValueError):
+        usuario = None
+    es_admin = principal is not None and principal.has_any_role(frozenset({"admin"}))
+    return usuario, es_admin
+
+
+async def consultar_compra(cookie: str, url: str, orden_id: int | None) -> ResultadoConsulta:
+    """Resuelve la sesión y consulta la compra (y su pago en payments) sin tocar el estado."""
+    c = container_module.get_container()
+    session = await resolve_page_session(cookie, url, config=c.auth_config, validator=c.validator)
+    if session.redirect_to:
+        return ResultadoConsulta(redirect_to=session.redirect_to)
+    if session.unavailable:
+        return ResultadoConsulta(no_disponible=True)
+    if orden_id is None:
+        return ResultadoConsulta(no_encontrada=True)
+    usuario, es_admin = usuario_y_rol(session.principal)
+    try:
+        pagos = await c.pagos()
+    except Exception:  # noqa: BLE001 - sin token de servicio la compra se muestra sin consultar a payments
+        pagos = None
+    try:
+        vista = await asyncio.to_thread(c.actualizar_compra().ejecutar, orden_id, usuario, es_admin, pagos)
+    except OrdenNoEncontrada:
+        return ResultadoConsulta(no_encontrada=True)
+    except Exception as exc:  # noqa: BLE001 - la base no responde: aviso, no error 500
+        log.error("compra_no_disponible", orden_id=orden_id, error_type=type(exc).__name__)
+        return ResultadoConsulta(no_disponible=True)
+    return ResultadoConsulta(vista=vista)
+
+
+def tickets_de(vista) -> list[TicketCompraVista]:
+    return [
+        TicketCompraVista(
+            codigo=str(t.codigo),
+            estado=t.estado,
+            sector=t.sector_nombre,
+            lugar=(f"Fila {t.fila}, asiento {t.numero}" if t.asiento_evento_id else "General"),
+            precio=formatear_ars(t.precio_pagado),
+        )
+        for t in vista.tickets
+    ]
+
+
+def aplicar_estado(s, vista) -> None:
+    """Lo que cambia al actualizar: el estado de la orden y sus tickets."""
+    s.estado_orden = vista.orden.estado.value
+    s.tickets = tickets_de(vista)
 
 
 class CompraState(rx.State):
@@ -46,59 +119,23 @@ class CompraState(rx.State):
 
     @rx.event
     async def on_load(self):
-        c = container_module.get_container()
-        session = await resolve_page_session(
-            self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
-        )
-        if session.redirect_to:
-            return rx.redirect(session.redirect_to)
-        if session.unavailable:
-            self.estado = "no_disponible"
-            return None
         orden_id = compra_id_de_url(self.router.url)
-        if orden_id is None:
-            self.estado = "no_encontrada"
-            return None
-        try:
-            usuario = uuid.UUID(session.principal.user_id)
-        except (AttributeError, ValueError):
-            usuario = None
-        es_admin = session.principal.has_any_role(frozenset({"admin"}))
-        try:
-            pagos = await c.pagos()
-        except Exception:  # noqa: BLE001 - payments no disponible no invalida la compra
-            pagos = None
-        try:
-            vista = await asyncio.to_thread(
-                c.actualizar_compra().ejecutar,
-                orden_id,
-                usuario,
-                es_admin,
-                pagos,
-            )
-        except OrdenNoEncontrada:
-            self.estado = "no_encontrada"
-            return None
-        except Exception as exc:  # noqa: BLE001
-            log.error("compra_no_disponible", orden_id=orden_id, error_type=type(exc).__name__)
+        r = await consultar_compra(self.router.headers.cookie, str(self.router.url), orden_id)
+        if r.redirect_to:
+            return rx.redirect(r.redirect_to)
+        if r.no_disponible:
             self.estado = "no_disponible"
             return None
+        if r.no_encontrada:
+            self.estado = "no_encontrada"
+            return None
+        vista = r.vista
         self.orden_id = vista.orden.id or orden_id
         self.reserva_id = vista.reserva.id or 0
         self.evento_id = vista.orden.evento_id
         self.evento = vista.evento_nombre or f"Evento {vista.orden.evento_id}"
-        self.estado_orden = vista.orden.estado.value
         self.monto = formatear_ars(vista.orden.monto_total.valor)
-        self.tickets = [
-            TicketCompraVista(
-                codigo=str(t.codigo),
-                estado=t.estado,
-                sector=t.sector_nombre,
-                lugar=(f"Fila {t.fila}, asiento {t.numero}" if t.asiento_evento_id else "General"),
-                precio=formatear_ars(t.precio_pagado),
-            )
-            for t in vista.tickets
-        ]
+        aplicar_estado(self, vista)
         self.estado = "ok"
         if vista.orden.pendiente:
             return CompraState.consultar_periodicamente
@@ -106,52 +143,28 @@ class CompraState(rx.State):
 
     @rx.event
     async def actualizar(self):
-        c = container_module.get_container()
-        try:
-            pagos = await c.pagos()
-            usuario = uuid.UUID(self.router.session.client_token) if False else None
-        except Exception:  # noqa: BLE001 - sin token de servicio la página sigue sin consultar a payments
-            pagos = None
-            usuario = None
-        if usuario is None:
-            session = await resolve_page_session(
-                self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
-            )
-            try:
-                usuario = uuid.UUID(session.principal.user_id)
-            except (AttributeError, ValueError):
-                return None
-        es_admin = False
-        try:
-            vista = await asyncio.to_thread(
-                c.actualizar_compra().ejecutar,
-                self.orden_id,
-                usuario,
-                es_admin,
-                pagos,
-            )
-        except Exception:  # noqa: BLE001 - la base no responde: la página conserva lo que mostraba
-            return None
-        self.estado_orden = vista.orden.estado.value
-        self.tickets = [
-            TicketCompraVista(
-                codigo=str(t.codigo),
-                estado=t.estado,
-                sector=t.sector_nombre,
-                lugar=(f"Fila {t.fila}, asiento {t.numero}" if t.asiento_evento_id else "General"),
-                precio=formatear_ars(t.precio_pagado),
-            )
-            for t in vista.tickets
-        ]
+        r = await consultar_compra(self.router.headers.cookie, str(self.router.url), self.orden_id)
+        if r.redirect_to:
+            return rx.redirect(r.redirect_to)
+        if r.vista is not None:
+            aplicar_estado(self, r.vista)
+        return None  # sin respuesta: la página conserva lo que mostraba
 
     @rx.event(background=True)
     async def consultar_periodicamente(self):
-        for _ in range(24):
-            await asyncio.sleep(5)
+        for _ in range(CONSULTAS_MAXIMAS):
+            await asyncio.sleep(INTERVALO_CONSULTA_SEGUNDOS)
             async with self:
                 if self.estado_orden != "PENDIENTE":
-                    return
-            await self.actualizar.fn(self)
+                    return None
+                cookie, url, orden_id = self.router.headers.cookie, str(self.router.url), self.orden_id
+            r = await consultar_compra(cookie, url, orden_id)
+            if r.redirect_to:
+                return rx.redirect(r.redirect_to)
+            if r.vista is not None:
+                async with self:
+                    aplicar_estado(self, r.vista)
+        return None
 
 
 ComprarState = CompraState
