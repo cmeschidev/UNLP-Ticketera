@@ -435,6 +435,70 @@ todo el flujo sin sales.
 - `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
   real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.
 
+## 2026-11-22 — etapa1-sales-reservas (Etapa 1)
+
+**Resumen:** sales permite a un cliente (`customer`) reservar por 10 minutos asientos numerados y
+entradas generales de un evento, todo o nada y sin sobreventa, por la API
+(`POST /api/v1/reservations` con `Idempotency-Key` y `GET /api/v1/reservations/{id}`) y desde la
+página del evento, que ahora permite seleccionar lugares y lleva a `/reservas/{id}` con la cuenta
+regresiva. Una tarea periódica vence las reservas y libera el inventario. Cada intento queda en
+`intento_reserva` y los eventos `ReservaCreada` / `ReservaVencida` se registran en el outbox (se
+publican en la Etapa III). El checkout con payments, las órdenes y los tickets son el próximo
+change de sales.
+
+**Decisiones:**
+- Bloqueo pesimista con un orden global de locks (reserva → evento → asientos → sectores):
+  `SELECT ... FOR UPDATE` de los asientos y `UPDATE` condicional del cupo general, con los `CHECK`
+  de la base como garantía final. El evento se bloquea `FOR SHARE`, así una reserva nunca se
+  confirma sobre un evento que se está cancelando.
+- Locks cortos en Redis, tomados antes de abrir la transacción: un asiento tomado falla rápido
+  (409); un sector general espera hasta 1 s y, si se agota la espera, sigue sin el lock y decide
+  PostgreSQL (la espera nunca es un error). Si Redis no responde, se reserva solo con la base. El
+  único 503 es `RESERVATION_BUSY`, por `lock_timeout` o deadlock de PostgreSQL.
+- Idempotencia: advisory lock por usuario y clave, `UNIQUE(usuario_id, clave_idempotencia)` y hash
+  canónico de la solicitud; el token del lock de Redis se deriva de la clave para que un reintento
+  simultáneo no se rechace a sí mismo. Un rechazo no consume la clave.
+- Solo el job (cada 60 s) libera el inventario vencido: hasta entonces los lugares siguen
+  apartados. Consultar la reserva la muestra "Vencida" desde `vence_en`, sin escribir.
+- Un evento existente que no está a la venta responde 409 `EVENT_NOT_ON_SALE` (no 404); una
+  reserva ajena responde 404, igual que una inexistente. Máximo de 10 entradas por reserva (y por
+  compra), sin límite por usuario. Las reglas entre tablas se validan en el caso de uso: no se usan
+  triggers. Estas decisiones también quedaron en `docs/sales/modelo-de-datos.md`.
+
+**Problemas:**
+- La rama se apiló sobre `feature/sales/etapa1-sales-inventario` porque el inventario todavía no
+  estaba en `service/sales`; el PR se abre después de mergear el de inventario.
+- La FK nueva de `inventario_asiento.reserva_id` rompió dos tests de inventario que usaban un
+  `reserva_id` inventado; ahora crean una reserva real.
+- En la verificación con `RESERVA_TTL_MINUTOS=1` quedó ese valor activo y una reserva de prueba
+  duró un minuto; el README aclara cómo volver a los 10 minutos.
+
+## 2026-11-22 — etapa1-sales-checkout (Etapa I)
+
+**Resumen:** se completó el flujo de compra de entradas en `sales`: checkout idempotente de una
+reserva con payments, una orden por reserva, aplicación única de pagos aprobados o vencidos,
+emisión de tickets, consultas de órdenes y entradas, páginas de compra y "Mis entradas", variables
+de compose y documentación del recorrido completo.
+
+**Decisiones:**
+- D1: el checkout usa transacción A para crear o recuperar la orden, payments fuera de toda
+  transacción y transacción B para vincular el intento condicionado a `PENDIENTE` sin intento.
+- D3: el resultado final se aplica bajo locks de reserva y orden; una orden ya pagada o vencida
+  no confirma ni emite tickets otra vez.
+- D5: las reservas `PROCESANDO_PAGO` no las vence el job de reservas; las resuelve payments o
+  una orden sin intento al llegar `vence_en`.
+- D6: se agregaron las tablas `orden` y `ticket` en el schema `sales`, con unicidad por reserva,
+  clave de usuario, intento y código, además del índice único parcial de asiento vendido.
+- D7: la lectura de compras expone solo datos públicos de tickets y nunca el id interno.
+- Payments se consulta desde la página de regreso y desde una tarea periódica; el estado de la
+  URL no se considera prueba de aprobación.
+
+**Problemas:**
+- Las páginas nuevas necesitan el mismo patrón de sesión y caché nulo que las páginas de
+  reservas existentes, para no consultar payments ni revelar compras ajenas.
+- El test viejo de la página de reserva esperaba el texto deshabilitado anterior; se actualizó
+  para comprobar el botón "Pagar" habilitado.
+
 ## 2026-11-22 — etapa1-platform-lint (Etapa 1)
 
 **Resumen:** el monorepo tiene un linter y formateador único, ruff. Su configuración está en el
@@ -506,3 +570,32 @@ y `notifications/delivery`.
   termina `fallida` con `destinatario_inexistente`. El envío directo funciona de punta a punta.
 - Al recrear `ticketera-clean`, `db-init` falló una vez porque no resolvió el host `db` (DNS
   transitorio de Docker); al reintentar anduvo.
+
+## 2026-11-23 — etapa1-sales-tickets (Etapa I)
+
+**Resumen:** se agregó el detalle de una entrada en `sales`: `POST /api/v1/tickets/consulta`
+(dueño o `admin`) con el código del ticket en el cuerpo, la página `/entradas` sin el código en la
+URL y el acceso al detalle desde "Mis entradas" y la compra. Mockup `entrada.svg` y paso 14 del
+README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
+
+**Decisiones:**
+- D1: la lectura por código reutiliza la consulta de tickets existente; `TicketVista` suma el
+  dueño (solo para decidir el acceso) y el fin del evento.
+- D2: un ticket ajeno responde 404 `TICKET_NOT_FOUND`, igual que uno inexistente y sin el código en
+  el mensaje, porque el código va a ser el contenido del QR de la Etapa III.
+- D3: el código viaja en el cuerpo de un `POST` (lectura sin efectos, desvío deliberado de REST)
+  para que no quede en URLs, historial ni bitácora de solicitudes; no exige `Idempotency-Key`.
+- D5: la página guarda el código en el estado de la sesión de Reflex y navega a `/entradas`;
+  abierta directamente, vuelve a "Mis entradas".
+
+**Problemas:**
+- El design inicial suponía que la bitácora de solicitudes registraba solo la plantilla de la
+  ruta, pero `ticketera-logging` guarda también el path crudo. Se cambió el endpoint de
+  `GET /api/v1/tickets/{codigo_ticket}` a `POST` con cuerpo y la página a `/entradas`, y la
+  corrección general del middleware quedó planificada en el change aparte
+  `etapa1-platform-log-ruta`.
+- La rama `feature/sales/etapa1-sales-tickets` quedó apilada sobre
+  `feature/sales/etapa1-sales-checkout`, porque inventario, reservas y checkout todavía no están
+  en `service/sales`; su PR se abre después de mergear el del checkout.
+- La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
+  localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.

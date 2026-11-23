@@ -113,8 +113,9 @@ Clientes de servicio (los microservicios que se llaman entre sí), también solo
 
 | Cliente | Secreto | Roles |
 |---|---|---|
-| `sales` | `dev-sales-secret-change-me` | `payments:client` |
+| `sales` | `dev-sales-secret-change-me` | `payments:client`, `catalog:reader` |
 | `payments-simulador` | `dev-simulador-secret-change-me` | `payments:client` |
+| `catalog` | `dev-catalog-secret-change-me` | `sales:inventario` |
 | `notifications` | `dev-notifications-secret-change-me` | `identity:contact_reader` |
 | `identity` | `dev-identity-secret-change-me` | `notifications:send` |
 
@@ -230,7 +231,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    ```
 
    Responde `{"access_token":"...","token_type":"Bearer","expires_in":300}`. El token tiene
-   `sub` `svc:sales`, el rol `payments:client` y `token_use` `service`. Con un secreto incorrecto
+   `sub` `svc:sales`, los roles `payments:client` y `catalog:reader` y `token_use` `service`. Con un secreto incorrecto
    responde 401 con `{"error":"invalid_client"}`.
 
 11. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
@@ -260,7 +261,126 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Los secretos de los webhooks y del cliente de servicio son solo de desarrollo. Sin
     `PAYMENTS_SIMULADOR=true`, `/simulador` responde como página inexistente.
 
-11. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+11. Inventario y disponibilidad (`sales`). Al arrancar, sales siembra el evento demo `900001`
+    ("Recital demo tiketeAR", con la venta abierta) mientras catalog no le envía eventos reales.
+    1. Abrir `http://localhost:3003/eventos/900001`, sin necesidad de iniciar sesión: muestra el
+       evento "A la venta", "Platea" (numerada, $ 15.000,00) con el plano de 50 asientos
+       disponibles en las filas A a E y "Campo" (general, $ 8.000,00) con "200 disponibles de 200".
+       `http://localhost:3003/eventos/1` muestra "Evento no encontrado". La reserva se prueba en
+       el paso 12.
+    2. La misma disponibilidad por la API, pública y sin caché:
+
+       ```bash
+       curl -i http://localhost:8003/api/v1/events/900001/availability
+       ```
+
+       Responde 200 con `Cache-Control: no-store`, `a_la_venta: true` y los dos sectores (los
+       asientos de "Platea" con su fila, número y estado). Un evento inexistente responde 404
+       `EVENT_NOT_FOUND`.
+    3. Notificación de catalog (`PUT /api/v1/events/{id}/inventory`, solo con un token de servicio
+       con el rol `sales:inventario`):
+
+       ```bash
+       curl -i -X PUT http://localhost:8003/api/v1/events/900001/inventory    # 401 sin token
+       TOKEN=$(curl -s -u catalog:dev-catalog-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -i -X PUT -H "Authorization: Bearer $TOKEN" \
+         http://localhost:8003/api/v1/events/900001/inventory
+       ```
+
+       Mientras catalog no publique su `sales-configuration` (contrato del change
+       `etapa1-sales-inventario`), sales responde 404 `EVENT_NOT_FOUND` y el evento demo no
+       cambia. Con catalog detenido (`docker compose stop catalog`) responde 503
+       `CATALOG_UNAVAILABLE` con `Retry-After`; `docker compose start catalog` lo vuelve a levantar.
+
+12. Reservas (`sales`). Una reserva aparta, todo o nada, asientos numerados y entradas generales
+    durante 10 minutos (`RESERVA_TTL_MINUTOS`), hasta 10 entradas por reserva.
+    1. Ingresar en `http://localhost:3001` con `cliente@ticketera.local` / `demo1234` y abrir
+       `http://localhost:3003/eventos/900001`. Elegir los asientos A1 y A2 de "Platea" (quedan
+       marcados con ✓) y 2 entradas de "Campo" con "+": el resumen muestra "Total: $ 46.000,00 · 4
+       de 10 entradas". "Reservar" crea la reserva y lleva a `/reservas/{id}`, con las entradas,
+       el total, el estado "Pendiente de pago", la cuenta regresiva y "Pagar". Sin sesión,
+       "Reservar" lleva al login y vuelve al evento.
+    2. Volver a `http://localhost:3003/eventos/900001`: A1 y A2 figuran "Reservado" y "Campo"
+       informa "198 disponibles de 200". Lo mismo por la API:
+       `curl -s http://localhost:8003/api/v1/events/900001/availability`.
+    3. Por la API, con un token de usuario y una `Idempotency-Key` (un UUID por intento):
+
+       ```bash
+       TOKEN=$(curl -s -H 'Content-Type: application/json' \
+         -d '{"email":"cliente@ticketera.local","password":"demo1234"}' \
+         http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       CLAVE=11111111-2222-4333-8444-555555555555
+       curl -i -X POST http://localhost:8003/api/v1/reservations \
+         -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE" -H 'Content-Type: application/json' \
+         -d '{"evento_id":900001,"items":[{"sector_evento_id":900101,"asiento_evento_id":9001005}]}'
+       ```
+
+       La primera vez responde 201 con la reserva (`"estado":"PENDIENTE"`, `"total":"15000.00"`).
+       Repetir el mismo comando responde 200 con la misma reserva. La misma clave pidiendo otro
+       asiento (`9001006`) responde 409 `IDEMPOTENCY_KEY_REUSED`. Otra clave pidiendo `9001005`
+       responde 409 `SEATS_NOT_AVAILABLE`. Sin `Idempotency-Key` responde 400 y sin token, 401.
+       `GET /api/v1/reservations/{id}` con el mismo token devuelve la reserva; con el de otro
+       usuario responde 404.
+    4. Vencimiento: una reserva vencida sigue apartando sus lugares hasta que la tarea de
+       vencimiento la procesa (cada 60 s, `RESERVA_JOB_INTERVALO_SEGUNDOS`). Para verlo rápido,
+       levantar con `RESERVA_TTL_MINUTOS=1 docker compose up -d sales` y reservar: al minuto la
+       página de la reserva muestra "Vencida" y, a lo sumo 60 s después, los asientos vuelven a
+       "Disponible". Después, `docker compose up -d sales` (sin la variable) vuelve a la vigencia
+       normal de 10 minutos.
+
+13. Compra completa (`sales` + `payments`). En la página de una reserva de
+    `cliente@ticketera.local`, presionar "Pagar": sales crea la orden con una clave
+    `Idempotency-Key` K2 y redirige al checkout de payments. Elegir "Mercado Pago (simulado)" y
+    aprobarlo. Payments vuelve a `/compra/{orden_id}` de sales, que muestra "Compra confirmada",
+    los tickets emitidos y el link "Mis entradas". También se puede entrar a
+    `http://localhost:3003/mis-entradas`.
+
+    El checkout se puede repetir por API con la misma clave; después del primer 201 la segunda
+    llamada responde 200 con la misma orden:
+
+    ```bash
+    TOKEN=$(curl -s -H 'Content-Type: application/json' \
+      -d '{"email":"cliente@ticketera.local","password":"demo1234"}' \
+      http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+    CLAVE=11111111-2222-4333-8444-555555555556
+    curl -i -X POST http://localhost:8003/api/v1/reservations/7/checkout \
+      -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE"
+    ```
+
+    Repetir el comando debe devolver 200. Con payments detenido:
+    `docker compose stop payments`, el checkout vigente responde 503
+    `PAYMENTS_UNAVAILABLE` con `Retry-After`; al revivirlo con
+    `docker compose start payments`, el mismo checkout puede completar el intento.
+
+    Con `RESERVA_TTL_MINUTOS=1`, iniciar un pago y no aprobarlo: al vencer el plazo la reserva
+    queda `VENCIDA`, el asiento vuelve a `DISPONIBLE` y la orden vencida no ofrece "Pagar".
+
+14. Detalle de una entrada (`sales`). Después de la compra del paso 13, en
+    `http://localhost:3003/mis-entradas` (o en la compra) presionar "Ver la entrada": la página
+    `http://localhost:3003/entradas` muestra el evento, el lugar, el estado, el precio y el código.
+    El código no aparece en la URL; abrir `/entradas` directamente vuelve a "Mis entradas", y con
+    otro usuario la entrada se ve como "Entrada no encontrada".
+
+    Por API, el código va en el cuerpo de `POST /api/v1/tickets/consulta` (una consulta sin
+    efectos), para que no quede en la URL ni en la bitácora de solicitudes:
+
+    ```bash
+    CODIGO=$(curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8003/api/v1/tickets \
+      | sed 's/^\[{"codigo_ticket":"\([^"]*\)".*/\1/')
+    # 200 con el detalle
+    curl -i -X POST http://localhost:8003/api/v1/tickets/consulta \
+      -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"codigo_ticket\": \"$CODIGO\"}"
+    # 401 sin token
+    curl -i -X POST http://localhost:8003/api/v1/tickets/consulta \
+      -H 'Content-Type: application/json' -d "{\"codigo_ticket\": \"$CODIGO\"}"
+    ```
+
+    Un código inexistente o de otro usuario responde 404 `TICKET_NOT_FOUND`, igual en los dos
+    casos.
+
+15. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
        servicio del cliente `identity` y enviar un mail de prueba:
 

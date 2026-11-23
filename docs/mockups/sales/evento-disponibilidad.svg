@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="780" viewBox="0 0 800 780" font-family="Helvetica, Arial, sans-serif">
+  <title>sales - /eventos/[evento_id]</title>
+  <rect width="800" height="780" fill="#0d1117"/>
+  <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <rect x="40" y="76" width="720" height="110" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="110" font-size="22" fill="#e8edf4" font-weight="bold">Recital demo tiketeAR</text>
+  <text x="64" y="136" font-size="13" fill="#8b98ab">22/12/2026, de 21:00 a 00:00 h</text>
+  <text x="64" y="158" font-size="13" fill="#8b98ab">Venta: del 21/11/2026 al 22/12/2026, 21:00 h</text>
+  <rect x="600" y="96" width="136" height="30" rx="15" fill="#30a46c" fill-opacity="0.18" stroke="#30a46c"/>
+  <text x="668" y="116" font-size="13" fill="#30a46c" text-anchor="middle">A la venta</text>
+  <rect x="40" y="206" width="720" height="360" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="238" font-size="17" fill="#e8edf4" font-weight="bold">Platea</text>
+  <text x="140" y="238" font-size="12" fill="#8b98ab">Numerado</text>
+  <text x="736" y="238" font-size="15" fill="#e8edf4" font-weight="bold" text-anchor="end">$ 15.000,00</text>
+  <text x="64" y="262" font-size="13" fill="#8b98ab">44 disponibles de 50</text>
+  <rect x="230" y="280" width="340" height="22" rx="4" fill="#263042"/>
+  <text x="400" y="296" font-size="11" fill="#8b98ab" text-anchor="middle">ESCENARIO</text>
+  <text x="190" y="343" font-size="13" fill="#8b98ab" text-anchor="middle">A</text>
+  <rect x="214" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="229" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="229" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">1</text>
+  <rect x="252" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="267" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="267" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">2</text>
+  <rect x="290" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="305" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="305" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">3</text>
+  <rect x="328" y="322" width="30" height="30" rx="5" fill="none" stroke="#f5a524"/>
+  <text x="343" y="335" font-size="10" fill="#f5a524" text-anchor="middle">◐</text>
+  <text x="343" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">4</text>
+  <rect x="366" y="322" width="30" height="30" rx="5" fill="none" stroke="#f5a524"/>
+  <text x="381" y="335" font-size="10" fill="#f5a524" text-anchor="middle">◐</text>
+  <text x="381" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">5</text>
+  <rect x="404" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="419" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="419" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">6</text>
+  <rect x="442" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="457" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="457" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">7</text>
+  <rect x="480" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="495" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="495" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">8</text>
+  <rect x="518" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="533" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="533" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">9</text>
+  <rect x="556" y="322" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="571" y="335" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="571" y="347" font-size="9" fill="#e8edf4" text-anchor="middle">10</text>
+  <text x="190" y="383" font-size="13" fill="#8b98ab" text-anchor="middle">B</text>
+  <rect x="214" y="362" width="30" height="30" rx="5" fill="#8b98ab" fill-opacity="0.35" stroke="#8b98ab"/>
+  <text x="229" y="375" font-size="10" fill="#8b98ab" text-anchor="middle">●</text>
+  <text x="229" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">1</text>
+  <rect x="252" y="362" width="30" height="30" rx="5" fill="#8b98ab" fill-opacity="0.35" stroke="#8b98ab"/>
+  <text x="267" y="375" font-size="10" fill="#8b98ab" text-anchor="middle">●</text>
+  <text x="267" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">2</text>
+  <rect x="290" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="305" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="305" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">3</text>
+  <rect x="328" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="343" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="343" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">4</text>
+  <rect x="366" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="381" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="381" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">5</text>
+  <rect x="404" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="419" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="419" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">6</text>
+  <rect x="442" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="457" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="457" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">7</text>
+  <rect x="480" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="495" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="495" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">8</text>
+  <rect x="518" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="533" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="533" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">9</text>
+  <rect x="556" y="362" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="571" y="375" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="571" y="387" font-size="9" fill="#e8edf4" text-anchor="middle">10</text>
+  <text x="190" y="423" font-size="13" fill="#8b98ab" text-anchor="middle">C</text>
+  <rect x="214" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="229" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="229" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">1</text>
+  <rect x="252" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="267" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="267" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">2</text>
+  <rect x="290" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="305" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="305" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">3</text>
+  <rect x="328" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="343" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="343" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">4</text>
+  <rect x="366" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="381" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="381" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">5</text>
+  <rect x="404" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="419" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="419" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">6</text>
+  <rect x="442" y="402" width="30" height="30" rx="5" fill="none" stroke="#f5a524"/>
+  <text x="457" y="415" font-size="10" fill="#f5a524" text-anchor="middle">◐</text>
+  <text x="457" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">7</text>
+  <rect x="480" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="495" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="495" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">8</text>
+  <rect x="518" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="533" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="533" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">9</text>
+  <rect x="556" y="402" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="571" y="415" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="571" y="427" font-size="9" fill="#e8edf4" text-anchor="middle">10</text>
+  <text x="190" y="463" font-size="13" fill="#8b98ab" text-anchor="middle">D</text>
+  <rect x="214" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="229" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="229" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">1</text>
+  <rect x="252" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="267" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="267" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">2</text>
+  <rect x="290" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="305" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="305" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">3</text>
+  <rect x="328" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="343" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="343" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">4</text>
+  <rect x="366" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="381" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="381" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">5</text>
+  <rect x="404" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="419" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="419" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">6</text>
+  <rect x="442" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="457" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="457" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">7</text>
+  <rect x="480" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="495" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="495" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">8</text>
+  <rect x="518" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="533" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="533" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">9</text>
+  <rect x="556" y="442" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="571" y="455" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="571" y="467" font-size="9" fill="#e8edf4" text-anchor="middle">10</text>
+  <text x="190" y="503" font-size="13" fill="#8b98ab" text-anchor="middle">E</text>
+  <rect x="214" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="229" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="229" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">1</text>
+  <rect x="252" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="267" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="267" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">2</text>
+  <rect x="290" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="305" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="305" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">3</text>
+  <rect x="328" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="343" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="343" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">4</text>
+  <rect x="366" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="381" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="381" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">5</text>
+  <rect x="404" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="419" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="419" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">6</text>
+  <rect x="442" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="457" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="457" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">7</text>
+  <rect x="480" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="495" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="495" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">8</text>
+  <rect x="518" y="482" width="30" height="30" rx="5" fill="none" stroke="#30a46c"/>
+  <text x="533" y="495" font-size="10" fill="#30a46c" text-anchor="middle">○</text>
+  <text x="533" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">9</text>
+  <rect x="556" y="482" width="30" height="30" rx="5" fill="#8b98ab" fill-opacity="0.35" stroke="#8b98ab"/>
+  <text x="571" y="495" font-size="10" fill="#8b98ab" text-anchor="middle">●</text>
+  <text x="571" y="507" font-size="9" fill="#e8edf4" text-anchor="middle">10</text>
+  <text x="214" y="540" font-size="14" fill="#30a46c">○</text>
+  <text x="232" y="540" font-size="12" fill="#e8edf4">Disponible</text>
+  <text x="344" y="540" font-size="14" fill="#f5a524">◐</text>
+  <text x="362" y="540" font-size="12" fill="#e8edf4">Reservado</text>
+  <text x="474" y="540" font-size="14" fill="#8b98ab">●</text>
+  <text x="492" y="540" font-size="12" fill="#e8edf4">Vendido</text>
+  <rect x="40" y="586" width="720" height="86" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="618" font-size="17" fill="#e8edf4" font-weight="bold">Campo</text>
+  <text x="134" y="618" font-size="12" fill="#8b98ab">General</text>
+  <text x="736" y="618" font-size="15" fill="#e8edf4" font-weight="bold" text-anchor="end">$ 8.000,00</text>
+  <text x="64" y="644" font-size="13" fill="#8b98ab">200 disponibles de 200</text>
+  <rect x="64" y="652" width="672" height="8" rx="4" fill="#263042"/>
+  <rect x="64" y="652" width="672" height="8" rx="4" fill="#30a46c"/>
+  <text x="24" y="704" font-size="11" fill="#8b98ab">Pública: se ve sin iniciar sesión. Solo muestra la disponibilidad: todavía no se puede reservar.</text>
+  <text x="24" y="722" font-size="11" fill="#8b98ab">Cada asiento se distingue por símbolo (○ ◐ ●) y texto accesible, no solo por color.</text>
+  <text x="24" y="740" font-size="11" fill="#8b98ab">Otros estados: 'Ventas no iniciadas', 'Ventas cerradas', 'Evento suspendido', 'Evento cancelado' (en el lugar de 'A la venta').</text>
+  <text x="24" y="758" font-size="11" fill="#8b98ab">Evento inexistente o id no numérico: tarjeta 'Evento no encontrado'.</text>
+</svg>
