@@ -3,6 +3,13 @@
 La consulta de publicados es de solo lectura y usa `COUNT` más un `SELECT` con `LIMIT/OFFSET`
 enlazados, orden por `fecha_inicio` e `id`, y una segunda consulta para los sectores de la página.
 Los sectores se agrupan en memoria porque el agregado `Evento` los expone como entidades locales.
+
+La gestión agrega lectura por id, listado por propietario e inserción, más dos UPDATE condicionales
+que solo afectan borradores. Todas las sentencias usan parámetros enlazados, incluido el filtro
+`(:owner_id IS NULL OR owner_id = :owner_id)`. El repositorio recibe ese filtro ya decidido: no
+interpreta roles. La secuencia dominio → persistencia y su coordinación transaccional quedan a cargo
+del caso de uso del siguiente PR.
+
 Los fallos identificables de conexión/timeout se traducen a `CatalogoNoDisponible`; cualquier otro
 error se propaga para que se trate como fallo inesperado.
 """
@@ -11,12 +18,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import Engine, func, select, true
+from sqlalchemy import ColumnElement, Engine, String, bindparam, false, func, insert, or_, select, true, update
 from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import Select, Update
 
 from catalog.application.errors import CatalogoNoDisponible
-from catalog.domain.evento import Evento
+from catalog.domain.evento import DatosEdicionEvento, Evento
 from catalog.domain.sector import Sector
 from catalog.infrastructure.models import EventoRow, SectorRow
 
@@ -30,17 +38,88 @@ class RepositorioEventosSQL:
         self.engine = engine
 
     @staticmethod
-    def _consulta_total():
+    def _filtro_owner(owner_id: str | None) -> ColumnElement[bool]:
+        """Filtro parametrizado: `None` habilita el alcance global autorizado por el caso de uso."""
+        propietario = bindparam("owner_id", value=owner_id, type_=String(64))
+        return or_(propietario.is_(None), EventoRow.owner_id == propietario)
+
+    @staticmethod
+    def _consulta_total() -> Select:
         return select(func.count()).select_from(EventoRow).where(EventoRow.publicado == true())
 
     @staticmethod
-    def _consulta_pagina(size: int, offset: int):
+    def _consulta_pagina(size: int, offset: int) -> Select:
         return (
             select(EventoRow)
             .where(EventoRow.publicado == true())
             .order_by(EventoRow.fecha_inicio, EventoRow.id)
             .limit(size)
             .offset(offset)
+        )
+
+    @staticmethod
+    def _consulta_total_owner(owner_id: str | None) -> Select:
+        return select(func.count()).select_from(EventoRow).where(RepositorioEventosSQL._filtro_owner(owner_id))
+
+    @staticmethod
+    def _consulta_pagina_owner(owner_id: str | None, size: int, offset: int) -> Select:
+        return (
+            select(EventoRow)
+            .where(RepositorioEventosSQL._filtro_owner(owner_id))
+            .order_by(EventoRow.fecha_inicio, EventoRow.id)
+            .limit(size)
+            .offset(offset)
+        )
+
+    @staticmethod
+    def _consulta_por_id(evento_id: str, owner_id: str | None) -> Select:
+        return select(EventoRow).where(EventoRow.id == evento_id, RepositorioEventosSQL._filtro_owner(owner_id))
+
+    @staticmethod
+    def _valores_evento(evento: Evento) -> dict[str, object]:
+        return {
+            "id": evento.id,
+            "nombre": evento.nombre,
+            "descripcion": evento.descripcion,
+            "fecha_inicio": evento.fecha_inicio,
+            "hora_inicio": evento.hora_inicio,
+            "lugar": evento.lugar,
+            "direccion": evento.direccion,
+            "inicio_venta": evento.inicio_venta,
+            "owner_id": evento.owner_id,
+            "publicado": evento.publicado,
+        }
+
+    @staticmethod
+    def _sentencia_edicion(evento_id: str, owner_id: str | None, datos: DatosEdicionEvento) -> Update:
+        return (
+            update(EventoRow)
+            .where(
+                EventoRow.id == evento_id,
+                EventoRow.publicado == false(),
+                RepositorioEventosSQL._filtro_owner(owner_id),
+            )
+            .values(
+                nombre=datos.nombre,
+                descripcion=datos.descripcion,
+                fecha_inicio=datos.fecha_inicio,
+                hora_inicio=datos.hora_inicio,
+                lugar=datos.lugar,
+                direccion=datos.direccion,
+                inicio_venta=datos.inicio_venta,
+            )
+        )
+
+    @staticmethod
+    def _sentencia_publicacion(evento_id: str, owner_id: str | None) -> Update:
+        return (
+            update(EventoRow)
+            .where(
+                EventoRow.id == evento_id,
+                EventoRow.publicado == false(),
+                RepositorioEventosSQL._filtro_owner(owner_id),
+            )
+            .values(publicado=true())
         )
 
     def listar_publicados(self, page: int, size: int) -> tuple[Sequence[Evento], int]:
@@ -54,6 +133,64 @@ class RepositorioEventosSQL:
             raise CatalogoNoDisponible() from exc
 
         return [self._a_evento(fila, sectores.get(fila.id, ())) for fila in filas], total
+
+    def obtener_por_id(self, evento_id: str, owner_id: str | None) -> Evento | None:
+        try:
+            with Session(self.engine) as session:
+                fila = session.execute(self._consulta_por_id(evento_id, owner_id)).scalars().first()
+                if fila is None:
+                    return None
+                sectores = self._sectores_por_evento(session, [fila.id])
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+        return self._a_evento(fila, sectores.get(fila.id, ()))
+
+    def listar_por_owner(self, owner_id: str, page: int, size: int) -> tuple[Sequence[Evento], int]:
+        if not isinstance(owner_id, str) or not owner_id.strip():
+            raise ValueError("owner_id es obligatorio para el listado propio")
+        offset = (page - 1) * size
+        try:
+            with Session(self.engine) as session:
+                total = session.execute(self._consulta_total_owner(owner_id)).scalar_one()
+                filas = session.execute(self._consulta_pagina_owner(owner_id, size, offset)).scalars().all()
+                sectores = self._sectores_por_evento(session, [fila.id for fila in filas])
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+        return [self._a_evento(fila, sectores.get(fila.id, ())) for fila in filas], total
+
+    def agregar(self, evento: Evento) -> None:
+        if evento.sectores:
+            raise ValueError("Los borradores de este change se crean sin sectores")
+        try:
+            with Session(self.engine) as session:
+                session.execute(insert(EventoRow).values(**self._valores_evento(evento)))
+                session.commit()
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+    def editar(self, evento_id: str, owner_id: str | None, datos: DatosEdicionEvento) -> bool:
+        try:
+            with Session(self.engine) as session:
+                resultado = session.execute(self._sentencia_edicion(evento_id, owner_id, datos))
+                filas = resultado.rowcount
+                session.commit()
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+        return filas == 1
+
+    def publicar(self, evento_id: str, owner_id: str | None) -> bool:
+        try:
+            with Session(self.engine) as session:
+                resultado = session.execute(self._sentencia_publicacion(evento_id, owner_id))
+                filas = resultado.rowcount
+                session.commit()
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+        return filas == 1
 
     @staticmethod
     def _sectores_por_evento(session: Session, evento_ids: Sequence[str]) -> dict[str, list[Sector]]:
