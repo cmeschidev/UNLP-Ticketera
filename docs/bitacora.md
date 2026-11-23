@@ -600,6 +600,30 @@ README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
 - La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
   localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.
 
+## 2026-11-23 — etapa1-catalog-listar-eventos (Etapa 1)
+
+**Resumen:** listado público de eventos de catalog: `GET /api/v1/events` anónimo con paginación
+estable, orden por `fecha_inicio`/`id`, `precio_desde` y sectores, y página `/events` en español
+con encabezado de visitante sin sesión. Semilla demo idempotente (3 eventos, 6 sectores), SQL
+parametrizado y errores genéricos (422/503/500). Spec nueva: `catalog/event-catalog`.
+
+**Decisiones:**
+- Implementación en ramas por sección con PRs propios a `service/catalog` (#47, #49, #51); el
+  cierre documental va en rama aparte desde `service/catalog` para no repetir código ya mergeado.
+- Verificación 5.1 desde un clon limpio solo con Docker (proyecto `ticketera-e2e`): `catalog`
+  healthy, contrato y paginación de la API, `/docs` con el tag `events`, UI anónima con etiquetas
+  en español, reinicio sin duplicar la semilla y parámetros con SQL respondidos con 422 comprobado.
+- XSS verificado en navegador real (Edge headless por CDP) en un entorno aislado (`ticketera-xss`,
+  puertos propios): el nombre `<script>alert(1)</script>` se renderiza como texto literal en el
+  `H1` de la tarjeta, sin nodos script ni diálogos; el test unitario solo cubre el enlace a
+  `rx.heading`/`rx.text`.
+- 5.2: suite completa con 158 tests aprobados (integración con testcontainers) y validación
+  estricta del change y de las 25 specs.
+
+**Problemas:**
+- El pytest del workspace está en el grupo dev de la raíz: `uv sync` desde `services/catalog` no
+  lo instala; hizo falta `uv sync --frozen --all-packages` (ya documentado en `monorepo-workspace`).
+
 ## 2026-11-23 — etapa1-sales-ids-catalog (Etapa 1)
 
 **Resumen:** sales guarda los ids que vienen de catalog (`evento_id`, `sector_evento_id`,
