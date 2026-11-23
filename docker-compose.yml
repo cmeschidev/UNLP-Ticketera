@@ -174,9 +174,14 @@ services:
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
-      # Inventario: catalog (contrato de sales-configuration) y cliente de servicio `sales` en identity
+      # Inventario: sincronización periódica desde el listado público de catalog (sin token) y
+      # datos provisorios que el listado todavía no trae (duración del evento y owner)
       CATALOG_API_URL: ${CATALOG_API_URL:-http://catalog:8002}
       CATALOG_TIMEOUT_SECONDS: ${CATALOG_TIMEOUT_SECONDS:-5}
+      CATALOG_UI_URL: http://localhost:${CATALOG_UI_PORT:-3002}
+      CATALOG_SYNC_INTERVALO_SEGUNDOS: ${CATALOG_SYNC_INTERVALO_SEGUNDOS:-60}
+      SALES_DURACION_EVENTO_HORAS: ${SALES_DURACION_EVENTO_HORAS:-3}
+      SALES_OWNER_PROVISORIO_ID: ${SALES_OWNER_PROVISORIO_ID:-00000000-0000-4000-8000-000000000001}
       PAYMENTS_API_URL: ${PAYMENTS_API_URL:-http://payments:8004}
       PAYMENTS_TIMEOUT_SECONDS: ${PAYMENTS_TIMEOUT_SECONDS:-5}
       SALES_UI_URL: ${SALES_UI_URL:-http://localhost:3003}
@@ -184,9 +189,6 @@ services:
       SERVICE_CLIENT_ID: sales
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
       AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
-      # Evento demo (id 900001) que se siembra al arrancar mientras catalog no sincroniza eventos
-      SALES_DEMO_SEED: ${SALES_DEMO_SEED:-true}
-      SALES_DEMO_OWNER_ID: ${SALES_DEMO_OWNER_ID:-00000000-0000-4000-8000-000000000001}
       # Reservas: vigencia, tarea de vencimiento, máximo por reserva (y compra) y espera del lock de sector
       RESERVA_TTL_MINUTOS: ${RESERVA_TTL_MINUTOS:-10}
       RESERVA_JOB_INTERVALO_SEGUNDOS: ${RESERVA_JOB_INTERVALO_SEGUNDOS:-60}

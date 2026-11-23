@@ -1,24 +1,21 @@
-"""Adaptadores del puerto `CatalogoDeEventos`.
+"""Adaptadores de catalog: el listado público de eventos (etapa1-sales-eventos-catalog, design D1).
 
-- `CatalogoHttp`: habla con la API de catalog según el contrato **supuesto** del design (D14):
-  `GET /api/v1/events/{id}/sales-configuration` y, por cada sector numerado,
-  `GET /api/v1/events/{id}/sectors/{sector}/seats?page=N&page_size=M` hasta completar `total`.
-  Timeout, error de red o 5xx → `CatalogoNoDisponible`; 404 de la configuración →
-  `EventoNoEncontrado`; otro 4xx → `CatalogoRechazo`; respuesta que no cumple el contrato →
-  `ConfiguracionInvalida`. Si el contrato de catalog cambia, solo se toca este módulo.
+- `CatalogoHttp`: lee `GET /api/v1/events?page=N&size=100` hasta cubrir `total`, sin token (el
+  listado es público). `listar()` devuelve los eventos tal como llegan y si se leyeron todas las
+  páginas; `obtener_configuracion(evento_id)` busca un evento en el listado y lo convierte con los
+  datos provisorios (`sales.domain.listado`). Timeout, error de red o 5xx → `CatalogoNoDisponible`;
+  otro 4xx → `CatalogoRechazo`; cuerpo fuera de contrato → `ConfiguracionInvalida`. Una página que
+  falla después de la primera deja el listado incompleto (`completo=False`) en lugar de fallar.
 - `CatalogoResiliente`: reintentos con backoff exponencial (`tenacity`, solo ante
   `CatalogoNoDisponible`: son lecturas, por eso idempotentes) dentro de un `pybreaker` con estado
   en Redis (`sales:breaker:catalog`). Una consulta con los reintentos agotados cuenta como una
   falla; los 4xx y los errores de contrato no cuentan. Si Redis no responde al crear el breaker,
   se usa uno en memoria (fail-open).
 
-Son sincrónicos (`httpx.Client`) porque la sincronización corre en un hilo, dentro de la
-transacción que retiene el advisory lock del evento. El token de servicio lo obtiene antes quien
-llama, de forma asíncrona, y lo entrega con `token`.
+Son sincrónicos (`httpx.Client`): la sincronización corre en un hilo.
 """
 
-from collections.abc import Callable
-from datetime import datetime
+from collections.abc import Callable, Mapping
 from typing import Any, TypeVar
 
 import httpx
@@ -26,18 +23,20 @@ import pybreaker
 import redis
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter, wait_none
 
-from sales.domain.configuracion import AsientoConfig, ConfiguracionDeVenta, SectorConfig
+from sales.domain.configuracion import ConfiguracionDeVenta
 from sales.domain.errores import CatalogoNoDisponible, CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
-from sales.domain.valores import EstadoVenta, Precio, TipoSector, VentanaDeVentas, id_catalogo
+from sales.domain.listado import ParametrosProvisorios, configuracion_desde_listado
+from sales.domain.puertos import ListadoDeCatalog
 from ticketera_logging import get_logger, outgoing_headers
 
 log = get_logger("sales.catalog")
 T = TypeVar("T")
 
-PAGE_SIZE = 500
+PAGE_SIZE = 100  # el máximo que acepta catalog
 FAIL_MAX = 5
 RESET_TIMEOUT = 30
 MAX_PAGINAS = 1000
+RUTA_LISTADO = "/api/v1/events"
 
 
 class CatalogoHttp:
@@ -45,98 +44,63 @@ class CatalogoHttp:
         self,
         base_url: str,
         *,
-        token: Callable[[], str],
+        provisorios: ParametrosProvisorios,
         timeout_seconds: float = 5.0,
         client: httpx.Client | None = None,
         page_size: int = PAGE_SIZE,
     ) -> None:
         self.base = base_url.rstrip("/")
-        self.token = token
+        self.provisorios = provisorios
         self.page_size = page_size
         self.client = client or httpx.Client(timeout=httpx.Timeout(timeout_seconds, connect=min(2.0, timeout_seconds)))
 
-    def _get(self, path: str, *, params: dict | None = None, es_evento: bool = True) -> Any:
-        headers = {**outgoing_headers(), "Authorization": f"Bearer {self.token()}"}
+    def _pagina(self, page: int) -> tuple[list[Mapping[str, Any]], int]:
         try:
-            response = self.client.get(self.base + path, params=params, headers=headers)
+            response = self.client.get(
+                self.base + RUTA_LISTADO, params={"page": page, "size": self.page_size}, headers=outgoing_headers()
+            )
         except httpx.HTTPError as exc:
             raise CatalogoNoDisponible(f"catalog no respondió: {type(exc).__name__}") from exc
         if response.status_code >= 500:
             raise CatalogoNoDisponible(f"catalog respondió HTTP {response.status_code}")
-        if response.status_code == 404 and es_evento:
-            raise EventoNoEncontrado("catalog no encontró el evento")
         if response.status_code >= 400:
-            error = CatalogoRechazo(f"catalog rechazó la consulta con HTTP {response.status_code}")
-            error.status_code = response.status_code  # type: ignore[attr-defined]
+            error = CatalogoRechazo(f"catalog rechazó el listado con HTTP {response.status_code}")
+            error.status_code = response.status_code  # type: ignore[attr-defined]  # lo lee la API
             raise error
         try:
-            return response.json()
-        except ValueError as exc:
-            raise ConfiguracionInvalida("catalog respondió un cuerpo que no es JSON") from exc
+            datos = response.json()
+            items, total = datos["items"], datos["total"]
+            if not isinstance(items, list) or isinstance(total, bool) or not isinstance(total, int) or total < 0:
+                raise TypeError("items o total con otro tipo")
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ConfiguracionInvalida(f"página {page} del listado de catalog fuera de contrato") from exc
+        return items, total
 
-    def _asientos(self, evento_id: str, sector_id: str) -> tuple[AsientoConfig, ...]:
-        asientos: list[AsientoConfig] = []
-        for page in range(1, MAX_PAGINAS + 1):
-            datos = self._get(
-                f"/api/v1/events/{evento_id}/sectors/{sector_id}/seats",
-                params={"page": page, "page_size": self.page_size},
-                es_evento=False,
-            )
+    def listar(self) -> ListadoDeCatalog:
+        items, total = self._pagina(1)  # si la primera página falla, falla todo el listado
+        eventos = list(items)
+        page = 1
+        while len(eventos) < total and items:
+            page += 1
+            if page > MAX_PAGINAS:
+                log.warning("listado_de_catalog_demasiado_largo", paginas=MAX_PAGINAS, total=total)
+                return ListadoDeCatalog(tuple(eventos), completo=False)
             try:
-                items, total = datos["items"], int(datos["total"])
-                asientos.extend(AsientoConfig(i["asiento_evento_id"], i["fila"], i["numero"]) for i in items)
-            except (KeyError, TypeError, ValueError) as exc:
-                raise ConfiguracionInvalida(f"página {page} de asientos del sector {sector_id} inválida") from exc
-            if len(asientos) >= total or not items:
-                if len(asientos) != total:
-                    raise ConfiguracionInvalida(
-                        f"el sector {sector_id} informa {total} asientos y devolvió {len(asientos)}"
-                    )
-                return tuple(asientos)
-        raise ConfiguracionInvalida(f"el sector {sector_id} tiene demasiadas páginas de asientos")
+                items, total = self._pagina(page)
+            except (CatalogoNoDisponible, CatalogoRechazo, ConfiguracionInvalida) as exc:
+                log.warning("pagina_de_catalog_fallida", page=page, error_type=type(exc).__name__)
+                return ListadoDeCatalog(tuple(eventos), completo=False)
+            eventos.extend(items)
+        return ListadoDeCatalog(tuple(eventos), completo=True)
 
     def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
-        datos = self._get(f"/api/v1/events/{evento_id}/sales-configuration")
-        try:
-            if datos["evento_id"] != evento_id:
-                raise ConfiguracionInvalida(
-                    f"catalog respondió el evento {datos['evento_id']!r} en lugar de {evento_id}"
-                )
-            sectores = []
-            for s in datos["sectores"]:
-                tipo = _tipo(s["tipo"])
-                sector_id = id_catalogo(s["sector_evento_id"], "sector_evento_id")  # antes de usarlo en la URL
-                asientos = self._asientos(evento_id, sector_id) if tipo is TipoSector.NUMERADO else ()
-                sectores.append(
-                    SectorConfig(sector_id, s["nombre"], tipo, s["capacidad"], Precio.de(s["precio"]), asientos)
-                )
-            inicia = _fecha(datos["inicia_en"])
-            return ConfiguracionDeVenta(
-                evento_id=evento_id,
-                nombre=datos["nombre"],
-                owner_id=datos["owner_id"],
-                estado=EstadoVenta.desde_catalog(str(datos["estado"])),
-                inicia_en=inicia,
-                finaliza_en=_fecha(datos["finaliza_en"]),
-                ventas=VentanaDeVentas(_fecha(datos["ventas_desde"]), _fecha(datos["ventas_hasta"])),
-                sectores=tuple(sectores),
-            )
-        except (KeyError, TypeError, ValueError, AttributeError) as exc:
-            raise ConfiguracionInvalida(f"la configuración de venta de catalog no cumple el contrato: {exc}") from exc
-
-
-def _tipo(valor: Any) -> TipoSector:
-    try:
-        return TipoSector(str(valor).upper())
-    except ValueError:
-        raise ConfiguracionInvalida(f"tipo de sector desconocido: {valor!r}") from None
-
-
-def _fecha(valor: Any) -> datetime:
-    fecha = datetime.fromisoformat(str(valor))
-    if fecha.tzinfo is None:
-        raise ConfiguracionInvalida(f"fecha sin zona horaria: {valor!r}")
-    return fecha
+        listado = self.listar()
+        item = next((e for e in listado.eventos if isinstance(e, Mapping) and e.get("id") == evento_id), None)
+        if item is None:
+            if listado.completo:
+                raise EventoNoEncontrado("catalog no publica el evento")
+            raise CatalogoNoDisponible("no se pudo leer el listado completo de catalog")
+        return configuracion_desde_listado(item, self.provisorios)
 
 
 def crear_breaker(client: redis.Redis | None) -> pybreaker.CircuitBreaker:
@@ -183,13 +147,19 @@ class CatalogoResiliente:
 
         return llamada
 
-    def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
+    def _llamar(self, fn: Callable[[], T]) -> T:
         try:
-            return self.breaker.call(self._con_reintentos(lambda: self.inner.obtener_configuracion(evento_id)))
+            return self.breaker.call(self._con_reintentos(fn))
         except pybreaker.CircuitBreakerError as exc:
-            log.warning("catalog_circuito_abierto", evento_id=evento_id)
+            log.warning("catalog_circuito_abierto")
             raise CatalogoNoDisponible("circuito abierto hacia catalog") from exc
         except redis.RedisError as exc:
             # El breaker no pudo leer su estado: se consulta a catalog sin él (fail-open).
             log.warning("breaker_sin_redis", dependencia="catalog", error_type=type(exc).__name__)
-            return self._con_reintentos(lambda: self.inner.obtener_configuracion(evento_id))()
+            return self._con_reintentos(fn)()
+
+    def listar(self) -> ListadoDeCatalog:
+        return self._llamar(self.inner.listar)
+
+    def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
+        return self._llamar(lambda: self.inner.obtener_configuracion(evento_id))

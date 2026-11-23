@@ -1,11 +1,11 @@
 """Puertos del dominio de sales: lo que el dominio y la aplicación necesitan de afuera."""
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, ResultadoDePago, Ticket
 from sales.domain.configuracion import ConfiguracionDeVenta
@@ -24,6 +24,23 @@ class CatalogoDeEventos(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class ListadoDeCatalog:
+    """Eventos publicados en el listado de catalog, tal como llegan (se convierten de a uno, para
+    que uno inválido no frene a los demás). `completo` es falso si no se pudo leer alguna página:
+    entonces no se suspende ningún evento ausente (design D5 de etapa1-sales-eventos-catalog)."""
+
+    eventos: tuple[Mapping[str, Any], ...]
+    completo: bool
+
+
+class ListadoDeEventos(Protocol):
+    def listar(self) -> ListadoDeCatalog:
+        """Todas las páginas del listado público. Lanza `CatalogoNoDisponible` o `CatalogoRechazo`
+        si catalog no responde o rechaza la primera página."""
+        ...
+
+
 class RepositorioInventario(Protocol):
     def bloquear_evento(self, evento_id: str) -> None:
         """Serializa las escrituras del inventario de un evento hasta el fin de la transacción.
@@ -38,6 +55,14 @@ class RepositorioInventario(Protocol):
 
     def actualizar(self, config: ConfiguracionDeVenta, ahora: datetime) -> None:
         """Actualiza estado, nombre, owner, fechas y nombres de sectores."""
+        ...
+
+    def eventos_habilitados(self) -> list[str]:
+        """Ids de los eventos `HABILITADO`."""
+        ...
+
+    def suspender(self, evento_id: str, ahora: datetime) -> bool:
+        """Pasa el evento de `HABILITADO` a `SUSPENDIDO`. Devuelve False si no estaba `HABILITADO`."""
         ...
 
 

@@ -633,3 +633,32 @@ los envía y recibe como strings JSON. Migración de Alembic con conversión de 
   El stack se levantó con volúmenes nuevos desde el árbol de trabajo (no desde un clon limpio): la
   reserva, el checkout y la compra aprobada en el gateway simulado funcionaron con los ids de
   texto, y los asientos vendidos quedaron no disponibles.
+
+## 2026-11-23 — etapa1-sales-eventos-catalog (Etapa 1)
+
+**Resumen:** sales vende los eventos reales de catalog: los sincroniza al arrancar y cada 60 s
+desde el listado público `GET /api/v1/events`, completando con datos provisorios lo que el listado
+no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-integracion-catalog/`.
+
+**Decisiones:**
+- D1: un cliente del listado reemplaza al de `sales-configuration`; sin token, porque el listado es
+  público y así una caída de identity no frena la sincronización. Una página que falla después de
+  la primera deja el listado incompleto en lugar de fallar.
+- D2: datos provisorios en el dominio: inicio en UTC−3 fijo, fin = inicio + 3 h, venta hasta el
+  inicio, owner provisorio y asientos generados desde la capacidad en filas de 10 con ids `uuid5`
+  (un id `sector-fila-número` superaba los 36 caracteres con sectores UUID).
+- D3: el ciclo sincroniza cada evento con `SincronizarInventario` (mismo lock y conciliación); un
+  evento inválido o con cambio comercial se saltea con aviso. Un evento `CANCELADO` no se reactiva.
+- D4: `PUT .../inventory` se conserva como "sincronizá ya" sobre el listado.
+- D5: un evento `HABILITADO` que deja de publicarse pasa a `SUSPENDIDO`, solo con el listado
+  completo; un evento publicado pero inválido no se suspende.
+- D6: sin migración de datos para el evento demo: queda `SUSPENDIDO` por D5, con sus compras.
+- D7: variables nuevas `CATALOG_SYNC_INTERVALO_SEGUNDOS`, `SALES_DURACION_EVENTO_HORAS`,
+  `SALES_OWNER_PROVISORIO_ID` y `CATALOG_UI_URL`; se quitaron `SALES_DEMO_SEED` y
+  `SALES_DEMO_OWNER_ID`. La configuración comercial sigue inmutable (decisión del usuario).
+
+**Problemas:**
+- El listado de catalog no expone `owner_id`: payments liquida todas las ventas al owner
+  provisorio hasta que catalog lo agregue (sumado al issue 02).
+- Los tests que corren el `lifespan` ahora también lanzan la sincronización con catalog: usan un
+  catalog caído simulado para no tocar la red ni suspender sus eventos.

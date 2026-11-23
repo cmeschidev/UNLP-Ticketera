@@ -5,7 +5,7 @@ import uuid
 from dataclasses import replace
 
 import pytest
-from conftest import borrar_evento, sembrar_evento
+from conftest import CatalogoCaido, borrar_evento, sembrar_evento
 from sqlalchemy import text
 
 from sales.container import Container
@@ -36,13 +36,14 @@ async def test_el_lifespan_vence_las_reservas(container, engine):
                 ),
                 {"r": r.id},
             )
-        settings = replace(container.settings, reserva_job_intervalo_segundos=1, demo_seed=False)
+        settings = replace(container.settings, reserva_job_intervalo_segundos=1)
         c = Container(
             settings,
             container.auth_config,
             engine=engine,
             redis_client=container.redis,
             key_provider=container.key_provider,
+            catalogo=CatalogoCaido(),
         )
         app = create_app(c, run_lifespan=False)
         async with lifespan(app):

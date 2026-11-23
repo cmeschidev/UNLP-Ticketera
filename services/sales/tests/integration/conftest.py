@@ -129,3 +129,16 @@ def borrar_evento(engine: Engine, evento_id: int | str) -> None:
         conn.execute(text("DELETE FROM intento_reserva WHERE evento_id = :e"), e)
         conn.execute(text("DELETE FROM outbox WHERE datos->>'evento_id' = :e"), e)
         conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), e)
+
+
+class CatalogoCaido:
+    """Catalog que no responde, para tests que corren el `lifespan` sin querer sincronizar eventos:
+    la tarea de catalog reintenta sin cambiar ni suspender nada (etapa1-sales-eventos-catalog)."""
+
+    def listar(self):
+        from sales.domain.errores import CatalogoNoDisponible
+
+        raise CatalogoNoDisponible("catalog no disponible en este test")
+
+    def obtener_configuracion(self, evento_id):
+        return self.listar()

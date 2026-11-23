@@ -6,6 +6,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from sqlalchemy import text
 
 from sales.container import Container
 from sales.domain.errores import CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
+from sales.domain.listado import ParametrosProvisorios
 from sales.domain.valores import EstadoVenta, Precio
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.redis_client import crear_cliente_redis
@@ -191,7 +193,11 @@ def catalogo_caido(llamadas: list) -> CatalogoResiliente:
         llamadas.append(request)
         return httpx.Response(503)
 
-    http = CatalogoHttp("http://catalog", token=lambda: "t", client=httpx.Client(transport=httpx.MockTransport(caido)))
+    http = CatalogoHttp(
+        "http://catalog",
+        provisorios=ParametrosProvisorios(timedelta(hours=3), "o-1"),
+        client=httpx.Client(transport=httpx.MockTransport(caido)),
+    )
     return CatalogoResiliente(http, crear_breaker(None), esperar=False, intentos=3)
 
 
@@ -221,11 +227,41 @@ async def test_catalog_caido_con_evento_conocido(api, evento_id):
     assert r.status_code == 503 and despues == antes and despues["estado"] == "HABILITADO"
 
 
-async def test_sin_token_de_servicio_propio(api, evento_id):
-    # Sin catalog inyectado y sin credenciales del cliente `sales`: no hay token → 503.
-    async with api(None, service_client=ServiceClientConfig()) as c:
-        r = await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
-    assert r.status_code == 503 and r.json()["code"] == "CATALOG_UNAVAILABLE"
+async def test_el_listado_no_pide_token_de_servicio(api, engine):
+    """El listado de catalog es público: sin credenciales del cliente `sales`, la notificación igual
+    sincroniza, y el pedido a catalog no lleva `Authorization` (etapa1-sales-eventos-catalog D1)."""
+    from datetime import timedelta
+
+    from sales.domain.listado import ParametrosProvisorios
+    from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
+
+    pedidos: list[httpx.Request] = []
+    item = {
+        "id": "e-71",
+        "nombre": "Listado",
+        "fecha_inicio": "2027-03-10",
+        "hora_inicio": "21:00:00",
+        "inicio_venta": "2026-11-01T00:00:00Z",
+        "sectores": [{"id": "e-71-c", "nombre": "Campo", "es_numerado": False, "capacidad": 10, "precio": "1.00"}],
+    }
+
+    def catalog(request: httpx.Request) -> httpx.Response:
+        pedidos.append(request)
+        return httpx.Response(200, json={"items": [item], "page": 1, "size": 100, "total": 1})
+
+    http = CatalogoHttp(
+        "http://catalog:8002",
+        provisorios=ParametrosProvisorios(timedelta(hours=3), "o-1"),
+        client=httpx.Client(transport=httpx.MockTransport(catalog)),
+    )
+    try:
+        async with api(CatalogoResiliente(http, crear_breaker(None)), service_client=ServiceClientConfig()) as c:
+            r = await c.put("/api/v1/events/e-71/inventory", headers=auth())
+        assert r.status_code == 200 and r.json()["resultado"] == "creado"
+        assert pedidos and all("Authorization" not in p.headers for p in pedidos)
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = 'e-71'"))
 
 
 # --- concurrencia (6.2) --------------------------------------------------------------------

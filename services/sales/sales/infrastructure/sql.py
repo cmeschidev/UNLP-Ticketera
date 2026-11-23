@@ -155,6 +155,25 @@ class SqlInventario:
                 .values(nombre=sector.nombre, actualizado_en=ahora)
             )
 
+    def eventos_habilitados(self) -> list[str]:
+        filas = self.s.execute(
+            select(EstadoVentaEventoRow.evento_id).where(EstadoVentaEventoRow.estado == EstadoVenta.HABILITADO.value)
+        )
+        return list(filas.scalars())
+
+    def suspender(self, evento_id: str, ahora: datetime) -> bool:
+        """`HABILITADO` → `SUSPENDIDO` (etapa1-sales-eventos-catalog, design D5). La fila del evento
+        queda bloqueada por el UPDATE: espera a las reservas que la tomaron `FOR SHARE`."""
+        filas = self.s.execute(
+            update(EstadoVentaEventoRow)
+            .where(
+                EstadoVentaEventoRow.evento_id == evento_id,
+                EstadoVentaEventoRow.estado == EstadoVenta.HABILITADO.value,
+            )
+            .values(estado=EstadoVenta.SUSPENDIDO.value, actualizado_en=ahora)
+        )
+        return filas.rowcount == 1
+
 
 def _datos_evento(config: ConfiguracionDeVenta) -> dict:
     return {

@@ -152,6 +152,48 @@ def test_lock_timeout_es_catalogo_no_disponible(engine, evento_id):
         hilo.join(10)
 
 
+def test_suspender_solo_un_evento_habilitado(engine, evento_id):
+    """etapa1-sales-eventos-catalog 3.2: HABILITADO → SUSPENDIDO; otro estado no cambia."""
+    from sales.domain.valores import EstadoVenta
+
+    uow = UnidadDeTrabajoSql(engine)
+    with uow() as repo:
+        repo.crear(cfg(evento_id), AHORA)
+    with uow() as repo:
+        assert evento_id in repo.eventos_habilitados()
+        assert repo.suspender(evento_id, AHORA) is True
+    with uow() as repo:
+        assert evento_id not in repo.eventos_habilitados()
+        assert repo.suspender(evento_id, AHORA) is False  # ya estaba SUSPENDIDO
+        assert repo.obtener(evento_id).estado is EstadoVenta.SUSPENDIDO
+        assert len(repo.obtener(evento_id).sectores) == 2  # no se borra nada
+
+
+def test_suspension_espera_a_una_reserva_en_curso(engine, evento_id):
+    """Una reserva toma el evento `FOR SHARE`: la suspensión espera a que termine."""
+    uow = UnidadDeTrabajoSql(engine)
+    with uow() as repo:
+        repo.crear(cfg(evento_id), AHORA)
+    with engine.connect() as reserva:
+        reserva.begin()
+        reserva.execute(text("SELECT 1 FROM estado_venta_evento WHERE evento_id = :e FOR SHARE"), {"e": evento_id})
+        resultado = {}
+
+        def suspender():
+            with uow() as repo:
+                resultado["ok"] = repo.suspender(evento_id, AHORA)
+                resultado["fin"] = time.monotonic()
+
+        hilo = threading.Thread(target=suspender)
+        hilo.start()
+        time.sleep(0.5)
+        assert "ok" not in resultado  # bloqueada por la reserva
+        liberada = time.monotonic()
+        reserva.rollback()
+    hilo.join(10)
+    assert resultado["ok"] is True and resultado["fin"] >= liberada
+
+
 def test_la_lectura_es_de_solo_lectura(engine, evento_id):
     from sqlalchemy.exc import InternalError, OperationalError, ProgrammingError
 

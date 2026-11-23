@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Define el inventario local de cada evento en sales (estado de venta, sectores y asientos), cómo
-se sincroniza desde catalog a partir de su notificación HTTP y los datos demo con los que arranca
-el sistema mientras catalog no envía notificaciones.
+Define el inventario local de cada evento en sales (estado de venta, sectores y asientos) y cómo
+se sincroniza desde el listado público de catalog, de forma periódica o a pedido, completando con
+datos provisorios lo que catalog todavía no publica.
 
 ## Requirements
 
