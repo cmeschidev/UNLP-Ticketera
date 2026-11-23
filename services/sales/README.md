@@ -3,7 +3,7 @@
 Microservicio N = 3 de tiketeAR: interfaz Reflex en `http://localhost:3003` y API en
 `http://localhost:8003` (Swagger en `/docs`).
 
-Responsabilidad (se implementa en los changes de dominio): la reserva temporal de butacas (entradas numeradas) y de cupos por zona (no numeradas), la compra de entradas por los clientes sin vender dos veces la misma, las colas de venta para eventos masivos (Etapa III) y los reembolsos.
+Responsabilidad (se implementa en los changes de dominio; inventario y reservas ya están): la reserva temporal de butacas (entradas numeradas) y de cupos por zona (no numeradas), la compra de entradas por los clientes sin vender dos veces la misma, las colas de venta para eventos masivos (Etapa III) y los reembolsos.
 
 Base común de los servicios:
 
@@ -25,7 +25,7 @@ la base.
 |---|---|---|
 | `PUT /api/v1/events/{event_id}/inventory` | token de servicio con el rol `sales:inventario` (cliente `catalog`) | Notificación de catalog: sales consulta la configuración vigente y la aplica. 200 (`creado`, `actualizado`, `sin_cambios`), 401, 403, 404 `EVENT_NOT_FOUND`, 409 `IMMUTABLE_CONFIGURATION`, 422, 502 `CATALOG_INVALID_CONFIGURATION` / `CATALOG_REJECTED`, 503 `CATALOG_UNAVAILABLE` |
 | `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, con `Cache-Control: no-store`. 200, 404, 422 |
-| Página `/eventos/[evento_id]` | pública | La misma disponibilidad con el plano de asientos ([mockup](../../docs/mockups/sales/README.md)). Todavía no reserva |
+| Página `/eventos/[evento_id]` | pública (reservar exige `customer`) | La misma disponibilidad con el plano de asientos y, si el evento está a la venta, la selección y la reserva ([mockups](../../docs/mockups/sales/README.md)) |
 
 - **Sincronización con catalog por HTTP (desvío deliberado de la Etapa I).** El patrón del
   proyecto es comunicar por eventos (Redis Streams + outbox); en la Etapa I catalog notifica por
@@ -49,6 +49,38 @@ la base.
 | `AUTH_TOKEN_URL` | `http://identity:8001/api/v1/oauth/token` | Endpoint de tokens de servicio |
 | `SALES_DEMO_SEED` | `true` | Sembrar el evento demo |
 | `SALES_DEMO_OWNER_ID` | `00000000-0000-4000-8000-000000000001` | Owner del evento demo |
+
+## Reservas (Etapa I)
+
+Tablas `reserva`, `item_reserva`, `intento_reserva` y `outbox`, y la FK de
+`inventario_asiento.reserva_id` a `reserva`. Una reserva es de un solo evento y aparta, todo o
+nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MINUTOS`.
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `POST /api/v1/reservations` | rol `customer`, header `Idempotency-Key` (UUID) | Reserva atómica e idempotente. 201 nueva, 200 reintento con la misma clave y el mismo contenido, 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`, 401, 403, 404 `EVENT_NOT_FOUND`, 409 `SEATS_NOT_AVAILABLE` / `INSUFFICIENT_CAPACITY` / `IDEMPOTENCY_KEY_REUSED` / `EVENT_NOT_ON_SALE`, 422 `INVALID_ITEMS` / `TOO_MANY_TICKETS`, 503 `RESERVATION_BUSY` con `Retry-After` |
+| `GET /api/v1/reservations/{reservation_id}` | dueño o `admin` | Estado (una `PENDIENTE` vencida se informa `VENCIDA`), ítems, total y vencimiento. Una ajena responde 404 `RESERVATION_NOT_FOUND`, igual que una inexistente |
+| Página `/reservas/[reserva_id]` | sesión; dueño o `admin` | Detalle con la cuenta regresiva; el pago llega con el change de checkout |
+
+- **Sin sobreventa.** Locks cortos en Redis (`sales:lock:asiento:*` falla rápido; `sales:lock:sector:*`
+  espera hasta `RESERVA_LOCK_ESPERA_MS` y, si se agota, sigue sin el lock) para no cargar la base;
+  la garantía la dan `SELECT ... FOR UPDATE` de los asientos, el `UPDATE` condicional del cupo y
+  los `CHECK` de la base. Si Redis no responde, se reserva solo con PostgreSQL.
+- **Idempotencia.** Advisory lock por usuario y clave + `UNIQUE(usuario_id, clave_idempotencia)` +
+  `hash_solicitud`. Un rechazo no consume la clave.
+- **Vencimiento.** Solo la tarea periódica (`RESERVA_JOB_INTERVALO_SEGUNDOS`, lanzada en el
+  `lifespan`) vence las reservas y libera el inventario; hasta entonces los lugares siguen
+  apartados. Con varias réplicas, cada reserva se vence una vez (`FOR UPDATE SKIP LOCKED` + recheck).
+- **Monitoreo y eventos.** Cada solicitud autenticada queda en `intento_reserva` (`EXITO`,
+  `REPETIDA`, `RECHAZADO`, `ERROR`), en una transacción aparte. `ReservaCreada` y `ReservaVencida`
+  se registran en `outbox` en la misma transacción que el cambio; se publican desde la Etapa III.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `RESERVA_TTL_MINUTOS` | `10` | Vigencia de una reserva (plazo para pagar) |
+| `RESERVA_JOB_INTERVALO_SEGUNDOS` | `60` | Intervalo de la tarea de vencimiento |
+| `RESERVA_MAX_ENTRADAS` | `10` | Máximo de entradas por reserva (y por compra) |
+| `RESERVA_LOCK_ESPERA_MS` | `1000` | Espera máxima del lock de Redis de un sector general |
 
 ## Estructura
 

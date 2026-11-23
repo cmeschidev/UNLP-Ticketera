@@ -234,8 +234,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     1. Abrir `http://localhost:3003/eventos/900001`, sin necesidad de iniciar sesión: muestra el
        evento "A la venta", "Platea" (numerada, $ 15.000,00) con el plano de 50 asientos
        disponibles en las filas A a E y "Campo" (general, $ 8.000,00) con "200 disponibles de 200".
-       Todavía no se puede reservar. `http://localhost:3003/eventos/1` muestra "Evento no
-       encontrado".
+       `http://localhost:3003/eventos/1` muestra "Evento no encontrado". La reserva se prueba en
+       el paso 12.
     2. La misma disponibilidad por la API, pública y sin caché:
 
        ```bash
@@ -260,6 +260,42 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        `etapa1-sales-inventario`), sales responde 404 `EVENT_NOT_FOUND` y el evento demo no
        cambia. Con catalog detenido (`docker compose stop catalog`) responde 503
        `CATALOG_UNAVAILABLE` con `Retry-After`; `docker compose start catalog` lo vuelve a levantar.
+
+12. Reservas (`sales`). Una reserva aparta, todo o nada, asientos numerados y entradas generales
+    durante 10 minutos (`RESERVA_TTL_MINUTOS`), hasta 10 entradas por reserva.
+    1. Ingresar en `http://localhost:3001` con `cliente@ticketera.local` / `demo1234` y abrir
+       `http://localhost:3003/eventos/900001`. Elegir los asientos A1 y A2 de "Platea" (quedan
+       marcados con ✓) y 2 entradas de "Campo" con "+": el resumen muestra "Total: $ 46.000,00 · 4
+       de 10 entradas". "Reservar" crea la reserva y lleva a `/reservas/{id}`, con las entradas,
+       el total, el estado "Pendiente de pago", la cuenta regresiva y "Pagar" deshabilitado ("Pago
+       disponible próximamente"). Sin sesión, "Reservar" lleva al login y vuelve al evento.
+    2. Volver a `http://localhost:3003/eventos/900001`: A1 y A2 figuran "Reservado" y "Campo"
+       informa "198 disponibles de 200". Lo mismo por la API:
+       `curl -s http://localhost:8003/api/v1/events/900001/availability`.
+    3. Por la API, con un token de usuario y una `Idempotency-Key` (un UUID por intento):
+
+       ```bash
+       TOKEN=$(curl -s -H 'Content-Type: application/json' \
+         -d '{"email":"cliente@ticketera.local","password":"demo1234"}' \
+         http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       CLAVE=11111111-2222-4333-8444-555555555555
+       curl -i -X POST http://localhost:8003/api/v1/reservations \
+         -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE" -H 'Content-Type: application/json' \
+         -d '{"evento_id":900001,"items":[{"sector_evento_id":900101,"asiento_evento_id":9001005}]}'
+       ```
+
+       La primera vez responde 201 con la reserva (`"estado":"PENDIENTE"`, `"total":"15000.00"`).
+       Repetir el mismo comando responde 200 con la misma reserva. La misma clave pidiendo otro
+       asiento (`9001006`) responde 409 `IDEMPOTENCY_KEY_REUSED`. Otra clave pidiendo `9001005`
+       responde 409 `SEATS_NOT_AVAILABLE`. Sin `Idempotency-Key` responde 400 y sin token, 401.
+       `GET /api/v1/reservations/{id}` con el mismo token devuelve la reserva; con el de otro
+       usuario responde 404.
+    4. Vencimiento: una reserva vencida sigue apartando sus lugares hasta que la tarea de
+       vencimiento la procesa (cada 60 s, `RESERVA_JOB_INTERVALO_SEGUNDOS`). Para verlo rápido,
+       levantar con `RESERVA_TTL_MINUTOS=1 docker compose up -d sales` y reservar: al minuto la
+       página de la reserva muestra "Vencida" y, a lo sumo 60 s después, los asientos vuelven a
+       "Disponible". Después, `docker compose up -d sales` (sin la variable) vuelve a la vigencia
+       normal de 10 minutos.
 
 ### Detener y resetear
 

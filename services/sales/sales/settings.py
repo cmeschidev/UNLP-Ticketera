@@ -61,6 +61,19 @@ def _uuid(env: Mapping[str, str], name: str, default: uuid.UUID) -> uuid.UUID:
         raise SettingsError(f"{name} debe ser un UUID (valor recibido: {raw!r})") from None
 
 
+def _entero_positivo(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = (env.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise SettingsError(f"{name} debe ser un entero mayor que 0 (valor recibido: {raw!r})") from None
+    if value <= 0:
+        raise SettingsError(f"{name} debe ser un entero mayor que 0 (valor recibido: {raw!r})")
+    return value
+
+
 DEMO_OWNER_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
 
 
@@ -72,6 +85,11 @@ class SalesSettings:
     catalog_timeout_seconds: float = 5.0
     demo_seed: bool = True
     demo_owner_id: uuid.UUID = DEMO_OWNER_ID
+    # Reservas (design D3, D5, D6 y D11).
+    reserva_ttl_minutos: int = 10
+    reserva_job_intervalo_segundos: int = 60
+    reserva_max_entradas: int = 10
+    reserva_lock_espera_ms: int = 1000
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
@@ -84,4 +102,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
         catalog_timeout_seconds=_positivo(env, "CATALOG_TIMEOUT_SECONDS", d.catalog_timeout_seconds),
         demo_seed=_bool(env, "SALES_DEMO_SEED", d.demo_seed),
         demo_owner_id=_uuid(env, "SALES_DEMO_OWNER_ID", d.demo_owner_id),
+        reserva_ttl_minutos=_entero_positivo(env, "RESERVA_TTL_MINUTOS", d.reserva_ttl_minutos),
+        reserva_job_intervalo_segundos=_entero_positivo(
+            env, "RESERVA_JOB_INTERVALO_SEGUNDOS", d.reserva_job_intervalo_segundos
+        ),
+        reserva_max_entradas=_entero_positivo(env, "RESERVA_MAX_ENTRADAS", d.reserva_max_entradas),
+        reserva_lock_espera_ms=_entero_positivo(env, "RESERVA_LOCK_ESPERA_MS", d.reserva_lock_espera_ms),
     )

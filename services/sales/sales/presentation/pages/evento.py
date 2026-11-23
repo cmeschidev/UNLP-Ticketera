@@ -1,22 +1,30 @@
-"""Página pública `/eventos/[evento_id]`: disponibilidad del evento por sector y plano de asientos.
+"""Página `/eventos/[evento_id]`: disponibilidad del evento, selección de lugares y reserva.
 
-Solo muestra la disponibilidad: la selección y la reserva llegan con el change de reservas. No exige
-sesión (design D5). Llama al caso de uso `ConsultarDisponibilidad` en el mismo proceso.
+Ver la disponibilidad es público (design D5 de inventario). Seleccionar y reservar se ofrece solo
+cuando el evento está a la venta; reservar exige una sesión con el rol `customer` (design D10 de
+reservas). Llama a los casos de uso `ConsultarDisponibilidad` y `ReservarEntradas` en el mismo
+proceso, sin HTTP.
+
+La clave de idempotencia (K1) se genera en el primer "Reservar" de una selección y se reutiliza
+mientras la selección no cambie: un doble clic o un reintento tras un error crea una sola reserva.
 """
 
 import asyncio
 import dataclasses
+import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urlsplit
 
 import reflex as rx
 
+from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
 from sales import container as container_module
 from sales.application.inventario import ConsultarDisponibilidad, Disponibilidad
-from sales.domain.errores import EventoNoEncontrado
+from sales.domain.errores import AsientosNoDisponibles, CupoInsuficiente, ErrorDeSales, EventoNoEncontrado, ReservaOcupada
+from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector
 
 log = get_logger("sales.pages.evento")
@@ -31,14 +39,19 @@ COLORES = {
     "RESERVADO": "var(--tk-color-aviso)",
     "VENDIDO": "var(--tk-color-texto-suave)",
 }
+SELECCIONADO = "var(--tk-color-acento, #4fa8dc)"
+
+MENSAJE_REINTENTAR = "No pudimos completar la reserva. Intentá de nuevo: no se duplica."
 
 
 @dataclasses.dataclass
 class AsientoVista:
+    asiento_id: int = 0
     numero: int = 0
     estado: str = ""
     simbolo: str = ""
     etiqueta: str = ""
+    seleccionado: bool = False
 
 
 @dataclasses.dataclass
@@ -49,12 +62,16 @@ class FilaVista:
 
 @dataclasses.dataclass
 class SectorVista:
+    sector_id: int = 0
     nombre: str = ""
     tipo: str = ""
     precio: str = ""
+    precio_valor: str = "0"
     disponibles: str = ""
+    cupo: int = 0
     porcentaje: int = 0
     numerado: bool = False
+    cantidad: int = 0
     filas: list[FilaVista] = dataclasses.field(default_factory=list)
 
 
@@ -95,6 +112,7 @@ def sectores_vista(d: Disponibilidad) -> list[SectorVista]:
         for a in s.asientos:
             filas.setdefault(a.fila, []).append(
                 AsientoVista(
+                    asiento_id=a.asiento_evento_id,
                     numero=a.numero,
                     estado=a.estado.value,
                     simbolo=SIMBOLOS[a.estado],
@@ -103,10 +121,13 @@ def sectores_vista(d: Disponibilidad) -> list[SectorVista]:
             )
         vistas.append(
             SectorVista(
+                sector_id=s.sector_evento_id,
                 nombre=s.nombre,
                 tipo="Numerado" if s.tipo is TipoSector.NUMERADO else "General",
                 precio=formatear_ars(s.precio.valor),
+                precio_valor=str(s.precio),
                 disponibles=f"{s.disponibles} disponibles de {s.capacidad}",
+                cupo=s.disponibles,
                 porcentaje=round(100 * s.disponibles / s.capacidad) if s.capacidad else 0,
                 numerado=s.tipo is TipoSector.NUMERADO,
                 filas=[FilaVista(fila=f, asientos=a) for f, a in filas.items()],
@@ -123,39 +144,230 @@ def evento_id_de_url(url: object) -> int | None:
     return None
 
 
+# --- selección (funciones sobre el State, para poder probarlas sin Reflex) ------------------------
+
+
+def _asientos(s) -> dict[int, tuple[SectorVista, FilaVista, AsientoVista]]:
+    return {a.asiento_id: (sec, f, a) for sec in s.sectores for f in sec.filas for a in f.asientos}
+
+
+def nombre_de_asiento(s, asiento_id: int) -> str:
+    sec, f, a = _asientos(s).get(asiento_id, (None, None, None))
+    return f"{sec.nombre} {f.fila}{a.numero}" if a else str(asiento_id)
+
+
+def aplicar_seleccion(s) -> None:
+    """Recalcula la vista (asientos seleccionados, cantidades) y el resumen con el total."""
+    seleccion = set(s.seleccion)
+    total, entradas, resumen, sectores = Decimal("0"), 0, [], []
+    for sec in s.sectores:
+        filas = [
+            dataclasses.replace(f, asientos=[dataclasses.replace(a, seleccionado=a.asiento_id in seleccion) for a in f.asientos])
+            for f in sec.filas
+        ]
+        cantidad = 0 if sec.numerado else int(s.cantidades.get(str(sec.sector_id), 0))
+        sectores.append(dataclasses.replace(sec, filas=filas, cantidad=cantidad))
+        elegidos = [f"{f.fila}{a.numero}" for f in filas for a in f.asientos if a.seleccionado]
+        n = len(elegidos) if sec.numerado else cantidad
+        if n:
+            subtotal = Decimal(sec.precio_valor) * n
+            detalle = f" ({', '.join(elegidos)})" if sec.numerado else ""
+            resumen.append(f"{n} × {sec.nombre}{detalle}: {formatear_ars(subtotal)}")
+            total += subtotal
+            entradas += n
+    s.sectores = sectores
+    s.resumen = resumen
+    s.total_entradas = entradas
+    s.total = formatear_ars(total)
+
+
+def alternar_asiento(s, asiento_id: int) -> None:
+    if not s.a_la_venta or s.enviando:
+        return
+    encontrado = _asientos(s).get(asiento_id)
+    if encontrado is None or encontrado[2].estado != EstadoAsiento.DISPONIBLE.value:
+        return
+    if asiento_id in s.seleccion:
+        s.seleccion = [a for a in s.seleccion if a != asiento_id]
+    elif s.total_entradas >= s.max_entradas:
+        s.mensaje = f"Podés reservar hasta {s.max_entradas} entradas por compra."
+        return
+    else:
+        s.seleccion = [*s.seleccion, asiento_id]
+    s.clave_intento = ""  # otra selección: otro intento lógico
+    s.mensaje = ""
+    aplicar_seleccion(s)
+
+
+def cambiar_cantidad(s, sector_id: int, delta: int) -> None:
+    if not s.a_la_venta or s.enviando:
+        return
+    sec = next((x for x in s.sectores if x.sector_id == sector_id and not x.numerado), None)
+    if sec is None:
+        return
+    actual = int(s.cantidades.get(str(sector_id), 0))
+    nueva = max(0, min(actual + delta, sec.cupo))
+    if delta > 0 and s.total_entradas + (nueva - actual) > s.max_entradas:
+        s.mensaje = f"Podés reservar hasta {s.max_entradas} entradas por compra."
+        return
+    if nueva == actual:
+        return
+    s.cantidades = {**s.cantidades, str(sector_id): nueva}
+    s.clave_intento = ""
+    s.mensaje = ""
+    aplicar_seleccion(s)
+
+
+def items_de(s) -> list[ItemSolicitado]:
+    items = []
+    for sec in s.sectores:
+        if sec.numerado:
+            items += [ItemSolicitado(sec.sector_id, asiento_evento_id=a) for a in s.seleccion if a in _ids_del_sector(sec)]
+        elif sec.cantidad:
+            items.append(ItemSolicitado(sec.sector_id, cantidad=sec.cantidad))
+    return items
+
+
+def _ids_del_sector(sec: SectorVista) -> set[int]:
+    return {a.asiento_id for f in sec.filas for a in f.asientos}
+
+
+async def cargar_disponibilidad(s, evento_id: int, *, conservar: bool = False) -> None:
+    """Carga la disponibilidad. Con `conservar`, mantiene la selección que sigue siendo válida."""
+    c = container_module.get_container()
+    caso = ConsultarDisponibilidad(c.lectura)
+    try:
+        d = await asyncio.to_thread(caso.ejecutar, evento_id)
+    except EventoNoEncontrado:
+        s.estado = "no_encontrado"
+        return
+    except Exception as exc:  # noqa: BLE001 - la base no responde: aviso, no error 500
+        log.error("disponibilidad_no_disponible", evento_id=evento_id, error_type=type(exc).__name__)
+        s.estado = "error"
+        return
+    inv = d.inventario
+    s.evento_id = evento_id
+    s.nombre = inv.nombre
+    s.fechas = f"{_fecha(inv.inicia_en)} a {_hora(inv.finaliza_en)} h"
+    s.ventana = f"Venta: del {_fecha(inv.ventas.desde)} h al {_fecha(inv.ventas.hasta)} h"
+    s.aviso, s.aviso_color = aviso_de_venta(d, caso.reloj.ahora())
+    s.a_la_venta = d.a_la_venta
+    s.max_entradas = c.settings.reserva_max_entradas
+    s.sectores = sectores_vista(d)
+    if conservar and d.a_la_venta:
+        libres = {a.asiento_id for sec in s.sectores for f in sec.filas for a in f.asientos if a.estado == "DISPONIBLE"}
+        s.seleccion = [a for a in s.seleccion if a in libres]
+        cupos = {str(sec.sector_id): sec.cupo for sec in s.sectores if not sec.numerado}
+        s.cantidades = {k: min(v, cupos.get(k, 0)) for k, v in s.cantidades.items()}
+    else:
+        s.seleccion, s.cantidades, s.clave_intento = [], {}, ""
+    aplicar_seleccion(s)
+    s.estado = "ok"
+
+
 class EventoDisponibilidadState(rx.State):
     estado: str = "cargando"  # cargando | ok | no_encontrado | error
+    evento_id: int = 0
     nombre: str = ""
     fechas: str = ""
     ventana: str = ""
     aviso: str = ""
     aviso_color: str = "gray"
+    a_la_venta: bool = False
     sectores: list[SectorVista] = []
+    # Selección y reserva.
+    max_entradas: int = 10
+    seleccion: list[int] = []
+    cantidades: dict[str, int] = {}
+    resumen: list[str] = []
+    total: str = ""
+    total_entradas: int = 0
+    clave_intento: str = ""
+    enviando: bool = False
+    mensaje: str = ""
 
     @rx.event
     async def on_load(self):
+        self.mensaje, self.enviando = "", False
         evento_id = evento_id_de_url(self.router.url)
         if evento_id is None:
             self.estado = "no_encontrado"
             return None
-        caso = ConsultarDisponibilidad(container_module.get_container().lectura)
-        try:
-            d = await asyncio.to_thread(caso.ejecutar, evento_id)
-        except EventoNoEncontrado:
-            self.estado = "no_encontrado"
-            return None
-        except Exception as exc:  # noqa: BLE001 - la base no responde: aviso, no error 500
-            log.error("disponibilidad_no_disponible", evento_id=evento_id, error_type=type(exc).__name__)
-            self.estado = "error"
-            return None
-        inv = d.inventario
-        self.nombre = inv.nombre
-        self.fechas = f"{_fecha(inv.inicia_en)} a {_hora(inv.finaliza_en)} h"
-        self.ventana = f"Venta: del {_fecha(inv.ventas.desde)} h al {_fecha(inv.ventas.hasta)} h"
-        self.aviso, self.aviso_color = aviso_de_venta(d, caso.reloj.ahora())
-        self.sectores = sectores_vista(d)
-        self.estado = "ok"
+        await cargar_disponibilidad(self, evento_id)
         return None
+
+    @rx.event
+    def alternar_asiento(self, asiento_id: int):
+        alternar_asiento(self, asiento_id)
+
+    @rx.event
+    def cambiar_cantidad(self, sector_id: int, delta: int):
+        cambiar_cantidad(self, sector_id, delta)
+
+    @rx.event
+    async def reservar(self):
+        async for evento in reservar(self):
+            yield evento
+
+
+async def reservar(s):
+    """Crea la reserva de la selección. Generador: emite actualizaciones y, al terminar, la redirección."""
+    if not s.a_la_venta or s.enviando or s.total_entradas == 0:
+        return
+    c = container_module.get_container()
+    session = await resolve_page_session(
+        s.router.headers.cookie, str(s.router.url), config=c.auth_config, validator=c.validator
+    )
+    if session.redirect_to:
+        yield rx.redirect(session.redirect_to)  # login de identity; vuelve a esta página
+        return
+    if session.unavailable:
+        s.mensaje = "No pudimos verificar tu sesión. Probá de nuevo en unos minutos."
+        return
+    if "customer" not in session.principal.roles:
+        s.mensaje = "Tu usuario no puede comprar entradas."
+        return
+    try:
+        usuario = uuid.UUID(session.principal.user_id)
+    except ValueError:
+        s.mensaje = "Tu usuario no puede comprar entradas."
+        return
+    if not s.clave_intento:
+        s.clave_intento = str(uuid.uuid4())
+    s.enviando, s.mensaje = True, ""
+    yield
+    try:
+        r = await asyncio.to_thread(
+            c.reservar().ejecutar, usuario, ClaveIdempotencia(uuid.UUID(s.clave_intento)), s.evento_id, items_de(s)
+        )
+    except AsientosNoDisponibles as exc:
+        tomados = ", ".join(nombre_de_asiento(s, a) for a in exc.asientos)
+        s.seleccion = [a for a in s.seleccion if a not in exc.asientos]
+        s.mensaje = f"Ya no está disponible: {tomados}. Actualizamos el plano y mantuvimos el resto de tu selección."
+        s.clave_intento = ""
+        await cargar_disponibilidad(s, s.evento_id, conservar=True)
+    except CupoInsuficiente:
+        s.mensaje = "No queda cupo suficiente en el sector general elegido. Ajustamos la cantidad máxima."
+        s.clave_intento = ""
+        await cargar_disponibilidad(s, s.evento_id, conservar=True)
+    except ReservaOcupada:
+        s.mensaje = MENSAJE_REINTENTAR
+    except ErrorDeSales as exc:
+        s.mensaje = str(exc)[:1].upper() + str(exc)[1:] + "."
+        s.clave_intento = ""
+        await cargar_disponibilidad(s, s.evento_id, conservar=True)
+    except Exception as exc:  # noqa: BLE001 - la base no responde: la selección y la K1 se conservan
+        log.error("reserva_desde_pagina_fallida", evento_id=s.evento_id, error_type=type(exc).__name__)
+        s.mensaje = MENSAJE_REINTENTAR
+    else:
+        s.enviando = False
+        yield rx.redirect(f"/reservas/{r.reserva.id}")
+        return
+    finally:
+        s.enviando = False
+
+
+# --- componentes -------------------------------------------------------------------------------
 
 
 def encabezado() -> rx.Component:
@@ -166,22 +378,34 @@ def encabezado() -> rx.Component:
 
 
 def asiento(a: AsientoVista) -> rx.Component:
+    E = EventoDisponibilidadState
     color = rx.match(a.estado, *[(k, v) for k, v in COLORES.items()], "inherit")
+    elegible = E.a_la_venta & (a.estado == "DISPONIBLE")
     return rx.box(
-        rx.text(a.simbolo, size="1", line_height="1", aria_hidden="true"),
+        rx.text(rx.cond(a.seleccionado, "✓", a.simbolo), size="1", line_height="1", aria_hidden="true"),
         rx.text(a.numero, size="1", line_height="1"),
-        title=a.etiqueta,
-        aria_label=a.etiqueta,
-        role="img",
+        title=rx.cond(a.seleccionado, a.etiqueta + " (seleccionado)", a.etiqueta),
+        aria_label=rx.cond(a.seleccionado, a.etiqueta + " (seleccionado)", a.etiqueta),
+        aria_pressed=rx.cond(elegible, rx.cond(a.seleccionado, "true", "false"), None),
+        role=rx.cond(elegible, "button", "img"),
+        tab_index=rx.cond(elegible, 0, -1),
+        on_click=E.alternar_asiento(a.asiento_id),
+        cursor=rx.cond(elegible, "pointer", "default"),
         class_name="tk-asiento",
-        border=rx.match(
-            a.estado,
-            ("DISPONIBLE", f"1px solid {COLORES['DISPONIBLE']}"),
-            ("RESERVADO", f"1px solid {COLORES['RESERVADO']}"),
-            "1px solid var(--tk-color-borde)",
+        border=rx.cond(
+            a.seleccionado,
+            f"1px solid {SELECCIONADO}",
+            rx.match(
+                a.estado,
+                ("DISPONIBLE", f"1px solid {COLORES['DISPONIBLE']}"),
+                ("RESERVADO", f"1px solid {COLORES['RESERVADO']}"),
+                "1px solid var(--tk-color-borde)",
+            ),
         ),
-        color=color,
-        background=rx.cond(a.estado == "VENDIDO", "var(--tk-color-borde)", "transparent"),
+        color=rx.cond(a.seleccionado, "var(--tk-color-fondo, #0d1117)", color),
+        background=rx.cond(
+            a.seleccionado, SELECCIONADO, rx.cond(a.estado == "VENDIDO", "var(--tk-color-borde)", "transparent")
+        ),
         border_radius="6px",
         width="2.1em",
         height="2.4em",
@@ -203,17 +427,47 @@ def fila(f: FilaVista) -> rx.Component:
 
 
 def leyenda() -> rx.Component:
+    E = EventoDisponibilidadState
     return rx.hstack(
         *[
             rx.hstack(rx.text(SIMBOLOS[e], color=COLORES[e.value], aria_hidden="true"), rx.text(ETIQUETAS[e], size="2"), spacing="1")
             for e in EstadoAsiento
         ],
+        rx.cond(
+            E.a_la_venta,
+            rx.hstack(rx.text("✓", color=SELECCIONADO, aria_hidden="true"), rx.text("Seleccionado", size="2"), spacing="1"),
+        ),
         spacing="5",
         wrap="wrap",
     )
 
 
+def control_cantidad(s: SectorVista) -> rx.Component:
+    E = EventoDisponibilidadState
+    return rx.hstack(
+        rx.text("Cantidad", size="2", color="var(--tk-color-texto-suave)"),
+        rx.icon_button(
+            rx.icon("minus"),
+            on_click=E.cambiar_cantidad(s.sector_id, -1),
+            variant="outline",
+            aria_label="Una entrada menos de " + s.nombre,
+            disabled=s.cantidad == 0,
+        ),
+        rx.text(s.cantidad, weight="bold", min_width="1.5em", text_align="center", aria_live="polite"),
+        rx.icon_button(
+            rx.icon("plus"),
+            on_click=E.cambiar_cantidad(s.sector_id, 1),
+            variant="outline",
+            aria_label="Una entrada más de " + s.nombre,
+            disabled=(s.cantidad >= s.cupo) | (E.total_entradas >= E.max_entradas),
+        ),
+        align="center",
+        spacing="2",
+    )
+
+
 def sector(s: SectorVista) -> rx.Component:
+    E = EventoDisponibilidadState
     return rx.el.div(
         rx.vstack(
             rx.hstack(
@@ -245,7 +499,49 @@ def sector(s: SectorVista) -> rx.Component:
                     width="100%",
                     align="center",
                 ),
-                rx.progress(value=s.porcentaje, color_scheme="green", aria_label=s.disponibles),
+                rx.hstack(
+                    rx.progress(value=s.porcentaje, color_scheme="green", aria_label=s.disponibles, max_width="16em"),
+                    rx.spacer(),
+                    rx.cond(E.a_la_venta, control_cantidad(s)),
+                    width="100%",
+                    align="center",
+                    wrap="wrap",
+                ),
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        class_name="tk-tarjeta",
+        width="100%",
+    )
+
+
+def resumen() -> rx.Component:
+    E = EventoDisponibilidadState
+    return rx.el.div(
+        rx.vstack(
+            rx.heading("Tu selección", size="4"),
+            rx.cond(
+                E.total_entradas > 0,
+                rx.vstack(rx.foreach(E.resumen, lambda linea: rx.text(linea, size="2")), spacing="1"),
+                rx.text("Elegí asientos disponibles o una cantidad de entradas generales.", size="2",
+                        color="var(--tk-color-texto-suave)"),
+            ),
+            rx.hstack(
+                rx.text(
+                    "Total: ", E.total, " · ", E.total_entradas, " de ", E.max_entradas, " entradas", weight="bold"
+                ),
+                rx.spacer(),
+                rx.button(
+                    "Reservar",
+                    on_click=E.reservar,
+                    loading=E.enviando,
+                    disabled=(E.total_entradas == 0) | E.enviando,
+                    size="3",
+                ),
+                width="100%",
+                align="center",
+                wrap="wrap",
             ),
             spacing="3",
             width="100%",
@@ -276,6 +572,8 @@ def contenido() -> rx.Component:
             width="100%",
         ),
         rx.foreach(E.sectores, sector),
+        rx.cond(E.a_la_venta, resumen()),
+        rx.cond(E.mensaje != "", rx.callout(E.mensaje, color_scheme="red", role="alert", width="100%")),
         spacing="4",
         width="100%",
     )

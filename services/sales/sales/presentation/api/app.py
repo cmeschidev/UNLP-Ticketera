@@ -1,7 +1,8 @@
 """App FastAPI del servicio, montada dentro de la app Reflex con `api_transformer`.
 
 `RequestLogMiddleware` + `JwtAuthenticator` (con el JWKS de identity) registran cada request en
-la bitácora de solicitudes. El `lifespan` siembra el evento demo (`SALES_DEMO_SEED`).
+la bitácora de solicitudes. El `lifespan` siembra el evento demo (`SALES_DEMO_SEED`) y lanza la
+tarea de vencimiento de reservas.
 """
 
 import asyncio
@@ -13,7 +14,8 @@ from ticketera_logging import RequestLogMiddleware, get_logger
 
 from sales.application.inventario import SembrarEventoDemo
 from sales.container import Container, get_container
-from sales.presentation.api import health, inventario, sesion
+from sales.infrastructure.tareas import TareaPeriodica
+from sales.presentation.api import health, inventario, reservas, sesion
 
 log = get_logger("sales.api")
 
@@ -33,11 +35,28 @@ def sembrar_demo(container: Container) -> bool | None:
         return False
 
 
+def tareas(container: Container) -> list[TareaPeriodica]:
+    return [
+        TareaPeriodica(
+            "vencimiento_reservas",
+            container.vencer_reservas().ejecutar,
+            float(container.settings.reserva_job_intervalo_segundos),
+        )
+    ]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await asyncio.to_thread(sembrar_demo, app.state.container)
+    container = app.state.container
+    await asyncio.to_thread(sembrar_demo, container)
+    stop = asyncio.Event()
+    corriendo = [asyncio.create_task(t.run(stop)) for t in tareas(container)]
     log.info("sales_iniciado")
-    yield
+    try:
+        yield
+    finally:
+        stop.set()
+        await asyncio.gather(*corriendo, return_exceptions=True)
 
 
 def create_app(container: Container | None = None, *, run_lifespan: bool = True) -> FastAPI:
@@ -52,5 +71,6 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(health.router)
     app.include_router(sesion.router)
     app.include_router(inventario.router)
+    app.include_router(reservas.router)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app

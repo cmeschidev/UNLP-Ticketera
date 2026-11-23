@@ -33,3 +33,80 @@ class CatalogoRechazo(ErrorDeSales):
     """Catalog rechazó la consulta con un 4xx distinto de 404: error de contrato, no se reintenta."""
 
     code = "CATALOG_REJECTED"
+
+
+# --- Reservas -------------------------------------------------------------------------------
+
+
+class ClaveIdempotenciaRequerida(ErrorDeSales):
+    """Falta el header `Idempotency-Key`."""
+
+    code = "IDEMPOTENCY_KEY_REQUIRED"
+
+
+class ClaveIdempotenciaInvalida(ErrorDeSales):
+    """El header `Idempotency-Key` no es un UUID."""
+
+    code = "IDEMPOTENCY_KEY_INVALID"
+
+
+class ClaveIdempotenciaReutilizada(ErrorDeSales):
+    """La misma clave se usó antes con otra solicitud."""
+
+    code = "IDEMPOTENCY_KEY_REUSED"
+
+
+class SolicitudInvalida(ErrorDeSales):
+    """Ítems vacíos, repetidos, de otro evento o incoherentes con el tipo de sector."""
+
+    code = "INVALID_ITEMS"
+
+
+class DemasiadasEntradas(ErrorDeSales):
+    """La reserva supera el máximo de entradas por reserva (y por compra)."""
+
+    code = "TOO_MANY_TICKETS"
+
+
+class EventoNoALaVenta(ErrorDeSales):
+    """El evento existe pero no está `HABILITADO` o está fuera de su ventana de ventas."""
+
+    code = "EVENT_NOT_ON_SALE"
+
+
+class AsientosNoDisponibles(ErrorDeSales):
+    """Algún asiento pedido no está `DISPONIBLE` o lo está reservando otra solicitud."""
+
+    code = "SEATS_NOT_AVAILABLE"
+
+    def __init__(self, asientos: list[int] | tuple[int, ...], mensaje: str | None = None) -> None:
+        self.asientos = sorted(asientos)
+        super().__init__(mensaje or f"asientos no disponibles: {self.asientos}")
+
+
+class CupoInsuficiente(ErrorDeSales):
+    """Un sector general no tiene cupo para la cantidad pedida."""
+
+    code = "INSUFFICIENT_CAPACITY"
+
+    def __init__(self, sectores: list[int] | tuple[int, ...], mensaje: str | None = None) -> None:
+        self.sectores = sorted(sectores)
+        super().__init__(mensaje or f"cupo insuficiente en los sectores: {self.sectores}")
+
+
+class ReservaNoEncontrada(ErrorDeSales):
+    """La reserva no existe o es de otro usuario (no se revela cuál de los dos)."""
+
+    code = "RESERVATION_NOT_FOUND"
+
+
+class ReservaOcupada(ErrorDeSales):
+    """PostgreSQL no dio un lock a tiempo (`lock_timeout`) o detectó un deadlock: se puede reintentar."""
+
+    code = "RESERVATION_BUSY"
+
+
+class TransicionInvalida(ErrorDeSales):
+    """Cambio de estado no permitido por el agregado (error de programación)."""
+
+    code = "INVALID_TRANSITION"

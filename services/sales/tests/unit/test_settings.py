@@ -13,6 +13,10 @@ def test_valores_por_defecto_para_el_compose():
     assert s.catalog_timeout_seconds == 5.0
     assert s.demo_seed is True
     assert s.demo_owner_id == DEMO_OWNER_ID
+    assert s.reserva_ttl_minutos == 10
+    assert s.reserva_job_intervalo_segundos == 60
+    assert s.reserva_max_entradas == 10
+    assert s.reserva_lock_espera_ms == 1000
 
 
 def test_variables_de_entorno():
@@ -25,6 +29,10 @@ def test_variables_de_entorno():
             "CATALOG_TIMEOUT_SECONDS": "2.5",
             "SALES_DEMO_SEED": "false",
             "SALES_DEMO_OWNER_ID": str(owner),
+            "RESERVA_TTL_MINUTOS": "1",
+            "RESERVA_JOB_INTERVALO_SEGUNDOS": " 15 ",
+            "RESERVA_MAX_ENTRADAS": "4",
+            "RESERVA_LOCK_ESPERA_MS": "250",
         }
     )
     assert s.database_url == "postgresql+psycopg://x:y@h:1/d"
@@ -33,6 +41,8 @@ def test_variables_de_entorno():
     assert s.catalog_timeout_seconds == 2.5
     assert s.demo_seed is False
     assert s.demo_owner_id == owner
+    assert (s.reserva_ttl_minutos, s.reserva_job_intervalo_segundos) == (1, 15)
+    assert (s.reserva_max_entradas, s.reserva_lock_espera_ms) == (4, 250)
 
 
 @pytest.mark.parametrize(
@@ -44,6 +54,11 @@ def test_variables_de_entorno():
         ("CATALOG_TIMEOUT_SECONDS", "-1"),
         ("SALES_DEMO_SEED", "quizas"),
         ("SALES_DEMO_OWNER_ID", "no-es-uuid"),
+        ("RESERVA_TTL_MINUTOS", "0"),
+        ("RESERVA_TTL_MINUTOS", "1.5"),
+        ("RESERVA_JOB_INTERVALO_SEGUNDOS", "-60"),
+        ("RESERVA_MAX_ENTRADAS", "diez"),
+        ("RESERVA_LOCK_ESPERA_MS", "0"),
     ],
 )
 def test_valor_invalido_nombra_la_variable(variable, valor):

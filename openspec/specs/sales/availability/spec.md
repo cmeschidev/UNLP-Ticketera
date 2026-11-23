@@ -98,7 +98,8 @@ una sincronización en curso, nunca a medio aplicar.
 ### Requirement: Página del evento
 La página `/eventos/{evento_id}` de la interfaz de sales SHALL ser pública y mostrar el nombre,
 las fechas y el estado de venta del evento y, por sector, su tipo, precio y disponibles; en los
-numerados, el plano de asientos por fila con su estado. No SHALL permitir reservar.
+numerados, el plano de asientos por fila con su estado. Solo cuando el evento está a la venta
+SHALL ofrecer la selección de asientos `DISPONIBLE` y de cantidades generales para reservar.
 
 #### Scenario: Evento a la venta
 - **WHEN** se abre `http://localhost:3003/eventos/{id del evento demo}` sin sesión
@@ -119,6 +120,13 @@ numerados, el plano de asientos por fila con su estado. No SHALL permitir reserv
 - **WHEN** se abre `/eventos/999999` o `/eventos/abc`
 - **THEN** la página muestra "Evento no encontrado"
 
+#### Scenario: Selección solo de lugares disponibles
+- **GIVEN** un evento a la venta con asientos `DISPONIBLE`, `RESERVADO` y `VENDIDO`
+- **WHEN** se abre la página
+- **THEN** solo los asientos `DISPONIBLE` se pueden seleccionar, la cantidad de cada sector
+  general no supera sus disponibles, y la página muestra el total de la selección
+
 #### Scenario: Sin acción de reserva
-- **WHEN** se abre la página de un evento a la venta
-- **THEN** no hay ningún botón ni control que cree una reserva
+- **GIVEN** un evento cuya venta no empezó, terminó, o que está suspendido o cancelado
+- **WHEN** se abre su página
+- **THEN** no hay ningún control que seleccione lugares ni cree una reserva

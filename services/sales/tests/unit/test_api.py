@@ -69,6 +69,24 @@ def test_openapi_documenta_el_inventario():
     assert spec["paths"]["/api/v1/events/{event_id}/inventory"]["put"]["responses"]["404"]["content"]
 
 
+def test_openapi_documenta_las_reservas():
+    spec = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
+
+    post = spec["paths"]["/api/v1/reservations"]["post"]
+    assert post["tags"] == ["reservas"] and post["summary"] == "Reservar entradas"
+    assert {"201", "200", "400", "401", "403", "404", "409", "422", "503"} <= set(post["responses"])
+    assert post["responses"]["201"]["content"]["application/json"]["schema"]["$ref"].endswith("/ReservaOut")
+    assert post["responses"]["409"]["content"]["application/json"]["schema"]["$ref"].endswith("/ConflictoReservaOut")
+    assert post["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith("/ReservaIn")
+    header = next(p for p in post["parameters"] if p["name"] == "Idempotency-Key")
+    assert header["in"] == "header"
+
+    get = spec["paths"]["/api/v1/reservations/{reservation_id}"]["get"]
+    assert get["tags"] == ["reservas"] and get["summary"]
+    assert {"200", "401", "403", "404", "422"} <= set(get["responses"])
+    assert get["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/ReservaOut")
+
+
 def test_swagger_ui():
     assert TestClient(create_app(container(), run_lifespan=False)).get("/docs").status_code == 200
 

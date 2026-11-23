@@ -434,3 +434,41 @@ todo el flujo sin sales.
   falla si Redis no responde: se usa un cliente propio y, sin Redis, un breaker en memoria.
 - `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
   real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.
+
+## 2026-11-22 — etapa1-sales-reservas (Etapa 1)
+
+**Resumen:** sales permite a un cliente (`customer`) reservar por 10 minutos asientos numerados y
+entradas generales de un evento, todo o nada y sin sobreventa, por la API
+(`POST /api/v1/reservations` con `Idempotency-Key` y `GET /api/v1/reservations/{id}`) y desde la
+página del evento, que ahora permite seleccionar lugares y lleva a `/reservas/{id}` con la cuenta
+regresiva. Una tarea periódica vence las reservas y libera el inventario. Cada intento queda en
+`intento_reserva` y los eventos `ReservaCreada` / `ReservaVencida` se registran en el outbox (se
+publican en la Etapa III). El checkout con payments, las órdenes y los tickets son el próximo
+change de sales.
+
+**Decisiones:**
+- Bloqueo pesimista con un orden global de locks (reserva → evento → asientos → sectores):
+  `SELECT ... FOR UPDATE` de los asientos y `UPDATE` condicional del cupo general, con los `CHECK`
+  de la base como garantía final. El evento se bloquea `FOR SHARE`, así una reserva nunca se
+  confirma sobre un evento que se está cancelando.
+- Locks cortos en Redis, tomados antes de abrir la transacción: un asiento tomado falla rápido
+  (409); un sector general espera hasta 1 s y, si se agota la espera, sigue sin el lock y decide
+  PostgreSQL (la espera nunca es un error). Si Redis no responde, se reserva solo con la base. El
+  único 503 es `RESERVATION_BUSY`, por `lock_timeout` o deadlock de PostgreSQL.
+- Idempotencia: advisory lock por usuario y clave, `UNIQUE(usuario_id, clave_idempotencia)` y hash
+  canónico de la solicitud; el token del lock de Redis se deriva de la clave para que un reintento
+  simultáneo no se rechace a sí mismo. Un rechazo no consume la clave.
+- Solo el job (cada 60 s) libera el inventario vencido: hasta entonces los lugares siguen
+  apartados. Consultar la reserva la muestra "Vencida" desde `vence_en`, sin escribir.
+- Un evento existente que no está a la venta responde 409 `EVENT_NOT_ON_SALE` (no 404); una
+  reserva ajena responde 404, igual que una inexistente. Máximo de 10 entradas por reserva (y por
+  compra), sin límite por usuario. Las reglas entre tablas se validan en el caso de uso: no se usan
+  triggers. Estas decisiones también quedaron en `docs/sales/modelo-de-datos.md`.
+
+**Problemas:**
+- La rama se apiló sobre `feature/sales/etapa1-sales-inventario` porque el inventario todavía no
+  estaba en `service/sales`; el PR se abre después de mergear el de inventario.
+- La FK nueva de `inventario_asiento.reserva_id` rompió dos tests de inventario que usaban un
+  `reserva_id` inventado; ahora crean una reserva real.
+- En la verificación con `RESERVA_TTL_MINUTOS=1` quedó ese valor activo y una reserva de prueba
+  duró un minuto; el README aclara cómo volver a los 10 minutos.

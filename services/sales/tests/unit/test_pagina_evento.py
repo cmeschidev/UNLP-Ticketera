@@ -1,5 +1,10 @@
-"""Página `/eventos/[evento_id]`: el State real (`Handler.fn`) sobre un objeto que imita al State."""
+"""Página `/eventos/[evento_id]`: el State real (`Handler.fn`) sobre un objeto que imita al State.
 
+Incluye la selección de lugares y la reserva (change de reservas), con `ReservarEntradas` simulado.
+"""
+
+import json
+import uuid
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
@@ -10,44 +15,78 @@ from reflex.istate.data import ReflexURL
 
 import sales.container as container_module
 from fabricas import config
+from sales.application.reservas import ResultadoReserva
 from sales.container import Container
+from sales.domain.errores import AsientosNoDisponibles, EventoNoALaVenta, ReservaOcupada
 from sales.domain.inventario import InventarioDeEvento
-from sales.domain.valores import EstadoAsiento, EstadoVenta
-from sales.presentation.pages.evento import EventoDisponibilidadState, evento_id_de_url, evento_page
+from sales.domain.reservas import Reserva
+from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta
+from sales.presentation.pages.evento import EventoDisponibilidadState, aplicar_seleccion, evento_id_de_url, evento_page
 from sales.settings import SalesSettings
-from ticketera_auth import load_config
+from ticketera_auth import StaticKeyProvider, load_config
+from ticketera_auth.testing import generate_keypair, issue_token
 
 UI = "http://localhost:3003"
+KEYPAIR = generate_keypair("k-evento")
+CLIENTE = "88888888-8888-4888-8888-888888888888"
 
 
 def inventario(**cambios) -> InventarioDeEvento:
     return replace(InventarioDeEvento.desde_configuracion(config()), **cambios)
 
 
+class ReservarFalso:
+    """Imita a `ReservarEntradas`: devuelve la misma reserva para la misma clave, o lanza `errores`."""
+
+    def __init__(self, errores=()):
+        self.errores = list(errores)
+        self.llamadas = []
+        self.por_clave = {}
+
+    def ejecutar(self, usuario, clave, evento_id, items):
+        self.llamadas.append((usuario, clave, evento_id, items))
+        if self.errores:
+            raise self.errores.pop(0)
+        if clave in self.por_clave:
+            return ResultadoReserva(self.por_clave[clave], nueva=False)
+        r = Reserva(len(self.por_clave) + 500, evento_id, usuario, EstadoReserva.PENDIENTE, None, None, clave.valor, "h")
+        self.por_clave[clave] = r
+        return ResultadoReserva(r, nueva=True)
+
+
 @pytest.fixture
 def usar(monkeypatch):
-    def _usar(evento: InventarioDeEvento | None = None, error: Exception | None = None):
+    def _usar(evento: InventarioDeEvento | None = None, error: Exception | None = None, reservar=None):
+        estado = {"evento": evento}
+
         @contextmanager
         def lectura():
             if error:
                 raise error
-            yield SimpleNamespace(obtener=lambda eid: evento if evento and eid == evento.evento_id else None)
+            ev = estado["evento"]
+            yield SimpleNamespace(obtener=lambda eid: ev if ev and eid == ev.evento_id else None)
 
-        c = Container(SalesSettings(), load_config({}))
+        c = Container(SalesSettings(), load_config({}), key_provider=StaticKeyProvider(KEYPAIR.jwks))
         c.__dict__["lectura"] = lectura
+        c.reservar = lambda: reservar
         monkeypatch.setattr(container_module, "get_container", lambda: c)
+        return estado
 
     return _usar
 
 
-def state(url: str):
-    s = SimpleNamespace(estado="cargando", nombre="", fechas="", ventana="", aviso="", aviso_color="gray", sectores=[])
-    s.router = SimpleNamespace(url=ReflexURL(url), headers=SimpleNamespace(cookie=""))
+def state(url: str, cookie: str = ""):
+    s = SimpleNamespace(
+        estado="cargando", evento_id=0, nombre="", fechas="", ventana="", aviso="", aviso_color="gray", a_la_venta=False,
+        sectores=[], max_entradas=10, seleccion=[], cantidades={}, resumen=[], total="", total_entradas=0,
+        clave_intento="", enviando=False, mensaje="",
+    )
+    s.router = SimpleNamespace(url=ReflexURL(url), headers=SimpleNamespace(cookie=cookie))
     return s
 
 
-async def cargar(url: str):
-    s = state(url)
+async def cargar(url: str, cookie: str = ""):
+    s = state(url, cookie)
     resultado = await EventoDisponibilidadState.on_load.fn(s)
     assert resultado is None  # nunca redirige (página pública, también sin sesión)
     return s
@@ -146,18 +185,178 @@ async def test_base_caida_muestra_un_aviso(usar):
     assert (await cargar(f"{UI}/eventos/101")).estado == "error"
 
 
-def test_sin_accion_de_reserva():
-    """El árbol de la página no tiene botones, formularios ni manejadores de click."""
-    import json
+# --- selección y reserva ------------------------------------------------------------------------
 
-    def recorrer(componente):
-        yield componente
-        for hijo in getattr(componente, "children", []) or []:
-            yield from recorrer(hijo)
 
-    pagina = evento_page()
-    nombres = {type(c).__name__.lower() for c in recorrer(pagina)}
-    assert not any(n in nombres for n in ("button", "form", "iconbutton"))
-    render = json.dumps(pagina.render(), default=str).lower()
-    assert "reserv" not in render.replace("reservado", "")
-    assert "on_click" not in render and "onclick" not in render
+def ids_platea(s):
+    return [a.asiento_id for f in s.sectores[0].filas for a in f.asientos]
+
+
+def alternar(s, asiento_id):
+    EventoDisponibilidadState.alternar_asiento.fn(s, asiento_id)
+
+
+def cantidad(s, delta):
+    EventoDisponibilidadState.cambiar_cantidad.fn(s, s.sectores[1].sector_id, delta)
+
+
+async def reservar(s):
+    return [e async for e in EventoDisponibilidadState.reservar.fn(s)]
+
+
+def redirect_url(evento) -> str:
+    args = dict((k._js_expr, v._js_expr) for k, v in evento.args)
+    return json.loads(args["path"])
+
+
+def cookie(roles=("customer",), sub=CLIENTE):
+    return f"access_token={issue_token(KEYPAIR, sub=sub, roles=list(roles))}"
+
+
+async def test_seleccion_y_total(usar):
+    inv = inventario()
+    platea = inv.sectores[0]
+    asientos = list(platea.asientos)
+    asientos[2] = replace(asientos[2], estado=EstadoAsiento.RESERVADO)
+    usar(replace(inv, sectores=(replace(platea, asientos=tuple(asientos), cantidad_reservada=1), inv.sectores[1])))
+    s = await cargar(f"{UI}/eventos/101")
+    a1, a2, a3 = ids_platea(s)[:3]
+    assert s.a_la_venta and s.total_entradas == 0 and s.total == "$ 0,00"
+
+    alternar(s, a1)
+    alternar(s, a2)
+    alternar(s, a3)  # RESERVADO: no se puede seleccionar
+    cantidad(s, +1)
+    cantidad(s, +1)
+    assert s.seleccion == [a1, a2] and s.total_entradas == 4
+    assert s.total == "$ 46.000,00"
+    assert s.resumen == ["2 × Platea (A1, A2): $ 30.000,00", "2 × Campo: $ 16.000,00"]
+    assert [a.seleccionado for a in s.sectores[0].filas[0].asientos][:3] == [True, True, False]
+    assert s.sectores[1].cantidad == 2
+
+    alternar(s, a1)  # deseleccionar
+    cantidad(s, -5)  # no baja de 0
+    assert s.seleccion == [a2] and s.sectores[1].cantidad == 0 and s.total_entradas == 1
+
+
+async def test_maximo_de_entradas_por_compra(usar):
+    usar(inventario())
+    s = await cargar(f"{UI}/eventos/101")
+    for _ in range(12):
+        cantidad(s, +1)
+    assert s.total_entradas == 10 and "hasta 10 entradas" in s.mensaje
+    alternar(s, ids_platea(s)[0])
+    assert s.seleccion == []
+
+
+async def test_fuera_de_la_venta_no_hay_seleccion(usar):
+    usar(inventario(estado=EstadoVenta.CANCELADO))
+    s = await cargar(f"{UI}/eventos/101")
+    alternar(s, ids_platea(s)[0])
+    cantidad(s, +1)
+    assert not s.a_la_venta and s.seleccion == [] and s.total_entradas == 0
+    assert await reservar(s) == []
+
+
+def test_controles_solo_si_esta_a_la_venta():
+    """Los controles de selección y el botón "Reservar" están condicionados a `a_la_venta`."""
+    render = json.dumps(evento_page().render(), default=str)
+    assert "Reservar" in render and "a_la_venta" in render
+
+
+async def test_reserva_exitosa(usar):
+    falso = ReservarFalso()
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", cookie())
+    alternar(s, ids_platea(s)[0])
+    cantidad(s, +2)
+    eventos = await reservar(s)
+    assert redirect_url(eventos[-1]) == "/reservas/500"
+    ((usuario, clave, evento_id, items),) = falso.llamadas
+    assert usuario == uuid.UUID(CLIENTE) and evento_id == 101
+    assert [(i.sector_evento_id, i.asiento_evento_id, i.cantidad) for i in items] == [
+        (s.sectores[0].sector_id, ids_platea(s)[0], None), (s.sectores[1].sector_id, None, 2)
+    ]
+    assert s.enviando is False
+
+
+async def test_doble_clic_crea_una_sola_reserva(usar):
+    falso = ReservarFalso()
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", cookie())
+    alternar(s, ids_platea(s)[0])
+    primero = await reservar(s)
+    segundo = await reservar(s)
+    assert redirect_url(primero[-1]) == redirect_url(segundo[-1]) == "/reservas/500"
+    assert falso.llamadas[0][1] == falso.llamadas[1][1]  # misma K1
+    assert len(falso.por_clave) == 1
+
+
+async def test_cambiar_la_seleccion_cambia_la_clave(usar):
+    falso = ReservarFalso(errores=[ReservaOcupada("lock")])
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", cookie())
+    alternar(s, ids_platea(s)[0])
+    await reservar(s)
+    clave = s.clave_intento
+    assert clave and "Intentá de nuevo" in s.mensaje and s.seleccion  # 503: conserva selección y K1
+    alternar(s, ids_platea(s)[1])
+    assert s.clave_intento == ""
+    await reservar(s)
+    assert falso.llamadas[1][1].valor != uuid.UUID(clave)
+
+
+async def test_sin_sesion_va_al_login_y_vuelve_al_evento(usar):
+    falso = ReservarFalso()
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101")
+    alternar(s, ids_platea(s)[0])
+    eventos = await reservar(s)
+    assert redirect_url(eventos[0]).startswith("http://localhost:8001/api/v1/auth/refresh?next=")
+    assert "eventos%2F101" in redirect_url(eventos[0])
+    assert falso.llamadas == []
+
+
+async def test_sin_rol_customer(usar):
+    falso = ReservarFalso()
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", cookie(roles=("event_owner",)))
+    alternar(s, ids_platea(s)[0])
+    assert await reservar(s) == []
+    assert s.mensaje == "Tu usuario no puede comprar entradas." and falso.llamadas == []
+
+
+async def test_asiento_tomado_por_otro(usar):
+    inv = inventario()
+    estado = usar(inv)
+    s = await cargar(f"{UI}/eventos/101", cookie())
+    a1, a2 = ids_platea(s)[:2]
+    platea = inv.sectores[0]
+    ocupado = replace(
+        platea, asientos=(replace(platea.asientos[0], estado=EstadoAsiento.RESERVADO), *platea.asientos[1:]), cantidad_reservada=1
+    )
+    estado["evento"] = replace(inv, sectores=(ocupado, inv.sectores[1]))
+    container_module.get_container().reservar = lambda: ReservarFalso(errores=[AsientosNoDisponibles([a1])])
+    alternar(s, a1)
+    alternar(s, a2)
+    eventos = await reservar(s)
+    assert eventos and all(e is None for e in eventos)  # no redirige
+    assert "Platea A1" in s.mensaje and s.seleccion == [a2]
+    assert s.sectores[0].filas[0].asientos[0].estado == "RESERVADO"
+    assert s.sectores[0].filas[0].asientos[1].seleccionado is True
+
+
+async def test_evento_que_cerro_la_venta_mientras_tanto(usar):
+    inv = inventario()
+    estado = usar(inv, reservar=ReservarFalso(errores=[EventoNoALaVenta("el evento 101 no está a la venta")]))
+    s = await cargar(f"{UI}/eventos/101", cookie())
+    alternar(s, ids_platea(s)[0])
+    estado["evento"] = replace(inv, estado=EstadoVenta.CANCELADO)
+    await reservar(s)
+    assert s.mensaje.startswith("El evento 101 no está a la venta") and s.a_la_venta is False
+
+
+def test_aplicar_seleccion_sin_sectores():
+    s = SimpleNamespace(sectores=[], seleccion=[], cantidades={})
+    aplicar_seleccion(s)
+    assert (s.total, s.total_entradas, s.resumen) == ("$ 0,00", 0, [])

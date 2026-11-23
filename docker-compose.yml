@@ -177,6 +177,11 @@ services:
       # Evento demo (id 900001) que se siembra al arrancar mientras catalog no sincroniza eventos
       SALES_DEMO_SEED: ${SALES_DEMO_SEED:-true}
       SALES_DEMO_OWNER_ID: ${SALES_DEMO_OWNER_ID:-00000000-0000-4000-8000-000000000001}
+      # Reservas: vigencia, tarea de vencimiento, máximo por reserva (y compra) y espera del lock de sector
+      RESERVA_TTL_MINUTOS: ${RESERVA_TTL_MINUTOS:-10}
+      RESERVA_JOB_INTERVALO_SEGUNDOS: ${RESERVA_JOB_INTERVALO_SEGUNDOS:-60}
+      RESERVA_MAX_ENTRADAS: ${RESERVA_MAX_ENTRADAS:-10}
+      RESERVA_LOCK_ESPERA_MS: ${RESERVA_LOCK_ESPERA_MS:-1000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:

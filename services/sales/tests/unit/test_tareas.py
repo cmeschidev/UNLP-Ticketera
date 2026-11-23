@@ -1,0 +1,43 @@
+"""Tarea periódica: corre el trabajo, sobrevive a una falla y se detiene con `stop`."""
+
+import asyncio
+
+from sales.infrastructure.tareas import TareaPeriodica
+
+
+async def test_corre_periodicamente_y_se_detiene():
+    corridas = []
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(TareaPeriodica("t", lambda: corridas.append(1) or 1, intervalo=0.01).run(stop))
+    while len(corridas) < 3:
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)
+    assert tarea.done() and not tarea.exception()
+
+
+async def test_sobrevive_a_una_falla_y_vuelve_a_correr():
+    llamadas = []
+
+    def trabajo():
+        llamadas.append(1)
+        if len(llamadas) == 1:
+            raise ConnectionError("base caída")
+        return 0
+
+    stop = asyncio.Event()
+    t = TareaPeriodica("t", trabajo, intervalo=0.01, max_backoff=0.02)
+    tarea = asyncio.create_task(t.run(stop))
+    while len(llamadas) < 3:
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)
+    assert len(llamadas) >= 3
+
+
+async def test_stop_corta_la_espera():
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(TareaPeriodica("t", lambda: 0, intervalo=3600).run(stop))
+    await asyncio.sleep(0.05)
+    stop.set()
+    await asyncio.wait_for(tarea, timeout=1)

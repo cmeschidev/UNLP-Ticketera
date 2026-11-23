@@ -76,3 +76,18 @@ class VentanaDeVentas:
 
     def contiene(self, momento: datetime) -> bool:
         return self.desde <= momento < self.hasta
+
+
+class EstadoReserva(StrEnum):
+    PENDIENTE = "PENDIENTE"
+    PROCESANDO_PAGO = "PROCESANDO_PAGO"
+    CONFIRMADA = "CONFIRMADA"
+    VENCIDA = "VENCIDA"
+    CANCELADA = "CANCELADA"
+
+
+class ResultadoIntento(StrEnum):
+    EXITO = "EXITO"
+    REPETIDA = "REPETIDA"
+    RECHAZADO = "RECHAZADO"
+    ERROR = "ERROR"

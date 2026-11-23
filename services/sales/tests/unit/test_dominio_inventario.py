@@ -271,3 +271,9 @@ def test_el_dominio_no_depende_de_infraestructura():
                 continue
             for nombre in nombres:
                 assert nombre.split(".")[0] not in PROHIBIDOS, f"{archivo.name} importa {nombre}"
+
+
+def test_la_pureza_cubre_el_dominio_de_reservas():
+    dominio = Path(__file__).resolve().parents[2] / "sales" / "domain"
+    revisados = {a.name for a in dominio.glob("*.py")}
+    assert {"reservas.py", "puertos.py", "errores.py", "valores.py"} <= revisados

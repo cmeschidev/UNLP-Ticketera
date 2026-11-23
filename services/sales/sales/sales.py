@@ -8,6 +8,7 @@ from sales.infrastructure import models  # noqa: F401  (tablas para reflex db ma
 from sales.presentation.api.app import create_app
 from sales.presentation.pages.evento import EventoDisponibilidadState, evento_page
 from sales.presentation.pages.inicio import InicioState, inicio_page
+from sales.presentation.pages.reserva import ReservaState, reserva_page
 
 configure_logging("sales")
 
@@ -23,4 +24,10 @@ app.add_page(
     route="/eventos/[evento_id]",
     title="Evento | tiketeAR",
     on_load=EventoDisponibilidadState.on_load,
+)
+app.add_page(
+    reserva_page,
+    route="/reservas/[reserva_id]",
+    title="Reserva | tiketeAR",
+    on_load=ReservaState.on_load,
 )

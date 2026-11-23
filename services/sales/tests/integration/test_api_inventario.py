@@ -301,12 +301,20 @@ async def test_cambio_de_asiento_se_ve_enseguida(api, evento_id, engine):
         antes = (await c.get(f"/api/v1/events/{evento_id}/availability")).json()
         primero = antes["sectores"][0]["asientos"][0]["asiento_evento_id"]
         with engine.begin() as conn:
+            reserva = conn.execute(
+                text(
+                    "INSERT INTO reserva (evento_id, usuario_id, estado, vence_en, clave_idempotencia, hash_solicitud,"
+                    " creado_en, actualizado_en) VALUES (:e, gen_random_uuid(), 'PENDIENTE', now() + interval '10 minute',"
+                    " gen_random_uuid(), 'h', now(), now()) RETURNING id"
+                ),
+                {"e": evento_id},
+            ).scalar()
             conn.execute(
                 text(
-                    "UPDATE inventario_asiento SET estado = 'RESERVADO', reserva_id = 1,"
+                    "UPDATE inventario_asiento SET estado = 'RESERVADO', reserva_id = :r,"
                     " retencion_vence_en = now() + interval '10 minute' WHERE asiento_evento_id = :a"
                 ),
-                {"a": primero},
+                {"a": primero, "r": reserva},
             )
         despues = (await c.get(f"/api/v1/events/{evento_id}/availability")).json()
     assert antes["sectores"][0]["asientos"][0]["estado"] == "DISPONIBLE"

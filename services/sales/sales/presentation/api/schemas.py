@@ -63,3 +63,63 @@ class DisponibilidadOut(BaseModel):
     ventas_hasta: datetime
     a_la_venta: bool = Field(description="HABILITADO y dentro de [ventas_desde, ventas_hasta)")
     sectores: list[SectorOut]
+
+
+# --- Reservas -----------------------------------------------------------------------------------
+
+EstadoReservaLiteral = Literal["PENDIENTE", "PROCESANDO_PAGO", "CONFIRMADA", "VENCIDA", "CANCELADA"]
+
+
+class ItemIn(BaseModel):
+    """Un asiento de un sector numerado (`asiento_evento_id`) o una cantidad de un sector general."""
+
+    sector_evento_id: int = Field(description="Id del sector en catalog", examples=[900101])
+    asiento_evento_id: int | None = Field(default=None, description="Id del asiento (solo sectores numerados)")
+    cantidad: int | None = Field(default=None, description="Cantidad de entradas (solo sectores generales)")
+
+
+class ReservaIn(BaseModel):
+    evento_id: int = Field(ge=1, le=2**63 - 1, examples=[900001])
+    items: list[ItemIn] = Field(max_length=50, description="Asientos y cantidades; hasta 10 entradas en total")
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "evento_id": 900001,
+                    "items": [
+                        {"sector_evento_id": 900101, "asiento_evento_id": 9001001},
+                        {"sector_evento_id": 900102, "cantidad": 3},
+                    ],
+                }
+            ]
+        }
+    }
+
+
+class ItemReservaOut(BaseModel):
+    sector_evento_id: int
+    sector_nombre: str
+    tipo_sector: Literal["NUMERADO", "GENERAL"]
+    asiento_evento_id: int | None
+    fila: str | None
+    numero: int | None
+    cantidad: int
+    precio_unitario: str = Field(examples=["15000.00"])
+    subtotal: str = Field(examples=["15000.00"])
+
+
+class ReservaOut(BaseModel):
+    reserva_id: int
+    evento_id: int
+    estado: EstadoReservaLiteral = Field(description="Estado efectivo: una PENDIENTE vencida se informa VENCIDA")
+    creada_en: datetime
+    vence_en: datetime
+    total: str = Field(examples=["54000.00"])
+    moneda: Literal["ARS"] = "ARS"
+    items: list[ItemReservaOut]
+
+
+class ConflictoReservaOut(ErrorOut):
+    asientos_evento_id: list[int] = Field(default_factory=list, description="Asientos no disponibles")
+    sectores_evento_id: list[int] = Field(default_factory=list, description="Sectores generales sin cupo")

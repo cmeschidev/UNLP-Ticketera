@@ -23,9 +23,12 @@ from ticketera_auth import (
     load_service_client_config,
 )
 
-from sales.domain.puertos import CatalogoDeEventos
+from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas
+from sales.domain.puertos import CatalogoDeEventos, LocksRapidos
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
+from sales.infrastructure.locks_redis import LocksRedis
 from sales.infrastructure.redis_client import crear_cliente_redis
+from sales.infrastructure.reservas_sql import RegistroDeIntentosSql, UnidadDeTrabajoReservasSql
 from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
 from sales.settings import SalesSettings, load_settings
 
@@ -42,6 +45,7 @@ class Container:
         service_client: ServiceClientConfig | None = None,
         service_tokens: ServiceTokenProvider | None = None,
         catalogo: CatalogoDeEventos | None = None,
+        locks: LocksRapidos | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
@@ -51,6 +55,7 @@ class Container:
         self._key_provider = key_provider
         self._service_tokens = service_tokens
         self._catalogo = catalogo
+        self._locks = locks
 
     @cached_property
     def engine(self) -> Engine:
@@ -84,6 +89,39 @@ class Container:
     @cached_property
     def lectura(self) -> LecturaSql:
         return LecturaSql(self.engine)
+
+    # --- reservas ---------------------------------------------------------------------------
+
+    @cached_property
+    def uow_reservas(self) -> UnidadDeTrabajoReservasSql:
+        return UnidadDeTrabajoReservasSql(self.engine)
+
+    @cached_property
+    def locks(self) -> LocksRapidos:
+        """Locks rápidos con un cliente de Redis propio y timeout corto (0,2 s, design D3)."""
+        return self._locks or LocksRedis(crear_cliente_redis(self.settings.redis_url, timeout_seconds=0.2))
+
+    @cached_property
+    def registro_intentos(self) -> RegistroDeIntentosSql:
+        return RegistroDeIntentosSql(self.engine)
+
+    def reservar(self) -> ReservarEntradas:
+        s = self.settings
+        return ReservarEntradas(
+            self.uow_reservas,
+            self.lectura,
+            self.locks,
+            self.registro_intentos,
+            ttl_minutos=s.reserva_ttl_minutos,
+            max_entradas=s.reserva_max_entradas,
+            espera_lock_sector_ms=s.reserva_lock_espera_ms,
+        )
+
+    def consultar_reserva(self) -> ConsultarReserva:
+        return ConsultarReserva(self.uow_reservas)
+
+    def vencer_reservas(self) -> VencerReservas:
+        return VencerReservas(self.uow_reservas)
 
     @cached_property
     def _catalog_http_client(self) -> httpx.Client:

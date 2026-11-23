@@ -2,8 +2,8 @@
 `reflex db makemigrations` las detecte.
 
 Las invariantes del inventario las garantiza la base con `CHECK` y unique (ver
-`docs/sales/modelo-de-datos.md`, sección 4). `inventario_asiento.reserva_id` todavía no tiene FK:
-la agrega el change de reservas, cuando exista la tabla `reserva`.
+`docs/sales/modelo-de-datos.md`, sección 4). Las reglas que cruzan tablas (sector del ítem del
+mismo evento, asiento del mismo sector) se validan en la capa de servicio: no se usan triggers.
 """
 
 import uuid
@@ -11,8 +11,21 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Identity, Index, Integer, Numeric, String, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlmodel import Field, SQLModel
 
 from ticketera_logging import LogEntry  # noqa: F401  (registra la tabla log_entry en las migraciones)
@@ -105,7 +118,107 @@ class InventarioAsientoRow(SQLModel, table=True):
     fila: str = Field(sa_column=Column(String(10), nullable=False))
     numero: int = Field(sa_column=Column(Integer, nullable=False))
     estado: str = Field(sa_column=Column(String(20), nullable=False))
-    reserva_id: int | None = _bigint(nullable=True)
+    # FK a la reserva activa (sin ON DELETE: NO ACTION, se verifica al final de cada sentencia).
+    reserva_id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, ForeignKey("reserva.id", name="fk_inventario_asiento_reserva"), nullable=True)
+    )
     retencion_vence_en: datetime | None = _ts(nullable=True)
     creado_en: datetime = _ts()
     actualizado_en: datetime = _ts()
+
+
+ESTADOS_RESERVA = "('PENDIENTE', 'PROCESANDO_PAGO', 'CONFIRMADA', 'VENCIDA', 'CANCELADA')"
+
+
+class ReservaRow(SQLModel, table=True):
+    __tablename__ = "reserva"
+    __table_args__ = (
+        CheckConstraint(f"estado IN {ESTADOS_RESERVA}", name="ck_reserva_estado"),
+        CheckConstraint("vence_en > creado_en", name="ck_reserva_vencimiento"),
+        CheckConstraint("(estado = 'CONFIRMADA') = (confirmada_en IS NOT NULL)", name="ck_reserva_confirmada_en"),
+        UniqueConstraint("usuario_id", "clave_idempotencia", name="uq_reserva_usuario_clave"),
+        Index("ix_sales_reserva_vencimiento", "vence_en", postgresql_where=text("estado = 'PENDIENTE'")),
+        Index("ix_sales_reserva_procesando_pago", "vence_en", postgresql_where=text("estado = 'PROCESANDO_PAGO'")),
+        Index("ix_sales_reserva_usuario", "usuario_id", text("creado_en DESC")),
+    )
+
+    id: int | None = _identity()
+    evento_id: int = Field(
+        sa_column=Column(BigInteger, ForeignKey("estado_venta_evento.evento_id", ondelete="CASCADE"), nullable=False)
+    )
+    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    estado: str = Field(sa_column=Column(String(25), nullable=False))
+    vence_en: datetime = _ts()
+    clave_idempotencia: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    hash_solicitud: str = Field(sa_column=Column(String(64), nullable=False))
+    confirmada_en: datetime | None = _ts(nullable=True)
+    creado_en: datetime = _ts()
+    actualizado_en: datetime = _ts()
+
+
+class ItemReservaRow(SQLModel, table=True):
+    __tablename__ = "item_reserva"
+    __table_args__ = (
+        CheckConstraint("cantidad > 0", name="ck_item_reserva_cantidad"),
+        CheckConstraint("precio_unitario >= 0", name="ck_item_reserva_precio"),
+        CheckConstraint("inventario_asiento_id IS NULL OR cantidad = 1", name="ck_item_reserva_asiento_unitario"),
+        UniqueConstraint("reserva_id", "inventario_asiento_id", name="uq_item_reserva_asiento"),
+        Index("ix_sales_item_reserva_reserva", "reserva_id"),
+        Index("ix_sales_item_reserva_sector", "inventario_sector_id"),
+    )
+
+    id: int | None = _identity()
+    reserva_id: int = Field(sa_column=Column(BigInteger, ForeignKey("reserva.id", ondelete="CASCADE"), nullable=False))
+    inventario_sector_id: int = Field(
+        sa_column=Column(BigInteger, ForeignKey("inventario_sector.id", ondelete="CASCADE"), nullable=False)
+    )
+    inventario_asiento_id: int | None = Field(
+        default=None,
+        sa_column=Column(BigInteger, ForeignKey("inventario_asiento.id", ondelete="CASCADE"), nullable=True),
+    )
+    cantidad: int = Field(sa_column=Column(Integer, nullable=False))
+    precio_unitario: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+    creado_en: datetime = _ts()
+
+
+class IntentoReservaRow(SQLModel, table=True):
+    __tablename__ = "intento_reserva"
+    __table_args__ = (
+        CheckConstraint("resultado IN ('EXITO', 'REPETIDA', 'RECHAZADO', 'ERROR')", name="ck_intento_reserva_resultado"),
+        CheckConstraint("duracion_ms IS NULL OR duracion_ms >= 0", name="ck_intento_reserva_duracion"),
+        Index("ix_sales_intento_evento_fecha", "evento_id", text("creado_en DESC")),
+        Index("ix_sales_intento_clave", "clave_idempotencia"),
+        Index("ix_sales_intento_resultado_fecha", "resultado", text("creado_en DESC")),
+    )
+
+    id: int | None = _identity()
+    clave_idempotencia: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    evento_id: int = _bigint()
+    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    reserva_id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, ForeignKey("reserva.id", ondelete="SET NULL"), nullable=True)
+    )
+    resultado: str = Field(sa_column=Column(String(20), nullable=False))
+    codigo_error: str | None = Field(default=None, sa_column=Column(String(50), nullable=True))
+    detalle_error: Any = Field(default=None, sa_column=Column(JSONB, nullable=True))
+    duracion_ms: int | None = Field(default=None, sa_column=Column(Integer, nullable=True))
+    creado_en: datetime = _ts()
+
+
+class OutboxRow(SQLModel, table=True):
+    """Eventos de dominio de sales (`docs/sales/modelo-de-datos.md` §2.9). En la Etapa I solo se
+    registran: `publicado_en` queda NULL hasta que exista el relay (Etapa III)."""
+
+    __tablename__ = "outbox"
+    __table_args__ = (
+        Index("ix_sales_outbox_pendientes", "creado_en", postgresql_where=text("publicado_en IS NULL")),
+    )
+
+    id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), primary_key=True))
+    tipo: str = Field(sa_column=Column(String(80), nullable=False))
+    version: int = Field(sa_column=Column(Integer, nullable=False))
+    ocurrido_en: datetime = _ts()
+    request_id: str | None = Field(default=None, sa_column=Column(String(64), nullable=True))
+    datos: Any = Field(sa_column=Column(JSONB, nullable=False))
+    publicado_en: datetime | None = _ts(nullable=True)
+    creado_en: datetime = _ts()
