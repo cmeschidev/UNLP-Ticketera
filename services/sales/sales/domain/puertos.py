@@ -1,11 +1,11 @@
 """Puertos del dominio de sales: lo que el dominio y la aplicación necesitan de afuera."""
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, ResultadoDePago, Ticket
 from sales.domain.configuracion import ConfiguracionDeVenta
@@ -15,7 +15,7 @@ from sales.domain.valores import ResultadoIntento
 
 
 class CatalogoDeEventos(Protocol):
-    def obtener_configuracion(self, evento_id: int) -> ConfiguracionDeVenta:
+    def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
         """Configuración de venta vigente, con todos sus asientos.
 
         Lanza `EventoNoEncontrado`, `CatalogoNoDisponible`, `CatalogoRechazo` o
@@ -24,13 +24,30 @@ class CatalogoDeEventos(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class ListadoDeCatalog:
+    """Eventos publicados en el listado de catalog, tal como llegan (se convierten de a uno, para
+    que uno inválido no frene a los demás). `completo` es falso si no se pudo leer alguna página:
+    entonces no se suspende ningún evento ausente (design D5 de etapa1-sales-eventos-catalog)."""
+
+    eventos: tuple[Mapping[str, Any], ...]
+    completo: bool
+
+
+class ListadoDeEventos(Protocol):
+    def listar(self) -> ListadoDeCatalog:
+        """Todas las páginas del listado público. Lanza `CatalogoNoDisponible` o `CatalogoRechazo`
+        si catalog no responde o rechaza la primera página."""
+        ...
+
+
 class RepositorioInventario(Protocol):
-    def bloquear_evento(self, evento_id: int) -> None:
+    def bloquear_evento(self, evento_id: str) -> None:
         """Serializa las escrituras del inventario de un evento hasta el fin de la transacción.
         Lanza `CatalogoNoDisponible` si no se obtiene el lock a tiempo."""
         ...
 
-    def obtener(self, evento_id: int) -> InventarioDeEvento | None: ...
+    def obtener(self, evento_id: str) -> InventarioDeEvento | None: ...
 
     def crear(self, config: ConfiguracionDeVenta, ahora: datetime) -> bool:
         """Crea el inventario inicial. Devuelve False si el evento ya existía (no cambia nada)."""
@@ -38,6 +55,14 @@ class RepositorioInventario(Protocol):
 
     def actualizar(self, config: ConfiguracionDeVenta, ahora: datetime) -> None:
         """Actualiza estado, nombre, owner, fechas y nombres de sectores."""
+        ...
+
+    def eventos_habilitados(self) -> list[str]:
+        """Ids de los eventos `HABILITADO`."""
+        ...
+
+    def suspender(self, evento_id: str, ahora: datetime) -> bool:
+        """Pasa el evento de `HABILITADO` a `SUSPENDIDO`. Devuelve False si no estaba `HABILITADO`."""
         ...
 
 
@@ -63,7 +88,7 @@ class RepositorioReservas(Protocol):
 
     def buscar_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Reserva | None: ...
 
-    def inventario_para_reservar(self, evento_id: int) -> InventarioDeEvento | None:
+    def inventario_para_reservar(self, evento_id: str) -> InventarioDeEvento | None:
         """Inventario del evento con `FOR SHARE` sobre `estado_venta_evento`."""
         ...
 
@@ -126,7 +151,7 @@ class LocksRapidos(Protocol):
 @dataclass(frozen=True)
 class IntentoDeReserva:
     clave: uuid.UUID
-    evento_id: int
+    evento_id: str
     usuario_id: uuid.UUID
     resultado: ResultadoIntento
     duracion_ms: int
@@ -148,7 +173,7 @@ class RepositorioCompras(RepositorioReservas, Protocol):
     """Operaciones de órdenes y tickets en la misma transacción que las de reservas. Orden global de
     locks: reserva → orden → estado_venta_evento → inventario_asiento → inventario_sector (design D2)."""
 
-    def datos_evento(self, evento_id: int) -> DatosDeEvento | None:
+    def datos_evento(self, evento_id: str) -> DatosDeEvento | None:
         """`estado_venta_evento` con `FOR SHARE`."""
         ...
 
@@ -204,12 +229,12 @@ class TicketVista:
     codigo: uuid.UUID
     estado: str
     orden_id: int
-    evento_id: int
+    evento_id: str
     evento_nombre: str
     evento_inicia_en: datetime
-    sector_evento_id: int
+    sector_evento_id: str
     sector_nombre: str
-    asiento_evento_id: int | None
+    asiento_evento_id: str | None
     fila: str | None
     numero: int | None
     precio_pagado: str

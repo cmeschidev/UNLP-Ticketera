@@ -1,10 +1,9 @@
 """Inventario de eventos:
 
-- `PUT /api/v1/events/{event_id}/inventory`: notificación de catalog (solo servicios con el rol
-  `sales:inventario`). Sales vuelve a consultar la configuración vigente y la aplica.
+- `PUT /api/v1/events/{event_id}/inventory`: "sincronizá ya" de un evento (solo servicios con el rol
+  `sales:inventario`). Sales busca el evento en el listado público de catalog y lo aplica con la
+  misma sincronización que el ciclo periódico (design D4 de etapa1-sales-eventos-catalog).
 - `GET /api/v1/events/{event_id}/availability`: disponibilidad pública, sin caché.
-
-Etapa I: la notificación es un push HTTP (desvío deliberado del patrón de eventos, ver design D1).
 """
 
 import asyncio
@@ -22,9 +21,9 @@ from sales.domain.errores import (
     ErrorDeSales,
     EventoNoEncontrado,
 )
-from sales.domain.valores import TipoSector
+from sales.domain.valores import PATRON_ID_CATALOGO, TipoSector
 from sales.presentation.api.schemas import AsientoOut, DisponibilidadOut, ErrorOut, SectorOut, SincronizacionOut
-from ticketera_auth import AUTH_RESPONSES, AuthConfigError, Principal, ServiceTokenUnavailable, require_service
+from ticketera_auth import AUTH_RESPONSES, Principal, require_service
 from ticketera_logging import get_logger
 
 log = get_logger("sales.api.inventario")
@@ -35,7 +34,9 @@ ROL_NOTIFICACION = "sales:inventario"
 RETRY_AFTER_SEGUNDOS = 10
 NO_STORE = {"Cache-Control": "no-store"}
 
-EventId = Annotated[int, Path(ge=1, le=2**63 - 1, description="Id del evento en catalog")]
+EventId = Annotated[
+    str, Path(pattern=PATRON_ID_CATALOGO, description="Id del evento en catalog (texto)", examples=["900001"])
+]
 
 _ESTADOS = {
     EventoNoEncontrado: 404,
@@ -61,17 +62,17 @@ def _respuesta(codigo: str, descripcion: str) -> dict:
     "/{event_id}/inventory",
     tags=["inventario"],
     summary="Notificación de sincronización de inventario",
-    description="Catalog avisa que cambió algo relevante del evento. Sales consulta la configuración "
-    "de venta vigente en catalog y la aplica en una sola transacción, serializada por evento. "
-    "Idempotente: repetir la notificación da el mismo resultado. Requiere un token de servicio con el "
-    f"rol `{ROL_NOTIFICACION}`.",
+    description="Catalog (o un operador) pide sincronizar ya un evento. Sales lo busca en el listado "
+    "público de catalog, completa los datos provisorios y lo aplica en una sola transacción, serializada "
+    "por evento; la sincronización periódica hace lo mismo con todos los eventos. Idempotente: repetir la "
+    f"notificación da el mismo resultado. Requiere un token de servicio con el rol `{ROL_NOTIFICACION}`.",
     response_model=SincronizacionOut,
     responses={
         **AUTH_RESPONSES,
-        404: _respuesta("EVENT_NOT_FOUND", "catalog no conoce el evento"),
+        404: _respuesta("EVENT_NOT_FOUND", "el evento no está en el listado de catalog"),
         409: _respuesta("IMMUTABLE_CONFIGURATION", "catalog cambió sectores, capacidades, precios o asientos"),
         502: _respuesta("CATALOG_INVALID_CONFIGURATION | CATALOG_REJECTED", "error de contrato con catalog"),
-        503: _respuesta("CATALOG_UNAVAILABLE", "catalog o identity no responden; reintentar (`Retry-After`)"),
+        503: _respuesta("CATALOG_UNAVAILABLE", "catalog no responde; reintentar (`Retry-After`)"),
     },
 )
 async def sincronizar_inventario(
@@ -81,18 +82,11 @@ async def sincronizar_inventario(
 ):
     c = request.app.state.container
     try:
-        catalogo = await c.catalogo()
-    except (ServiceTokenUnavailable, AuthConfigError) as exc:
-        log.warning("token_de_servicio_no_disponible", evento_id=event_id, error_type=type(exc).__name__)
-        return _error(CatalogoNoDisponible("no se pudo obtener el token de servicio de identity"))
-    try:
-        r = await asyncio.to_thread(SincronizarInventario(c.uow).ejecutar, event_id, catalogo)
+        r = await asyncio.to_thread(SincronizarInventario(c.uow).ejecutar, event_id, c.catalogo())
     except ErrorDeSales as exc:
         log.warning(
             "sincronizacion_rechazada", evento_id=event_id, code=exc.code, motivo=str(exc), cliente=principal.user_id
         )
-        if isinstance(exc, CatalogoRechazo) and getattr(exc, "status_code", None) == 401:
-            c.invalidar_token_de_servicio()  # catalog no aceptó el token: el próximo reintento pide otro
         return _error(exc)
     return SincronizacionOut(
         evento_id=r.evento_id,

@@ -261,49 +261,54 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Los secretos de los webhooks y del cliente de servicio son solo de desarrollo. Sin
     `PAYMENTS_SIMULADOR=true`, `/simulador` responde como página inexistente.
 
-11. Inventario y disponibilidad (`sales`). Al arrancar, sales siembra el evento demo `900001`
-    ("Recital demo tiketeAR", con la venta abierta) mientras catalog no le envía eventos reales.
-    1. Abrir `http://localhost:3003/eventos/900001`, sin necesidad de iniciar sesión: muestra el
-       evento "A la venta", "Platea" (numerada, $ 15.000,00) con el plano de 50 asientos
-       disponibles en las filas A a E y "Campo" (general, $ 8.000,00) con "200 disponibles de 200".
-       `http://localhost:3003/eventos/1` muestra "Evento no encontrado". La reserva se prueba en
-       el paso 12.
+11. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
+    (`CATALOG_SYNC_INTERVALO_SEGUNDOS`), sales lee el listado público de catalog y sincroniza sus
+    eventos `e-1`, `e-2` y `e-3`. Mientras catalog no los publique, sales completa datos
+    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio, el owner
+    (`SALES_OWNER_PROVISORIO_ID`) y los asientos de los sectores numerados, generados desde la
+    capacidad en filas de 10.
+    1. Abrir `http://localhost:3003/eventos/e-1`, sin necesidad de iniciar sesión: muestra
+       "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
+       asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
+       de 200". `http://localhost:3003/eventos/no-existe` muestra "Evento no encontrado". La reserva
+       se prueba en el paso 12.
     2. La misma disponibilidad por la API, pública y sin caché:
 
        ```bash
-       curl -i http://localhost:8003/api/v1/events/900001/availability
+       curl -i http://localhost:8003/api/v1/events/e-1/availability
        ```
 
-       Responde 200 con `Cache-Control: no-store`, `a_la_venta: true` y los dos sectores (los
-       asientos de "Platea" con su fila, número y estado). Un evento inexistente responde 404
-       `EVENT_NOT_FOUND`.
-    3. Notificación de catalog (`PUT /api/v1/events/{id}/inventory`, solo con un token de servicio
-       con el rol `sales:inventario`):
+       Responde 200 con `Cache-Control: no-store`, `a_la_venta: true` y los dos sectores (`s-1` y
+       `s-2`; los asientos de "Platea numerada" con su id, fila, número y estado). Un evento
+       inexistente responde 404 `EVENT_NOT_FOUND`.
+    3. "Sincronizá ya" de un evento (`PUT /api/v1/events/{id}/inventory`, solo con un token de
+       servicio con el rol `sales:inventario`):
 
        ```bash
-       curl -i -X PUT http://localhost:8003/api/v1/events/900001/inventory    # 401 sin token
+       curl -i -X PUT http://localhost:8003/api/v1/events/e-1/inventory    # 401 sin token
        TOKEN=$(curl -s -u catalog:dev-catalog-secret-change-me -d grant_type=client_credentials \
          http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
        curl -i -X PUT -H "Authorization: Bearer $TOKEN" \
-         http://localhost:8003/api/v1/events/900001/inventory
+         http://localhost:8003/api/v1/events/e-1/inventory
        ```
 
-       Mientras catalog no publique su `sales-configuration` (contrato del change
-       `etapa1-sales-inventario`), sales responde 404 `EVENT_NOT_FOUND` y el evento demo no
-       cambia. Con catalog detenido (`docker compose stop catalog`) responde 503
-       `CATALOG_UNAVAILABLE` con `Retry-After`; `docker compose start catalog` lo vuelve a levantar.
+       Responde 200 con `"resultado":"sin_cambios"` (el ciclo ya lo sincronizó). Un evento que no
+       está en el listado de catalog responde 404 `EVENT_NOT_FOUND`. Con catalog detenido
+       (`docker compose stop catalog`) responde 503 `CATALOG_UNAVAILABLE` con `Retry-After`, y el
+       ciclo periódico reintenta sin cambiar nada; `docker compose start catalog` lo vuelve a
+       levantar.
 
 12. Reservas (`sales`). Una reserva aparta, todo o nada, asientos numerados y entradas generales
     durante 10 minutos (`RESERVA_TTL_MINUTOS`), hasta 10 entradas por reserva.
     1. Ingresar en `http://localhost:3001` con `cliente@ticketera.local` / `demo1234` y abrir
-       `http://localhost:3003/eventos/900001`. Elegir los asientos A1 y A2 de "Platea" (quedan
-       marcados con ✓) y 2 entradas de "Campo" con "+": el resumen muestra "Total: $ 46.000,00 · 4
+       `http://localhost:3003/eventos/e-1`. Elegir los asientos A1 y A2 de "Platea numerada" (quedan
+       marcados con ✓) y 2 entradas de "Campo no numerado" con "+": el resumen muestra "Total: $ 300,00 · 4
        de 10 entradas". "Reservar" crea la reserva y lleva a `/reservas/{id}`, con las entradas,
        el total, el estado "Pendiente de pago", la cuenta regresiva y "Pagar". Sin sesión,
        "Reservar" lleva al login y vuelve al evento.
-    2. Volver a `http://localhost:3003/eventos/900001`: A1 y A2 figuran "Reservado" y "Campo"
-       informa "198 disponibles de 200". Lo mismo por la API:
-       `curl -s http://localhost:8003/api/v1/events/900001/availability`.
+    2. Volver a `http://localhost:3003/eventos/e-1`: A1 y A2 figuran "Reservado" y "Campo no
+       numerado" informa "198 disponibles de 200". Lo mismo por la API:
+       `curl -s http://localhost:8003/api/v1/events/e-1/availability`.
     3. Por la API, con un token de usuario y una `Idempotency-Key` (un UUID por intento):
 
        ```bash
@@ -311,14 +316,17 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
          -d '{"email":"cliente@ticketera.local","password":"demo1234"}' \
          http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
        CLAVE=11111111-2222-4333-8444-555555555555
+       # id de un asiento de "Platea numerada" (los asientos generados tienen ids UUID): el último, J10
+       ASIENTO=$(curl -s http://localhost:8003/api/v1/events/e-1/availability \
+         | sed 's/.*"asiento_evento_id":"\([^"]*\)".*/\1/')
        curl -i -X POST http://localhost:8003/api/v1/reservations \
          -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE" -H 'Content-Type: application/json' \
-         -d '{"evento_id":900001,"items":[{"sector_evento_id":900101,"asiento_evento_id":9001005}]}'
+         -d "{\"evento_id\":\"e-1\",\"items\":[{\"sector_evento_id\":\"s-1\",\"asiento_evento_id\":\"$ASIENTO\"}]}"
        ```
 
-       La primera vez responde 201 con la reserva (`"estado":"PENDIENTE"`, `"total":"15000.00"`).
+       La primera vez responde 201 con la reserva (`"estado":"PENDIENTE"`, `"total":"100.00"`).
        Repetir el mismo comando responde 200 con la misma reserva. La misma clave pidiendo otro
-       asiento (`9001006`) responde 409 `IDEMPOTENCY_KEY_REUSED`. Otra clave pidiendo `9001005`
+       asiento responde 409 `IDEMPOTENCY_KEY_REUSED`. Otra clave pidiendo el mismo `$ASIENTO`
        responde 409 `SEATS_NOT_AVAILABLE`. Sin `Idempotency-Key` responde 400 y sin token, 401.
        `GET /api/v1/reservations/{id}` con el mismo token devuelve la reserva; con el de otro
        usuario responde 404.

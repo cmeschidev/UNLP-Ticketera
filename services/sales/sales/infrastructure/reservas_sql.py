@@ -65,7 +65,7 @@ class SqlReservas:
         ).scalar_one_or_none()
         return self._reserva(row) if row else None
 
-    def inventario_para_reservar(self, evento_id: int) -> InventarioDeEvento | None:
+    def inventario_para_reservar(self, evento_id: str) -> InventarioDeEvento | None:
         encontrado = self.s.execute(
             select(EstadoVentaEventoRow.evento_id)
             .where(EstadoVentaEventoRow.evento_id == evento_id)

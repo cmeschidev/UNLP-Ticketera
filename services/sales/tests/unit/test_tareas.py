@@ -61,12 +61,14 @@ async def test_trabajo_asincrono():
     assert len(corridas) >= 3 and not tarea.exception()
 
 
-def test_el_lifespan_lanza_las_dos_tareas():
+def test_el_lifespan_lanza_las_tres_tareas():
     from sales.container import Container
     from sales.presentation.api.app import tareas
     from sales.settings import SalesSettings
     from ticketera_auth import load_config
 
-    c = Container(SalesSettings(pagos_consulta_intervalo_segundos=7), load_config({}))
+    settings = SalesSettings(pagos_consulta_intervalo_segundos=7, catalog_sync_intervalo_segundos=30)
+    c = Container(settings, load_config({}))
     nombres = {t.nombre: t.intervalo for t in tareas(c)}
-    assert nombres == {"vencimiento_reservas": 60.0, "consulta_pagos": 7.0}
+    assert nombres == {"sincronizacion_catalog": 30.0, "vencimiento_reservas": 60.0, "consulta_pagos": 7.0}
+    assert tareas(c)[0].nombre == "sincronizacion_catalog"  # la primera: los eventos llegan al arrancar

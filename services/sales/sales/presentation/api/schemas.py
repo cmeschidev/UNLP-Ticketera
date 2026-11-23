@@ -2,9 +2,18 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
+
+from sales.domain.valores import PATRON_ID_CATALOGO
+
+# Ids de catalog: strings de 1 a 36 letras, dígitos, `-` o `_` (etapa1-sales-ids-catalog). En las
+# entradas son estrictos: un número JSON responde 422.
+IdCatalogoIn = Annotated[
+    str,
+    Field(pattern=PATRON_ID_CATALOGO, strict=True, description="Id de catalog (texto)", examples=["900001"]),
+]
 
 
 class HealthOut(BaseModel):
@@ -28,7 +37,7 @@ class ErrorOut(BaseModel):
 
 
 class SincronizacionOut(BaseModel):
-    evento_id: int
+    evento_id: str
     estado: Literal["PENDIENTE", "HABILITADO", "SUSPENDIDO", "CANCELADO"]
     sectores: int = Field(description="Cantidad de sectores del evento")
     asientos: int = Field(description="Cantidad de asientos numerados del evento")
@@ -36,14 +45,14 @@ class SincronizacionOut(BaseModel):
 
 
 class AsientoOut(BaseModel):
-    asiento_evento_id: int
+    asiento_evento_id: str
     fila: str
     numero: int
     estado: Literal["DISPONIBLE", "RESERVADO", "VENDIDO"]
 
 
 class SectorOut(BaseModel):
-    sector_evento_id: int
+    sector_evento_id: str
     nombre: str
     tipo_sector: Literal["NUMERADO", "GENERAL"]
     precio: str = Field(description="Precio unitario en ARS con 2 decimales", examples=["15000.00"])
@@ -55,7 +64,7 @@ class SectorOut(BaseModel):
 
 
 class DisponibilidadOut(BaseModel):
-    evento_id: int
+    evento_id: str
     nombre: str
     estado: Literal["PENDIENTE", "HABILITADO", "SUSPENDIDO", "CANCELADO"]
     inicia_en: datetime
@@ -74,23 +83,25 @@ EstadoReservaLiteral = Literal["PENDIENTE", "PROCESANDO_PAGO", "CONFIRMADA", "VE
 class ItemIn(BaseModel):
     """Un asiento de un sector numerado (`asiento_evento_id`) o una cantidad de un sector general."""
 
-    sector_evento_id: int = Field(description="Id del sector en catalog", examples=[900101])
-    asiento_evento_id: int | None = Field(default=None, description="Id del asiento (solo sectores numerados)")
+    sector_evento_id: IdCatalogoIn = Field(description="Id del sector en catalog", examples=["900101"])
+    asiento_evento_id: IdCatalogoIn | None = Field(
+        default=None, description="Id del asiento (solo sectores numerados)", examples=["9001001"]
+    )
     cantidad: int | None = Field(default=None, description="Cantidad de entradas (solo sectores generales)")
 
 
 class ReservaIn(BaseModel):
-    evento_id: int = Field(ge=1, le=2**63 - 1, examples=[900001])
+    evento_id: IdCatalogoIn
     items: list[ItemIn] = Field(max_length=50, description="Asientos y cantidades; hasta 10 entradas en total")
 
     model_config = {
         "json_schema_extra": {
             "examples": [
                 {
-                    "evento_id": 900001,
+                    "evento_id": "900001",
                     "items": [
-                        {"sector_evento_id": 900101, "asiento_evento_id": 9001001},
-                        {"sector_evento_id": 900102, "cantidad": 3},
+                        {"sector_evento_id": "900101", "asiento_evento_id": "9001001"},
+                        {"sector_evento_id": "900102", "cantidad": 3},
                     ],
                 }
             ]
@@ -99,10 +110,10 @@ class ReservaIn(BaseModel):
 
 
 class ItemReservaOut(BaseModel):
-    sector_evento_id: int
+    sector_evento_id: str
     sector_nombre: str
     tipo_sector: Literal["NUMERADO", "GENERAL"]
-    asiento_evento_id: int | None
+    asiento_evento_id: str | None
     fila: str | None
     numero: int | None
     cantidad: int
@@ -112,7 +123,7 @@ class ItemReservaOut(BaseModel):
 
 class ReservaOut(BaseModel):
     reserva_id: int
-    evento_id: int
+    evento_id: str
     estado: EstadoReservaLiteral = Field(description="Estado efectivo: una PENDIENTE vencida se informa VENCIDA")
     creada_en: datetime
     vence_en: datetime
@@ -123,8 +134,8 @@ class ReservaOut(BaseModel):
 
 
 class ConflictoReservaOut(ErrorOut):
-    asientos_evento_id: list[int] = Field(default_factory=list, description="Asientos no disponibles")
-    sectores_evento_id: list[int] = Field(default_factory=list, description="Sectores generales sin cupo")
+    asientos_evento_id: list[str] = Field(default_factory=list, description="Asientos no disponibles")
+    sectores_evento_id: list[str] = Field(default_factory=list, description="Sectores generales sin cupo")
 
 
 # --- Compras: órdenes y tickets ------------------------------------------------------------------
@@ -133,7 +144,7 @@ class ConflictoReservaOut(ErrorOut):
 class OrdenOut(BaseModel):
     orden_id: int
     reserva_id: int
-    evento_id: int
+    evento_id: str
     estado: Literal["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"]
     monto_total: str = Field(examples=["39000.00"])
     moneda: Literal["ARS"] = "ARS"
@@ -148,12 +159,12 @@ class TicketOut(BaseModel):
     codigo_ticket: uuid.UUID = Field(description="Código público del ticket (UUID v4)")
     estado: Literal["VALIDO", "CANCELADO", "DEVUELTO"]
     orden_id: int
-    evento_id: int
+    evento_id: str
     evento_nombre: str
     evento_inicia_en: datetime
-    sector_evento_id: int
+    sector_evento_id: str
     sector_nombre: str
-    asiento_evento_id: int | None
+    asiento_evento_id: str | None
     fila: str | None
     numero: int | None
     precio_pagado: str = Field(examples=["15000.00"])

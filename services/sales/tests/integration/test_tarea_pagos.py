@@ -6,7 +6,7 @@ import uuid
 from dataclasses import replace
 
 import pytest
-from conftest import borrar_evento, sembrar_evento
+from conftest import CatalogoCaido, borrar_evento, sembrar_evento
 from sqlalchemy import text
 from test_compras_concurrencia import PagosFalsos
 
@@ -51,7 +51,7 @@ async def test_el_lifespan_aplica_los_pagos_aprobados(container, engine, caidas)
         )
         orden = container.iniciar_checkout().ejecutar(usuario, r.id, ClaveIdempotencia(uuid.uuid4()), pagos).orden
         pagos.aprobar(orden.intento_pago_id)
-        settings = replace(container.settings, pagos_consulta_intervalo_segundos=1, demo_seed=False)
+        settings = replace(container.settings, pagos_consulta_intervalo_segundos=1)
         c = Container(
             settings,
             container.auth_config,
@@ -59,6 +59,7 @@ async def test_el_lifespan_aplica_los_pagos_aprobados(container, engine, caidas)
             redis_client=container.redis,
             key_provider=container.key_provider,
             pagos=pagos,
+            catalogo=CatalogoCaido(),
         )
         app = create_app(c, run_lifespan=False)
         async with lifespan(app):

@@ -1,7 +1,6 @@
 """Dominio del inventario: value objects, validación del contrato, agregado y conciliador."""
 
 import ast
-import uuid
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
@@ -91,17 +90,17 @@ def test_evento_que_termina_antes_de_empezar():
 
 def test_capacidad_negativa():
     with pytest.raises(ConfiguracionInvalida, match="capacidad"):
-        SectorConfig(12, "Campo", TipoSector.GENERAL, -1, Precio.de("1"))
+        SectorConfig("12", "Campo", TipoSector.GENERAL, -1, Precio.de("1"))
 
 
 def test_tipo_de_sector_desconocido():
     with pytest.raises(ConfiguracionInvalida, match="tipo"):
-        SectorConfig(12, "Campo", "VIP", 10, Precio.de("1"))  # type: ignore[arg-type]
+        SectorConfig("12", "Campo", "VIP", 10, Precio.de("1"))  # type: ignore[arg-type]
 
 
 def test_sector_general_con_asientos():
     with pytest.raises(ConfiguracionInvalida, match="general"):
-        SectorConfig(12, "Campo", TipoSector.GENERAL, 1, Precio.de("1"), (AsientoConfig(1, "A", 1),))
+        SectorConfig("12", "Campo", TipoSector.GENERAL, 1, Precio.de("1"), (AsientoConfig("1", "A", 1),))
 
 
 def test_sectores_repetidos():
@@ -111,18 +110,18 @@ def test_sectores_repetidos():
 
 def test_asientos_repetidos_entre_sectores():
     a = sector_numerado(11, filas="A", por_fila=2)
-    b = SectorConfig(13, "Pullman", TipoSector.NUMERADO, 2, Precio.de("1"), a.asientos)
+    b = SectorConfig("13", "Pullman", TipoSector.NUMERADO, 2, Precio.de("1"), a.asientos)
     with pytest.raises(ConfiguracionInvalida, match="asiento_evento_id"):
         config(sectores=(a, b))
 
 
 def test_misma_fila_y_numero_en_un_sector():
-    dup = (AsientoConfig(1, "A", 1), AsientoConfig(2, "A", 1))
+    dup = (AsientoConfig("1", "A", 1), AsientoConfig("2", "A", 1))
     with pytest.raises(ConfiguracionInvalida, match="fila"):
-        SectorConfig(11, "Platea", TipoSector.NUMERADO, 2, Precio.de("1"), dup)
+        SectorConfig("11", "Platea", TipoSector.NUMERADO, 2, Precio.de("1"), dup)
 
 
-@pytest.mark.parametrize("evento_id", [0, -5, "101", 2**63, True])
+@pytest.mark.parametrize("evento_id", [101, "", "x" * 37, "e 1", "e/1", True, None])
 def test_id_invalido(evento_id):
     with pytest.raises(ConfiguracionInvalida, match="evento_id"):
         replace(config(), evento_id=evento_id)
@@ -139,9 +138,20 @@ def test_nombre_vacio():
         replace(config(), nombre="  ")
 
 
-def test_owner_que_no_es_uuid():
+@pytest.mark.parametrize("owner", ["", "  ", "x" * 65, None])
+def test_owner_invalido(owner):
     with pytest.raises(ConfiguracionInvalida, match="owner_id"):
-        replace(config(), owner_id="x")  # type: ignore[arg-type]
+        replace(config(), owner_id=owner)
+
+
+@pytest.mark.parametrize("owner", ["o-1", "11111111-1111-4111-8111-111111111111", "x" * 64])
+def test_owner_de_texto(owner):
+    assert replace(config(), owner_id=owner).owner_id == owner
+
+
+@pytest.mark.parametrize("valor", ["e-1", "s_2", "900001", "3f2b8c1e-9a4d-4e7b-8c2f-1d5e6a7b8c9d", "x" * 36])
+def test_id_de_catalog_valido(valor):
+    assert replace(config(), evento_id=valor).evento_id == valor
 
 
 # --- agregado ------------------------------------------------------------------------------
@@ -213,7 +223,7 @@ def test_cambio_de_nombre_u_owner_actualiza():
     c = config()
     inv = InventarioDeEvento.desde_configuracion(c)
     assert conciliar(inv, replace(c, nombre="Otro nombre")) is Resultado.ACTUALIZADO
-    assert conciliar(inv, replace(c, owner_id=uuid.uuid4())) is Resultado.ACTUALIZADO
+    assert conciliar(inv, replace(c, owner_id="o-2")) is Resultado.ACTUALIZADO
 
 
 def test_cambio_de_nombre_de_sector_actualiza():

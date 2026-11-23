@@ -6,10 +6,9 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from fabricas import AHORA, OWNER, config, reprogramar
+from fabricas import AHORA, config, reprogramar
 
-from sales.application.inventario import ConsultarDisponibilidad, SembrarEventoDemo, SincronizarInventario
-from sales.domain.demo import DEMO_EVENTO_ID
+from sales.application.inventario import ConsultarDisponibilidad, SincronizarCatalogo, SincronizarInventario
 from sales.domain.errores import (
     CatalogoNoDisponible,
     CatalogoRechazo,
@@ -18,6 +17,8 @@ from sales.domain.errores import (
     EventoNoEncontrado,
 )
 from sales.domain.inventario import InventarioDeEvento, Resultado
+from sales.domain.listado import ParametrosProvisorios
+from sales.domain.puertos import ListadoDeCatalog
 from sales.domain.valores import EstadoVenta, Precio
 
 
@@ -60,6 +61,16 @@ class RepoMemoria:
             sectores=tuple(replace(s, nombre=nombres[s.sector_evento_id]) for s in actual.sectores),
         )
 
+    def eventos_habilitados(self):
+        return [e for e, inv in self.datos.items() if inv.estado is EstadoVenta.HABILITADO]
+
+    def suspender(self, evento_id, ahora):
+        actual = self.datos.get(evento_id)
+        if actual is None or actual.estado is not EstadoVenta.HABILITADO:
+            return False
+        self.datos[evento_id] = replace(actual, estado=EstadoVenta.SUSPENDIDO)
+        return True
+
 
 class Base:
     """Base en memoria: cada transacción trabaja sobre una copia y la confirma solo si termina bien."""
@@ -94,7 +105,7 @@ def base():
     return Base()
 
 
-def sincronizar(base, respuesta, evento_id=101):
+def sincronizar(base, respuesta, evento_id="101"):
     return SincronizarInventario(base, Reloj()).ejecutar(evento_id, Catalogo(respuesta))
 
 
@@ -104,7 +115,7 @@ def sincronizar(base, respuesta, evento_id=101):
 def test_primera_sincronizacion_crea_el_evento(base):
     r = sincronizar(base, config())
     assert (r.resultado, r.estado, r.sectores, r.asientos) == (Resultado.CREADO, EstadoVenta.HABILITADO, 2, 10)
-    assert base.datos[101].sectores[1].disponibles == 200
+    assert base.datos["101"].sectores[1].disponibles == 200
 
 
 def test_notificacion_repetida_sin_cambios(base):
@@ -118,14 +129,20 @@ def test_reprogramacion_actualiza_fechas(base):
     sincronizar(base, config())
     nueva = reprogramar(config(), 3)
     assert sincronizar(base, nueva).resultado is Resultado.ACTUALIZADO
-    assert base.datos[101].inicia_en == nueva.inicia_en
-    assert len(base.datos[101].sectores[0].asientos) == 10
+    assert base.datos["101"].inicia_en == nueva.inicia_en
+    assert len(base.datos["101"].sectores[0].asientos) == 10
 
 
 def test_cancelacion(base):
     sincronizar(base, config())
     r = sincronizar(base, replace(config(), estado=EstadoVenta.CANCELADO))
-    assert r.resultado is Resultado.ACTUALIZADO and base.datos[101].estado is EstadoVenta.CANCELADO
+    assert r.resultado is Resultado.ACTUALIZADO and base.datos["101"].estado is EstadoVenta.CANCELADO
+
+
+def test_evento_cancelado_no_se_reactiva(base):
+    sincronizar(base, replace(config(), estado=EstadoVenta.CANCELADO))
+    r = sincronizar(base, config())  # catalog lo sigue informando publicado
+    assert r.resultado is Resultado.SIN_CAMBIOS and base.datos["101"].estado is EstadoVenta.CANCELADO
 
 
 def test_configuracion_inmutable_no_cambia_nada(base):
@@ -153,14 +170,14 @@ def test_catalog_caido_con_evento_conocido_lo_deja_igual(base):
     antes = copy.deepcopy(base.datos)
     with pytest.raises(CatalogoNoDisponible):
         sincronizar(base, CatalogoNoDisponible("caído"))
-    assert base.datos == antes and base.datos[101].estado is EstadoVenta.HABILITADO
+    assert base.datos == antes and base.datos["101"].estado is EstadoVenta.HABILITADO
 
 
 def test_falla_en_la_segunda_pagina_no_escribe(base):
     # El adaptador HTTP junta todas las páginas antes de devolver: si una falla, no hay configuración.
     with pytest.raises(CatalogoNoDisponible):
         sincronizar(base, CatalogoNoDisponible("página 2 falló"))
-    assert 101 not in base.datos
+    assert "101" not in base.datos
 
 
 def test_toma_el_lock_antes_de_consultar_a_catalog(base):
@@ -179,22 +196,22 @@ def test_toma_el_lock_antes_de_consultar_a_catalog(base):
     def uow():
         yield RepoQueAnota({})
 
-    SincronizarInventario(uow, Reloj()).ejecutar(101, CatalogoQueAnota(config()))
+    SincronizarInventario(uow, Reloj()).ejecutar("101", CatalogoQueAnota(config()))
     assert orden == ["lock", "catalog"]
 
 
 # --- ConsultarDisponibilidad ---------------------------------------------------------------
 
 
-def disponibilidad(base, momento=AHORA, evento_id=101):
+def disponibilidad(base, momento=AHORA, evento_id="101"):
     return ConsultarDisponibilidad(base, Reloj(momento)).ejecutar(evento_id)
 
 
 def test_disponibilidad_con_reservados_y_vendidos(base):
     sincronizar(base, config())
-    inv = base.datos[101]
+    inv = base.datos["101"]
     platea, campo = inv.sectores
-    base.datos[101] = replace(inv, sectores=(platea, replace(campo, cantidad_reservada=30, cantidad_vendida=70)))
+    base.datos["101"] = replace(inv, sectores=(platea, replace(campo, cantidad_reservada=30, cantidad_vendida=70)))
     d = disponibilidad(base)
     assert d.a_la_venta is True
     assert [s.disponibles for s in d.inventario.sectores] == [10, 100]
@@ -222,21 +239,118 @@ def test_evento_inexistente(base):
         disponibilidad(base, evento_id=999)
 
 
-# --- SembrarEventoDemo ---------------------------------------------------------------------
+# --- SincronizarCatalogo (ciclo periódico desde el listado) -----------------------------------
+
+PROVISORIOS = ParametrosProvisorios(duracion=timedelta(hours=3), owner_id="owner-provisorio")
 
 
-def test_sembrar_crea_el_evento_demo(base):
-    assert SembrarEventoDemo(base, OWNER, Reloj()).ejecutar() is True
-    demo = base.datos[DEMO_EVENTO_ID]
-    platea, campo = demo.sectores
-    assert (platea.nombre, platea.capacidad, len(platea.asientos)) == ("Platea", 50, 50)
-    assert (campo.nombre, campo.capacidad) == ("Campo", 200)
-    assert demo.a_la_venta(AHORA) and demo.owner_id == OWNER
-    assert {a.fila for a in platea.asientos} == set("ABCDE")
+def evento(eid="e-1", *, precio_campo="50.00", inicio_venta="2026-11-01T00:00:00Z") -> dict:
+    return {
+        "id": eid,
+        "nombre": f"Evento {eid}",
+        "fecha_inicio": "2026-12-15",
+        "hora_inicio": "20:00:00",
+        "inicio_venta": inicio_venta,
+        "sectores": [
+            {"id": f"{eid}-p", "nombre": "Platea", "es_numerado": True, "capacidad": 12, "precio": "100.00"},
+            {"id": f"{eid}-c", "nombre": "Campo", "es_numerado": False, "capacidad": 50, "precio": precio_campo},
+        ],
+    }
 
 
-def test_sembrar_otra_vez_no_cambia_nada(base):
-    SembrarEventoDemo(base, OWNER, Reloj()).ejecutar()
+class Listado:
+    def __init__(self, *eventos, completo=True, error=None):
+        self.eventos, self.completo, self.error = list(eventos), completo, error
+
+    def listar(self):
+        if self.error:
+            raise self.error
+        return ListadoDeCatalog(tuple(self.eventos), self.completo)
+
+
+def ciclo(base, listado):
+    return SincronizarCatalogo(base, listado, PROVISORIOS, Reloj()).ciclo()
+
+
+def test_primer_ciclo_crea_los_eventos(base):
+    r = ciclo(base, Listado(evento("e-1"), evento("e-2"), evento("e-3")))
+    assert (r.creados, r.salteados, r.suspendidos) == (3, 0, 0)
+    assert {e: inv.estado for e, inv in base.datos.items()} == {
+        "e-1": EstadoVenta.HABILITADO,
+        "e-2": EstadoVenta.HABILITADO,
+        "e-3": EstadoVenta.HABILITADO,
+    }
+    platea, campo = base.datos["e-1"].sectores
+    assert (len(platea.asientos), campo.capacidad, base.datos["e-1"].owner_id) == (12, 50, "owner-provisorio")
+
+
+def test_ciclo_repetido_sin_cambios(base):
+    ciclo(base, Listado(evento("e-1"), evento("e-2")))
     antes = copy.deepcopy(base.datos)
-    assert SembrarEventoDemo(base, OWNER, Reloj(AHORA + timedelta(days=5))).ejecutar() is False
+    r = ciclo(base, Listado(evento("e-1"), evento("e-2")))
+    assert (r.sin_cambios, r.cambios) == (2, 0)
     assert base.datos == antes
+
+
+def test_evento_invalido_no_frena_a_los_demas(base):
+    r = ciclo(base, Listado(evento("e-1", inicio_venta="2027-01-01T00:00:00Z"), evento("e-2"), {"id": "e-3"}))
+    assert (r.creados, r.salteados) == (1, 2)
+    assert set(base.datos) == {"e-2"}
+
+
+def test_cambio_comercial_queda_como_estaba(base):
+    ciclo(base, Listado(evento("e-1"), evento("e-2")))
+    r = ciclo(base, Listado(evento("e-1", precio_campo="60.00"), evento("e-2")))
+    assert (r.salteados, r.sin_cambios) == (1, 1)
+    assert str(base.datos["e-1"].sectores[1].precio) == "50.00"
+
+
+def test_evento_despublicado_se_suspende_y_vuelve(base):
+    ciclo(base, Listado(evento("e-1"), evento("e-2")))
+    r = ciclo(base, Listado(evento("e-1")))
+    assert r.suspendidos == 1 and base.datos["e-2"].estado is EstadoVenta.SUSPENDIDO
+    assert len(base.datos["e-2"].sectores) == 2  # no se borra nada
+    r = ciclo(base, Listado(evento("e-1"), evento("e-2")))
+    assert r.actualizados == 1 and base.datos["e-2"].estado is EstadoVenta.HABILITADO
+
+
+def test_evento_cancelado_queda_cancelado(base):
+    ciclo(base, Listado(evento("e-1")))
+    base.datos["e-1"] = replace(base.datos["e-1"], estado=EstadoVenta.CANCELADO)
+    ciclo(base, Listado(evento("e-1")))
+    assert base.datos["e-1"].estado is EstadoVenta.CANCELADO
+    ciclo(base, Listado())
+    assert base.datos["e-1"].estado is EstadoVenta.CANCELADO
+
+
+def test_evento_que_no_esta_en_catalog_se_suspende(base):
+    """El evento demo de una base anterior no está en el listado: queda SUSPENDIDO."""
+    sincronizar(base, config(900001))
+    ciclo(base, Listado(evento("e-1")))
+    assert base.datos["900001"].estado is EstadoVenta.SUSPENDIDO
+
+
+def test_listado_incompleto_no_suspende(base):
+    ciclo(base, Listado(evento("e-1"), evento("e-2")))
+    r = ciclo(base, Listado(evento("e-1"), completo=False))
+    assert r.suspendidos == 0 and base.datos["e-2"].estado is EstadoVenta.HABILITADO
+
+
+def test_evento_publicado_pero_invalido_no_se_suspende(base):
+    ciclo(base, Listado(evento("e-1"), evento("e-2")))
+    ciclo(base, Listado(evento("e-1"), {"id": "e-2", "nombre": "sin fechas"}))
+    assert base.datos["e-2"].estado is EstadoVenta.HABILITADO
+
+
+def test_catalog_caido_no_cambia_nada(base):
+    ciclo(base, Listado(evento("e-1")))
+    antes = copy.deepcopy(base.datos)
+    with pytest.raises(CatalogoNoDisponible):
+        ciclo(base, Listado(error=CatalogoNoDisponible("catalog caído")))
+    assert base.datos == antes
+
+
+def test_ejecutar_devuelve_la_cantidad_de_cambios(base):
+    caso = SincronizarCatalogo(base, Listado(evento("e-1"), evento("e-2")), PROVISORIOS, Reloj())
+    assert caso.ejecutar() == 2
+    assert caso.ejecutar() == 0
