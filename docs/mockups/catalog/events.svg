@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640" viewBox="0 0 1000 640" font-family="Helvetica, Arial, sans-serif">
+  <title>catalog - /events</title>
+  <rect width="1000" height="640" fill="#f4f5f7"/>
+  <!-- Barra superior (visitante) -->
+  <rect width="1000" height="48" fill="#1f2937"/>
+  <text x="24" y="30" fill="#ffffff" font-size="16" font-weight="bold">tiketeAR</text>
+  <text x="780" y="30" fill="#93c5fd" font-size="13" text-decoration="underline">Ingresar</text>
+  <text x="880" y="30" fill="#93c5fd" font-size="13" text-decoration="underline">Registrarse</text>
+
+  <text x="40" y="88" font-size="22" font-weight="bold" fill="#111827">Eventos</text>
+
+  <!-- Estado 1: con eventos publicados -->
+  <text x="40" y="116" font-size="12" fill="#6b7280">Estado con eventos publicados</text>
+  <rect x="40" y="126" width="920" height="250" rx="8" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="60" y="150" font-size="12" fill="#6b7280">Total: 3</text>
+
+  <rect x="60" y="162" width="430" height="192" rx="6" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="76" y="188" font-size="16" font-weight="bold" fill="#111827">Concierto de primavera</text>
+  <g font-size="12" fill="#374151">
+    <text x="76" y="214">Fecha: 2026-12-15</text>
+    <text x="76" y="236">Hora: 20:00:00</text>
+    <text x="76" y="258">Lugar: Teatro Argentino</text>
+  </g>
+  <text x="76" y="282" font-size="11" fill="#374151">Precio: 100.00 — Platea numerada: 100.00, Campo no numerado: 50.00</text>
+  <text x="76" y="330" font-size="11" fill="#6b7280">Tarjeta por evento publicado</text>
+
+  <rect x="510" y="162" width="430" height="192" rx="6" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="526" y="188" font-size="16" font-weight="bold" fill="#111827">Festival de jazz</text>
+  <g font-size="12" fill="#374151">
+    <text x="526" y="214">Fecha: 2026-12-20</text>
+    <text x="526" y="236">Hora: 19:00:00</text>
+    <text x="526" y="258">Lugar: Auditorio Nacional</text>
+  </g>
+  <text x="526" y="282" font-size="11" fill="#374151">Precio: 120.00 — Platea numerada: 120.00, Campo no numerado: 60.00</text>
+  <text x="526" y="330" font-size="11" fill="#6b7280">Ordenado por fecha e id</text>
+
+  <!-- Estado 2: sin eventos publicados -->
+  <text x="40" y="410" font-size="12" fill="#6b7280">Estado vacío (sin eventos publicados)</text>
+  <rect x="40" y="420" width="920" height="120" rx="8" fill="#ffffff" stroke="#d1d5db"/>
+  <rect x="60" y="440" width="880" height="36" rx="4" fill="#f9fafb" stroke="#d1d5db"/>
+  <text x="76" y="463" font-size="13" fill="#374151">No hay eventos publicados por ahora.</text>
+  <text x="60" y="506" font-size="12" fill="#6b7280">Sin tarjetas ni aviso de error.</text>
+
+  <!-- Variantes de sesión y errores -->
+  <rect x="40" y="556" width="920" height="40" rx="4" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="56" y="580" font-size="11" fill="#1e40af">Con sesión válida: "Mi cuenta"/"Cerrar sesión". Si on_load corre, cookie vencida/inválida o identity caído: visitante sin redirect; el middleware puede dar 401/503 antes de hidratar.</text>
+
+  <text x="40" y="618" font-size="11" fill="#6b7280">Pública: on_load no llama a resolve_page_session. Estados: cargando (spinner), con eventos, vacío y error (aviso genérico).</text>
+  <text x="40" y="634" font-size="11" fill="#6b7280">Datos con rx.text/rx.heading; logo, favicon y estilos tk-* compartidos desde /shared/.</text>
+</svg>
