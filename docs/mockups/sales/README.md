@@ -8,6 +8,8 @@ editor de texto o con Inkscape) y se ve en el navegador.
 |---|---|---|
 | `/eventos/[evento_id]` | pública (reservar exige sesión de `customer`) | [evento-disponibilidad.svg](evento-disponibilidad.svg), [evento-seleccion.svg](evento-seleccion.svg) |
 | `/reservas/[reserva_id]` | dueño de la reserva o `admin` | [reserva.svg](reserva.svg) |
+| `/compra/[orden_id]` | dueño de la compra o `admin` | [compra.svg](compra.svg) |
+| `/mis-entradas` | sesión con rol `customer` | [mis-entradas.svg](mis-entradas.svg) |
 
 La ruta `/` sigue siendo la página inicial con la sesión del usuario.
 
@@ -15,5 +17,8 @@ La ruta `/` sigue siendo la página inicial con la sesión del usuario.
 - `evento-seleccion.svg`: la misma página con un evento a la venta: asientos seleccionados, cantidad
   del sector general, resumen con el total y el botón "Reservar", y el aviso cuando otro cliente
   tomó un asiento seleccionado.
-- `reserva.svg`: el detalle de la reserva con el tiempo restante, el pago todavía deshabilitado y
-  la variante de la reserva vencida.
+- `reserva.svg`: el detalle de la reserva con el tiempo restante, el botón "Pagar" que lleva al
+  checkout de payments ("Continuar el pago" con el pago en curso) y la variante de la reserva
+  vencida.
+- `compra.svg`: el estado procesando, confirmado o vencido de una orden y sus tickets.
+- `mis-entradas.svg`: las entradas del cliente agrupadas por evento.

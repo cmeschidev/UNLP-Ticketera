@@ -39,10 +39,10 @@
   <text x="64" y="412" font-size="16" fill="#e8edf4" text-anchor="start" font-weight="bold">Total</text>
   <text x="736" y="412" font-size="16" fill="#e8edf4" text-anchor="end" font-weight="bold">$ 46.000,00</text>
   <rect x="40" y="446" width="720" height="96" rx="8" fill="#161b24" stroke="#263042"/>
-  <rect x="64" y="468" width="220" height="48" rx="8" fill="#263042" stroke="#263042"/>
-  <text x="174" y="498" font-size="16" fill="#8b98ab" text-anchor="middle" font-weight="bold">Pagar</text>
-  <text x="304" y="490" font-size="13" fill="#8b98ab" text-anchor="start">Pago disponible próximamente</text>
-  <text x="304" y="510" font-size="12" fill="#8b98ab" text-anchor="start">El checkout con payments llega en el próximo change de sales.</text>
+  <rect x="64" y="468" width="220" height="48" rx="8" fill="#4fa8dc" stroke="#4fa8dc"/>
+  <text x="174" y="498" font-size="16" fill="#0d1117" text-anchor="middle" font-weight="bold">Pagar</text>
+  <text x="304" y="490" font-size="13" fill="#8b98ab" text-anchor="start">Ingresá al checkout seguro de pagos</text>
+  <text x="304" y="510" font-size="12" fill="#8b98ab" text-anchor="start">Pago en curso: "Continuar el pago" lleva al mismo checkout.</text>
   <rect x="40" y="562" width="720" height="92" rx="8" fill="#e5484d" stroke="#e5484d" fill-opacity="0.10"/>
   <text x="64" y="592" font-size="13" fill="#e5484d" text-anchor="start" font-weight="bold">Variante: reserva vencida</text>
   <text x="64" y="616" font-size="12" fill="#e8edf4" text-anchor="start">Estado «Vencida». Los lugares se liberan cuando corre la tarea de vencimiento.</text>
