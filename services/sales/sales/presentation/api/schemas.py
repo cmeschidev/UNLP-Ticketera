@@ -1,6 +1,10 @@
 """DTOs de la API (Pydantic)."""
 
-from pydantic import BaseModel
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class HealthOut(BaseModel):
@@ -20,3 +24,147 @@ class SesionOut(BaseModel):
 
 class ErrorOut(BaseModel):
     detail: str
+    code: str | None = Field(default=None, description="Código del error, por ejemplo `EVENT_NOT_FOUND`")
+
+
+class SincronizacionOut(BaseModel):
+    evento_id: int
+    estado: Literal["PENDIENTE", "HABILITADO", "SUSPENDIDO", "CANCELADO"]
+    sectores: int = Field(description="Cantidad de sectores del evento")
+    asientos: int = Field(description="Cantidad de asientos numerados del evento")
+    resultado: Literal["creado", "actualizado", "sin_cambios"]
+
+
+class AsientoOut(BaseModel):
+    asiento_evento_id: int
+    fila: str
+    numero: int
+    estado: Literal["DISPONIBLE", "RESERVADO", "VENDIDO"]
+
+
+class SectorOut(BaseModel):
+    sector_evento_id: int
+    nombre: str
+    tipo_sector: Literal["NUMERADO", "GENERAL"]
+    precio: str = Field(description="Precio unitario en ARS con 2 decimales", examples=["15000.00"])
+    capacidad: int
+    disponibles: int
+    asientos: list[AsientoOut] | None = Field(
+        default=None, description="Asientos ordenados por fila y número; `null` en los sectores generales"
+    )
+
+
+class DisponibilidadOut(BaseModel):
+    evento_id: int
+    nombre: str
+    estado: Literal["PENDIENTE", "HABILITADO", "SUSPENDIDO", "CANCELADO"]
+    inicia_en: datetime
+    finaliza_en: datetime
+    ventas_desde: datetime
+    ventas_hasta: datetime
+    a_la_venta: bool = Field(description="HABILITADO y dentro de [ventas_desde, ventas_hasta)")
+    sectores: list[SectorOut]
+
+
+# --- Reservas -----------------------------------------------------------------------------------
+
+EstadoReservaLiteral = Literal["PENDIENTE", "PROCESANDO_PAGO", "CONFIRMADA", "VENCIDA", "CANCELADA"]
+
+
+class ItemIn(BaseModel):
+    """Un asiento de un sector numerado (`asiento_evento_id`) o una cantidad de un sector general."""
+
+    sector_evento_id: int = Field(description="Id del sector en catalog", examples=[900101])
+    asiento_evento_id: int | None = Field(default=None, description="Id del asiento (solo sectores numerados)")
+    cantidad: int | None = Field(default=None, description="Cantidad de entradas (solo sectores generales)")
+
+
+class ReservaIn(BaseModel):
+    evento_id: int = Field(ge=1, le=2**63 - 1, examples=[900001])
+    items: list[ItemIn] = Field(max_length=50, description="Asientos y cantidades; hasta 10 entradas en total")
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "evento_id": 900001,
+                    "items": [
+                        {"sector_evento_id": 900101, "asiento_evento_id": 9001001},
+                        {"sector_evento_id": 900102, "cantidad": 3},
+                    ],
+                }
+            ]
+        }
+    }
+
+
+class ItemReservaOut(BaseModel):
+    sector_evento_id: int
+    sector_nombre: str
+    tipo_sector: Literal["NUMERADO", "GENERAL"]
+    asiento_evento_id: int | None
+    fila: str | None
+    numero: int | None
+    cantidad: int
+    precio_unitario: str = Field(examples=["15000.00"])
+    subtotal: str = Field(examples=["15000.00"])
+
+
+class ReservaOut(BaseModel):
+    reserva_id: int
+    evento_id: int
+    estado: EstadoReservaLiteral = Field(description="Estado efectivo: una PENDIENTE vencida se informa VENCIDA")
+    creada_en: datetime
+    vence_en: datetime
+    total: str = Field(examples=["54000.00"])
+    moneda: Literal["ARS"] = "ARS"
+    items: list[ItemReservaOut]
+    orden_id: int | None = Field(default=None, description="Orden de la reserva, si ya se inició el pago")
+
+
+class ConflictoReservaOut(ErrorOut):
+    asientos_evento_id: list[int] = Field(default_factory=list, description="Asientos no disponibles")
+    sectores_evento_id: list[int] = Field(default_factory=list, description="Sectores generales sin cupo")
+
+
+# --- Compras: órdenes y tickets ------------------------------------------------------------------
+
+
+class OrdenOut(BaseModel):
+    orden_id: int
+    reserva_id: int
+    evento_id: int
+    estado: Literal["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"]
+    monto_total: str = Field(examples=["39000.00"])
+    moneda: Literal["ARS"] = "ARS"
+    checkout_url: str | None = Field(
+        description="Checkout de payments al que se redirige al cliente; null si payments todavía no creó el intento"
+    )
+    creada_en: datetime
+    pagada_en: datetime | None
+
+
+class TicketOut(BaseModel):
+    codigo_ticket: uuid.UUID = Field(description="Código público del ticket (UUID v4)")
+    estado: Literal["VALIDO", "CANCELADO", "DEVUELTO"]
+    orden_id: int
+    evento_id: int
+    evento_nombre: str
+    evento_inicia_en: datetime
+    sector_evento_id: int
+    sector_nombre: str
+    asiento_evento_id: int | None
+    fila: str | None
+    numero: int | None
+    precio_pagado: str = Field(examples=["15000.00"])
+    creado_en: datetime
+
+
+class ConsultaTicketIn(BaseModel):
+    codigo_ticket: uuid.UUID = Field(description="Código público del ticket (UUID v4)")
+
+
+class TicketDetalleOut(TicketOut):
+    """Detalle de un ticket (etapa1-sales-tickets): agrega el fin del evento."""
+
+    evento_finaliza_en: datetime
