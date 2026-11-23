@@ -2,11 +2,13 @@
 
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from catalog.domain.errors import DatoInvalido
-from catalog.domain.evento import Evento
+from catalog.domain.errors import DatoInvalido, EventoYaPublicado, PublicacionInvalida
+from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.sector import Sector
 
 FECHA = date(2026, 12, 15)
@@ -184,3 +186,214 @@ def test_sectores_con_nombre_repetido_son_validos():
 
     assert [s.id for s in e.sectores] == ["s-1", "s-2"]
     assert e.precio_desde == Decimal("90.00")
+
+
+# ---------------------------------------------------------------------------
+# Gestión de eventos: dominio del primer PR (sin casos de uso ni API).
+# ---------------------------------------------------------------------------
+
+AHORA = datetime(2026, 11, 23, 12, 0, tzinfo=ZONA_REFERENCIA)
+
+
+def datos_creacion(**kwargs):
+    datos = {
+        "nombre": "Concierto de primavera",
+        "descripcion": None,
+        "lugar": "Teatro Argentino",
+        "direccion": None,
+        "fecha_inicio": date(2026, 12, 15),
+        "hora_inicio": time(20, 0),
+        "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
+        "owner_id": "o-1",
+    }
+    datos.update(kwargs)
+    return datos
+
+
+def datos_edicion(**kwargs):
+    datos = {
+        "nombre": "Nuevo nombre",
+        "descripcion": "Nueva descripción",
+        "lugar": "Nueva sala",
+        "direccion": "Nueva calle 1",
+        "fecha_inicio": date(2026, 12, 16),
+        "hora_inicio": time(21, 0),
+        "inicio_venta": datetime(2026, 11, 2, tzinfo=UTC),
+    }
+    datos.update(kwargs)
+    return DatosEdicionEvento(**datos)
+
+
+def test_crear_borrador_genera_identidad_y_estado_inicial():
+    e = Evento.crear_borrador(**datos_creacion())
+
+    assert len(e.id) == 36
+    assert UUID(e.id).version == 4
+    assert e.owner_id == "o-1"
+    assert e.publicado is False
+    assert e.sectores == []
+
+
+def test_crear_borrador_rechaza_inicio_venta_naive():
+    with pytest.raises(DatoInvalido) as exc:
+        Evento.crear_borrador(**datos_creacion(inicio_venta=datetime(2026, 11, 1)))
+
+    assert exc.value.campo == "inicio_venta"
+
+
+def test_editar_basico_actualiza_campos_y_conserva_identidad():
+    e = evento(publicado=False)
+    id_original = e.id
+    owner_original = e.owner_id
+    sectores_originales = e.sectores
+
+    e.editar_basico(datos_edicion())
+
+    assert e.nombre == "Nuevo nombre"
+    assert e.descripcion == "Nueva descripción"
+    assert e.lugar == "Nueva sala"
+    assert e.direccion == "Nueva calle 1"
+    assert e.fecha_inicio == date(2026, 12, 16)
+    assert e.hora_inicio == time(21, 0)
+    assert e.inicio_venta == datetime(2026, 11, 2, tzinfo=UTC)
+    assert e.id == id_original
+    assert e.owner_id == owner_original
+    assert e.publicado is False
+    assert e.sectores is sectores_originales
+
+
+def test_editar_basico_rechaza_evento_publicado():
+    with pytest.raises(EventoYaPublicado):
+        evento().editar_basico(datos_edicion())
+
+
+def test_editar_basico_no_deja_estado_parcial_si_falla_una_validacion():
+    e = evento(publicado=False)
+
+    with pytest.raises(DatoInvalido) as exc:
+        e.editar_basico(datos_edicion(nombre="", lugar="Sala válida"))
+
+    assert exc.value.campo == "nombre"
+    assert e.nombre == "Concierto de primavera"
+    assert e.lugar == "Teatro Argentino"
+
+
+def test_validar_publicacion_acepta_fecha_y_hora_futura():
+    e = Evento.crear_borrador(
+        **datos_creacion(
+            fecha_inicio=date(2026, 11, 23),
+            hora_inicio=time(14, 0),
+            inicio_venta=datetime(2026, 11, 23, 17, tzinfo=UTC),
+        )
+    )
+
+    e.validar_publicacion(ahora=AHORA)
+
+
+@pytest.mark.parametrize(
+    "cambios,campo",
+    [
+        ({"fecha_inicio": date(2026, 11, 22)}, "fecha_inicio"),
+        (
+            {
+                "fecha_inicio": date(2026, 11, 23),
+                "hora_inicio": time(10, 0),
+                "inicio_venta": datetime(2026, 11, 23, 12, tzinfo=UTC),
+            },
+            "hora_inicio",
+        ),
+        (
+            {
+                "fecha_inicio": date(2026, 11, 23),
+                "hora_inicio": time(12, 0),
+                "inicio_venta": datetime(2026, 11, 23, 14, tzinfo=UTC),
+            },
+            "hora_inicio",
+        ),
+        (
+            {
+                "fecha_inicio": date(2026, 11, 23),
+                "hora_inicio": time(20, 0),
+                "inicio_venta": datetime(2026, 11, 24, 0, tzinfo=UTC),
+            },
+            "inicio_venta",
+        ),
+    ],
+)
+def test_validar_publicacion_rechaza_instante_invalido(cambios, campo):
+    e = Evento.crear_borrador(**datos_creacion(**cambios))
+
+    with pytest.raises(PublicacionInvalida) as exc:
+        e.validar_publicacion(ahora=AHORA)
+
+    assert exc.value.campo == campo
+
+
+@pytest.mark.parametrize(
+    "venta",
+    [
+        datetime(2026, 11, 23, 23, tzinfo=UTC),
+        datetime(2026, 11, 23, 22, 59, 59, tzinfo=UTC),
+    ],
+)
+def test_validar_publicacion_acepta_venta_en_o_antes_del_inicio(venta):
+    e = Evento.crear_borrador(
+        **datos_creacion(
+            fecha_inicio=date(2026, 11, 23),
+            hora_inicio=time(20, 0),
+            inicio_venta=venta,
+        )
+    )
+
+    e.validar_publicacion(ahora=AHORA)
+
+
+def test_validar_publicacion_rechaza_texto_vacio():
+    e = Evento.crear_borrador(**datos_creacion())
+    object.__setattr__(e, "nombre", "   ")
+
+    with pytest.raises(PublicacionInvalida) as exc:
+        e.validar_publicacion(ahora=AHORA)
+
+    assert exc.value.campo == "nombre"
+
+
+def test_publicar_sin_sectores_cambia_estado_una_sola_vez():
+    e = Evento.crear_borrador(**datos_creacion())
+
+    e.publicar(ahora=AHORA)
+
+    assert e.publicado is True
+    assert e.sectores == []
+
+    with pytest.raises(EventoYaPublicado):
+        e.publicar(ahora=AHORA)
+
+
+def test_validar_publicacion_rechaza_hora_inexistente_por_cambio_de_horario(monkeypatch):
+    monkeypatch.setattr("catalog.domain.evento.ZONA_REFERENCIA", ZoneInfo("America/New_York"))
+    e = Evento.crear_borrador(
+        **datos_creacion(
+            fecha_inicio=date(2026, 3, 8),
+            hora_inicio=time(2, 30),
+            inicio_venta=datetime(2026, 3, 8, 7, tzinfo=UTC),
+        )
+    )
+
+    with pytest.raises(PublicacionInvalida) as exc:
+        e.validar_publicacion()
+
+    assert exc.value.campo == "hora_inicio"
+
+
+def test_validar_publicacion_usa_primera_ocurrencia_en_hora_ambigua(monkeypatch):
+    monkeypatch.setattr("catalog.domain.evento.ZONA_REFERENCIA", ZoneInfo("America/New_York"))
+    e = Evento.crear_borrador(
+        **datos_creacion(
+            fecha_inicio=date(2026, 11, 1),
+            hora_inicio=time(1, 30),
+            inicio_venta=datetime(2026, 11, 1, 5, tzinfo=UTC),
+        )
+    )
+
+    e.validar_publicacion(ahora=datetime(2026, 10, 31, 12, tzinfo=UTC))

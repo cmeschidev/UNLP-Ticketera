@@ -65,10 +65,10 @@ def test_migrar_dos_veces_no_duplica_la_semilla(database_url, engine):
 
 
 def test_downgrade_de_la_semilla_y_vuelta(engine, database_url):
-    """El downgrade borra solo los datos demo y el upgrade los restaura."""
+    """Dos revisiones atrás borran solo los datos demo; el upgrade los restaura."""
     from conftest import run_migrations
 
-    result = run_migrations(database_url, "downgrade", "-1")
+    result = run_migrations(database_url, "downgrade", "-2")
     assert result.returncode == 0, result.stderr
     try:
         tablas = set(inspect(engine).get_table_names(schema="catalog"))
@@ -77,4 +77,65 @@ def test_downgrade_de_la_semilla_y_vuelta(engine, database_url):
     finally:
         result = run_migrations(database_url, "upgrade", "head")
         assert result.returncode == 0, result.stderr
+    assert conteos(engine) == (3, 6)
+
+
+# ---------------------------------------------------------------------------
+# Migración del primer PR: solo el índice de propiedad, sin columnas nuevas.
+# ---------------------------------------------------------------------------
+
+INDICE_OWNER = "ix_evento_owner_publicado_fecha_inicio_id"
+INDICE_PUBLICADOS = "ix_evento_publicado_fecha_inicio_id"
+
+
+def indices_evento(engine):
+    return {indice["name"]: indice for indice in inspect(engine).get_indexes("evento", schema="catalog")}
+
+
+def test_indice_de_owner_y_original_publicado(engine):
+    indices = indices_evento(engine)
+
+    assert indices[INDICE_OWNER]["column_names"] == ["owner_id", "publicado", "fecha_inicio", "id"]
+    assert indices[INDICE_OWNER]["unique"] is False
+    assert indices[INDICE_PUBLICADOS]["column_names"] == ["publicado", "fecha_inicio", "id"]
+
+
+def test_no_hay_columnas_de_estado_zona_o_version(engine):
+    columnas = {columna["name"] for columna in inspect(engine).get_columns("evento", schema="catalog")}
+
+    assert "zona_horaria" not in columnas
+    assert not {"estado", "fin_evento", "version_evento"} & columnas
+
+
+def test_migrar_dos_veces_no_duplica_indices(database_url, engine):
+    from conftest import run_migrations
+
+    result = run_migrations(database_url)
+    assert result.returncode == 0, result.stderr
+
+    nombres = [indice["name"] for indice in inspect(engine).get_indexes("evento", schema="catalog")]
+
+    assert nombres.count(INDICE_OWNER) == 1
+    assert nombres.count(INDICE_PUBLICADOS) == 1
+    assert conteos(engine) == (3, 6)
+
+
+def test_downgrade_del_indice_conserva_tablas_y_datos(engine, database_url):
+    from conftest import run_migrations
+
+    assert INDICE_OWNER in indices_evento(engine)
+
+    result = run_migrations(database_url, "downgrade", "-1")
+    assert result.returncode == 0, result.stderr
+    try:
+        indices = indices_evento(engine)
+        assert INDICE_OWNER not in indices
+        assert INDICE_PUBLICADOS in indices
+        assert {"evento", "sector"} <= set(inspect(engine).get_table_names(schema="catalog"))
+        assert conteos(engine) == (3, 6)
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+
+    assert INDICE_OWNER in indices_evento(engine)
     assert conteos(engine) == (3, 6)
