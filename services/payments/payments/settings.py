@@ -86,7 +86,9 @@ def _origins(env: Mapping[str, str], name: str) -> frozenset[str]:
     origins = frozenset(o.strip().rstrip("/") for o in raw.split(",") if o.strip())
     for origin in origins:
         if not origin.startswith(("http://", "https://")):
-            raise SettingsError(f"{name} debe ser una lista de orígenes http(s) separados por comas (valor inválido: {origin!r})")
+            raise SettingsError(
+                f"{name} debe ser una lista de orígenes http(s) separados por comas (valor inválido: {origin!r})"
+            )
     return origins
 
 
@@ -158,7 +160,13 @@ def load_settings(env: Mapping[str, str] | None = None) -> PaymentsSettings:
         webhook_secrets=secrets,
         fallas_iniciales=fallas,
         simulador=_bool(env, "PAYMENTS_SIMULADOR", d.simulador),
-        intervalo_liberacion_segundos=_int(env, "PAYMENTS_INTERVALO_LIBERACION_SEGUNDOS", d.intervalo_liberacion_segundos),
-        intervalo_conciliacion_segundos=_int(env, "PAYMENTS_INTERVALO_CONCILIACION_SEGUNDOS", d.intervalo_conciliacion_segundos),
-        intervalo_vencimiento_segundos=_int(env, "PAYMENTS_INTERVALO_VENCIMIENTO_SEGUNDOS", d.intervalo_vencimiento_segundos),
+        intervalo_liberacion_segundos=_int(
+            env, "PAYMENTS_INTERVALO_LIBERACION_SEGUNDOS", d.intervalo_liberacion_segundos
+        ),
+        intervalo_conciliacion_segundos=_int(
+            env, "PAYMENTS_INTERVALO_CONCILIACION_SEGUNDOS", d.intervalo_conciliacion_segundos
+        ),
+        intervalo_vencimiento_segundos=_int(
+            env, "PAYMENTS_INTERVALO_VENCIMIENTO_SEGUNDOS", d.intervalo_vencimiento_segundos
+        ),
     )

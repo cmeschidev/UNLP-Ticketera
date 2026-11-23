@@ -20,15 +20,14 @@ import httpx
 import redis
 import reflex as rx
 
-from ticketera_auth import ServiceAuth, ServiceTokenUnavailable
-from ticketera_auth.validation import parse_cookie_header
-
 from payments import container as container_module
 from payments.application import casos as uc
 from payments.application.errores import Conflicto, NoEncontrado
 from payments.infrastructure.consultas import leer_eventos, linea_de_tiempo, owners_de_identity
 from payments.presentation.pages.comun import aviso, formatear_ars, no_encontrado, pagina, tarjeta
 from payments.presentation.pages.inicio import encabezado
+from ticketera_auth import ServiceAuth, ServiceTokenUnavailable
+from ticketera_auth.validation import parse_cookie_header
 
 REFRESCO = 3.0
 REFRESCOS_MAXIMOS = 200  # 10 minutos con la página abierta
@@ -106,7 +105,12 @@ class SimuladorState(rx.State):
         def leer() -> dict:
             datos = {
                 "gateways": [
-                    {"gateway": g.nombre, "etiqueta": g.etiqueta, "circuito": g.estado_circuito(), **asdict(c.fallas.obtener(g.nombre))}
+                    {
+                        "gateway": g.nombre,
+                        "etiqueta": g.etiqueta,
+                        "circuito": g.estado_circuito(),
+                        **asdict(c.fallas.obtener(g.nombre)),
+                    }
                     for g in gws
                 ],
                 "linea": linea_de_tiempo(c.engine, self.seleccionado) if self.seleccionado else [],
@@ -129,13 +133,24 @@ class SimuladorState(rx.State):
         self.gateways = d["gateways"]
         self.linea = [{"ts": e["ts"][11:19], "tipo": e["tipo"], "detalle": _texto(e["detalle"])} for e in d["linea"]]
         nuevos = [
-            {"event_type": e["event_type"], "event_id": e["event_id"][:8], "orden_id": e["data"].get("orden_id", ""), "detalle": _texto(e["data"])}
+            {
+                "event_type": e["event_type"],
+                "event_id": e["event_id"][:8],
+                "orden_id": e["data"].get("orden_id", ""),
+                "detalle": _texto(e["data"]),
+            }
             for e in d["eventos"]
         ]
         self.eventos = (nuevos[::-1] + self.eventos)[:EVENTOS_MAXIMOS]
         self.saldos = [{"cuenta": cuenta, "saldo": f"{saldo:.2f}"} for cuenta, saldo in d["saldos"].items()]
         self.retenciones = [
-            {"evento_id": r["evento_id"], "evento": r["evento_nombre"], "estado": r["estado"], "libera_en": r["libera_en"][:16].replace("T", " "), "retenido": formatear_ars(r["monto_retenido"])}
+            {
+                "evento_id": r["evento_id"],
+                "evento": r["evento_nombre"],
+                "estado": r["estado"],
+                "libera_en": r["libera_en"][:16].replace("T", " "),
+                "retenido": formatear_ars(r["monto_retenido"]),
+            }
             for r in d["retenciones"]
         ]
         self.ordenes = [{**o, "estado": d["estados"].get(o["intento_id"], o["estado"])} for o in self.ordenes]
@@ -162,15 +177,23 @@ class SimuladorState(rx.State):
             return None
         orden_id = f"sim-{self._clave[:8]}"
         cuerpo = {
-            "orden_id": orden_id, "cliente_id": self._usuario_id, "monto": self.monto.strip(), "moneda": "ARS",
-            "evento_id": self.evento_id.strip(), "owner_id": self.owner_id.strip(), "evento_nombre": self.evento_nombre.strip(),
-            "fin_evento": fin.isoformat(), "descripcion": "Orden del simulador",
+            "orden_id": orden_id,
+            "cliente_id": self._usuario_id,
+            "monto": self.monto.strip(),
+            "moneda": "ARS",
+            "evento_id": self.evento_id.strip(),
+            "owner_id": self.owner_id.strip(),
+            "evento_nombre": self.evento_nombre.strip(),
+            "fin_evento": fin.isoformat(),
+            "descripcion": "Orden del simulador",
             "return_url": f"{c.settings.public_ui_url}/simulador",
         }
         try:
             async with httpx.AsyncClient(auth=ServiceAuth(c.service_tokens), timeout=10) as client:
                 r = await client.post(
-                    f"{c.settings.api_interna_url}/api/v1/intentos-de-pago", json=cuerpo, headers={"Idempotency-Key": self._clave}
+                    f"{c.settings.api_interna_url}/api/v1/intentos-de-pago",
+                    json=cuerpo,
+                    headers={"Idempotency-Key": self._clave},
                 )
         except ServiceTokenUnavailable:
             self._aviso("No se pudo obtener el token de servicio de identity: la orden no se creó")
@@ -183,7 +206,15 @@ class SimuladorState(rx.State):
             return None
         intento = r.json()
         if not any(o["intento_id"] == intento["intento_id"] for o in self.ordenes):
-            self.ordenes = [{"intento_id": intento["intento_id"], "orden_id": orden_id, "monto": formatear_ars(cuerpo["monto"]), "estado": intento["estado"]}, *self.ordenes]
+            self.ordenes = [
+                {
+                    "intento_id": intento["intento_id"],
+                    "orden_id": orden_id,
+                    "monto": formatear_ars(cuerpo["monto"]),
+                    "estado": intento["estado"],
+                },
+                *self.ordenes,
+            ]
         self.seleccionado, self.checkout_url = intento["intento_id"], intento["checkout_url"]
         self._clave = str(uuid.uuid4())  # la próxima orden usa otra clave
         self._aviso(f"Orden {orden_id} creada por la API con el token de servicio", ok=True)
@@ -201,11 +232,19 @@ class SimuladorState(rx.State):
     @rx.event
     async def cambiar_falla(self, gateway: str, campo: str, valor: str | bool):
         c = container_module.get_container()
-        if c.gateways.obtener(gateway) is None or campo not in ("caido", "latencia_ms", "tasa_error", "perder_webhooks"):
+        if c.gateways.obtener(gateway) is None or campo not in (
+            "caido",
+            "latencia_ms",
+            "tasa_error",
+            "perder_webhooks",
+        ):
             return None
         actual = await asyncio.to_thread(c.fallas.obtener, gateway)
         try:
-            convertido = {"latencia_ms": lambda v: max(0, int(v or 0)), "tasa_error": lambda v: min(1.0, max(0.0, float(v or 0) / 100))}.get(campo, bool)(valor)
+            convertido = {
+                "latencia_ms": lambda v: max(0, int(v or 0)),
+                "tasa_error": lambda v: min(1.0, max(0.0, float(v or 0) / 100)),
+            }.get(campo, bool)(valor)
         except ValueError:
             return None
         await asyncio.to_thread(c.fallas.guardar, gateway, replace(actual, **{campo: convertido}))
@@ -227,7 +266,9 @@ class SimuladorState(rx.State):
 
     @rx.event
     async def liquidar(self):
-        _, liquidaciones = await asyncio.to_thread(container_module.get_container().caso(uc.GenerarLiquidaciones), str(uuid.uuid4()))
+        _, liquidaciones = await asyncio.to_thread(
+            container_module.get_container().caso(uc.GenerarLiquidaciones), str(uuid.uuid4())
+        )
         total = sum(float(liq["monto"]) for liq in liquidaciones)
         self._aviso(f"{len(liquidaciones)} liquidación(es) generada(s) por {formatear_ars(f'{total:.2f}')}", ok=True)
         await self._refrescar()
@@ -271,7 +312,11 @@ def panel_orden() -> rx.Component:
             wrap="wrap",
             spacing="3",
         ),
-        rx.text("Montos de prueba con el pago rápido del gateway: .13 se rechaza y .99 queda pendiente.", size="1", color_scheme="gray"),
+        rx.text(
+            "Montos de prueba con el pago rápido del gateway: .13 se rechaza y .99 queda pendiente.",
+            size="1",
+            color_scheme="gray",
+        ),
         rx.cond(s.mensaje != "", rx.callout(s.mensaje, color_scheme=rx.cond(s.mensaje_ok, "green", "red"))),
     )
 
@@ -279,11 +324,40 @@ def panel_orden() -> rx.Component:
 def _fila_gateway(g: rx.Var) -> rx.Component:
     return rx.table.row(
         rx.table.cell(g["etiqueta"]),
-        rx.table.cell(rx.switch(checked=g["caido"].to(bool), on_change=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "caido", v))),
-        rx.table.cell(rx.input(default_value=g["latencia_ms"].to(str), on_blur=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "latencia_ms", v), width="6em")),
-        rx.table.cell(rx.input(default_value=(g["tasa_error"].to(float) * 100).to(str), on_blur=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "tasa_error", v), width="5em")),
-        rx.table.cell(rx.switch(checked=g["perder_webhooks"].to(bool), on_change=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "perder_webhooks", v))),
-        rx.table.cell(rx.badge(g["circuito"], color_scheme=rx.cond(g["circuito"] == "abierto", "red", rx.cond(g["circuito"] == "semiabierto", "amber", "green")))),
+        rx.table.cell(
+            rx.switch(
+                checked=g["caido"].to(bool),
+                on_change=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "caido", v),
+            )
+        ),
+        rx.table.cell(
+            rx.input(
+                default_value=g["latencia_ms"].to(str),
+                on_blur=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "latencia_ms", v),
+                width="6em",
+            )
+        ),
+        rx.table.cell(
+            rx.input(
+                default_value=(g["tasa_error"].to(float) * 100).to(str),
+                on_blur=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "tasa_error", v),
+                width="5em",
+            )
+        ),
+        rx.table.cell(
+            rx.switch(
+                checked=g["perder_webhooks"].to(bool),
+                on_change=lambda v: SimuladorState.cambiar_falla(g["gateway"].to(str), "perder_webhooks", v),
+            )
+        ),
+        rx.table.cell(
+            rx.badge(
+                g["circuito"],
+                color_scheme=rx.cond(
+                    g["circuito"] == "abierto", "red", rx.cond(g["circuito"] == "semiabierto", "amber", "green")
+                ),
+            )
+        ),
     )
 
 
@@ -291,7 +365,14 @@ def panel_fallas() -> rx.Component:
     return tarjeta(
         rx.heading("2. Fallas de los gateways y circuitos", size="4"),
         rx.table.root(
-            rx.table.header(rx.table.row(*(rx.table.column_header_cell(h) for h in ("Gateway", "Caído", "Latencia (ms)", "Error (%)", "Perder webhooks", "Circuito")))),
+            rx.table.header(
+                rx.table.row(
+                    *(
+                        rx.table.column_header_cell(h)
+                        for h in ("Gateway", "Caído", "Latencia (ms)", "Error (%)", "Perder webhooks", "Circuito")
+                    )
+                )
+            ),
             rx.table.body(rx.foreach(SimuladorState.gateways, _fila_gateway)),
             width="100%",
         ),
@@ -305,13 +386,25 @@ def panel_linea() -> rx.Component:
         rx.foreach(
             s.ordenes,
             lambda o: rx.hstack(
-                rx.button(o["orden_id"], on_click=SimuladorState.seleccionar(o["intento_id"]), variant=rx.cond(s.seleccionado == o["intento_id"], "solid", "soft"), size="1"),
+                rx.button(
+                    o["orden_id"],
+                    on_click=SimuladorState.seleccionar(o["intento_id"]),
+                    variant=rx.cond(s.seleccionado == o["intento_id"], "solid", "soft"),
+                    size="1",
+                ),
                 rx.text(o["monto"]),
                 rx.badge(o["estado"]),
             ),
         ),
         rx.cond(s.checkout_url != "", rx.link(rx.button("Ir al checkout", variant="outline"), href=s.checkout_url)),
-        rx.foreach(s.linea, lambda e: rx.hstack(rx.code(e["ts"]), rx.text(e["tipo"], weight="bold"), rx.text(e["detalle"], color_scheme="gray", size="1"))),
+        rx.foreach(
+            s.linea,
+            lambda e: rx.hstack(
+                rx.code(e["ts"]),
+                rx.text(e["tipo"], weight="bold"),
+                rx.text(e["detalle"], color_scheme="gray", size="1"),
+            ),
+        ),
     )
 
 
@@ -320,7 +413,14 @@ def panel_eventos() -> rx.Component:
         rx.heading("Eventos que vería sales (grupo simulador)", size="4"),
         rx.cond(
             SimuladorState.eventos.length() > 0,
-            rx.foreach(SimuladorState.eventos, lambda e: rx.vstack(rx.text(e["event_type"], weight="bold"), rx.text(e["detalle"], size="1", color_scheme="gray"), spacing="0")),
+            rx.foreach(
+                SimuladorState.eventos,
+                lambda e: rx.vstack(
+                    rx.text(e["event_type"], weight="bold"),
+                    rx.text(e["detalle"], size="1", color_scheme="gray"),
+                    spacing="0",
+                ),
+            ),
             rx.text("Todavía no llegaron eventos.", color_scheme="gray"),
         ),
     )
@@ -334,8 +434,20 @@ def panel_ledger() -> rx.Component:
         rx.foreach(
             s.retenciones,
             lambda r: rx.hstack(
-                rx.text(r["evento"]), rx.badge(r["estado"]), rx.text("libera ", r["libera_en"]), rx.text(r["retenido"]),
-                rx.cond(r["estado"] == "liberada", rx.fragment(), rx.button("Forzar liberación", on_click=SimuladorState.forzar_liberacion(r["evento_id"]), size="1", variant="outline")),
+                rx.text(r["evento"]),
+                rx.badge(r["estado"]),
+                rx.text("libera ", r["libera_en"]),
+                rx.text(r["retenido"]),
+                rx.cond(
+                    r["estado"] == "liberada",
+                    rx.fragment(),
+                    rx.button(
+                        "Forzar liberación",
+                        on_click=SimuladorState.forzar_liberacion(r["evento_id"]),
+                        size="1",
+                        variant="outline",
+                    ),
+                ),
                 align="center",
             ),
         ),
@@ -345,7 +457,11 @@ def panel_ledger() -> rx.Component:
 
 def contenido() -> rx.Component:
     return rx.vstack(
-        rx.hstack(rx.heading("Simulador de pagos", size="6"), rx.button("Actualizar", on_click=SimuladorState.refrescar, variant="soft", size="1"), align="center"),
+        rx.hstack(
+            rx.heading("Simulador de pagos", size="6"),
+            rx.button("Actualizar", on_click=SimuladorState.refrescar, variant="soft", size="1"),
+            align="center",
+        ),
         panel_orden(),
         panel_fallas(),
         rx.grid(panel_linea(), panel_eventos(), columns="2", spacing="3", width="100%"),

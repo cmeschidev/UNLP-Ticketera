@@ -40,9 +40,8 @@ async def sesion(state: object, roles: tuple[str, ...] = ()) -> tuple[object | N
     renovarla o loguearse, `(None, redirect, "cargando")`; si identity no responde,
     `(None, None, "no_disponible")`; sin el rol pedido, `(None, None, "sin_permiso")`.
     """
-    from ticketera_auth import resolve_page_session
-
     from payments import container as container_module
+    from ticketera_auth import resolve_page_session
 
     c = container_module.get_container()
     s = await resolve_page_session(
@@ -61,7 +60,13 @@ def aviso(estado: rx.Var) -> rx.Component:
     """Mensajes de los estados comunes: identity caído, sin permiso, no encontrado o cargando."""
     return rx.match(
         estado,
-        ("no_disponible", rx.callout("No se pudo validar la sesión porque identity no responde. Probá de nuevo en unos minutos.", color_scheme="orange")),
+        (
+            "no_disponible",
+            rx.callout(
+                "No se pudo validar la sesión porque identity no responde. Probá de nuevo en unos minutos.",
+                color_scheme="orange",
+            ),
+        ),
         ("sin_permiso", rx.callout("No tenés acceso a esta página.", color_scheme="red")),
         ("no_encontrado", no_encontrado("Pago no encontrado")),
         rx.spinner(size="3"),

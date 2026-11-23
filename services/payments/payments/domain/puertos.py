@@ -174,7 +174,9 @@ class LiquidacionRepository(Protocol):
 class BitacoraRepository(Protocol):
     def registrar(self, intento_id: str | None, tipo: str, detalle: Mapping[str, Any], *, ts: datetime) -> None: ...
 
-    def notificacion(self, *, gateway: str, referencia: str | None, firma_valida: bool, intento_id: str | None, ts: datetime) -> None: ...
+    def notificacion(
+        self, *, gateway: str, referencia: str | None, firma_valida: bool, intento_id: str | None, ts: datetime
+    ) -> None: ...
 
 
 class Outbox(Protocol):

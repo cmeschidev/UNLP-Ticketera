@@ -21,13 +21,19 @@ def linea_de_tiempo(engine: Engine, intento_id: str) -> list[dict[str, Any]]:
     with Session(engine) as s:
         for r in s.execute(select(BitacoraIntentoRow).where(BitacoraIntentoRow.intento_id == intento_id)).scalars():
             entradas.append((r.ts, r.id, r.tipo, dict(r.detalle)))
-        for r in s.execute(select(NotificacionGatewayRow).where(NotificacionGatewayRow.intento_id == intento_id)).scalars():
+        for r in s.execute(
+            select(NotificacionGatewayRow).where(NotificacionGatewayRow.intento_id == intento_id)
+        ).scalars():
             tipo = "webhook_recibido" if r.firma_valida else "webhook_rechazado"
             entradas.append((r.recibida_en, r.id, tipo, {"gateway": r.gateway, "referencia": r.referencia}))
         for r in s.execute(select(OutboxRow).where(OutboxRow.intento_id == intento_id)).scalars():
-            entradas.append((r.occurred_at, r.id, "evento_registrado", {"event_type": r.event_type, "event_id": r.event_id}))
+            entradas.append(
+                (r.occurred_at, r.id, "evento_registrado", {"event_type": r.event_type, "event_id": r.event_id})
+            )
             if r.published_at:
-                entradas.append((r.published_at, r.id, "evento_publicado", {"event_type": r.event_type, "event_id": r.event_id}))
+                entradas.append(
+                    (r.published_at, r.id, "evento_publicado", {"event_type": r.event_type, "event_id": r.event_id})
+                )
     entradas.sort(key=lambda e: (e[0], e[1]))
     return [{"ts": ts.isoformat(), "tipo": tipo, "detalle": detalle} for ts, _, tipo, detalle in entradas]
 
@@ -37,7 +43,9 @@ def linea_de_tiempo(engine: Engine, intento_id: str) -> list[dict[str, Any]]:
 GRUPO_SIMULADOR = "simulador"
 
 
-def leer_eventos(client: redis.Redis, consumidor: str, *, grupo: str = GRUPO_SIMULADOR, cuantos: int = 50) -> list[dict[str, Any]]:
+def leer_eventos(
+    client: redis.Redis, consumidor: str, *, grupo: str = GRUPO_SIMULADOR, cuantos: int = 50
+) -> list[dict[str, Any]]:
     """Lee los mensajes nuevos de `payments.pago` con el grupo de consumidores del simulador (como
     lo haría sales) y los confirma. Crea el grupo si no existe."""
     try:
@@ -67,7 +75,12 @@ def owners_de_identity(jwks_url: str, access_token: str, *, timeout: float = 3.0
     p = urlsplit(jwks_url)
     url = f"{p.scheme}://{p.netloc}/api/v1/users"
     try:
-        r = httpx.get(url, params={"rol": "event_owner", "size": 100}, headers={"Authorization": f"Bearer {access_token}"}, timeout=timeout)
+        r = httpx.get(
+            url,
+            params={"rol": "event_owner", "size": 100},
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=timeout,
+        )
         r.raise_for_status()
         return [{"id": u["id"], "email": u["email"]} for u in r.json()["items"]]
     except (httpx.HTTPError, KeyError, ValueError):

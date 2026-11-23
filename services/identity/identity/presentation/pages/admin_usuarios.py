@@ -150,7 +150,11 @@ def _fila(u: rx.Var) -> rx.Component:
         rx.table.cell(u["email"].to(str)),
         rx.table.cell(u["nombre"].to(str)),
         rx.table.cell(u["roles"].to(str)),
-        rx.table.cell(rx.cond(u["activo"].to(bool), rx.badge("Activo", color_scheme="green"), rx.badge("Inactivo", color_scheme="red"))),
+        rx.table.cell(
+            rx.cond(
+                u["activo"].to(bool), rx.badge("Activo", color_scheme="green"), rx.badge("Inactivo", color_scheme="red")
+            )
+        ),
         rx.table.cell(
             rx.cond(
                 u["propio"].to(bool),
@@ -159,8 +163,20 @@ def _fila(u: rx.Var) -> rx.Component:
                     *(_boton_rol(u, rol) for rol in ROLES_GESTIONADOS),
                     rx.cond(
                         u["activo"].to(bool),
-                        rx.button("Desactivar", size="1", color_scheme="red", variant="outline", on_click=AdminUsuariosState.desactivar(u["id"].to(str))),
-                        rx.button("Activar", size="1", color_scheme="green", variant="outline", on_click=AdminUsuariosState.activar(u["id"].to(str))),
+                        rx.button(
+                            "Desactivar",
+                            size="1",
+                            color_scheme="red",
+                            variant="outline",
+                            on_click=AdminUsuariosState.desactivar(u["id"].to(str)),
+                        ),
+                        rx.button(
+                            "Activar",
+                            size="1",
+                            color_scheme="green",
+                            variant="outline",
+                            on_click=AdminUsuariosState.activar(u["id"].to(str)),
+                        ),
                     ),
                     spacing="2",
                 ),
@@ -183,7 +199,9 @@ def _listado() -> rx.Component:
         ),
         rx.table.root(
             rx.table.header(
-                rx.table.row(*(rx.table.column_header_cell(t) for t in ("Email", "Nombre", "Roles", "Estado", "Acciones")))
+                rx.table.row(
+                    *(rx.table.column_header_cell(t) for t in ("Email", "Nombre", "Roles", "Estado", "Acciones"))
+                )
             ),
             rx.table.body(rx.foreach(AdminUsuariosState.usuarios, _fila)),
             width="100%",
@@ -192,8 +210,20 @@ def _listado() -> rx.Component:
         rx.hstack(
             rx.text("Total: ", AdminUsuariosState.total, size="2", color="gray"),
             rx.spacer(),
-            rx.button("Anterior", size="1", variant="outline", disabled=~AdminUsuariosState.hay_anterior, on_click=AdminUsuariosState.cambiar_pagina(-1)),
-            rx.button("Siguiente", size="1", variant="outline", disabled=~AdminUsuariosState.hay_siguiente, on_click=AdminUsuariosState.cambiar_pagina(1)),
+            rx.button(
+                "Anterior",
+                size="1",
+                variant="outline",
+                disabled=~AdminUsuariosState.hay_anterior,
+                on_click=AdminUsuariosState.cambiar_pagina(-1),
+            ),
+            rx.button(
+                "Siguiente",
+                size="1",
+                variant="outline",
+                disabled=~AdminUsuariosState.hay_siguiente,
+                on_click=AdminUsuariosState.cambiar_pagina(1),
+            ),
             width="100%",
         ),
         padding="2em",

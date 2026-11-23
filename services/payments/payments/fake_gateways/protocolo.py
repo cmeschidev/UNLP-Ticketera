@@ -29,7 +29,9 @@ def _hmac(secreto: str, mensaje: bytes) -> str:
     return hmac.new(secreto.encode(), mensaje, hashlib.sha256).hexdigest()
 
 
-def armar_webhook(gateway: str, referencia: str, estado: str, secreto: str, *, ahora: float | None = None) -> tuple[bytes, dict[str, str]]:
+def armar_webhook(
+    gateway: str, referencia: str, estado: str, secreto: str, *, ahora: float | None = None
+) -> tuple[bytes, dict[str, str]]:
     """Cuerpo y headers del webhook que manda el gateway simulado."""
     if gateway == "mercadopago":
         cuerpo = json.dumps({"type": "payment", "data": {"id": referencia}}).encode()
@@ -40,7 +42,9 @@ def armar_webhook(gateway: str, referencia: str, estado: str, secreto: str, *, a
     return cuerpo, {"Content-Type": "application/json", "X-Modo-Firma": _hmac(secreto, cuerpo)}
 
 
-def verificar_webhook(gateway: str, headers: Mapping[str, str], cuerpo: bytes, secreto: str, *, ahora: float | None = None) -> str:
+def verificar_webhook(
+    gateway: str, headers: Mapping[str, str], cuerpo: bytes, secreto: str, *, ahora: float | None = None
+) -> str:
     """Verifica la firma y devuelve la referencia del cobro. Lanza `FirmaNoValida`."""
     h = {k.lower(): v for k, v in headers.items()}
     try:

@@ -11,16 +11,6 @@ import httpx
 import redis
 from sqlalchemy import Engine, create_engine
 
-from ticketera_auth import (
-    AuthConfig,
-    JwksKeyProvider,
-    JwtAuthenticator,
-    KeyProvider,
-    ServiceTokenProvider,
-    TokenValidator,
-    get_auth_config,
-)
-
 from payments.application import casos as uc
 from payments.domain.comision import PoliticaDeComision
 from payments.domain.dinero import Dinero
@@ -31,8 +21,16 @@ from payments.infrastructure.gateways import TIMEOUT, GatewayResiliente, HttpGat
 from payments.infrastructure.outbox import OutboxRelay
 from payments.infrastructure.redis_client import crear_cliente_redis
 from payments.infrastructure.sql import SqlUnitOfWork
-from payments.settings import GATEWAYS
-from payments.settings import PaymentsSettings, load_settings
+from payments.settings import GATEWAYS, PaymentsSettings, load_settings
+from ticketera_auth import (
+    AuthConfig,
+    JwksKeyProvider,
+    JwtAuthenticator,
+    KeyProvider,
+    ServiceTokenProvider,
+    TokenValidator,
+    get_auth_config,
+)
 
 
 class SystemClock:

@@ -53,7 +53,9 @@ class FakeGatewayService:
     def url_pago(self, gateway: str, referencia: str) -> str:
         return f"{self.public_ui_url}/fake-gw/{gateway}/pagar/{referencia}"
 
-    def crear(self, gateway: str, clave: str, *, monto: Decimal, moneda: str, descripcion: str, return_url: str) -> CobroSimulado:
+    def crear(
+        self, gateway: str, clave: str, *, monto: Decimal, moneda: str, descripcion: str, return_url: str
+    ) -> CobroSimulado:
         """Crea el cobro; con la misma `clave` de idempotencia devuelve el mismo."""
         ahora = datetime.now(UTC)
         referencia = PREFIJOS[gateway] + secrets.token_hex(8)
@@ -61,13 +63,23 @@ class FakeGatewayService:
             s.execute(
                 insert(FakeGwCobroRow)
                 .values(
-                    referencia=referencia, gateway=gateway, clave_idempotencia=clave, monto=monto, moneda=moneda,
-                    descripcion=descripcion[:500], return_url=return_url, estado="iniciado", creado_en=ahora, actualizado_en=ahora,
+                    referencia=referencia,
+                    gateway=gateway,
+                    clave_idempotencia=clave,
+                    monto=monto,
+                    moneda=moneda,
+                    descripcion=descripcion[:500],
+                    return_url=return_url,
+                    estado="iniciado",
+                    creado_en=ahora,
+                    actualizado_en=ahora,
                 )
                 .on_conflict_do_nothing(index_elements=["gateway", "clave_idempotencia"])
             )
             r = s.execute(
-                select(FakeGwCobroRow).where(FakeGwCobroRow.gateway == gateway, FakeGwCobroRow.clave_idempotencia == clave)
+                select(FakeGwCobroRow).where(
+                    FakeGwCobroRow.gateway == gateway, FakeGwCobroRow.clave_idempotencia == clave
+                )
             ).scalar_one()
             return _a_cobro(r)
 

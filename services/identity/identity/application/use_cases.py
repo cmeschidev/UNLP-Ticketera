@@ -6,11 +6,9 @@ unidad de trabajo, solo si la escritura condicional cambió una fila.
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Protocol
 from datetime import timedelta
 from functools import cached_property
-
-from ticketera_logging import get_logger
+from typing import Protocol
 
 from identity.application.errors import (
     ClienteInvalido,
@@ -21,7 +19,14 @@ from identity.application.errors import (
     NoEncontrado,
     SesionInvalida,
 )
-from identity.application.ports import AccessToken, Clock, LimitadorNoDisponible, PasswordHasher, RateLimiter, TokenIssuer
+from identity.application.ports import (
+    AccessToken,
+    Clock,
+    LimitadorNoDisponible,
+    PasswordHasher,
+    RateLimiter,
+    TokenIssuer,
+)
 from identity.application.views import Pagina, SesionEmitida, UsuarioView
 from identity.domain.cliente_servicio import CLIENT_ID, CLIENT_ID_MAX, ClienteDeServicio
 from identity.domain.errors import DatoInvalido, OperacionNoPermitida
@@ -29,6 +34,7 @@ from identity.domain.repositories import EmailDuplicado, FiltroUsuarios, UnitOfW
 from identity.domain.sesion import SesionRefresh, TipoRenovacion, hash_refresh
 from identity.domain.usuario import Usuario, validar_nombre
 from identity.domain.values import ADMIN, CUSTOMER, EVENT_OWNER, Email, Rol, validar_password
+from ticketera_logging import get_logger
 
 log = get_logger("identity.application")
 
@@ -272,7 +278,9 @@ class CerrarSesion(_CasoDeUso):
 
 
 class _AsegurarUsuario(_CasoDeUso):
-    def _asegurar(self, *, email: str, password: str, nombre: str, roles: tuple[str, ...], forzar_rol: str | None) -> bool:
+    def _asegurar(
+        self, *, email: str, password: str, nombre: str, roles: tuple[str, ...], forzar_rol: str | None
+    ) -> bool:
         """Crea la cuenta si no existe; si existe, solo agrega `forzar_rol` si falta. Devuelve si la creó."""
         email_vo = Email.crear(email)
         validar_password(password)
@@ -281,7 +289,11 @@ class _AsegurarUsuario(_CasoDeUso):
             existente = uow.usuarios.por_email(email_vo)
             if existente is None:
                 usuario, evento = Usuario.registrar(
-                    email=email_vo, nombre=nombre, password_hash=self.deps.hasher.hash(password), ahora=ahora, roles=roles
+                    email=email_vo,
+                    nombre=nombre,
+                    password_hash=self.deps.hasher.hash(password),
+                    ahora=ahora,
+                    roles=roles,
                 )
                 if uow.usuarios.agregar_si_no_existe(usuario):
                     uow.outbox.registrar(evento)
@@ -298,7 +310,9 @@ class _AsegurarUsuario(_CasoDeUso):
 
 class AsegurarAdminInicial(_AsegurarUsuario):
     def __call__(self, *, email: str, password: str, nombre: str) -> bool:
-        creado = self._asegurar(email=email, password=password, nombre=nombre, roles=(ADMIN, CUSTOMER), forzar_rol=ADMIN)
+        creado = self._asegurar(
+            email=email, password=password, nombre=nombre, roles=(ADMIN, CUSTOMER), forzar_rol=ADMIN
+        )
         log.info("admin_inicial_asegurado", creado=creado)
         return creado
 

@@ -1,0 +1,191 @@
+"""Consumidor de Redis Streams y entrega con Redis y PostgreSQL reales (canal e identity simulados)."""
+
+import asyncio
+import json
+
+import pytest
+import redis
+from fakes import CanalFake, DirectorioFake, RelojFijo
+from testcontainers.community.redis import RedisContainer
+
+from notifications.application import casos as uc
+from notifications.domain.eventos import ContextoReglas
+from notifications.domain.notificacion import EstadoNotificacion
+from notifications.domain.puertos import FiltroEnvios
+from notifications.infrastructure.consumidor import GRUPO, ConsumidorDeEventos
+from notifications.infrastructure.redis_client import crear_cliente_redis
+from notifications.infrastructure.sql import SqlUnitOfWork
+
+pytestmark = pytest.mark.integration
+
+STREAM = "sales.cortesia"
+DATA = {
+    "entrada_id": "en-1",
+    "evento_id": "ev-1",
+    "evento_nombre": "Recital X",
+    "inicio_evento": "2026-12-01T21:00:00-03:00",
+    "user_id": "u-1",
+    "owner_id": "u-owner",
+}
+
+
+def publicar(client: redis.Redis, eid: str, **cambios) -> str:
+    campos = {
+        "event_id": eid,
+        "event_type": "sales.cortesia.emitida",
+        "version": "1",
+        "occurred_at": "2026-11-22T12:00:00+00:00",
+        "request_id": "",
+        "data": json.dumps(DATA),
+        **cambios,
+    }
+    return client.xadd(STREAM, {k: v for k, v in campos.items() if v is not None})
+
+
+@pytest.fixture
+def deps(db):
+    return uc.Dependencias(
+        uow=lambda: SqlUnitOfWork(db),
+        canal=CanalFake(),
+        directorio=DirectorioFake({"u-1": "invitado@x.com"}),
+        reloj=RelojFijo(),
+        contexto_reglas=ContextoReglas("http://localhost:3001"),
+        backoff_segundos=1,
+        max_intentos=3,
+    )
+
+
+def consumidor(redis_url, deps, nombre="c-1", **kw) -> ConsumidorDeEventos:
+    return ConsumidorDeEventos(
+        crear_cliente_redis(redis_url, timeout_seconds=5),
+        uc.RegistrarNotificacionDeEvento(deps),
+        [STREAM],
+        consumidor=nombre,
+        bloqueo_ms=200,
+        **kw,
+    )
+
+
+def notificaciones(db) -> list:
+    with SqlUnitOfWork(db) as uow:
+        return uow.notificaciones.listar(FiltroEnvios(limite=100))[0]
+
+
+def pendientes_del_grupo(client) -> int:
+    return client.xpending(STREAM, GRUPO)["pending"]
+
+
+def test_crea_el_grupo_aunque_no_exista_el_stream(redis_url, redis_client, deps):
+    c = consumidor(redis_url, deps)
+    c.asegurar_grupos()
+    c.asegurar_grupos()  # idempotente (BUSYGROUP)
+    assert redis_client.xinfo_groups(STREAM)[0]["name"] == GRUPO
+
+
+def test_evento_con_regla_se_registra_y_confirma(redis_url, redis_client, deps, db):
+    c = consumidor(redis_url, deps)
+    c.asegurar_grupos()
+    publicar(redis_client, "e-1")
+    assert c.procesar_lote() == 1
+    [n] = notificaciones(db)
+    assert n.event_id == "e-1" and n.estado is EstadoNotificacion.PENDIENTE
+    assert pendientes_del_grupo(redis_client) == 0
+
+
+def test_mensaje_duplicado_genera_una_sola_notificacion(redis_url, redis_client, deps, db):
+    c = consumidor(redis_url, deps)
+    c.asegurar_grupos()
+    publicar(redis_client, "e-1")
+    publicar(redis_client, "e-1")
+    assert c.procesar_lote() == 2
+    assert len(notificaciones(db)) == 1
+    assert pendientes_del_grupo(redis_client) == 0
+
+
+def test_dos_consumidores_con_el_mismo_evento(redis_url, redis_client, deps, db):
+    a, b = consumidor(redis_url, deps, "c-a"), consumidor(redis_url, deps, "c-b")
+    a.asegurar_grupos()
+    for _ in range(3):
+        publicar(redis_client, "e-1")
+    a.lote = b.lote = 1
+
+    async def correr():
+        await asyncio.gather(*(asyncio.to_thread(x.procesar_lote) for x in (a, b, a, b)))
+
+    asyncio.run(correr())
+    assert len(notificaciones(db)) == 1
+    uc.EntregarPendientes(deps)()
+    assert len(deps.canal.enviados) == 1
+
+
+def test_caida_antes_de_confirmar_y_reclamo(redis_url, redis_client, deps, db):
+    caido = consumidor(redis_url, deps, "c-caido")
+    caido.asegurar_grupos()
+    publicar(redis_client, "e-1")
+    # el consumidor lee y registra, pero se cae antes del XACK
+    [(_, [(message_id, campos)])] = caido.client.xreadgroup(GRUPO, "c-caido", {STREAM: ">"}, count=1)
+    uc.RegistrarNotificacionDeEvento(deps)(STREAM, campos)
+    assert pendientes_del_grupo(redis_client) == 1
+    otro = consumidor(redis_url, deps, "c-otro", reclamo_ms=0)
+    assert otro.reclamar() == 1
+    assert len(notificaciones(db)) == 1 and pendientes_del_grupo(redis_client) == 0
+
+
+def test_mensajes_invalidos_se_confirman_sin_notificacion(redis_url, redis_client, deps, db):
+    c = consumidor(redis_url, deps)
+    c.asegurar_grupos()
+    publicar(redis_client, "e-1", event_id=None)
+    publicar(redis_client, "e-2", version="2")
+    publicar(redis_client, "e-3", event_type="sales.otra.cosa")
+    assert c.procesar_lote() == 3
+    assert notificaciones(db) == [] and pendientes_del_grupo(redis_client) == 0
+
+
+def test_base_caida_no_confirma(redis_url, redis_client, deps, db):
+    c = consumidor(redis_url, deps)
+    c.asegurar_grupos()
+    publicar(redis_client, "e-1")
+
+    def uow_rota():
+        raise RuntimeError("base caída")
+
+    deps.uow = uow_rota
+    with pytest.raises(RuntimeError):
+        c.procesar_lote()
+    assert pendientes_del_grupo(redis_client) == 1
+
+
+def test_redis_detenido_y_vuelto(deps, db):
+    contenedor = RedisContainer("redis:7-alpine").start()
+    try:
+        url = f"redis://{contenedor.get_container_host_ip()}:{contenedor.get_exposed_port(6379)}/0"
+        c = ConsumidorDeEventos(
+            crear_cliente_redis(url, timeout_seconds=1),
+            uc.RegistrarNotificacionDeEvento(deps),
+            [STREAM],
+            consumidor="c-1",
+            bloqueo_ms=100,
+            max_backoff=1,
+        )
+        docker = contenedor.get_wrapped_container()
+
+        async def escenario():
+            stop = asyncio.Event()
+            tarea = asyncio.create_task(c.run(stop))
+            await asyncio.sleep(1)
+            docker.pause()  # Redis deja de responder
+            await asyncio.sleep(2.5)
+            assert not tarea.done()  # el consumidor sigue vivo, esperando con backoff
+            docker.unpause()
+            publicar(redis.Redis.from_url(url, decode_responses=True), "e-1")
+            for _ in range(40):
+                if notificaciones(db):
+                    break
+                await asyncio.sleep(0.25)
+            stop.set()
+            await asyncio.wait_for(tarea, 10)
+
+        asyncio.run(escenario())
+        assert [n.event_id for n in notificaciones(db)] == ["e-1"]
+    finally:
+        contenedor.stop()

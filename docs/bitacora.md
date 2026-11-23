@@ -499,6 +499,78 @@ de compose y documentación del recorrido completo.
 - El test viejo de la página de reserva esperaba el texto deshabilitado anterior; se actualizó
   para comprobar el botón "Pagar" habilitado.
 
+## 2026-11-22 — etapa1-platform-lint (Etapa 1)
+
+**Resumen:** el monorepo tiene un linter y formateador único, ruff. Su configuración está en el
+`pyproject.toml` raíz y vale para todos los servicios y paquetes. Ruff está en un grupo `lint` de
+`uv.lock`, que `uv sync` instala, y no entra en las imágenes Docker. Todo el código existente quedó
+formateado y sin hallazgos, sin cambios de comportamiento. El workflow `lint` (check `ruff`)
+verifica lint y formato en cada PR contra `main`, `dev` y `service/*`. Spec nueva:
+`platform/code-quality`.
+
+**Decisiones:**
+- Línea de 120, el estilo que ya tenía el código. Con 100 se reformateaban 174 archivos en vez de
+  90. `E501` queda ignorada porque el formateador mantiene el código en 120, y lo que sobra son
+  strings y comentarios.
+- Reglas `F`, `E`, `W`, `I`, `UP`, `B`, `SIM`, `BLE` y `PGH004`. Los `Depends`/`Query` de FastAPI y
+  las fábricas `require_roles`/`require_service` de ticketera-auth no cuentan como `B008`.
+- Las excepciones van en la línea afectada, con el código de la regla y el motivo. Los health
+  checks, el relay del outbox y las tareas periódicas mantienen `except Exception` porque capturar
+  todo es parte de su contrato.
+- Tres commits: reformateo automático (en `.git-blame-ignore-revs`), correcciones manuales, y CI
+  con documentación.
+- En la CI se instala solo el grupo `lint`, así que el check tarda unos 10 segundos. Las acciones
+  están fijadas por SHA y el workflow tiene permisos de solo lectura.
+
+**Problemas:**
+- Ruff 0.17 formatea también los bloques de código Python de los Markdown y había reformateado un
+  `design.md` de un change archivado. `openspec/` quedó excluido.
+- Si fallaba `ruff check`, el paso de formato no corría y el PR no informaba los archivos sin
+  formatear. Se descubrió en la prueba con un PR descartable y se corrigió con
+  `if: ${{ !cancelled() }}`.
+- La protección de ramas no está disponible en el plan actual del repositorio. El check `ruff`,
+  como `origen-del-pr`, marca el PR en rojo pero no bloquea el merge hasta que haya protección.
+
+## 2026-11-22 — etapa1-notifications-service (Etapa 1)
+
+**Resumen:** nuevo microservicio `notifications` (N = 5, interfaz `:3005`, API `:8005`), el único que se
+comunica con las personas. Consume los eventos de dominio de Redis Streams con el grupo
+`notifications`, genera una sola notificación por `event_id` y la entrega por email con plantillas en
+español. Primera regla: `sales.cortesia.emitida` v1, que avisa al invitado que tiene una cortesía. Para
+los mensajes con secretos (el link de un solo uso para completar el registro), identity pide un envío
+directo con `POST /api/v1/envios`, que es idempotente y no guarda el secreto. En local, los mails llegan
+a Mailpit (`:8025`). El admin consulta los envíos en `/api/v1/envios` y en la página `/envios`. Specs
+nuevas: `notifications/service-base`, `notifications/event-notifications`, `notifications/direct-send`
+y `notifications/delivery`.
+
+**Decisiones:**
+- Se adelanta a la Etapa I como alcance adicional (no figura en el enunciado), para que los usuarios
+  provisionales y las cortesías encuentren el servicio listo. Los productores reales (sales e identity)
+  se conectan en sus propios changes; acá se definen sus contratos y se prueban con fakes.
+- Los productores no conocen a notifications: este decide qué notificar a partir de los eventos. La
+  excepción son los mensajes con secretos, que identity pide por llamada sincrónica para que el token
+  no quede en el outbox ni en Redis.
+- En el envío directo, identity manda el email en el pedido (volver a pedírselo sería circular). Se
+  envía en el momento y, si el servidor de mail falla, responde 503 sin reintentos propios.
+- Una notificación por evento con `UNIQUE (event_id, plantilla)` y el `XACK` después de registrar.
+  Entrega con `FOR UPDATE SKIP LOCKED`, backoff exponencial y estado `fallida` después de N intentos.
+  Envío directo idempotente con `INSERT ... ON CONFLICT` y `FOR UPDATE` de la clave.
+- El email del destinatario se pide a identity por `user_id` al entregar (el vigente, sin guardarlo).
+  El token de servicio, que es asincrónico en `ticketera-auth`, se obtiene en un loop propio en un hilo.
+- Mailpit (`axllent/mailpit:v1.33.1`) como servidor simulado, con el mismo criterio que los gateways
+  de payments.
+
+**Problemas:**
+- identity no arrancaba: sus roles solo admiten minúsculas, dígitos y `_`, así que
+  `identity:contact-reader` pasó a `identity:contact_reader`.
+- El cliente de Redis copiado de sales no aceptaba `decode_responses`, que necesita el breaker de
+  `pybreaker`. Los tests inyectaban los adaptadores y no lo detectaron; se sumó un test que arma el
+  contenedor real.
+- Hasta que identity tenga `GET /api/v1/usuarios/{id}/contacto`, responde 404 y un evento de cortesía
+  termina `fallida` con `destinatario_inexistente`. El envío directo funciona de punta a punta.
+- Al recrear `ticketera-clean`, `db-init` falló una vez porque no resolvió el host `db` (DNS
+  transitorio de Docker); al reintentar anduvo.
+
 ## 2026-11-23 — etapa1-sales-tickets (Etapa I)
 
 **Resumen:** se agregó el detalle de una entrada en `sales`: `POST /api/v1/tickets/consulta`

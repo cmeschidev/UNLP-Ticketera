@@ -81,9 +81,7 @@ def provision(conn: psycopg.Connection, service: str, password: str | None = Non
                 )
             )
         elif password:
-            conn.execute(
-                sql.SQL("ALTER ROLE {} PASSWORD {}").format(role, sql.Literal(password))
-            )
+            conn.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(role, sql.Literal(password)))
 
         conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {0} AUTHORIZATION {0}").format(role))
         # Aislamiento explícito, independiente de los permisos por defecto de cada versión.

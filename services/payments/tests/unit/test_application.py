@@ -37,8 +37,16 @@ from payments.domain.retencion import EstadoRetencion
 D = Decimal
 FIN = datetime(2026, 12, 1, 23, tzinfo=UTC)
 DATOS = DatosIntento(
-    orden_id="orden-123", cliente_id="c-42", monto="15000.00", moneda="ARS", evento_id="7", owner_id="o-42",
-    evento_nombre="Recital X", fin_evento=FIN, descripcion="2 entradas", return_url="http://localhost:3003/compra/orden-123",
+    orden_id="orden-123",
+    cliente_id="c-42",
+    monto="15000.00",
+    moneda="ARS",
+    evento_id="7",
+    owner_id="o-42",
+    evento_nombre="Recital X",
+    fin_evento=FIN,
+    descripcion="2 entradas",
+    return_url="http://localhost:3003/compra/orden-123",
 )
 
 
@@ -79,7 +87,12 @@ def test_intento_creado():
 
 @pytest.mark.parametrize(
     ("cambio", "campo"),
-    [({"monto": "0"}, "monto"), ({"monto": "-1"}, "monto"), ({"monto": "1.005"}, "monto"), ({"moneda": "USD"}, "moneda")],
+    [
+        ({"monto": "0"}, "monto"),
+        ({"monto": "-1"}, "monto"),
+        ({"monto": "1.005"}, "monto"),
+        ({"moneda": "USD"}, "moneda"),
+    ],
 )
 def test_datos_invalidos(cambio, campo):
     env = crear_entorno()

@@ -85,9 +85,13 @@ async def test_fake_token_endpoint_responde_como_identity(keypair):
 
     identity = fake_token_endpoint(keypair, {"sales": ("secreto-de-sales-123", ["payments:client"])})
     async with httpx.AsyncClient(transport=identity) as client:
-        ok = await client.post("http://id/token", data={"grant_type": "client_credentials"}, auth=("sales", "secreto-de-sales-123"))
+        ok = await client.post(
+            "http://id/token", data={"grant_type": "client_credentials"}, auth=("sales", "secreto-de-sales-123")
+        )
         mal = await client.post("http://id/token", data={"grant_type": "client_credentials"}, auth=("sales", "otro"))
-        grant = await client.post("http://id/token", data={"grant_type": "password"}, auth=("sales", "secreto-de-sales-123"))
+        grant = await client.post(
+            "http://id/token", data={"grant_type": "password"}, auth=("sales", "secreto-de-sales-123")
+        )
 
     assert ok.status_code == 200 and _decode(ok.json()["access_token"], keypair)["sub"] == "svc:sales"
     assert (mal.status_code, mal.json()) == (401, {"error": "invalid_client"})

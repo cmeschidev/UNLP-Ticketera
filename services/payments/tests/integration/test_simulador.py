@@ -8,12 +8,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from conftest import KEYPAIR
 from reflex.istate.data import ReflexURL
 
 import payments.container as container_module
-from conftest import KEYPAIR
 from payments.application import casos as uc
 from payments.container import Container
+from payments.domain.puertos import GatewayNoDisponible
 from payments.infrastructure.outbox import OutboxRelay
 from payments.infrastructure.redis_client import crear_cliente_redis
 from payments.presentation.api.app import create_app
@@ -67,13 +68,18 @@ async def test_endpoints_del_simulador(api, c):
     assert (await api.get("/api/v1/simulador/fallas/otro", headers=admin)).status_code == 404
     assert (await api.post("/api/v1/simulador/retenciones/99/forzar-liberacion", headers=admin)).status_code == 404
     assert (await api.get("/api/v1/simulador/linea-de-tiempo/x", headers=admin)).json() == []
-    assert (await api.get("/api/v1/simulador/breakers", headers={"Authorization": f"Bearer {token('customer')}"})).status_code == 403
+    assert (
+        await api.get("/api/v1/simulador/breakers", headers={"Authorization": f"Bearer {token('customer')}"})
+    ).status_code == 403
 
 
 async def test_sin_la_variable_los_endpoints_no_existen(db, database_url, redis_url):
     c = Container(
-        PaymentsSettings(database_url=database_url, redis_url=redis_url), load_config({}), engine=db,
-        redis_client=crear_cliente_redis(redis_url), key_provider=StaticKeyProvider(KEYPAIR.jwks),
+        PaymentsSettings(database_url=database_url, redis_url=redis_url),
+        load_config({}),
+        engine=db,
+        redis_client=crear_cliente_redis(redis_url),
+        key_provider=StaticKeyProvider(KEYPAIR.jwks),
     )
     transport = httpx.ASGITransport(app=create_app(c, run_lifespan=False))
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
@@ -86,11 +92,30 @@ async def test_sin_la_variable_los_endpoints_no_existen(db, database_url, redis_
 
 def estado(cookie_header: str):
     s = SimpleNamespace(
-        estado="cargando", owners=[], owner_id="", evento_id="sim-evento-1", evento_nombre="Recital X", fin_evento="",
-        monto="15000.00", mensaje="", mensaje_ok=False, ordenes=[], seleccionado="", checkout_url="", linea=[], eventos=[],
-        gateways=[], saldos=[], retenciones=[], _usuario_id="", _clave="", _consumidor="",
+        estado="cargando",
+        owners=[],
+        owner_id="",
+        evento_id="sim-evento-1",
+        evento_nombre="Recital X",
+        fin_evento="",
+        monto="15000.00",
+        mensaje="",
+        mensaje_ok=False,
+        ordenes=[],
+        seleccionado="",
+        checkout_url="",
+        linea=[],
+        eventos=[],
+        gateways=[],
+        saldos=[],
+        retenciones=[],
+        _usuario_id="",
+        _clave="",
+        _consumidor="",
     )
-    s.router = SimpleNamespace(headers=SimpleNamespace(cookie=cookie_header), url=ReflexURL("http://localhost:3004/simulador"))
+    s.router = SimpleNamespace(
+        headers=SimpleNamespace(cookie=cookie_header), url=ReflexURL("http://localhost:3004/simulador")
+    )
     s._refrescar = types.MethodType(SimuladorState._refrescar, s)
     s._aviso = types.MethodType(SimuladorState._aviso, s)
     return s
@@ -177,9 +202,18 @@ async def test_linea_de_tiempo_eventos_ledger_y_liquidacion(c, api, redis_client
     await SimuladorState.refrescar.fn(s)
 
     tipos = [e["tipo"] for e in s.linea]
-    for esperado in ("intento_creado", "cobro_iniciado", "webhook_recibido", "estado_aprobado", "evento_registrado", "evento_publicado"):
+    for esperado in (
+        "intento_creado",
+        "cobro_iniciado",
+        "webhook_recibido",
+        "estado_aprobado",
+        "evento_registrado",
+        "evento_publicado",
+    ):
         assert esperado in tipos
-    assert s.eventos[0]["event_type"] == "payments.pago.aprobado" and s.eventos[0]["orden_id"] == s.ordenes[0]["orden_id"]
+    assert (
+        s.eventos[0]["event_type"] == "payments.pago.aprobado" and s.eventos[0]["orden_id"] == s.ordenes[0]["orden_id"]
+    )
     assert s.ordenes[0]["estado"] == "aprobado"
     assert {r["cuenta"]: r["saldo"] for r in s.saldos}[f"owner:{ADMIN}:retenido"] == "13500.00"
 
@@ -200,7 +234,7 @@ async def test_fallas_en_caliente_y_circuito(c):
 
     gw = c.gateways.obtener("mercadopago")
     for _ in range(5):
-        with pytest.raises(Exception):
+        with pytest.raises(GatewayNoDisponible):
             await asyncio.to_thread(gw.consultar, "x")
     await SimuladorState.refrescar.fn(s)
     assert {g["gateway"]: g["circuito"] for g in s.gateways}["mercadopago"] == "abierto"

@@ -292,7 +292,9 @@ async def test_excepcion_se_relanza():
 async def test_token_en_header_y_query_no_se_registran(client_for, capsys):
     app = make_app(authenticator=FakeAuthenticator())
 
-    await client_for(app).get("/api/v1/ping?token=xyz&page=2", headers={"Authorization": "Bearer abc", "X-Otro": "valor-header"})
+    await client_for(app).get(
+        "/api/v1/ping?token=xyz&page=2", headers={"Authorization": "Bearer abc", "X-Otro": "valor-header"}
+    )
 
     out = capsys.readouterr().out
     assert "abc" not in out

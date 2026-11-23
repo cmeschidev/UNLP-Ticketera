@@ -26,9 +26,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from ticketera_logging import get_logger, outgoing_headers
-
 from ticketera_auth.config import AuthConfigError, _positive_number, _url
+from ticketera_logging import get_logger, outgoing_headers
 
 log = get_logger("ticketera_auth.service_client")
 
@@ -153,7 +152,9 @@ class ServiceTokenProvider:
 
     def _fallo(self, **detalle) -> str:
         self._failed_at = self._clock()
-        log.warning("token_servicio_no_disponible", client_id=self.config.client_id, url=self.config.token_url, **detalle)
+        log.warning(
+            "token_servicio_no_disponible", client_id=self.config.client_id, url=self.config.token_url, **detalle
+        )
         raise ServiceTokenUnavailable("No se pudo obtener un token de servicio de identity")
 
 

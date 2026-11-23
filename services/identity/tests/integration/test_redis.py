@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import redis
 from sqlalchemy import func, select
+from structlog.contextvars import bind_contextvars
 from testcontainers.community.redis import RedisContainer
 
 from identity.application.errors import CredencialesInvalidas, LimiteExcedido
@@ -18,7 +19,6 @@ from identity.infrastructure.outbox import OutboxRelay
 from identity.infrastructure.ratelimit import RedisRateLimiter, crear_cliente_redis
 from identity.infrastructure.security import Argon2Hasher
 from identity.infrastructure.sql import STREAM_USUARIO, SqlUnitOfWork
-from structlog.contextvars import bind_contextvars
 from ticketera_logging import configure_logging
 
 pytestmark = pytest.mark.integration
@@ -35,7 +35,9 @@ class Tokens:
 
 
 def make_deps(db, limiter):
-    return Dependencias(uow=lambda: SqlUnitOfWork(db), hasher=Argon2Hasher(), tokens=Tokens(), limiter=limiter, clock=Clock())
+    return Dependencias(
+        uow=lambda: SqlUnitOfWork(db), hasher=Argon2Hasher(), tokens=Tokens(), limiter=limiter, clock=Clock()
+    )
 
 
 @pytest.fixture
@@ -109,7 +111,9 @@ def test_redis_detenido_el_login_sigue(db, registrado, capsys):
 
 def pendientes(db):
     with db.connect() as conn:
-        return conn.execute(select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))).scalar_one()
+        return conn.execute(
+            select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))
+        ).scalar_one()
 
 
 def test_el_evento_llega_al_stream_con_el_contrato(db, redis_client, registrado):
@@ -165,7 +169,9 @@ async def test_loop_del_relay_con_backoff(db, redis_client, registrado, capsys):
     await asyncio.wait_for(task, 5)
 
     assert pendientes(db) == 0
-    avisos = [json.loads(l) for l in capsys.readouterr().out.splitlines() if "outbox_redis_no_disponible" in l]
+    avisos = [
+        json.loads(linea) for linea in capsys.readouterr().out.splitlines() if "outbox_redis_no_disponible" in linea
+    ]
     assert avisos and avisos[0]["level"] == "warning"
 
 

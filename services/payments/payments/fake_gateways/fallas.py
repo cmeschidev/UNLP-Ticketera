@@ -11,9 +11,8 @@ from dataclasses import asdict
 
 import redis
 
-from ticketera_logging import get_logger
-
 from payments.settings import FallasGateway
+from ticketera_logging import get_logger
 
 log = get_logger("payments.fake_gateways")
 
@@ -46,7 +45,10 @@ class FallasStore:
             return FallasGateway()
         if not h:
             return FallasGateway()
-        h = {(k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v) for k, v in h.items()}
+        h = {
+            (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+            for k, v in h.items()
+        }
         return FallasGateway(
             caido=h.get("caido") == "1",
             latencia_ms=int(h.get("latencia_ms") or 0),

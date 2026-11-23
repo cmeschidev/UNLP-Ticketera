@@ -1,9 +1,9 @@
 """Agregado `RetencionDeEvento`: lo cobrado de un evento queda retenido hasta su fin + N días.
 
-    retenida --(libera_en pasó)--> liberada (final)
-       |  ^
-       v  | (admin)
-    bloqueada  (evento cancelado o bloqueo manual: no se libera)
+retenida --(libera_en pasó)--> liberada (final)
+   |  ^
+   v  | (admin)
+bloqueada  (evento cancelado o bloqueo manual: no se libera)
 """
 
 from dataclasses import dataclass

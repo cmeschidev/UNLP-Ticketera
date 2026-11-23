@@ -17,7 +17,9 @@ from ticketera_auth.testing import fake_token_endpoint
 from ticketera_logging import configure_logging
 
 SECRETO = "secreto-de-sales-123"
-CONFIG = ServiceClientConfig(client_id="sales", client_secret=SECRETO, token_url="http://identity:8001/api/v1/oauth/token")
+CONFIG = ServiceClientConfig(
+    client_id="sales", client_secret=SECRETO, token_url="http://identity:8001/api/v1/oauth/token"
+)
 
 
 class Reloj:
@@ -65,7 +67,10 @@ def test_variables():
 
 @pytest.mark.parametrize(
     ("env", "variable"),
-    [({"AUTH_TOKEN_URL": "identity:8001"}, "AUTH_TOKEN_URL"), ({"AUTH_TOKEN_TIMEOUT_SECONDS": "x"}, "AUTH_TOKEN_TIMEOUT_SECONDS")],
+    [
+        ({"AUTH_TOKEN_URL": "identity:8001"}, "AUTH_TOKEN_URL"),
+        ({"AUTH_TOKEN_TIMEOUT_SECONDS": "x"}, "AUTH_TOKEN_TIMEOUT_SECONDS"),
+    ],
 )
 def test_valores_invalidos(env, variable):
     with pytest.raises(AuthConfigError, match=variable):
@@ -240,6 +245,5 @@ async def test_sin_token_el_request_no_sale(provider, identity):
 def test_cliente_sincronico_no_soportado(provider):
     transport, _ = destino(200)
 
-    with httpx.Client(transport=transport, auth=ServiceAuth(provider)) as client:
-        with pytest.raises(RuntimeError):
-            client.get("http://payments:8004/api/v1/x")
+    with httpx.Client(transport=transport, auth=ServiceAuth(provider)) as client, pytest.raises(RuntimeError):
+        client.get("http://payments:8004/api/v1/x")

@@ -11,8 +11,15 @@ def test_migracion_crea_las_tablas_en_el_schema_identity(engine):
 
     tablas = set(inspector.get_table_names(schema="identity"))
     assert {
-        "usuario", "usuario_rol", "sesion_refresh", "refresh_token", "outbox", "log_entry", "alembic_version",
-        "cliente_servicio", "cliente_servicio_rol",
+        "usuario",
+        "usuario_rol",
+        "sesion_refresh",
+        "refresh_token",
+        "outbox",
+        "log_entry",
+        "alembic_version",
+        "cliente_servicio",
+        "cliente_servicio_rol",
     } <= tablas
     assert inspector.get_table_names(schema="public") == []
     with engine.connect() as conn:
