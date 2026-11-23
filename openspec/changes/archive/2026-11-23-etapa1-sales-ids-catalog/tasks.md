@@ -37,8 +37,8 @@ y los tests que nombra antes de seguir con el prÃ³ximo.
 ## 7. VerificaciÃ³n integral
 
 - [x] 7.1 Correr la suite completa de sales con la base y Redis levantados (`uv run --package sales pytest services/sales/tests -q`) y `openspec validate etapa1-sales-ids-catalog --strict`; verificar que todo pasa
-- [ ] 7.2 Sobre la base local existente (sin `down -v`): `docker compose up --build -d --wait` y comprobar que sales aplica la migraciÃ³n, que las compras y tickets anteriores siguen en `/mis-entradas`, y que una reserva y compra nueva del evento demo funciona de punta a punta con payments
-- [ ] 7.3 Desde un clon limpio y solo con Docker: `docker compose up --build` levanta todo el sistema y los pasos de sales del README ("CÃ³mo levantar y verificar") funcionan como estÃ¡n escritos
+- [x] 7.2 Sobre la base local existente (sin `down -v`): `docker compose up --build -d --wait` y comprobar que sales aplica la migraciÃ³n, que las compras y tickets anteriores siguen en `/mis-entradas`, y que una reserva y compra nueva del evento demo funciona de punta a punta con payments
+- [x] 7.3 Desde un clon limpio y solo con Docker: `docker compose up --build` levanta todo el sistema y los pasos de sales del README ("CÃ³mo levantar y verificar") funcionan como estÃ¡n escritos
 
 ## Workflow follow-up
 

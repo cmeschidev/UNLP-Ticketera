@@ -628,3 +628,8 @@ los envía y recibe como strings JSON. Migración de Alembic con conversión de 
   contra la base.
 - En las páginas, `.to_string()` sobre una variable de texto de Reflex agrega comillas JSON; los
   links a `/eventos/` concatenan el string directamente.
+- La base local de desarrollo ya no existía, así que la migración sobre datos previos se verificó
+  con el test de integración que siembra ids numéricos (reserva, orden, ticket y outbox) y migra.
+  El stack se levantó con volúmenes nuevos desde el árbol de trabajo (no desde un clon limpio): la
+  reserva, el checkout y la compra aprobada en el gateway simulado funcionaron con los ids de
+  texto, y los asientos vendidos quedaron no disponibles.
