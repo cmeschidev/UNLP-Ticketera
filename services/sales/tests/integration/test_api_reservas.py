@@ -1,0 +1,267 @@
+"""API de reservas contra PostgreSQL y Redis reales."""
+
+import itertools
+import uuid
+from dataclasses import replace
+
+import httpx
+import pytest
+from conftest import KEYPAIR, borrar_evento, sembrar_evento
+from sqlalchemy import text
+
+from sales.domain.valores import EstadoVenta
+from sales.infrastructure.reservas_sql import UnidadDeTrabajoReservasSql
+from sales.infrastructure.sql import UnidadDeTrabajoSql
+from sales.presentation.api.app import create_app
+from ticketera_auth.testing import issue_service_token, issue_token
+
+pytestmark = pytest.mark.integration
+
+_ids = itertools.count(96_000)
+U1, U2 = str(uuid.uuid4()), str(uuid.uuid4())
+
+
+def headers(sub=U1, roles=("customer",), clave: str | None = "nueva") -> dict:
+    h = {"Authorization": f"Bearer {issue_token(KEYPAIR, sub=sub, roles=list(roles))}"}
+    if clave == "nueva":
+        h["Idempotency-Key"] = str(uuid.uuid4())
+    elif clave is not None:
+        h["Idempotency-Key"] = clave
+    return h
+
+
+@pytest.fixture
+def ev(engine):
+    e = sembrar_evento(engine, next(_ids))
+    yield e
+    borrar_evento(engine, e["id"])
+
+
+def cuerpo(ev, asientos=(0, 1), campo=3):
+    items = [{"sector_evento_id": ev["platea"], "asiento_evento_id": ev["asientos"][i]} for i in asientos]
+    if campo:
+        items.append({"sector_evento_id": ev["campo"], "cantidad": campo})
+    return {"evento_id": ev["id"], "items": items}
+
+
+async def disponibilidad(client, ev):
+    d = (await client.get(f"/api/v1/events/{ev['id']}/availability")).json()
+    platea, campo = d["sectores"]
+    return {a["asiento_evento_id"]: a["estado"] for a in platea["asientos"]}, campo["disponibles"]
+
+
+# --- POST /api/v1/reservations -----------------------------------------------------------------
+
+
+async def test_reserva_creada(client, ev):
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers())
+    assert r.status_code == 201, r.text
+    assert r.headers["cache-control"] == "no-store"
+    body = r.json()
+    assert body["estado"] == "PENDIENTE" and body["total"] == "54000.00" and body["moneda"] == "ARS"
+    assert [(i["fila"], i["numero"], i["cantidad"], i["precio_unitario"], i["subtotal"]) for i in body["items"]] == [
+        ("A", 1, 1, "15000.00", "15000.00"),
+        ("A", 2, 1, "15000.00", "15000.00"),
+        (None, None, 3, "8000.00", "24000.00"),
+    ]
+    asientos, campo = await disponibilidad(client, ev)
+    assert asientos[ev["asientos"][0]] == asientos[ev["asientos"][1]] == "RESERVADO"
+    assert campo == 197
+
+
+async def test_reintento_y_clave_reutilizada(client, ev):
+    h = headers()
+    r1 = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=h)
+    r2 = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=h)
+    assert (r1.status_code, r2.status_code) == (201, 200)
+    assert r1.json() == r2.json()
+    r3 = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(2,), campo=0), headers=h)
+    assert r3.status_code == 409 and r3.json()["code"] == "IDEMPOTENCY_KEY_REUSED"
+    asientos, _ = await disponibilidad(client, ev)
+    assert asientos[ev["asientos"][2]] == "DISPONIBLE"
+
+
+async def test_misma_clave_en_otro_usuario(client, ev):
+    clave = str(uuid.uuid4())
+    r1 = await client.post(
+        "/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=0), headers=headers(U1, clave=clave)
+    )
+    r2 = await client.post(
+        "/api/v1/reservations", json=cuerpo(ev, asientos=(1,), campo=0), headers=headers(U2, clave=clave)
+    )
+    assert (r1.status_code, r2.status_code) == (201, 201)
+    assert r1.json()["reserva_id"] != r2.json()["reserva_id"]
+
+
+@pytest.mark.parametrize(("clave", "codigo"), [(None, "IDEMPOTENCY_KEY_REQUIRED"), ("abc", "IDEMPOTENCY_KEY_INVALID")])
+async def test_clave_ausente_o_invalida(client, ev, clave, codigo):
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(clave=clave))
+    assert r.status_code == 400 and r.json()["code"] == codigo
+
+
+async def test_sin_token(client, ev):
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert r.status_code == 401
+
+
+async def test_sin_rol_customer_y_token_de_servicio(client, ev):
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(roles=("event_owner",)))
+    assert r.status_code == 403
+    servicio = {
+        "Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=['customer'])}",
+        "Idempotency-Key": str(uuid.uuid4()),
+    }
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=servicio)
+    assert r.status_code == 403
+    _, campo = await disponibilidad(client, ev)
+    assert campo == 200
+
+
+async def test_evento_inexistente(client):
+    r = await client.post(
+        "/api/v1/reservations",
+        json={"evento_id": 999_999_999, "items": [{"sector_evento_id": 1, "cantidad": 1}]},
+        headers=headers(),
+    )
+    assert r.status_code == 404 and r.json()["code"] == "EVENT_NOT_FOUND"
+
+
+async def test_conflictos(client, ev, engine):
+    await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(1,), campo=0), headers=headers(U2))
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers())
+    assert r.status_code == 409
+    assert r.json()["code"] == "SEATS_NOT_AVAILABLE" and r.json()["asientos_evento_id"] == [ev["asientos"][1]]
+
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(), campo=10), headers=headers())
+    assert r.status_code == 201
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE inventario_sector SET cantidad_vendida = capacidad - cantidad_reservada - 2"
+                " WHERE sector_evento_id = :s"
+            ),
+            {"s": ev["campo"]},
+        )
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=3), headers=headers())
+    assert r.status_code == 409 and r.json()["code"] == "INSUFFICIENT_CAPACITY"
+    assert r.json()["sectores_evento_id"] == [ev["campo"]]
+
+    with UnidadDeTrabajoSql(engine)() as repo:
+        repo.actualizar(replace(ev["config"], estado=EstadoVenta.CANCELADO), ev["config"].ventas.desde)
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(4,), campo=0), headers=headers())
+    assert r.status_code == 409 and r.json()["code"] == "EVENT_NOT_ON_SALE"
+    asientos, _ = await disponibilidad(client, ev)
+    assert asientos[ev["asientos"][0]] == "DISPONIBLE"
+
+
+@pytest.mark.parametrize(
+    ("items", "codigo"),
+    [
+        ([], "INVALID_ITEMS"),
+        ("asiento_repetido", "INVALID_ITEMS"),
+        ("asiento_ajeno", "INVALID_ITEMS"),
+        ("cantidad_en_numerado", "INVALID_ITEMS"),
+        ("cantidad_cero", "INVALID_ITEMS"),
+        ("once", "TOO_MANY_TICKETS"),
+    ],
+)
+async def test_solicitudes_invalidas(client, ev, items, codigo):
+    a0 = {"sector_evento_id": ev["platea"], "asiento_evento_id": ev["asientos"][0]}
+    casos = {
+        "asiento_repetido": [a0, a0],
+        "asiento_ajeno": [{"sector_evento_id": ev["platea"], "asiento_evento_id": 123}],
+        "cantidad_en_numerado": [{"sector_evento_id": ev["platea"], "cantidad": 2}],
+        "cantidad_cero": [{"sector_evento_id": ev["campo"], "cantidad": 0}],
+        "once": [a0, {"sector_evento_id": ev["campo"], "cantidad": 10}],
+    }
+    body = {"evento_id": ev["id"], "items": casos.get(items, items) if isinstance(items, str) else items}
+    r = await client.post("/api/v1/reservations", json=body, headers=headers())
+    assert r.status_code == 422 and r.json()["code"] == codigo, r.text
+
+
+@pytest.mark.parametrize("body", [{"evento_id": "abc", "items": []}, {"evento_id": 1}, {"items": []}])
+async def test_cuerpo_mal_formado(client, body):
+    r = await client.post("/api/v1/reservations", json=body, headers=headers())
+    assert r.status_code == 422
+
+
+async def test_lock_timeout_responde_503(container, ev, engine):
+    """Otra transacción retiene la fila del asiento: con `lock_timeout` corto, 503 con `Retry-After`."""
+    container.__dict__["uow_reservas"] = UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)
+    transport = httpx.ASGITransport(app=create_app(container, run_lifespan=False))
+    with engine.connect() as otra:
+        otra.begin()
+        otra.execute(
+            text("SELECT 1 FROM inventario_asiento WHERE asiento_evento_id = :a FOR UPDATE"), {"a": ev["asientos"][0]}
+        )
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+            r = await c.post("/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=0), headers=headers())
+        otra.rollback()
+    assert r.status_code == 503 and r.json()["code"] == "RESERVATION_BUSY", r.text
+    assert r.headers["retry-after"] == "2"
+    assert contar(engine, "SELECT count(*) FROM reserva WHERE evento_id = :e", e=ev["id"]) == 0
+
+
+# --- GET /api/v1/reservations/{id} -------------------------------------------------------------
+
+
+async def test_consultar_reserva(client, ev, engine):
+    creada = (await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(U1))).json()
+    rid = creada["reserva_id"]
+    r = await client.get(f"/api/v1/reservations/{rid}", headers=headers(U1, clave=None))
+    assert r.status_code == 200 and r.json() == creada and r.headers["cache-control"] == "no-store"
+    r = await client.get(
+        f"/api/v1/reservations/{rid}", headers=headers(str(uuid.uuid4()), roles=("admin",), clave=None)
+    )
+    assert r.status_code == 200
+
+    ajena = await client.get(f"/api/v1/reservations/{rid}", headers=headers(U2, clave=None))
+    inexistente = await client.get("/api/v1/reservations/999999999", headers=headers(U2, clave=None))
+    assert ajena.status_code == inexistente.status_code == 404
+    assert ajena.json()["code"] == inexistente.json()["code"] == "RESERVATION_NOT_FOUND"
+
+    assert (await client.get(f"/api/v1/reservations/{rid}")).status_code == 401
+    servicio = {"Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=['admin'])}"}
+    assert (await client.get(f"/api/v1/reservations/{rid}", headers=servicio)).status_code == 403
+    assert (await client.get("/api/v1/reservations/abc", headers=headers(clave=None))).status_code == 422
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE reserva SET creado_en = creado_en - interval '11 minute',"
+                " vence_en = vence_en - interval '11 minute' WHERE id = :r"
+            ),
+            {"r": rid},
+        )
+    r = await client.get(f"/api/v1/reservations/{rid}", headers=headers(U1, clave=None))
+    assert r.json()["estado"] == "VENCIDA"
+
+
+# --- 7.4 outbox e intentos ---------------------------------------------------------------------
+
+
+def contar(engine, sql, **p):
+    with engine.connect() as conn:
+        return conn.execute(text(sql), p).scalar()
+
+
+async def test_outbox_e_intentos(client, ev, engine):
+    h = headers(U1)
+    rid = (await client.post("/api/v1/reservations", json=cuerpo(ev), headers=h)).json()["reserva_id"]
+    await client.post("/api/v1/reservations", json=cuerpo(ev), headers=h)  # reintento
+    await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(U2))  # rechazo
+    assert contar(engine, "SELECT count(*) FROM outbox WHERE (datos->>'evento_id')::bigint = :e", e=ev["id"]) == 1
+    assert contar(engine, "SELECT publicado_en FROM outbox WHERE (datos->>'reserva_id')::bigint = :r", r=rid) is None
+    assert contar(engine, "SELECT request_id FROM outbox WHERE (datos->>'reserva_id')::bigint = :r", r=rid)
+    with engine.connect() as conn:
+        filas = conn.execute(
+            text(
+                "SELECT resultado, codigo_error, detalle_error::text FROM intento_reserva"
+                " WHERE evento_id = :e ORDER BY id"
+            ),
+            {"e": ev["id"]},
+        ).all()
+    assert [f.resultado for f in filas] == ["EXITO", "REPETIDA", "RECHAZADO"]
+    assert filas[2].codigo_error == "SEATS_NOT_AVAILABLE"
+    for f in filas:
+        assert "Bearer" not in (f.detalle_error or "") and "eyJ" not in (f.detalle_error or "")
