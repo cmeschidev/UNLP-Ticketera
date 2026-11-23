@@ -13,9 +13,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from ticketera_auth import AUTH_RESPONSES, Principal, current_user, require_roles
-from ticketera_logging import get_logger
-
 from sales.domain.errores import (
     AsientosNoDisponibles,
     ClaveIdempotenciaInvalida,
@@ -32,6 +29,8 @@ from sales.domain.errores import (
 )
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado, Reserva
 from sales.presentation.api.schemas import ConflictoReservaOut, ErrorOut, ItemReservaOut, ReservaIn, ReservaOut
+from ticketera_auth import AUTH_RESPONSES, Principal, current_user, require_roles
+from ticketera_logging import get_logger
 
 log = get_logger("sales.api.reservas")
 
@@ -135,7 +134,9 @@ def _usuario_invalido() -> JSONResponse:
     responses={
         200: {"model": ReservaOut, "description": "Reintento con la misma clave: la reserva original"},
         **AUTH_RESPONSES,
-        400: _respuesta(ErrorOut, "`IDEMPOTENCY_KEY_REQUIRED` | `IDEMPOTENCY_KEY_INVALID`", "falta el header o no es un UUID"),
+        400: _respuesta(
+            ErrorOut, "`IDEMPOTENCY_KEY_REQUIRED` | `IDEMPOTENCY_KEY_INVALID`", "falta el header o no es un UUID"
+        ),
         404: _respuesta(ErrorOut, "`EVENT_NOT_FOUND`", "sales no tiene el evento"),
         409: _respuesta(
             ConflictoReservaOut,
@@ -144,7 +145,9 @@ def _usuario_invalido() -> JSONResponse:
         ),
         422: _respuesta(ErrorOut, "`INVALID_ITEMS` | `TOO_MANY_TICKETS`", "solicitud inválida (o cuerpo mal formado)"),
         503: _respuesta(
-            ErrorOut, "`RESERVATION_BUSY`", "la base no pudo bloquear el inventario a tiempo; reintentar (`Retry-After`)"
+            ErrorOut,
+            "`RESERVATION_BUSY`",
+            "la base no pudo bloquear el inventario a tiempo; reintentar (`Retry-After`)",
         ),
     },
 )

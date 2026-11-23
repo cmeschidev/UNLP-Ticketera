@@ -102,9 +102,13 @@ def test_openapi_documenta_checkout_ordenes_y_tickets():
         get = spec["paths"][path]["get"]
         assert get["tags"] == ["compras"] and get["summary"]
         assert {"200", "401", "403", "404", "422"} <= set(get["responses"])
-    orden = spec["paths"]["/api/v1/orders/{order_id}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    orden = spec["paths"]["/api/v1/orders/{order_id}"]["get"]["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ]
     assert orden["$ref"].endswith("/OrdenOut")
-    tickets = spec["paths"]["/api/v1/orders/{order_id}/tickets"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    tickets = spec["paths"]["/api/v1/orders/{order_id}/tickets"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
     assert tickets["items"]["$ref"].endswith("/TicketOut")
 
     mis = spec["paths"]["/api/v1/tickets"]["get"]

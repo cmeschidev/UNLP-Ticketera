@@ -63,7 +63,9 @@ class SqlCompras(SqlReservas):
         ).scalar_one_or_none()
         if row is None:
             return None
-        return DatosDeEvento(row.evento_id, row.nombre, row.owner_id, EstadoVenta(row.estado), row.inicia_en, row.finaliza_en)
+        return DatosDeEvento(
+            row.evento_id, row.nombre, row.owner_id, EstadoVenta(row.estado), row.inicia_en, row.finaliza_en
+        )
 
     def _una_orden(self, consulta) -> Orden | None:
         fila = self.s.execute(consulta).first()
@@ -161,11 +163,15 @@ class SqlCompras(SqlReservas):
             self.s.execute(
                 update(InventarioAsientoRow)
                 .where(InventarioAsientoRow.id.in_(ids_asientos))
-                .values(estado=EstadoAsiento.VENDIDO.value, reserva_id=None, retencion_vence_en=None, actualizado_en=ahora)
+                .values(
+                    estado=EstadoAsiento.VENDIDO.value, reserva_id=None, retencion_vence_en=None, actualizado_en=ahora
+                )
             )
         totales: dict[int, int] = {}
         for sector_id, cantidad in self.s.execute(
-            select(ItemReservaRow.inventario_sector_id, ItemReservaRow.cantidad).where(ItemReservaRow.reserva_id == reserva.id)
+            select(ItemReservaRow.inventario_sector_id, ItemReservaRow.cantidad).where(
+                ItemReservaRow.reserva_id == reserva.id
+            )
         ).all():
             totales[sector_id] = totales.get(sector_id, 0) + cantidad
         for sector_id in sorted(totales):

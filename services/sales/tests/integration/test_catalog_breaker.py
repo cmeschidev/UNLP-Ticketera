@@ -21,8 +21,12 @@ def test_circuito_compartido_en_redis(redis_url):
         return httpx.Response(503)
 
     def instancia():
-        http = CatalogoHttp("http://catalog", token=lambda: "t", client=httpx.Client(transport=httpx.MockTransport(caido)))
-        return CatalogoResiliente(http, crear_breaker(crear_cliente_redis(redis_url, decode_responses=False)), esperar=False, intentos=1)
+        http = CatalogoHttp(
+            "http://catalog", token=lambda: "t", client=httpx.Client(transport=httpx.MockTransport(caido))
+        )
+        return CatalogoResiliente(
+            http, crear_breaker(crear_cliente_redis(redis_url, decode_responses=False)), esperar=False, intentos=1
+        )
 
     a, b = instancia(), instancia()
     assert isinstance(a.breaker._state_storage, pybreaker.CircuitRedisStorage)

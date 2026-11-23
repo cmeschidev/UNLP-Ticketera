@@ -11,12 +11,11 @@ import uuid
 
 import reflex as rx
 
-from ticketera_auth import resolve_page_session
-from ticketera_logging import get_logger
-
 from sales import container as container_module
 from sales.domain.errores import TicketNoEncontrado
 from sales.presentation.pages.evento import _fecha, _hora, encabezado, formatear_ars
+from ticketera_auth import resolve_page_session
+from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.entrada")
 
@@ -178,7 +177,9 @@ def entrada_page() -> rx.Component:
                     ),
                     (
                         "no_disponible",
-                        rx.callout("No se pudo consultar la entrada. Probá de nuevo en unos minutos.", color_scheme="orange"),
+                        rx.callout(
+                            "No se pudo consultar la entrada. Probá de nuevo en unos minutos.", color_scheme="orange"
+                        ),
                     ),
                     rx.center(rx.spinner(size="3")),
                 ),

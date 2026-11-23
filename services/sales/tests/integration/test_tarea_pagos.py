@@ -6,14 +6,14 @@ import uuid
 from dataclasses import replace
 
 import pytest
-from sqlalchemy import text
-
 from conftest import borrar_evento, sembrar_evento
+from sqlalchemy import text
+from test_compras_concurrencia import PagosFalsos
+
 from sales.container import Container
 from sales.domain.errores import PagosNoDisponible
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.presentation.api.app import create_app, lifespan
-from test_compras_concurrencia import PagosFalsos
 
 pytestmark = pytest.mark.integration
 
@@ -44,14 +44,22 @@ async def test_el_lifespan_aplica_los_pagos_aprobados(container, engine, caidas)
     usuario = uuid.uuid4()
     pagos = PagosIntermitentes(caidas)
     try:
-        r = container.reservar().ejecutar(
-            usuario, ClaveIdempotencia(uuid.uuid4()), ev["id"], [ItemSolicitado(ev["campo"], cantidad=2)]
-        ).reserva
+        r = (
+            container.reservar()
+            .ejecutar(usuario, ClaveIdempotencia(uuid.uuid4()), ev["id"], [ItemSolicitado(ev["campo"], cantidad=2)])
+            .reserva
+        )
         orden = container.iniciar_checkout().ejecutar(usuario, r.id, ClaveIdempotencia(uuid.uuid4()), pagos).orden
         pagos.aprobar(orden.intento_pago_id)
         settings = replace(container.settings, pagos_consulta_intervalo_segundos=1, demo_seed=False)
-        c = Container(settings, container.auth_config, engine=engine, redis_client=container.redis,
-                      key_provider=container.key_provider, pagos=pagos)
+        c = Container(
+            settings,
+            container.auth_config,
+            engine=engine,
+            redis_client=container.redis,
+            key_provider=container.key_provider,
+            pagos=pagos,
+        )
         app = create_app(c, run_lifespan=False)
         async with lifespan(app):
             for _ in range(100):

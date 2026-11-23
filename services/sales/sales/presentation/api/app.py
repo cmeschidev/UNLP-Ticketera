@@ -10,12 +10,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from ticketera_logging import RequestLogMiddleware, get_logger
-
 from sales.application.inventario import SembrarEventoDemo
 from sales.container import Container, get_container
 from sales.infrastructure.tareas import TareaPeriodica
 from sales.presentation.api import compras, health, inventario, reservas, sesion
+from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("sales.api")
 

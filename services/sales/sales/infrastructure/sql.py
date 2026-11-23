@@ -46,9 +46,15 @@ class SqlInventario:
         ev = self.s.get(EstadoVentaEventoRow, evento_id)
         if ev is None:
             return None
-        sectores = self.s.execute(
-            select(InventarioSectorRow).where(InventarioSectorRow.evento_id == evento_id).order_by(InventarioSectorRow.id)
-        ).scalars().all()
+        sectores = (
+            self.s.execute(
+                select(InventarioSectorRow)
+                .where(InventarioSectorRow.evento_id == evento_id)
+                .order_by(InventarioSectorRow.id)
+            )
+            .scalars()
+            .all()
+        )
         asientos: dict[int, list[AsientoInventario]] = {s.id: [] for s in sectores}
         ids_numerados = [s.id for s in sectores if s.tipo_sector == TipoSector.NUMERADO]
         if ids_numerados:

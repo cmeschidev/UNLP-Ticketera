@@ -8,8 +8,8 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-
 from fabricas import AHORA, config, reprogramar, sector_general, sector_numerado
+
 from sales.domain.configuracion import AsientoConfig, SectorConfig
 from sales.domain.errores import ConfiguracionInmutable, ConfiguracionInvalida
 from sales.domain.inventario import ConciliadorDeInventario, InventarioDeEvento, Resultado, SectorInventario
@@ -157,7 +157,9 @@ def test_inventario_inicial_desde_la_configuracion():
 
 
 def test_disponibles_con_reservas_y_ventas():
-    s = SectorInventario(12, "Campo", TipoSector.GENERAL, 200, Precio.de("1"), cantidad_reservada=30, cantidad_vendida=70)
+    s = SectorInventario(
+        12, "Campo", TipoSector.GENERAL, 200, Precio.de("1"), cantidad_reservada=30, cantidad_vendida=70
+    )
     assert s.disponibles == 100
 
 

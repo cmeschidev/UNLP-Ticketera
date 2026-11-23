@@ -8,8 +8,8 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-
 from fabricas import AHORA, OWNER
+
 from sales.application.compras import (
     ActualizarCompra,
     AplicarResultadoDePago,
@@ -115,7 +115,8 @@ class Repo:
 
     def ordenes_en_curso(self, limite):
         return sorted(
-            o.id for o in self.e.ordenes.values()
+            o.id
+            for o in self.e.ordenes.values()
             if o.pendiente and self.e.reservas[o.reserva_id].estado is EstadoReserva.PROCESANDO_PAGO
         )[:limite]
 
@@ -144,17 +145,38 @@ class Lectura:
 
 
 def _vista(t) -> TicketVista:
-    return TicketVista(t.codigo, t.estado.value, t.orden_id, t.evento_id, "Recital X", AHORA, t.sector_evento_id,
-                       "Campo", t.asiento_evento_id, None, None, str(t.precio_pagado), t.creado_en,
-                       usuario_id=t.usuario_id)
+    return TicketVista(
+        t.codigo,
+        t.estado.value,
+        t.orden_id,
+        t.evento_id,
+        "Recital X",
+        AHORA,
+        t.sector_evento_id,
+        "Campo",
+        t.asiento_evento_id,
+        None,
+        None,
+        str(t.precio_pagado),
+        t.creado_en,
+        usuario_id=t.usuario_id,
+    )
 
 
 class Mundo:
     """Estado en memoria con transacciones: un cambio se descarta si la unidad de trabajo falla."""
 
     def __init__(self):
-        self.e = Estado(evento=DatosDeEvento(101, "Recital X", OWNER, EstadoVenta.HABILITADO,
-                                             AHORA + timedelta(days=30), AHORA + timedelta(days=30, hours=3)))
+        self.e = Estado(
+            evento=DatosDeEvento(
+                101,
+                "Recital X",
+                OWNER,
+                EstadoVenta.HABILITADO,
+                AHORA + timedelta(days=30),
+                AHORA + timedelta(days=30, hours=3),
+            )
+        )
         self.reloj = Reloj()
 
     @contextmanager
@@ -175,7 +197,9 @@ class Mundo:
         creada = creada or self.reloj.ahora()
         rid = reserva_id or 500 + len(self.e.reservas)
         items = (
-            ItemReserva(11, "Platea", TipoSector.NUMERADO, 1, Precio.de("15000.00"), 11000 + rid, "A", 1, id=rid * 10 + 1),
+            ItemReserva(
+                11, "Platea", TipoSector.NUMERADO, 1, Precio.de("15000.00"), 11000 + rid, "A", 1, id=rid * 10 + 1
+            ),
             ItemReserva(12, "Campo", TipoSector.GENERAL, 3, Precio.de("8000.00"), id=rid * 10 + 2),
         )
         r = Reserva(rid, 101, usuario, estado, creada, creada + timedelta(minutes=10), uuid.uuid4(), "h" * 64, items)
@@ -205,8 +229,15 @@ class Pagos:
         self._quizas_fallar()
         if clave not in self.intentos:
             iid = f"int-{len(self.intentos) + 1}"
-            self.intentos[clave] = ResultadoDePago(iid, pedido.orden_id, EstadoIntento.PENDIENTE, Decimal(pedido.monto),
-                                                   "ARS", f"http://localhost:3004/checkout/{iid}", pedido.vence_en)
+            self.intentos[clave] = ResultadoDePago(
+                iid,
+                pedido.orden_id,
+                EstadoIntento.PENDIENTE,
+                Decimal(pedido.monto),
+                "ARS",
+                f"http://localhost:3004/checkout/{iid}",
+                pedido.vence_en,
+            )
         return self.intentos[clave]
 
     def poner(self, intento_id, estado, **kw):
@@ -530,7 +561,11 @@ def test_consultar_reserva_informa_su_orden(m):
     assert consultar.ejecutar(r.id, U1, False).orden_id is None
     orden = m.checkout().ejecutar(U1, r.id, clave(), Pagos()).orden
     vista = consultar.ejecutar(r.id, U1, False)
-    assert (vista.orden_id, vista.estado_efectivo, vista.checkout_url) == (orden.id, "PROCESANDO_PAGO", orden.checkout_url)
+    assert (vista.orden_id, vista.estado_efectivo, vista.checkout_url) == (
+        orden.id,
+        "PROCESANDO_PAGO",
+        orden.checkout_url,
+    )
 
 
 # --- etapa1-sales-tickets: detalle por código ---------------------------------------------

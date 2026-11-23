@@ -15,10 +15,9 @@ from collections.abc import Callable, Sequence
 
 import redis
 
-from ticketera_logging import get_logger
-
 from sales.domain.errores import AsientosNoDisponibles
 from sales.domain.puertos import LocksTomados
+from ticketera_logging import get_logger
 
 log = get_logger("sales.locks")
 

@@ -8,8 +8,6 @@ recibe en cada ejecución porque lleva el token de servicio vigente.
 import uuid
 from dataclasses import dataclass, field
 
-from ticketera_logging import get_logger
-
 from sales.application.inventario import RelojSistema
 from sales.domain.compras import (
     DatosDeEvento,
@@ -42,6 +40,7 @@ from sales.domain.puertos import (
 )
 from sales.domain.reservas import ClaveIdempotencia, Reserva, reserva_vencida
 from sales.domain.valores import EstadoReserva, EstadoVenta
+from ticketera_logging import get_logger
 
 log = get_logger("sales.compras")
 

@@ -1,21 +1,46 @@
 """Repositorio SQL de órdenes y tickets contra PostgreSQL real (tareas 3.3–3.5)."""
 
+import itertools
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fabricas import config, sector_general, sector_numerado
 from sqlalchemy import text
+from test_repositorio_reservas import USUARIO, campo, reservar, seat
 
 from sales.domain.compras import EmisorDeTickets, EstadoOrden, Orden, SolicitudDeCheckout
 from sales.domain.errores import ClaveIdempotenciaReutilizada
 from sales.domain.reservas import ClaveIdempotencia
-from sales.domain.valores import EstadoReserva, EstadoVenta
+from sales.domain.valores import EstadoReserva, EstadoVenta, VentanaDeVentas
 from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
-from sales.infrastructure.sql import LecturaSql
-from test_repositorio_reservas import USUARIO, campo, evento, reservar, seat  # noqa: F401  (fixture evento)
+from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
 
 pytestmark = pytest.mark.integration
+
+_ids = itertools.count(85_000)
+
+
+@pytest.fixture
+def evento(engine):
+    """Evento a la venta (ventana de ayer a dentro de 30 días) con "Platea" de 10 asientos y "Campo" de 5."""
+    eid = next(_ids)
+    ahora = datetime.now(UTC)
+    cfg = config(eid, sectores=(sector_numerado(eid * 10 + 1), sector_general(eid * 10 + 2, capacidad=5)))
+    cfg = replace(cfg, ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta))
+    with UnidadDeTrabajoSql(engine)() as repo:
+        repo.crear(cfg, ahora)
+    platea, general = cfg.sectores
+    yield {
+        "id": eid,
+        "platea": platea.sector_evento_id,
+        "campo": general.sector_evento_id,
+        "asientos": [a.asiento_evento_id for a in platea.asientos],
+    }
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM intento_reserva WHERE evento_id = :e"), {"e": eid})
+        conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), {"e": eid})
 
 
 def crear_orden(engine, reserva, *, clave=None, ahora=None):
@@ -48,7 +73,9 @@ def sectores(engine, evento):
         return {
             s: (reservada, vendida)
             for s, reservada, vendida in conn.execute(
-                text("SELECT sector_evento_id, cantidad_reservada, cantidad_vendida FROM inventario_sector WHERE evento_id = :e"),
+                text(
+                    "SELECT sector_evento_id, cantidad_reservada, cantidad_vendida FROM inventario_sector WHERE evento_id = :e"
+                ),
                 {"e": evento["id"]},
             ).all()
         }
@@ -129,7 +156,9 @@ def test_confirmar_vende_el_inventario_y_emite_tickets(engine, evento):
     assert despues[evento["campo"]] == (antes[evento["campo"]][0] - 3, antes[evento["campo"]][1] + 3)
     with engine.connect() as conn:
         filas = conn.execute(
-            text("SELECT estado, reserva_id, retencion_vence_en FROM inventario_asiento WHERE asiento_evento_id IN (:a, :b)"),
+            text(
+                "SELECT estado, reserva_id, retencion_vence_en FROM inventario_asiento WHERE asiento_evento_id IN (:a, :b)"
+            ),
             {"a": evento["asientos"][0], "b": evento["asientos"][1]},
         ).all()
         reserva = conn.execute(text("SELECT estado, confirmada_en FROM reserva WHERE id = :r"), {"r": r.id}).one()
@@ -168,7 +197,12 @@ def test_lectura_de_orden_y_tickets(engine, evento):
         tickets = repo.tickets_de_orden(o.id)
     assert {t.codigo for t in tickets} == {t.codigo for t in emitidos}
     numerado = next(t for t in tickets if t.asiento_evento_id is not None)
-    assert (numerado.fila, numerado.numero, numerado.sector_nombre, numerado.precio_pagado) == ("A", 1, "Platea", "15000.00")
+    assert (numerado.fila, numerado.numero, numerado.sector_nombre, numerado.precio_pagado) == (
+        "A",
+        1,
+        "Platea",
+        "15000.00",
+    )
     generales = [t for t in tickets if t.asiento_evento_id is None]
     assert len(generales) == 2 and {t.sector_nombre for t in generales} == {"Campo"}
     assert {t.evento_nombre for t in tickets} == {"Recital X"}

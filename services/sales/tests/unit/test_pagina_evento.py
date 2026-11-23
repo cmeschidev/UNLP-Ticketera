@@ -11,10 +11,10 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from fabricas import config
 from reflex.istate.data import ReflexURL
 
 import sales.container as container_module
-from fabricas import config
 from sales.application.reservas import ResultadoReserva
 from sales.container import Container
 from sales.domain.errores import AsientosNoDisponibles, EventoNoALaVenta, ReservaOcupada
@@ -49,7 +49,9 @@ class ReservarFalso:
             raise self.errores.pop(0)
         if clave in self.por_clave:
             return ResultadoReserva(self.por_clave[clave], nueva=False)
-        r = Reserva(len(self.por_clave) + 500, evento_id, usuario, EstadoReserva.PENDIENTE, None, None, clave.valor, "h")
+        r = Reserva(
+            len(self.por_clave) + 500, evento_id, usuario, EstadoReserva.PENDIENTE, None, None, clave.valor, "h"
+        )
         self.por_clave[clave] = r
         return ResultadoReserva(r, nueva=True)
 
@@ -77,9 +79,24 @@ def usar(monkeypatch):
 
 def state(url: str, cookie: str = ""):
     s = SimpleNamespace(
-        estado="cargando", evento_id=0, nombre="", fechas="", ventana="", aviso="", aviso_color="gray", a_la_venta=False,
-        sectores=[], max_entradas=10, seleccion=[], cantidades={}, resumen=[], total="", total_entradas=0,
-        clave_intento="", enviando=False, mensaje="",
+        estado="cargando",
+        evento_id=0,
+        nombre="",
+        fechas="",
+        ventana="",
+        aviso="",
+        aviso_color="gray",
+        a_la_venta=False,
+        sectores=[],
+        max_entradas=10,
+        seleccion=[],
+        cantidades={},
+        resumen=[],
+        total="",
+        total_entradas=0,
+        clave_intento="",
+        enviando=False,
+        mensaje="",
     )
     s.router = SimpleNamespace(url=ReflexURL(url), headers=SimpleNamespace(cookie=cookie))
     return s
@@ -132,16 +149,30 @@ async def test_evento_a_la_venta(usar):
     assert (s.aviso, s.aviso_color) == ("A la venta", "green")
     assert "h" in s.fechas and s.ventana.startswith("Venta: del ")
     platea_v, campo_v = s.sectores
-    assert (platea_v.nombre, platea_v.tipo, platea_v.precio, platea_v.numerado) == ("Platea", "Numerado", "$ 15.000,00", True)
+    assert (platea_v.nombre, platea_v.tipo, platea_v.precio, platea_v.numerado) == (
+        "Platea",
+        "Numerado",
+        "$ 15.000,00",
+        True,
+    )
     assert platea_v.disponibles == "8 disponibles de 10"
     assert [f.fila for f in platea_v.filas] == ["A", "B"]
     fila_a = platea_v.filas[0].asientos
     assert [a.numero for a in fila_a] == [1, 2, 3, 4, 5]
-    assert (fila_a[3].estado, fila_a[3].simbolo, fila_a[3].etiqueta) == ("RESERVADO", "◐", "Fila A, asiento 4: Reservado")
+    assert (fila_a[3].estado, fila_a[3].simbolo, fila_a[3].etiqueta) == (
+        "RESERVADO",
+        "◐",
+        "Fila A, asiento 4: Reservado",
+    )
     vendido = platea_v.filas[1].asientos[0]
     assert (vendido.estado, vendido.simbolo, vendido.etiqueta) == ("VENDIDO", "●", "Fila B, asiento 1: Vendido")
     assert fila_a[0].simbolo == "○" and fila_a[0].etiqueta.endswith("Disponible")
-    assert (campo_v.tipo, campo_v.disponibles, campo_v.numerado, campo_v.filas) == ("General", "150 disponibles de 200", False, [])
+    assert (campo_v.tipo, campo_v.disponibles, campo_v.numerado, campo_v.filas) == (
+        "General",
+        "150 disponibles de 200",
+        False,
+        [],
+    )
     assert campo_v.porcentaje == 75
 
 
@@ -170,7 +201,14 @@ async def test_ventas_no_iniciadas_y_cerradas(usar):
     assert (await cargar(f"{UI}/eventos/101")).aviso == "Ventas no iniciadas"
 
     inicia = ahora - timedelta(hours=1)
-    usar(replace(base, inicia_en=inicia, finaliza_en=inicia + timedelta(hours=3), ventas=VentanaDeVentas(inicia - timedelta(days=5), inicia)))
+    usar(
+        replace(
+            base,
+            inicia_en=inicia,
+            finaliza_en=inicia + timedelta(hours=3),
+            ventas=VentanaDeVentas(inicia - timedelta(days=5), inicia),
+        )
+    )
     assert (await cargar(f"{UI}/eventos/101")).aviso == "Ventas cerradas"
 
 
@@ -275,7 +313,8 @@ async def test_reserva_exitosa(usar):
     ((usuario, clave, evento_id, items),) = falso.llamadas
     assert usuario == uuid.UUID(CLIENTE) and evento_id == 101
     assert [(i.sector_evento_id, i.asiento_evento_id, i.cantidad) for i in items] == [
-        (s.sectores[0].sector_id, ids_platea(s)[0], None), (s.sectores[1].sector_id, None, 2)
+        (s.sectores[0].sector_id, ids_platea(s)[0], None),
+        (s.sectores[1].sector_id, None, 2),
     ]
     assert s.enviando is False
 
@@ -333,7 +372,9 @@ async def test_asiento_tomado_por_otro(usar):
     a1, a2 = ids_platea(s)[:2]
     platea = inv.sectores[0]
     ocupado = replace(
-        platea, asientos=(replace(platea.asientos[0], estado=EstadoAsiento.RESERVADO), *platea.asientos[1:]), cantidad_reservada=1
+        platea,
+        asientos=(replace(platea.asientos[0], estado=EstadoAsiento.RESERVADO), *platea.asientos[1:]),
+        cantidad_reservada=1,
     )
     estado["evento"] = replace(inv, sectores=(ocupado, inv.sectores[1]))
     container_module.get_container().reservar = lambda: ReservarFalso(errores=[AsientosNoDisponibles([a1])])

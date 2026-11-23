@@ -74,7 +74,9 @@ class InventarioSectorRow(SQLModel, table=True):
         CheckConstraint("cantidad_reservada >= 0", name="ck_inventario_sector_reservada"),
         CheckConstraint("cantidad_vendida >= 0", name="ck_inventario_sector_vendida"),
         CheckConstraint("precio >= 0", name="ck_inventario_sector_precio"),
-        CheckConstraint("cantidad_reservada + cantidad_vendida <= capacidad", name="ck_inventario_sector_sin_sobreventa"),
+        CheckConstraint(
+            "cantidad_reservada + cantidad_vendida <= capacidad", name="ck_inventario_sector_sin_sobreventa"
+        ),
         Index("ix_sales_inventario_sector_evento", "evento_id"),
     )
 
@@ -120,7 +122,8 @@ class InventarioAsientoRow(SQLModel, table=True):
     estado: str = Field(sa_column=Column(String(20), nullable=False))
     # FK a la reserva activa (sin ON DELETE: NO ACTION, se verifica al final de cada sentencia).
     reserva_id: int | None = Field(
-        default=None, sa_column=Column(BigInteger, ForeignKey("reserva.id", name="fk_inventario_asiento_reserva"), nullable=True)
+        default=None,
+        sa_column=Column(BigInteger, ForeignKey("reserva.id", name="fk_inventario_asiento_reserva"), nullable=True),
     )
     retencion_vence_en: datetime | None = _ts(nullable=True)
     creado_en: datetime = _ts()
@@ -184,7 +187,9 @@ class ItemReservaRow(SQLModel, table=True):
 class IntentoReservaRow(SQLModel, table=True):
     __tablename__ = "intento_reserva"
     __table_args__ = (
-        CheckConstraint("resultado IN ('EXITO', 'REPETIDA', 'RECHAZADO', 'ERROR')", name="ck_intento_reserva_resultado"),
+        CheckConstraint(
+            "resultado IN ('EXITO', 'REPETIDA', 'RECHAZADO', 'ERROR')", name="ck_intento_reserva_resultado"
+        ),
         CheckConstraint("duracion_ms IS NULL OR duracion_ms >= 0", name="ck_intento_reserva_duracion"),
         Index("ix_sales_intento_evento_fecha", "evento_id", text("creado_en DESC")),
         Index("ix_sales_intento_clave", "clave_idempotencia"),
@@ -210,9 +215,7 @@ class OutboxRow(SQLModel, table=True):
     registran: `publicado_en` queda NULL hasta que exista el relay (Etapa III)."""
 
     __tablename__ = "outbox"
-    __table_args__ = (
-        Index("ix_sales_outbox_pendientes", "creado_en", postgresql_where=text("publicado_en IS NULL")),
-    )
+    __table_args__ = (Index("ix_sales_outbox_pendientes", "creado_en", postgresql_where=text("publicado_en IS NULL")),)
 
     id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), primary_key=True))
     tipo: str = Field(sa_column=Column(String(80), nullable=False))

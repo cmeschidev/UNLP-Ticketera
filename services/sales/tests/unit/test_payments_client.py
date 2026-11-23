@@ -9,9 +9,9 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pybreaker
 import pytest
+from fabricas import AHORA, OWNER
 from structlog.contextvars import bound_contextvars
 
-from fabricas import AHORA, OWNER
 from sales.domain.compras import EstadoIntento, PedidoDeIntento
 from sales.domain.errores import PagosNoDisponible, PagosRechazo, TokenRechazado
 from sales.infrastructure.payments_client import PagosHttp, PagosResiliente, TokenDeServicio, crear_breaker
@@ -64,7 +64,9 @@ class Payments:
 
 
 def http(p: Payments, token: TokenDeServicio | None = None) -> PagosHttp:
-    return PagosHttp(BASE, token=token or TokenDeServicio("tok-1"), client=httpx.Client(transport=httpx.MockTransport(p)))
+    return PagosHttp(
+        BASE, token=token or TokenDeServicio("tok-1"), client=httpx.Client(transport=httpx.MockTransport(p))
+    )
 
 
 def resiliente(p: Payments, *, breaker=None, token=None) -> PagosResiliente:
@@ -97,7 +99,11 @@ def test_crear_intento_envia_el_contrato():
         "return_url": "http://localhost:3003/compra/900",
         "vence_en": PEDIDO.vence_en.isoformat(),
     }
-    assert (r.intento_id, r.estado, r.checkout_url) == ("int-1", EstadoIntento.PENDIENTE, "http://localhost:3004/checkout/int-1")
+    assert (r.intento_id, r.estado, r.checkout_url) == (
+        "int-1",
+        EstadoIntento.PENDIENTE,
+        "http://localhost:3004/checkout/int-1",
+    )
     assert str(r.monto) == "39000.00"
 
 
@@ -141,7 +147,9 @@ def test_otro_intento_en_la_consulta():
         http(Payments(httpx.Response(200, json=intento(intento_id="int-9")))).consultar_intento("int-1")
 
 
-@pytest.mark.parametrize("falla", [httpx.Response(503), httpx.Response(500), httpx.ConnectError("x"), httpx.ReadTimeout("x")])
+@pytest.mark.parametrize(
+    "falla", [httpx.Response(503), httpx.Response(500), httpx.ConnectError("x"), httpx.ReadTimeout("x")]
+)
 def test_red_o_5xx_es_no_disponible(falla):
     with pytest.raises(PagosNoDisponible):
         http(Payments(falla)).crear_intento(PEDIDO, CLAVE)
@@ -250,10 +258,9 @@ def test_token_que_no_se_puede_renovar_es_no_disponible():
 
 
 def test_el_container_arma_el_cliente_con_el_token_de_servicio():
-    from ticketera_auth import load_config
-
     from sales.container import Container
     from sales.settings import SalesSettings
+    from ticketera_auth import load_config
 
     class Tokens:
         def __init__(self):

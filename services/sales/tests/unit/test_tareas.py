@@ -62,11 +62,10 @@ async def test_trabajo_asincrono():
 
 
 def test_el_lifespan_lanza_las_dos_tareas():
-    from ticketera_auth import load_config
-
     from sales.container import Container
     from sales.presentation.api.app import tareas
     from sales.settings import SalesSettings
+    from ticketera_auth import load_config
 
     c = Container(SalesSettings(pagos_consulta_intervalo_segundos=7), load_config({}))
     nombres = {t.nombre: t.intervalo for t in tareas(c)}

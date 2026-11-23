@@ -3,10 +3,10 @@
 import threading
 
 import pytest
+from conftest import KEYPAIR
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from conftest import KEYPAIR
 from sales.container import Container
 from sales.domain.demo import DEMO_EVENTO_ID
 from sales.infrastructure.redis_client import crear_cliente_redis
@@ -44,17 +44,29 @@ def hacer_container(engine, database_url, redis_url):
 
 def foto(engine):
     with engine.connect() as conn:
-        evento = conn.execute(text("SELECT * FROM estado_venta_evento WHERE evento_id = :e"), {"e": DEMO_EVENTO_ID}).mappings().all()
-        sectores = conn.execute(
-            text("SELECT * FROM inventario_sector WHERE evento_id = :e ORDER BY id"), {"e": DEMO_EVENTO_ID}
-        ).mappings().all()
-        asientos = conn.execute(
-            text(
-                "SELECT a.* FROM inventario_asiento a JOIN inventario_sector s ON s.id = a.inventario_sector_id"
-                " WHERE s.evento_id = :e ORDER BY a.id"
-            ),
-            {"e": DEMO_EVENTO_ID},
-        ).mappings().all()
+        evento = (
+            conn.execute(text("SELECT * FROM estado_venta_evento WHERE evento_id = :e"), {"e": DEMO_EVENTO_ID})
+            .mappings()
+            .all()
+        )
+        sectores = (
+            conn.execute(
+                text("SELECT * FROM inventario_sector WHERE evento_id = :e ORDER BY id"), {"e": DEMO_EVENTO_ID}
+            )
+            .mappings()
+            .all()
+        )
+        asientos = (
+            conn.execute(
+                text(
+                    "SELECT a.* FROM inventario_asiento a JOIN inventario_sector s ON s.id = a.inventario_sector_id"
+                    " WHERE s.evento_id = :e ORDER BY a.id"
+                ),
+                {"e": DEMO_EVENTO_ID},
+            )
+            .mappings()
+            .all()
+        )
     return [dict(r) for r in evento], [dict(r) for r in sectores], [dict(r) for r in asientos]
 
 
@@ -65,8 +77,18 @@ def test_primer_arranque_crea_el_evento_demo(sin_demo, hacer_container, engine):
     d = r.json()
     assert d["nombre"] == "Recital demo tiketeAR" and d["estado"] == "HABILITADO" and d["a_la_venta"] is True
     platea, campo = d["sectores"]
-    assert (platea["nombre"], platea["tipo_sector"], len(platea["asientos"]), platea["precio"]) == ("Platea", "NUMERADO", 50, "15000.00")
-    assert (campo["nombre"], campo["tipo_sector"], campo["disponibles"], campo["precio"]) == ("Campo", "GENERAL", 200, "8000.00")
+    assert (platea["nombre"], platea["tipo_sector"], len(platea["asientos"]), platea["precio"]) == (
+        "Platea",
+        "NUMERADO",
+        50,
+        "15000.00",
+    )
+    assert (campo["nombre"], campo["tipo_sector"], campo["disponibles"], campo["precio"]) == (
+        "Campo",
+        "GENERAL",
+        200,
+        "8000.00",
+    )
 
 
 def test_reinicio_no_cambia_el_evento_demo(sin_demo, hacer_container, engine):

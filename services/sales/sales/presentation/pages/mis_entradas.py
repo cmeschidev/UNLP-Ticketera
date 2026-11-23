@@ -6,11 +6,10 @@ import uuid
 
 import reflex as rx
 
-from ticketera_auth import resolve_page_session
-
 from sales import container as container_module
 from sales.presentation.pages.entrada import EntradaState
 from sales.presentation.pages.evento import encabezado, formatear_ars
+from ticketera_auth import resolve_page_session
 
 
 @dataclasses.dataclass
@@ -101,15 +100,18 @@ def mis_entradas_page() -> rx.Component:
             rx.box(
                 rx.match(
                     M.estado,
-                    ("ok", rx.cond(
-                        M.eventos.length() > 0,
-                        rx.vstack(rx.foreach(M.eventos, evento_mis_entradas), width="100%"),
-                        rx.el.div(
-                            rx.heading("Todavía no tenés entradas", size="5"),
-                            rx.link("Ir al evento demo", href="/eventos/900001"),
-                            class_name="tk-tarjeta",
+                    (
+                        "ok",
+                        rx.cond(
+                            M.eventos.length() > 0,
+                            rx.vstack(rx.foreach(M.eventos, evento_mis_entradas), width="100%"),
+                            rx.el.div(
+                                rx.heading("Todavía no tenés entradas", size="5"),
+                                rx.link("Ir al evento demo", href="/eventos/900001"),
+                                class_name="tk-tarjeta",
+                            ),
                         ),
-                    )),
+                    ),
                     ("no_disponible", rx.callout("No se pudieron consultar tus entradas.", color_scheme="orange")),
                     rx.center(rx.spinner(size="3")),
                 ),

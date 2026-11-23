@@ -163,7 +163,9 @@ class ValidadorDeSolicitud:
     def __init__(self, max_entradas: int) -> None:
         self.max_entradas = max_entradas
 
-    def planificar(self, inventario: InventarioDeEvento, solicitud: SolicitudDeReserva, ahora: datetime) -> PlanDeReserva:
+    def planificar(
+        self, inventario: InventarioDeEvento, solicitud: SolicitudDeReserva, ahora: datetime
+    ) -> PlanDeReserva:
         """Lanza `EventoNoALaVenta`, `DemasiadasEntradas` o `SolicitudInvalida`."""
         if not inventario.a_la_venta(ahora):
             raise EventoNoALaVenta(f"el evento {inventario.evento_id} no está a la venta")
@@ -261,7 +263,17 @@ class Reserva:
             )
             for ln in plan.lineas
         )
-        return cls(None, plan.evento_id, usuario_id, EstadoReserva.PENDIENTE, ahora, ahora + ttl, clave.valor, hash_solicitud, items)
+        return cls(
+            None,
+            plan.evento_id,
+            usuario_id,
+            EstadoReserva.PENDIENTE,
+            ahora,
+            ahora + ttl,
+            clave.valor,
+            hash_solicitud,
+            items,
+        )
 
     @property
     def total(self) -> Decimal:

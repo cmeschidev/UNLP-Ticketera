@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from fabricas import config, sector_general, sector_numerado
 from reflex.istate.data import ReflexURL
 
 import sales.container as container_module
-from fabricas import config, sector_general, sector_numerado
 from sales.application.reservas import ConsultarReserva
 from sales.container import Container
 from sales.domain.inventario import InventarioDeEvento
@@ -27,8 +27,12 @@ DUENO = "99999999-9999-4999-8999-999999999999"
 
 def reserva(creada: datetime) -> Reserva:
     inv = InventarioDeEvento.desde_configuracion(config(101, sectores=(sector_numerado(11), sector_general(12))))
-    inv = inv.__class__(**{**inv.__dict__, "ventas": inv.ventas.__class__(creada - timedelta(days=1), inv.ventas.hasta)})
-    sol = SolicitudDeReserva.desde_items(101, [ItemSolicitado(11, asiento_evento_id=11000), ItemSolicitado(12, cantidad=2)])
+    inv = inv.__class__(
+        **{**inv.__dict__, "ventas": inv.ventas.__class__(creada - timedelta(days=1), inv.ventas.hasta)}
+    )
+    sol = SolicitudDeReserva.desde_items(
+        101, [ItemSolicitado(11, asiento_evento_id=11000), ItemSolicitado(12, cantidad=2)]
+    )
     plan = ValidadorDeSolicitud(10).planificar(inv, sol, creada)
     r = Reserva.nueva(plan, uuid.UUID(DUENO), ClaveIdempotencia(uuid.uuid4()), sol.hash, creada, timedelta(minutes=10))
     return r.__class__(**{**r.__dict__, "id": 7}), inv
@@ -39,7 +43,9 @@ def usar(monkeypatch):
     def _usar(r: Reserva | None, inv: InventarioDeEvento | None = None):
         @contextmanager
         def uow():
-            yield SimpleNamespace(obtener=lambda rid: r if r and rid == r.id else None, orden_de_reserva=lambda rid: None)
+            yield SimpleNamespace(
+                obtener=lambda rid: r if r and rid == r.id else None, orden_de_reserva=lambda rid: None
+            )
 
         @contextmanager
         def lectura():
@@ -56,8 +62,19 @@ def usar(monkeypatch):
 def state(url: str, sub: str | None = DUENO, roles=("customer",)):
     cookie = f"access_token={issue_token(KEYPAIR, sub=sub, roles=list(roles))}" if sub else ""
     s = SimpleNamespace(
-        estado="cargando", reserva_id=0, evento_id=0, evento="", evento_fecha="", items=[], total="", estado_reserva="",
-        estado_texto="", estado_color="gray", vence_hora="", vence_en_iso="", restante="",
+        estado="cargando",
+        reserva_id=0,
+        evento_id=0,
+        evento="",
+        evento_fecha="",
+        items=[],
+        total="",
+        estado_reserva="",
+        estado_texto="",
+        estado_color="gray",
+        vence_hora="",
+        vence_en_iso="",
+        restante="",
     )
     s.router = SimpleNamespace(url=ReflexURL(url), headers=SimpleNamespace(cookie=cookie))
     return s

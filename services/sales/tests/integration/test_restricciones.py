@@ -68,16 +68,20 @@ def insertar_reserva(conn, usuario, clave, estado="PENDIENTE"):
 
 
 def rechaza(engine, sql: str, **params) -> None:
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            conn.execute(text(sql), params)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text(sql), params)
 
 
 def test_sobreventa_de_un_sector(engine, evento):
-    rechaza(engine, "UPDATE inventario_sector SET cantidad_reservada = cantidad_reservada + 1 WHERE id = :id", id=evento["general"])
+    rechaza(
+        engine,
+        "UPDATE inventario_sector SET cantidad_reservada = cantidad_reservada + 1 WHERE id = :id",
+        id=evento["general"],
+    )
     with engine.connect() as conn:
         fila = conn.execute(
-            text("SELECT cantidad_reservada, cantidad_vendida FROM inventario_sector WHERE id = :id"), {"id": evento["general"]}
+            text("SELECT cantidad_reservada, cantidad_vendida FROM inventario_sector WHERE id = :id"),
+            {"id": evento["general"]},
         ).one()
     assert tuple(fila) == (8, 2)
 
@@ -182,9 +186,8 @@ def test_vencimiento_anterior_a_la_creacion(engine, evento):
 
 
 def test_misma_clave_en_el_mismo_usuario(engine, evento):
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            insertar_reserva(conn, USUARIO, CLAVE)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_reserva(conn, USUARIO, CLAVE)
 
 
 def test_misma_clave_en_otro_usuario(engine, evento):
@@ -252,7 +255,9 @@ def test_resultado_de_intento_desconocido(engine, evento):
         engine,
         "INSERT INTO intento_reserva (clave_idempotencia, evento_id, usuario_id, resultado, creado_en)"
         " VALUES (:k, :e, :u, 'RARO', now())",
-        k=CLAVE, e=EVENTO, u=USUARIO,
+        k=CLAVE,
+        e=EVENTO,
+        u=USUARIO,
     )
 
 
@@ -261,8 +266,18 @@ def test_resultado_de_intento_desconocido(engine, evento):
 K2 = uuid.UUID("66666666-6666-4666-8666-666666666666")
 
 
-def insertar_orden(conn, reserva_id, *, usuario=USUARIO, clave=K2, estado="PENDIENTE", monto="100.00",
-                   moneda="ARS", intento=None, pagada=False):
+def insertar_orden(
+    conn,
+    reserva_id,
+    *,
+    usuario=USUARIO,
+    clave=K2,
+    estado="PENDIENTE",
+    monto="100.00",
+    moneda="ARS",
+    intento=None,
+    pagada=False,
+):
     return conn.execute(
         text(
             "INSERT INTO orden (reserva_id, usuario_id, estado, monto_total, moneda, clave_idempotencia,"
@@ -270,7 +285,16 @@ def insertar_orden(conn, reserva_id, *, usuario=USUARIO, clave=K2, estado="PENDI
             " VALUES (:r, :u, :estado, :m, :moneda, :k, 'h', :i, now(), now(), CASE WHEN :p THEN now() END)"
             " RETURNING id"
         ),
-        {"r": reserva_id, "u": usuario, "estado": estado, "m": monto, "moneda": moneda, "k": clave, "i": intento, "p": pagada},
+        {
+            "r": reserva_id,
+            "u": usuario,
+            "estado": estado,
+            "m": monto,
+            "moneda": moneda,
+            "k": clave,
+            "i": intento,
+            "p": pagada,
+        },
     ).scalar()
 
 
@@ -280,16 +304,16 @@ def otra_reserva(engine) -> int:
 
 
 def rechaza_orden(engine, reserva_id, **kw) -> None:
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            insertar_orden(conn, reserva_id, **kw)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_orden(conn, reserva_id, **kw)
 
 
 def test_orden_valida(engine, evento):
     with engine.begin() as conn:
         assert insertar_orden(conn, evento["reserva"])
-        assert insertar_orden(conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), clave=uuid.uuid4(),
-                              estado="PAGADA", pagada=True)
+        assert insertar_orden(
+            conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), clave=uuid.uuid4(), estado="PAGADA", pagada=True
+        )
 
 
 def test_segunda_orden_de_la_misma_reserva(engine, evento):
@@ -338,8 +362,16 @@ def insertar_ticket(conn, orden_id, item_id, *, asiento=None, codigo=None, estad
             " usuario_id, codigo_ticket, estado, precio_pagado, creado_en, actualizado_en)"
             " VALUES (:o, :i, :e, 50012, :a, :u, :c, :estado, :p, now(), now()) RETURNING id"
         ),
-        {"o": orden_id, "i": item_id, "e": EVENTO, "a": asiento, "u": USUARIO, "c": codigo or uuid.uuid4(),
-         "estado": estado, "p": precio},
+        {
+            "o": orden_id,
+            "i": item_id,
+            "e": EVENTO,
+            "a": asiento,
+            "u": USUARIO,
+            "c": codigo or uuid.uuid4(),
+            "estado": estado,
+            "p": precio,
+        },
     ).scalar()
 
 
@@ -358,9 +390,8 @@ def orden_con_item(engine, evento):
 
 
 def rechaza_ticket(engine, orden_con_item, **kw) -> None:
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            insertar_ticket(conn, *orden_con_item, **kw)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_ticket(conn, *orden_con_item, **kw)
 
 
 def test_tickets_generales_sin_asiento(engine, orden_con_item):

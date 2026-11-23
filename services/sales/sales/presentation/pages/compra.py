@@ -7,13 +7,12 @@ from urllib.parse import urlsplit
 
 import reflex as rx
 
-from ticketera_auth import resolve_page_session
-from ticketera_logging import get_logger
-
 from sales import container as container_module
 from sales.domain.errores import OrdenNoEncontrada
 from sales.presentation.pages.entrada import EntradaState
-from sales.presentation.pages.evento import _fecha, encabezado, formatear_ars
+from sales.presentation.pages.evento import encabezado, formatear_ars
+from ticketera_auth import resolve_page_session
+from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.compra")
 
@@ -111,7 +110,7 @@ class CompraState(rx.State):
         try:
             pagos = await c.pagos()
             usuario = uuid.UUID(self.router.session.client_token) if False else None
-        except Exception:
+        except Exception:  # noqa: BLE001 - sin token de servicio la página sigue sin consultar a payments
             pagos = None
             usuario = None
         if usuario is None:
@@ -131,7 +130,7 @@ class CompraState(rx.State):
                 es_admin,
                 pagos,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - la base no responde: la página conserva lo que mostraba
             return None
         self.estado_orden = vista.orden.estado.value
         self.tickets = [
@@ -179,7 +178,11 @@ def compra_contenido() -> rx.Component:
             rx.text(C.evento, color="var(--tk-color-texto-suave)"),
             rx.hstack(
                 rx.badge(
-                    rx.cond(pendiente, "Estamos procesando tu pago", rx.cond(pagada, "Compra confirmada", rx.cond(vencida, "El pago venció", C.estado_orden))),
+                    rx.cond(
+                        pendiente,
+                        "Estamos procesando tu pago",
+                        rx.cond(pagada, "Compra confirmada", rx.cond(vencida, "El pago venció", C.estado_orden)),
+                    ),
                     color_scheme=rx.cond(pagada, "green", rx.cond(vencida, "red", "blue")),
                 ),
                 rx.text("Total ", C.monto, weight="bold"),
@@ -204,13 +207,15 @@ def compra_contenido() -> rx.Component:
             rx.el.div(
                 rx.heading("Tickets", size="4"),
                 rx.table.root(
-                    rx.table.header(rx.table.row(
-                        rx.table.column_header_cell("Sector"),
-                        rx.table.column_header_cell("Lugar"),
-                        rx.table.column_header_cell("Precio"),
-                        rx.table.column_header_cell("Código"),
-                        rx.table.column_header_cell("Detalle"),
-                    )),
+                    rx.table.header(
+                        rx.table.row(
+                            rx.table.column_header_cell("Sector"),
+                            rx.table.column_header_cell("Lugar"),
+                            rx.table.column_header_cell("Precio"),
+                            rx.table.column_header_cell("Código"),
+                            rx.table.column_header_cell("Detalle"),
+                        )
+                    ),
                     rx.table.body(rx.foreach(C.tickets, fila_ticket)),
                     width="100%",
                 ),
@@ -238,7 +243,14 @@ def compra_page() -> rx.Component:
                 rx.match(
                     C.estado,
                     ("ok", compra_contenido()),
-                    ("no_encontrada", rx.el.div(rx.heading("Compra no encontrada", size="5"), rx.text("Revisá el enlace o iniciá sesión."), class_name="tk-tarjeta")),
+                    (
+                        "no_encontrada",
+                        rx.el.div(
+                            rx.heading("Compra no encontrada", size="5"),
+                            rx.text("Revisá el enlace o iniciá sesión."),
+                            class_name="tk-tarjeta",
+                        ),
+                    ),
                     ("no_disponible", rx.callout("No se pudo consultar la compra.", color_scheme="orange")),
                     rx.center(rx.spinner(size="3")),
                 ),

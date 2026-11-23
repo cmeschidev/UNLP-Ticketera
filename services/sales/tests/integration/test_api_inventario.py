@@ -9,10 +9,10 @@ from dataclasses import replace
 
 import httpx
 import pytest
-from sqlalchemy import text
-
 from conftest import KEYPAIR
 from fabricas import config, reprogramar, sector_general, sector_numerado
+from sqlalchemy import text
+
 from sales.container import Container
 from sales.domain.errores import CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
 from sales.domain.valores import EstadoVenta, Precio
@@ -94,7 +94,13 @@ async def test_primera_notificacion_y_repetida(api, evento_id):
         r1 = await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
         r2 = await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
     assert r1.status_code == 200, r1.text
-    assert r1.json() == {"evento_id": evento_id, "estado": "HABILITADO", "sectores": 2, "asientos": 10, "resultado": "creado"}
+    assert r1.json() == {
+        "evento_id": evento_id,
+        "estado": "HABILITADO",
+        "sectores": 2,
+        "asientos": 10,
+        "resultado": "creado",
+    }
     assert r2.status_code == 200 and r2.json()["resultado"] == "sin_cambios"
 
 
@@ -153,7 +159,9 @@ async def test_configuracion_inmutable(api, evento_id, engine):
         r = await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
     assert r.status_code == 409 and r.json()["code"] == "IMMUTABLE_CONFIGURATION"
     with engine.connect() as conn:
-        precio = conn.execute(text("SELECT precio FROM inventario_sector WHERE sector_evento_id = :s"), {"s": campo.sector_evento_id}).scalar()
+        precio = conn.execute(
+            text("SELECT precio FROM inventario_sector WHERE sector_evento_id = :s"), {"s": campo.sector_evento_id}
+        ).scalar()
     assert str(precio) == "8000.00"
 
 
@@ -170,7 +178,12 @@ async def test_errores_de_catalog(api, evento_id, engine, error, status, code):
         r = await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
     assert r.status_code == status and r.json()["code"] == code
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM estado_venta_evento WHERE evento_id = :e"), {"e": evento_id}).scalar() == 0
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM estado_venta_evento WHERE evento_id = :e"), {"e": evento_id}
+            ).scalar()
+            == 0
+        )
 
 
 def catalogo_caido(llamadas: list) -> CatalogoResiliente:
@@ -190,7 +203,12 @@ async def test_catalog_caido_con_evento_nuevo(api, evento_id, engine):
     assert r.headers["Retry-After"] == "10"
     assert len(llamadas) == 3  # con reintentos
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM estado_venta_evento WHERE evento_id = :e"), {"e": evento_id}).scalar() == 0
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM estado_venta_evento WHERE evento_id = :e"), {"e": evento_id}
+            ).scalar()
+            == 0
+        )
 
 
 async def test_catalog_caido_con_evento_conocido(api, evento_id):
@@ -223,9 +241,13 @@ async def test_notificaciones_simultaneas_del_mismo_evento(api, evento_id, engin
     resultados = sorted(r.json()["resultado"] for r in respuestas)
     assert resultados == ["creado"] + ["sin_cambios"] * 4
     with engine.connect() as conn:
-        sectores = conn.execute(text("SELECT count(*) FROM inventario_sector WHERE evento_id = :e"), {"e": evento_id}).scalar()
+        sectores = conn.execute(
+            text("SELECT count(*) FROM inventario_sector WHERE evento_id = :e"), {"e": evento_id}
+        ).scalar()
         asientos = conn.execute(
-            text("SELECT count(*) FROM inventario_asiento a JOIN inventario_sector s ON s.id = a.inventario_sector_id WHERE s.evento_id = :e"),
+            text(
+                "SELECT count(*) FROM inventario_asiento a JOIN inventario_sector s ON s.id = a.inventario_sector_id WHERE s.evento_id = :e"
+            ),
             {"e": evento_id},
         ).scalar()
     assert (sectores, asientos) == (2, 10)
@@ -280,7 +302,9 @@ async def test_disponibilidad_publica(api, evento_id, engine):
         await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
         with engine.begin() as conn:
             conn.execute(
-                text("UPDATE inventario_sector SET cantidad_reservada = 30, cantidad_vendida = 70 WHERE sector_evento_id = :s"),
+                text(
+                    "UPDATE inventario_sector SET cantidad_reservada = 30, cantidad_vendida = 70 WHERE sector_evento_id = :s"
+                ),
                 {"s": evento_id * 10 + 2},
             )
         r = await c.get(f"/api/v1/events/{evento_id}/availability")
@@ -335,7 +359,13 @@ async def test_disponibilidad_id_no_numerico(api):
 
 async def test_consulta_durante_una_sincronizacion(api, evento_id):
     """Mientras se crea un evento grande, las consultas ven 404 o el evento completo, nunca a medias."""
-    grande = config(evento_id, sectores=(sector_numerado(evento_id * 10 + 1, filas="ABCDEFGHIJ", por_fila=50), sector_general(evento_id * 10 + 2)))
+    grande = config(
+        evento_id,
+        sectores=(
+            sector_numerado(evento_id * 10 + 1, filas="ABCDEFGHIJ", por_fila=50),
+            sector_general(evento_id * 10 + 2),
+        ),
+    )
     async with api(CatalogoFalso(grande)) as c:
         sync = asyncio.create_task(c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth()))
         vistos = []

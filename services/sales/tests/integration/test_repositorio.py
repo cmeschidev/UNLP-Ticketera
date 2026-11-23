@@ -6,9 +6,9 @@ import time
 from dataclasses import replace
 
 import pytest
+from fabricas import AHORA, config, reprogramar, sector_general, sector_numerado
 from sqlalchemy import text
 
-from fabricas import AHORA, config, reprogramar, sector_general, sector_numerado
 from sales.domain.errores import CatalogoNoDisponible, ConfiguracionInvalida
 from sales.domain.valores import EstadoVenta
 from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
@@ -59,7 +59,10 @@ def test_crear_dos_veces_no_duplica(engine, evento_id):
     with uow() as repo:
         assert repo.crear(cfg(evento_id), AHORA) is False
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM inventario_sector WHERE evento_id = :e"), {"e": evento_id}).scalar() == 2
+        assert (
+            conn.execute(text("SELECT count(*) FROM inventario_sector WHERE evento_id = :e"), {"e": evento_id}).scalar()
+            == 2
+        )
 
 
 def test_actualizar_estado_fechas_y_nombres(engine, evento_id):
@@ -68,7 +71,9 @@ def test_actualizar_estado_fechas_y_nombres(engine, evento_id):
     with uow() as repo:
         repo.crear(c, AHORA)
     platea, campo = c.sectores
-    nuevo = replace(reprogramar(c, 5), estado=EstadoVenta.CANCELADO, sectores=(platea, replace(campo, nombre="Campo VIP")))
+    nuevo = replace(
+        reprogramar(c, 5), estado=EstadoVenta.CANCELADO, sectores=(platea, replace(campo, nombre="Campo VIP"))
+    )
     with uow() as repo:
         repo.actualizar(nuevo, AHORA)
     with LecturaSql(engine)() as repo:
@@ -85,9 +90,8 @@ def test_ids_de_otro_evento_es_configuracion_invalida(engine, evento_id):
     otro = next(_ids)
     try:
         robado = config(otro, sectores=(sector_general(evento_id * 10 + 2),))
-        with pytest.raises(ConfiguracionInvalida):
-            with uow() as repo:
-                repo.crear(robado, AHORA)
+        with pytest.raises(ConfiguracionInvalida), uow() as repo:
+            repo.crear(robado, AHORA)
         with LecturaSql(engine)() as repo:
             assert repo.obtener(otro) is None  # ROLLBACK completo, sin el evento a medias
     finally:
@@ -141,9 +145,8 @@ def test_lock_timeout_es_catalogo_no_disponible(engine, evento_id):
     hilo.start()
     assert tomado.wait(10)
     try:
-        with pytest.raises(CatalogoNoDisponible):
-            with UnidadDeTrabajoSql(engine, lock_timeout_ms=200)() as repo:
-                repo.bloquear_evento(evento_id)
+        with pytest.raises(CatalogoNoDisponible), UnidadDeTrabajoSql(engine, lock_timeout_ms=200)() as repo:
+            repo.bloquear_evento(evento_id)
     finally:
         soltar.set()
         hilo.join(10)
@@ -152,6 +155,5 @@ def test_lock_timeout_es_catalogo_no_disponible(engine, evento_id):
 def test_la_lectura_es_de_solo_lectura(engine, evento_id):
     from sqlalchemy.exc import InternalError, OperationalError, ProgrammingError
 
-    with pytest.raises((InternalError, OperationalError, ProgrammingError)):
-        with LecturaSql(engine)() as repo:
-            repo.crear(cfg(evento_id), AHORA)
+    with pytest.raises((InternalError, OperationalError, ProgrammingError)), LecturaSql(engine)() as repo:
+        repo.crear(cfg(evento_id), AHORA)

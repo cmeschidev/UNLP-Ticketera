@@ -5,9 +5,9 @@ import json
 import httpx
 import pybreaker
 import pytest
+from fabricas import config, pagina_asientos, respuesta_catalog, sector_general, sector_numerado
 from structlog.contextvars import bound_contextvars
 
-from fabricas import config, pagina_asientos, respuesta_catalog, sector_general, sector_numerado
 from sales.domain.errores import CatalogoNoDisponible, CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
 from sales.domain.valores import EstadoVenta, TipoSector
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
@@ -43,7 +43,9 @@ class Catalog:
 
 
 def http(catalog: Catalog, *, page_size=500, token="tok-1") -> CatalogoHttp:
-    return CatalogoHttp(BASE, token=lambda: token, client=httpx.Client(transport=httpx.MockTransport(catalog)), page_size=page_size)
+    return CatalogoHttp(
+        BASE, token=lambda: token, client=httpx.Client(transport=httpx.MockTransport(catalog)), page_size=page_size
+    )
 
 
 def resiliente(catalog: Catalog, *, intentos=3, breaker=None) -> CatalogoResiliente:
@@ -80,7 +82,9 @@ def test_asientos_en_tres_paginas():
     assert paginas == ["1", "2", "3"]
 
 
-@pytest.mark.parametrize(("catalog", "local"), [("suspendido", EstadoVenta.SUSPENDIDO), ("borrador", EstadoVenta.PENDIENTE)])
+@pytest.mark.parametrize(
+    ("catalog", "local"), [("suspendido", EstadoVenta.SUSPENDIDO), ("borrador", EstadoVenta.PENDIENTE)]
+)
 def test_estado_de_catalog(catalog, local):
     assert http(Catalog(config(), estado=catalog)).obtener_configuracion(101).estado is local
 
@@ -149,7 +153,9 @@ def test_pagina_de_asientos_que_falla():
             return httpx.Response(503)
         return original(request)
 
-    cliente = CatalogoHttp(BASE, token=lambda: "t", client=httpx.Client(transport=httpx.MockTransport(segunda_pagina_falla)), page_size=4)
+    cliente = CatalogoHttp(
+        BASE, token=lambda: "t", client=httpx.Client(transport=httpx.MockTransport(segunda_pagina_falla)), page_size=4
+    )
     with pytest.raises(CatalogoNoDisponible):
         cliente.obtener_configuracion(101)
 

@@ -17,8 +17,6 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from structlog.contextvars import get_contextvars
 
-from ticketera_logging import get_logger
-
 from sales.domain.errores import AsientosNoDisponibles, CupoInsuficiente, ReservaOcupada
 from sales.domain.inventario import InventarioDeEvento
 from sales.domain.puertos import IntentoDeReserva
@@ -34,6 +32,7 @@ from sales.infrastructure.models import (
     ReservaRow,
 )
 from sales.infrastructure.sql import SqlInventario
+from ticketera_logging import get_logger
 
 log = get_logger("sales.reservas.sql")
 
@@ -68,7 +67,9 @@ class SqlReservas:
 
     def inventario_para_reservar(self, evento_id: int) -> InventarioDeEvento | None:
         encontrado = self.s.execute(
-            select(EstadoVentaEventoRow.evento_id).where(EstadoVentaEventoRow.evento_id == evento_id).with_for_update(read=True)
+            select(EstadoVentaEventoRow.evento_id)
+            .where(EstadoVentaEventoRow.evento_id == evento_id)
+            .with_for_update(read=True)
         ).scalar_one_or_none()
         if encontrado is None:
             return None
@@ -166,7 +167,9 @@ class SqlReservas:
         return self._reserva(row) if row else None
 
     def bloquear_reserva(self, reserva_id: int) -> Reserva | None:
-        row = self.s.execute(select(ReservaRow).where(ReservaRow.id == reserva_id).with_for_update()).scalar_one_or_none()
+        row = self.s.execute(
+            select(ReservaRow).where(ReservaRow.id == reserva_id).with_for_update()
+        ).scalar_one_or_none()
         return self._reserva(row) if row else None
 
     def ids_vencidas(self, ahora: datetime, limite: int) -> list[int]:
@@ -195,10 +198,17 @@ class SqlReservas:
             self.s.execute(
                 update(InventarioAsientoRow)
                 .where(InventarioAsientoRow.id.in_(ids_asientos))
-                .values(estado=EstadoAsiento.DISPONIBLE.value, reserva_id=None, retencion_vence_en=None, actualizado_en=ahora)
+                .values(
+                    estado=EstadoAsiento.DISPONIBLE.value,
+                    reserva_id=None,
+                    retencion_vence_en=None,
+                    actualizado_en=ahora,
+                )
             )
         por_sector = self.s.execute(
-            select(ItemReservaRow.inventario_sector_id, ItemReservaRow.cantidad).where(ItemReservaRow.reserva_id == reserva.id)
+            select(ItemReservaRow.inventario_sector_id, ItemReservaRow.cantidad).where(
+                ItemReservaRow.reserva_id == reserva.id
+            )
         ).all()
         totales: dict[int, int] = {}
         for sector_id, cantidad in por_sector:
@@ -207,7 +217,9 @@ class SqlReservas:
             self.s.execute(
                 update(InventarioSectorRow)
                 .where(InventarioSectorRow.id == sector_id)
-                .values(cantidad_reservada=InventarioSectorRow.cantidad_reservada - totales[sector_id], actualizado_en=ahora)
+                .values(
+                    cantidad_reservada=InventarioSectorRow.cantidad_reservada - totales[sector_id], actualizado_en=ahora
+                )
             )
 
     def guardar_estado(self, reserva: Reserva, ahora: datetime) -> None:

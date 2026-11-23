@@ -6,8 +6,8 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-
 from fabricas import AHORA, config, sector_general, sector_numerado
+
 from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas, token_de_locks
 from sales.domain.errores import (
     AsientosNoDisponibles,
@@ -41,7 +41,9 @@ class Base:
 
     def __init__(self, inventario: InventarioDeEvento):
         self.inventario = inventario
-        self.asientos = {a.asiento_evento_id: (EstadoAsiento.DISPONIBLE, None) for s in inventario.sectores for a in s.asientos}
+        self.asientos = {
+            a.asiento_evento_id: (EstadoAsiento.DISPONIBLE, None) for s in inventario.sectores for a in s.asientos
+        }
         self.reservado = {s.sector_evento_id: 0 for s in inventario.sectores}
         self.reservas = {}
         self.outbox = []
@@ -79,8 +81,11 @@ class Repo:
 
     def apartar(self, plan):
         self._quizas_fallar("apartar")
-        ocupados = [ln.asiento.asiento_evento_id for ln in plan.lineas
-                    if ln.asiento and self.b.asientos[ln.asiento.asiento_evento_id][0] is not EstadoAsiento.DISPONIBLE]
+        ocupados = [
+            ln.asiento.asiento_evento_id
+            for ln in plan.lineas
+            if ln.asiento and self.b.asientos[ln.asiento.asiento_evento_id][0] is not EstadoAsiento.DISPONIBLE
+        ]
         if ocupados:
             raise AsientosNoDisponibles(ocupados)
         foto = {s.sector_evento_id: s for s in self.b.foto().sectores}
@@ -188,16 +193,28 @@ class Registro:
 
 @pytest.fixture
 def mundo():
-    base = Base(InventarioDeEvento.desde_configuracion(config(101, sectores=(sector_numerado(PLATEA), sector_general(CAMPO, capacidad=5)))))
+    base = Base(
+        InventarioDeEvento.desde_configuracion(
+            config(101, sectores=(sector_numerado(PLATEA), sector_general(CAMPO, capacidad=5)))
+        )
+    )
     reloj, locks, registro = Reloj(), Locks(), Registro()
 
     def caso(**kw):
         return ReservarEntradas(
-            uow_de(base), lectura_de(base), kw.get("locks", locks), registro,
-            ttl_minutos=10, max_entradas=10, espera_lock_sector_ms=1000, reloj=reloj,
+            uow_de(base),
+            lectura_de(base),
+            kw.get("locks", locks),
+            registro,
+            ttl_minutos=10,
+            max_entradas=10,
+            espera_lock_sector_ms=1000,
+            reloj=reloj,
         )
 
-    return type("Mundo", (), {"base": base, "reloj": reloj, "locks": locks, "registro": registro, "caso": staticmethod(caso)})
+    return type(
+        "Mundo", (), {"base": base, "reloj": reloj, "locks": locks, "registro": registro, "caso": staticmethod(caso)}
+    )
 
 
 def k():
@@ -256,7 +273,9 @@ def test_asiento_no_disponible(mundo):
     assert mundo.base.asientos[A1][0] is EstadoAsiento.DISPONIBLE and mundo.base.reservado[CAMPO] == 0
     ultimo = mundo.registro.intentos[-1]
     assert (ultimo.resultado, ultimo.codigo_error, ultimo.detalle_error) == (
-        ResultadoIntento.RECHAZADO, "SEATS_NOT_AVAILABLE", {"asientos_evento_id": [A2]}
+        ResultadoIntento.RECHAZADO,
+        "SEATS_NOT_AVAILABLE",
+        {"asientos_evento_id": [A2]},
     )
 
 

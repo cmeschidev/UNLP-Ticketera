@@ -63,8 +63,18 @@ def usar(monkeypatch):
 def state(codigo: str = "", sub: str | None = DUENO, roles=("customer",)):
     cookie = f"access_token={issue_token(KEYPAIR, sub=sub, roles=list(roles))}" if sub else ""
     s = SimpleNamespace(
-        codigo=codigo, estado="cargando", evento="", evento_fecha="", evento_fin="", sector="", lugar="",
-        estado_texto="", estado_color="gray", precio="", codigo_mostrado="", orden_id=0,
+        codigo=codigo,
+        estado="cargando",
+        evento="",
+        evento_fecha="",
+        evento_fin="",
+        sector="",
+        lugar="",
+        estado_texto="",
+        estado_color="gray",
+        precio="",
+        codigo_mostrado="",
+        orden_id=0,
     )
     s.router = SimpleNamespace(url=ReflexURL(f"{UI}/entradas"), headers=SimpleNamespace(cookie=cookie))
     return s
@@ -95,9 +105,18 @@ async def test_entrada_numerada(usar):
     assert await EntradaState.on_load.fn(s) is None
     assert s.estado == "ok"
     assert (s.evento, s.sector, s.lugar, s.estado_texto, s.precio) == (
-        "Recital demo tiketeAR", "Platea", "Fila A, asiento 1", "Válida", "$ 15.000,00",
+        "Recital demo tiketeAR",
+        "Platea",
+        "Fila A, asiento 1",
+        "Válida",
+        "$ 15.000,00",
     )
-    assert (s.evento_fecha, s.evento_fin, s.codigo_mostrado, s.orden_id) == ("20/12/2026, 21:00", "00:00", str(t.codigo), 77)
+    assert (s.evento_fecha, s.evento_fin, s.codigo_mostrado, s.orden_id) == (
+        "20/12/2026, 21:00",
+        "00:00",
+        str(t.codigo),
+        77,
+    )
 
 
 async def test_entrada_general(usar):

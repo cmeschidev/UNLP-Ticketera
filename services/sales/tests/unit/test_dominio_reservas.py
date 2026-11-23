@@ -6,8 +6,8 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-
 from fabricas import AHORA, config, sector_general, sector_numerado
+
 from sales.domain.errores import (
     AsientosNoDisponibles,
     ClaveIdempotenciaInvalida,
@@ -38,7 +38,9 @@ TTL = timedelta(minutes=10)
 
 
 def inventario(**kw) -> InventarioDeEvento:
-    return InventarioDeEvento.desde_configuracion(config(101, sectores=(sector_numerado(PLATEA), sector_general(CAMPO)), **kw))
+    return InventarioDeEvento.desde_configuracion(
+        config(101, sectores=(sector_numerado(PLATEA), sector_general(CAMPO)), **kw)
+    )
 
 
 def solicitud(*items: ItemSolicitado, evento_id: int = 101) -> SolicitudDeReserva:
@@ -114,8 +116,17 @@ def test_total_de_entradas():
         (ItemSolicitado(0, cantidad=1),),
         (ItemSolicitado(PLATEA, asiento_evento_id=0),),
     ],
-    ids=["vacia", "asiento_repetido", "sector_repetido", "sin_asiento_ni_cantidad", "asiento_con_cantidad_2",
-         "cantidad_0", "cantidad_negativa", "sector_0", "asiento_0"],
+    ids=[
+        "vacia",
+        "asiento_repetido",
+        "sector_repetido",
+        "sin_asiento_ni_cantidad",
+        "asiento_con_cantidad_2",
+        "cantidad_0",
+        "cantidad_negativa",
+        "sector_0",
+        "asiento_0",
+    ],
 )
 def test_solicitud_mal_formada(items):
     with pytest.raises(SolicitudInvalida):
@@ -129,20 +140,20 @@ V = ValidadorDeSolicitud(max_entradas=10)
 
 def test_plan_con_precios_vigentes():
     plan = V.planificar(inventario(), solicitud(asiento(A1), asiento(A2), general(3)), AHORA)
-    assert [(ln.sector.sector_evento_id, ln.cantidad, ln.asiento and ln.asiento.asiento_evento_id) for ln in plan.lineas] == [
-        (PLATEA, 1, A1), (PLATEA, 1, A2), (CAMPO, 3, None)
-    ]
+    assert [
+        (ln.sector.sector_evento_id, ln.cantidad, ln.asiento and ln.asiento.asiento_evento_id) for ln in plan.lineas
+    ] == [(PLATEA, 1, A1), (PLATEA, 1, A2), (CAMPO, 3, None)]
     assert plan.cantidades_por_sector == {PLATEA: 2, CAMPO: 3}
 
 
 @pytest.mark.parametrize(
     "items",
     [
-        (asiento(99999),),            # asiento de otro evento
-        (asiento(A1, s=CAMPO),),      # asiento en un sector general
-        (general(2, s=PLATEA),),      # cantidad en un sector numerado
-        (general(1, s=777),),         # sector de otro evento
-        (asiento(12000, s=12),),      # asiento que no pertenece al sector
+        (asiento(99999),),  # asiento de otro evento
+        (asiento(A1, s=CAMPO),),  # asiento en un sector general
+        (general(2, s=PLATEA),),  # cantidad en un sector numerado
+        (general(1, s=777),),  # sector de otro evento
+        (asiento(12000, s=12),),  # asiento que no pertenece al sector
     ],
     ids=["asiento_ajeno", "asiento_en_general", "cantidad_en_numerado", "sector_ajeno", "asiento_de_otro_sector"],
 )
@@ -179,7 +190,9 @@ def test_venta_no_iniciada():
 def test_prechequeo_asiento_ocupado():
     inv = inventario()
     platea = inv.sectores[0]
-    ocupado = replace(platea, asientos=(replace(platea.asientos[0], estado=EstadoAsiento.RESERVADO), *platea.asientos[1:]))
+    ocupado = replace(
+        platea, asientos=(replace(platea.asientos[0], estado=EstadoAsiento.RESERVADO), *platea.asientos[1:])
+    )
     inv = replace(inv, sectores=(ocupado, inv.sectores[1]))
     plan = V.planificar(inv, solicitud(asiento(A1), asiento(A2)), AHORA)
     with pytest.raises(AsientosNoDisponibles) as e:
@@ -247,7 +260,12 @@ def test_eventos_de_dominio():
     creada = reserva_creada(r, AHORA)
     assert creada.tipo == "ReservaCreada" and creada.version == 1
     assert creada.datos["reserva_id"] == 500
-    assert creada.datos["items"][2] == {"sector_evento_id": CAMPO, "asiento_evento_id": None, "cantidad": 3, "precio_unitario": "8000.00"}
+    assert creada.datos["items"][2] == {
+        "sector_evento_id": CAMPO,
+        "asiento_evento_id": None,
+        "cantidad": 3,
+        "precio_unitario": "8000.00",
+    }
     vencida = reserva_vencida(r, AHORA)
     assert vencida.datos == {"reserva_id": 500, "evento_id": 101}
     assert creada.id != vencida.id

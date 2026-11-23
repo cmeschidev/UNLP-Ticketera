@@ -24,10 +24,9 @@ import pybreaker
 import redis
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter, wait_none
 
-from ticketera_logging import get_logger, outgoing_headers
-
 from sales.domain.compras import EstadoIntento, PedidoDeIntento, ResultadoDePago
 from sales.domain.errores import PagosNoDisponible, PagosRechazo, TokenRechazado
+from ticketera_logging import get_logger, outgoing_headers
 
 log = get_logger("sales.payments")
 T = TypeVar("T")
@@ -97,7 +96,9 @@ class PagosHttp:
         if response.status_code == 401:
             raise TokenRechazado("payments rechazó el token de servicio", status_code=401)
         if response.status_code >= 400:
-            raise PagosRechazo(f"payments rechazó el pedido con HTTP {response.status_code}", status_code=response.status_code)
+            raise PagosRechazo(
+                f"payments rechazó el pedido con HTTP {response.status_code}", status_code=response.status_code
+            )
         try:
             datos = response.json()
         except ValueError as exc:
@@ -180,7 +181,9 @@ def crear_breaker(client: redis.Redis | None) -> pybreaker.CircuitBreaker:
 
 
 class PagosResiliente:
-    def __init__(self, inner: PagosHttp, breaker: pybreaker.CircuitBreaker, *, esperar: bool = True, intentos: int = 3) -> None:
+    def __init__(
+        self, inner: PagosHttp, breaker: pybreaker.CircuitBreaker, *, esperar: bool = True, intentos: int = 3
+    ) -> None:
         self.inner = inner
         self.breaker = breaker
         self.esperar = esperar

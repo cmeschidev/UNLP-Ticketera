@@ -27,11 +27,10 @@ import pybreaker
 import redis
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter, wait_none
 
-from ticketera_logging import get_logger, outgoing_headers
-
 from sales.domain.configuracion import AsientoConfig, ConfiguracionDeVenta, SectorConfig
 from sales.domain.errores import CatalogoNoDisponible, CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
 from sales.domain.valores import EstadoVenta, Precio, TipoSector, VentanaDeVentas
+from ticketera_logging import get_logger, outgoing_headers
 
 log = get_logger("sales.catalog")
 T = TypeVar("T")
@@ -91,7 +90,9 @@ class CatalogoHttp:
                 raise ConfiguracionInvalida(f"página {page} de asientos del sector {sector_id} inválida") from exc
             if len(asientos) >= total or not items:
                 if len(asientos) != total:
-                    raise ConfiguracionInvalida(f"el sector {sector_id} informa {total} asientos y devolvió {len(asientos)}")
+                    raise ConfiguracionInvalida(
+                        f"el sector {sector_id} informa {total} asientos y devolvió {len(asientos)}"
+                    )
                 return tuple(asientos)
         raise ConfiguracionInvalida(f"el sector {sector_id} tiene demasiadas páginas de asientos")
 
@@ -99,13 +100,17 @@ class CatalogoHttp:
         datos = self._get(f"/api/v1/events/{evento_id}/sales-configuration")
         try:
             if datos["evento_id"] != evento_id:
-                raise ConfiguracionInvalida(f"catalog respondió el evento {datos['evento_id']!r} en lugar de {evento_id}")
+                raise ConfiguracionInvalida(
+                    f"catalog respondió el evento {datos['evento_id']!r} en lugar de {evento_id}"
+                )
             sectores = []
             for s in datos["sectores"]:
                 tipo = _tipo(s["tipo"])
                 asientos = self._asientos(evento_id, s["sector_evento_id"]) if tipo is TipoSector.NUMERADO else ()
                 sectores.append(
-                    SectorConfig(s["sector_evento_id"], s["nombre"], tipo, s["capacidad"], Precio.de(s["precio"]), asientos)
+                    SectorConfig(
+                        s["sector_evento_id"], s["nombre"], tipo, s["capacidad"], Precio.de(s["precio"]), asientos
+                    )
                 )
             inicia = _fecha(datos["inicia_en"])
             return ConfiguracionDeVenta(

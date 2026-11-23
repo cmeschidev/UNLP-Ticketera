@@ -137,7 +137,9 @@ class OrdenOut(BaseModel):
     estado: Literal["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"]
     monto_total: str = Field(examples=["39000.00"])
     moneda: Literal["ARS"] = "ARS"
-    checkout_url: str | None = Field(description="Checkout de payments al que se redirige al cliente; null si payments todavía no creó el intento")
+    checkout_url: str | None = Field(
+        description="Checkout de payments al que se redirige al cliente; null si payments todavía no creó el intento"
+    )
     creada_en: datetime
     pagada_en: datetime | None
 

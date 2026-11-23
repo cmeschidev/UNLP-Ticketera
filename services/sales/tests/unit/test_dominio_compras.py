@@ -7,8 +7,8 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-
 from fabricas import AHORA, OWNER
+
 from sales.domain.compras import (
     DatosDeEvento,
     EmisorDeTickets,
@@ -38,13 +38,17 @@ USUARIO = uuid.UUID("22222222-2222-4222-8222-222222222222")
 K2 = ClaveIdempotencia(uuid.UUID("44444444-4444-4444-8444-444444444444"))
 
 
-def reserva(estado=EstadoReserva.PENDIENTE, *, reserva_id=500, generales=3, asientos=((11000, "A", 1),), precio_campo="8000.00") -> Reserva:
+def reserva(
+    estado=EstadoReserva.PENDIENTE, *, reserva_id=500, generales=3, asientos=((11000, "A", 1),), precio_campo="8000.00"
+) -> Reserva:
     items = [
         ItemReserva(11, "Platea", TipoSector.NUMERADO, 1, Precio.de("15000.00"), a, f, n, id=i + 1)
         for i, (a, f, n) in enumerate(asientos)
     ]
     if generales:
-        items.append(ItemReserva(12, "Campo", TipoSector.GENERAL, generales, Precio.de(precio_campo), id=len(items) + 1))
+        items.append(
+            ItemReserva(12, "Campo", TipoSector.GENERAL, generales, Precio.de(precio_campo), id=len(items) + 1)
+        )
     return Reserva(
         reserva_id, 101, USUARIO, estado, AHORA, AHORA + timedelta(minutes=10), uuid.uuid4(), "h" * 64, tuple(items)
     )
@@ -180,7 +184,9 @@ def test_descripcion_de_items():
 
 def test_pedido_de_intento():
     r = reserva()
-    evento = DatosDeEvento(101, "Recital X", OWNER, EstadoVenta.HABILITADO, AHORA + timedelta(days=30), AHORA + timedelta(days=30, hours=3))
+    evento = DatosDeEvento(
+        101, "Recital X", OWNER, EstadoVenta.HABILITADO, AHORA + timedelta(days=30), AHORA + timedelta(days=30, hours=3)
+    )
     p = PedidoDeIntento.para(orden(r), r, evento, "http://localhost:3003/")
     assert p.orden_id == "900" and p.cliente_id == str(USUARIO)
     assert (p.monto, p.moneda, p.evento_id, p.owner_id) == ("39000.00", "ARS", "101", str(OWNER))
@@ -237,7 +243,9 @@ def test_eventos_de_la_compra():
     confirmada = compra_confirmada(o, tickets, AHORA)
     assert confirmada.tipo == "CompraConfirmada"
     assert confirmada.datos["codigos_ticket"] == [str(t.codigo) for t in tickets]
-    assert {"orden_id", "reserva_id", "usuario_id", "evento_id", "monto_total", "codigos_ticket"} == set(confirmada.datos)
+    assert {"orden_id", "reserva_id", "usuario_id", "evento_id", "monto_total", "codigos_ticket"} == set(
+        confirmada.datos
+    )
     texto = str(confirmada.datos) + str(creada.datos)
     assert str(K2.valor) not in texto and "hash" not in texto
 

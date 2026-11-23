@@ -4,11 +4,11 @@ import itertools
 import uuid
 
 import pytest
-from sqlalchemy import text
-
 from conftest import KEYPAIR, borrar_evento, sembrar_evento
-from sales.domain.errores import PagosNoDisponible, PagosRechazo
+from sqlalchemy import text
 from test_compras_concurrencia import PagosFalsos
+
+from sales.domain.errores import PagosNoDisponible, PagosRechazo
 from ticketera_auth.testing import issue_service_token, issue_token
 
 pytestmark = pytest.mark.integration
@@ -27,8 +27,10 @@ def headers(sub=U1, roles=("customer",), clave: str | None = "nueva") -> dict:
 
 
 def servicio(roles=("customer", "admin")) -> dict:
-    return {"Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=list(roles))}",
-            "Idempotency-Key": str(uuid.uuid4())}
+    return {
+        "Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=list(roles))}",
+        "Idempotency-Key": str(uuid.uuid4()),
+    }
 
 
 class PagosQueFallan(PagosFalsos):
@@ -135,8 +137,13 @@ async def test_autenticacion_y_autorizacion(client, ev, pagos, engine):
 async def test_reserva_no_pagable(client, ev, pagos, engine):
     rid = await reservar(client, ev)
     with engine.begin() as conn:
-        conn.execute(text("UPDATE reserva SET creado_en = creado_en - interval '11 minute',"
-                          " vence_en = vence_en - interval '11 minute' WHERE id = :r"), {"r": rid})
+        conn.execute(
+            text(
+                "UPDATE reserva SET creado_en = creado_en - interval '11 minute',"
+                " vence_en = vence_en - interval '11 minute' WHERE id = :r"
+            ),
+            {"r": rid},
+        )
     r = await checkout(client, rid)
     assert (r.status_code, r.json()["code"]) == (409, "RESERVATION_NOT_PAYABLE")
 
@@ -210,7 +217,9 @@ async def test_consultar_orden(client, container, ev, pagos):
     r = await client.get(f"/api/v1/orders/{oid}", headers=headers())
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert r.json()["estado"] == "PAGADA" and r.json()["pagada_en"]
-    assert (await client.get(f"/api/v1/orders/{oid}", headers=headers(sub=str(uuid.uuid4()), roles=("admin",)))).status_code == 200
+    assert (
+        await client.get(f"/api/v1/orders/{oid}", headers=headers(sub=str(uuid.uuid4()), roles=("admin",)))
+    ).status_code == 200
     ajena = await client.get(f"/api/v1/orders/{oid}", headers=headers(sub=U2))
     inexistente = await client.get("/api/v1/orders/999999999", headers=headers())
     assert ajena.status_code == inexistente.status_code == 404
@@ -242,11 +251,18 @@ async def test_tickets_de_una_orden(client, container, ev, pagos):
     tickets = r.json()
     assert len(tickets) == 4
     numerado = next(t for t in tickets if t["asiento_evento_id"])
-    assert (numerado["fila"], numerado["numero"], numerado["sector_nombre"], numerado["precio_pagado"]) == ("A", 1, "Platea", "15000.00")
+    assert (numerado["fila"], numerado["numero"], numerado["sector_nombre"], numerado["precio_pagado"]) == (
+        "A",
+        1,
+        "Platea",
+        "15000.00",
+    )
     assert all(uuid.UUID(t["codigo_ticket"]).version == 4 and t["estado"] == "VALIDO" for t in tickets)
     assert all("id" not in t for t in tickets)
     assert (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers(sub=U2))).status_code == 404
-    admin = await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers(sub=str(uuid.uuid4()), roles=("admin",)))
+    admin = await client.get(
+        f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers(sub=str(uuid.uuid4()), roles=("admin",))
+    )
     assert admin.status_code == 200 and len(admin.json()) == 4
     assert (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=servicio())).status_code == 403
 
@@ -295,7 +311,11 @@ async def test_detalle_de_un_ticket(client, container, ev, pagos):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     body = r.json()
     assert (body["estado"], body["sector_nombre"], body["fila"], body["numero"], body["precio_pagado"]) == (
-        "VALIDO", "Platea", "A", 1, "15000.00",
+        "VALIDO",
+        "Platea",
+        "A",
+        1,
+        "15000.00",
     )
     assert body["orden_id"] == orden["orden_id"] and body["evento_finaliza_en"] > body["evento_inicia_en"]
     assert "id" not in body and "usuario_id" not in body
@@ -311,7 +331,9 @@ async def test_detalle_de_un_ticket(client, container, ev, pagos):
 
 async def test_ticket_ajeno_inexistente_o_invalido(client, container, ev, pagos):
     orden = await pagada(client, container, ev, pagos, asiento=3)
-    codigo = (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers())).json()[0]["codigo_ticket"]
+    codigo = (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers())).json()[0][
+        "codigo_ticket"
+    ]
     ajeno = await consultar_ticket(client, codigo, sub=U2)
     inexistente = await consultar_ticket(client, uuid.uuid4())
     assert ajeno.status_code == inexistente.status_code == 404
@@ -323,7 +345,9 @@ async def test_ticket_ajeno_inexistente_o_invalido(client, container, ev, pagos)
     assert (await client.post("/api/v1/tickets/consulta", headers=h)).status_code == 422
     assert (await client.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo})).status_code == 401
     servicio_h = {"Authorization": servicio()["Authorization"]}
-    assert (await client.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo}, headers=servicio_h)).status_code == 403
+    assert (
+        await client.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo}, headers=servicio_h)
+    ).status_code == 403
 
 
 class LoggerQueCaptura:
@@ -344,7 +368,9 @@ async def test_la_bitacora_no_registra_el_codigo(container, engine, ev, pagos, m
     from sales.presentation.api.app import create_app
 
     orden = await pagada(client, container, ev, pagos, asiento=4)
-    codigo = (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers())).json()[0]["codigo_ticket"]
+    codigo = (await client.get(f"/api/v1/orders/{orden['orden_id']}/tickets", headers=headers())).json()[0][
+        "codigo_ticket"
+    ]
 
     capturador = LoggerQueCaptura()
     monkeypatch.setattr(middleware, "get_logger", lambda *a, **k: capturador)

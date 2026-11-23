@@ -10,8 +10,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
-from ticketera_logging import get_logger
-
 from sales.application.inventario import RelojSistema
 from sales.domain.errores import (
     AsientosNoDisponibles,
@@ -41,6 +39,7 @@ from sales.domain.reservas import (
     reserva_vencida,
 )
 from sales.domain.valores import ResultadoIntento
+from ticketera_logging import get_logger
 
 log = get_logger("sales.reservas")
 
@@ -134,7 +133,10 @@ class ReservarEntradas:
 
         # 2. Locks rápidos (nunca son la garantía).
         tomados = self.locks.adquirir(
-            solicitud.ids_asientos, solicitud.ids_sectores_generales, token_de_locks(usuario_id, clave), self.espera_lock_sector_ms
+            solicitud.ids_asientos,
+            solicitud.ids_sectores_generales,
+            token_de_locks(usuario_id, clave),
+            self.espera_lock_sector_ms,
         )
         try:
             # 3. Transacción.
@@ -230,7 +232,9 @@ class VencerReservas:
     que libera inventario vencido (design D4). Seguro con varias réplicas: cada reserva se bloquea y
     se vuelve a verificar antes de vencerla."""
 
-    def __init__(self, uow: UnidadDeTrabajoReservas, reloj: Reloj | None = None, *, lote: int = LOTE_VENCIMIENTO) -> None:
+    def __init__(
+        self, uow: UnidadDeTrabajoReservas, reloj: Reloj | None = None, *, lote: int = LOTE_VENCIMIENTO
+    ) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
         self.lote = lote

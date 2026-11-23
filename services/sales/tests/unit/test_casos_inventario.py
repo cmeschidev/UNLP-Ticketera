@@ -6,8 +6,8 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-
 from fabricas import AHORA, OWNER, config, reprogramar
+
 from sales.application.inventario import ConsultarDisponibilidad, SembrarEventoDemo, SincronizarInventario
 from sales.domain.demo import DEMO_EVENTO_ID
 from sales.domain.errores import (

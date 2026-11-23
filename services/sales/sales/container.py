@@ -12,6 +12,24 @@ import pybreaker
 import redis
 from sqlalchemy import Engine, create_engine
 
+from sales.application.compras import (
+    ActualizarCompra,
+    ConsultarOrden,
+    ConsultarPagosEnCurso,
+    ConsultarTickets,
+    IniciarCheckout,
+)
+from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas
+from sales.domain.puertos import CatalogoDeEventos, LocksRapidos, PasarelaDePagos
+from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
+from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
+from sales.infrastructure.locks_redis import LocksRedis
+from sales.infrastructure.payments_client import PagosHttp, PagosResiliente, TokenDeServicio
+from sales.infrastructure.payments_client import crear_breaker as crear_breaker_pagos
+from sales.infrastructure.redis_client import crear_cliente_redis
+from sales.infrastructure.reservas_sql import RegistroDeIntentosSql, UnidadDeTrabajoReservasSql
+from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
+from sales.settings import SalesSettings, load_settings
 from ticketera_auth import (
     AuthConfig,
     JwksKeyProvider,
@@ -23,25 +41,6 @@ from ticketera_auth import (
     get_auth_config,
     load_service_client_config,
 )
-
-from sales.application.compras import (
-    ActualizarCompra,
-    ConsultarOrden,
-    ConsultarPagosEnCurso,
-    ConsultarTickets,
-    IniciarCheckout,
-)
-from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas
-from sales.domain.puertos import CatalogoDeEventos, LocksRapidos, PasarelaDePagos
-from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
-from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
-from sales.infrastructure.payments_client import PagosHttp, PagosResiliente, TokenDeServicio
-from sales.infrastructure.payments_client import crear_breaker as crear_breaker_pagos
-from sales.infrastructure.locks_redis import LocksRedis
-from sales.infrastructure.redis_client import crear_cliente_redis
-from sales.infrastructure.reservas_sql import RegistroDeIntentosSql, UnidadDeTrabajoReservasSql
-from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
-from sales.settings import SalesSettings, load_settings
 
 
 class Container:

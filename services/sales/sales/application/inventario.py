@@ -7,13 +7,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from ticketera_logging import get_logger
-
 from sales.domain.demo import configuracion_demo
 from sales.domain.errores import EventoNoEncontrado
 from sales.domain.inventario import ConciliadorDeInventario, InventarioDeEvento, Resultado
 from sales.domain.puertos import CatalogoDeEventos, Reloj, UnidadDeTrabajo
 from sales.domain.valores import EstadoVenta
+from ticketera_logging import get_logger
 
 log = get_logger("sales.inventario")
 
@@ -61,7 +60,9 @@ class SincronizarInventario:
             sectores=len(config.sectores),
             asientos=config.cantidad_asientos,
         )
-        return ResultadoSincronizacion(evento_id, config.estado, len(config.sectores), config.cantidad_asientos, resultado)
+        return ResultadoSincronizacion(
+            evento_id, config.estado, len(config.sectores), config.cantidad_asientos, resultado
+        )
 
 
 @dataclass(frozen=True)

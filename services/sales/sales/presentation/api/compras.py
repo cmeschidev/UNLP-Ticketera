@@ -16,9 +16,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from ticketera_auth import AUTH_RESPONSES, AuthConfigError, Principal, ServiceTokenUnavailable, current_user, require_roles
-from ticketera_logging import get_logger
-
 from sales.domain.compras import Orden
 from sales.domain.errores import (
     ClaveIdempotenciaInvalida,
@@ -38,6 +35,15 @@ from sales.domain.puertos import PasarelaDePagos, TicketVista
 from sales.domain.reservas import ClaveIdempotencia
 from sales.presentation.api.reservas import NO_STORE, ReservationId, _respuesta, _usuario_invalido, usuario_de
 from sales.presentation.api.schemas import ConsultaTicketIn, ErrorOut, OrdenOut, TicketDetalleOut, TicketOut
+from ticketera_auth import (
+    AUTH_RESPONSES,
+    AuthConfigError,
+    Principal,
+    ServiceTokenUnavailable,
+    current_user,
+    require_roles,
+)
+from ticketera_logging import get_logger
 
 log = get_logger("sales.api.compras")
 
@@ -140,7 +146,9 @@ def ticket_out(t: TicketVista) -> TicketOut:
     responses={
         200: {"model": OrdenOut, "description": "La reserva ya tenía orden: la orden existente"},
         **AUTH_RESPONSES,
-        400: _respuesta(ErrorOut, "`IDEMPOTENCY_KEY_REQUIRED` | `IDEMPOTENCY_KEY_INVALID`", "falta el header o no es un UUID"),
+        400: _respuesta(
+            ErrorOut, "`IDEMPOTENCY_KEY_REQUIRED` | `IDEMPOTENCY_KEY_INVALID`", "falta el header o no es un UUID"
+        ),
         404: _respuesta(ErrorOut, "`RESERVATION_NOT_FOUND`", "no existe o es de otro usuario"),
         409: _respuesta(
             ErrorOut,
@@ -208,7 +216,9 @@ async def consultar_orden(
 ):
     c = request.app.state.container
     try:
-        orden = await asyncio.to_thread(c.consultar_orden().ejecutar, order_id, usuario_de(principal), _es_admin(principal))
+        orden = await asyncio.to_thread(
+            c.consultar_orden().ejecutar, order_id, usuario_de(principal), _es_admin(principal)
+        )
     except OrdenNoEncontrada as exc:
         return _error(exc)
     response.headers.update(NO_STORE)

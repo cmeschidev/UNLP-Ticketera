@@ -9,15 +9,15 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
-
 from conftest import borrar_evento, sembrar_evento
+from sqlalchemy import text
+from test_reservas_concurrencia import en_paralelo
+
 from sales.application.compras import AplicarResultadoDePago
 from sales.application.reservas import VencerReservas
 from sales.domain.compras import EstadoIntento, ResultadoDePago
 from sales.domain.errores import ClaveIdempotenciaReutilizada, ReservaNoPagable
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
-from test_reservas_concurrencia import en_paralelo
 
 pytestmark = pytest.mark.integration
 
@@ -41,8 +41,13 @@ class PagosFalsos:
             if clave not in self.intentos:
                 iid = f"int-{uuid.uuid4().hex[:8]}"
                 self.intentos[clave] = ResultadoDePago(
-                    iid, pedido.orden_id, EstadoIntento.PENDIENTE, Decimal(pedido.monto), "ARS",
-                    f"http://localhost:3004/checkout/{iid}", pedido.vence_en,
+                    iid,
+                    pedido.orden_id,
+                    EstadoIntento.PENDIENTE,
+                    Decimal(pedido.monto),
+                    "ARS",
+                    f"http://localhost:3004/checkout/{iid}",
+                    pedido.vence_en,
                 )
             return self.intentos[clave]
 
@@ -77,7 +82,9 @@ def contar(engine, sql, **params):
 
 
 def outbox(engine, tipo, campo, valor):
-    return contar(engine, f"SELECT count(*) FROM outbox WHERE tipo = :t AND (datos->>'{campo}')::bigint = :v", t=tipo, v=valor)
+    return contar(
+        engine, f"SELECT count(*) FROM outbox WHERE tipo = :t AND (datos->>'{campo}')::bigint = :v", t=tipo, v=valor
+    )
 
 
 # --- 5.5 concurrencia ------------------------------------------------------------------------
@@ -86,7 +93,9 @@ def outbox(engine, tipo, campo, valor):
 def test_cinco_checkouts_simultaneos_de_la_misma_reserva(container, engine, evento):
     r = reservar(container, evento)
     pagos = PagosFalsos(demora=0.05)
-    resultados = en_paralelo(5, lambda i: container.iniciar_checkout().ejecutar(U1, r.id, ClaveIdempotencia(uuid.uuid4()), pagos))
+    resultados = en_paralelo(
+        5, lambda i: container.iniciar_checkout().ejecutar(U1, r.id, ClaveIdempotencia(uuid.uuid4()), pagos)
+    )
     assert all(not isinstance(x, Exception) for x in resultados), resultados
     assert sum(x.nueva for x in resultados) == 1
     assert len({x.orden.id for x in resultados}) == 1
@@ -110,11 +119,14 @@ def test_checkout_y_vencimiento_simultaneos(container, engine, evento):
 
     for intento in range(4):
         r = reservar(container, evento, asiento=intento, campo=2)
-        checkout = IniciarCheckout(container.uow_compras, sales_ui_url="http://localhost:3003",
-                                   reloj=RelojFijo(r.vence_en - timedelta(seconds=1)))
+        checkout = IniciarCheckout(
+            container.uow_compras,
+            sales_ui_url="http://localhost:3003",
+            reloj=RelojFijo(r.vence_en - timedelta(seconds=1)),
+        )
         vencer = VencerReservas(container.uow_reservas, RelojFijo(r.vence_en + timedelta(seconds=1)))
 
-        def correr(i):
+        def correr(i, checkout=checkout, r=r, vencer=vencer):
             if i == 0:
                 return checkout.ejecutar(U1, r.id, ClaveIdempotencia(uuid.uuid4()), PagosFalsos())
             return vencer.ejecutar()
@@ -173,10 +185,17 @@ def test_outbox_de_la_compra(container, engine, evento):
     assert outbox(engine, "CompraConfirmada", "orden_id", orden.id) == 1
     with engine.connect() as conn:
         datos, publicado = conn.execute(
-            text("SELECT datos, publicado_en FROM outbox WHERE tipo = 'CompraConfirmada' AND (datos->>'orden_id')::bigint = :o"),
+            text(
+                "SELECT datos, publicado_en FROM outbox WHERE tipo = 'CompraConfirmada' AND (datos->>'orden_id')::bigint = :o"
+            ),
             {"o": orden.id},
         ).one()
-        codigos = {str(c) for c in conn.execute(text("SELECT codigo_ticket FROM ticket WHERE orden_id = :o"), {"o": orden.id}).scalars()}
+        codigos = {
+            str(c)
+            for c in conn.execute(
+                text("SELECT codigo_ticket FROM ticket WHERE orden_id = :o"), {"o": orden.id}
+            ).scalars()
+        }
     assert publicado is None and set(datos["codigos_ticket"]) == codigos and len(codigos) == 4
 
     r2 = reservar(container, evento, asiento=1, campo=0)
@@ -186,15 +205,23 @@ def test_outbox_de_la_compra(container, engine, evento):
     aplicar.ejecutar(orden2, vencido)
     assert outbox(engine, "ReservaVencida", "reserva_id", r2.id) == 1
     assert contar(engine, "SELECT count(*) FROM outbox WHERE publicado_en IS NOT NULL") == 0
-    assert contar(engine, "SELECT estado FROM inventario_asiento WHERE asiento_evento_id = :a", a=evento["asientos"][1]) == "DISPONIBLE"
+    assert (
+        contar(engine, "SELECT estado FROM inventario_asiento WHERE asiento_evento_id = :a", a=evento["asientos"][1])
+        == "DISPONIBLE"
+    )
 
 
 def test_reserva_en_pago_no_la_vence_la_tarea(container, engine, evento):
     r = reservar(container, evento, asiento=0, campo=0)
     container.iniciar_checkout().ejecutar(U1, r.id, ClaveIdempotencia(uuid.uuid4()), PagosFalsos())
     with engine.begin() as conn:
-        conn.execute(text("UPDATE reserva SET vence_en = creado_en + interval '1 millisecond' WHERE id = :r"), {"r": r.id})
+        conn.execute(
+            text("UPDATE reserva SET vence_en = creado_en + interval '1 millisecond' WHERE id = :r"), {"r": r.id}
+        )
     VencerReservas(container.uow_reservas).ejecutar()
     assert contar(engine, "SELECT estado FROM reserva WHERE id = :r", r=r.id) == "PROCESANDO_PAGO"
-    assert contar(engine, "SELECT estado FROM inventario_asiento WHERE asiento_evento_id = :a", a=evento["asientos"][0]) == "RESERVADO"
+    assert (
+        contar(engine, "SELECT estado FROM inventario_asiento WHERE asiento_evento_id = :a", a=evento["asientos"][0])
+        == "RESERVADO"
+    )
     assert contar(engine, "SELECT vence_en < now() FROM reserva WHERE id = :r", r=r.id) is True

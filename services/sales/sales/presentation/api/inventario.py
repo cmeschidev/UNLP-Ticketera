@@ -13,9 +13,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from ticketera_auth import AUTH_RESPONSES, AuthConfigError, Principal, ServiceTokenUnavailable, require_service
-from ticketera_logging import get_logger
-
 from sales.application.inventario import ConsultarDisponibilidad, Disponibilidad, SincronizarInventario
 from sales.domain.errores import (
     CatalogoNoDisponible,
@@ -27,6 +24,8 @@ from sales.domain.errores import (
 )
 from sales.domain.valores import TipoSector
 from sales.presentation.api.schemas import AsientoOut, DisponibilidadOut, ErrorOut, SectorOut, SincronizacionOut
+from ticketera_auth import AUTH_RESPONSES, AuthConfigError, Principal, ServiceTokenUnavailable, require_service
+from ticketera_logging import get_logger
 
 log = get_logger("sales.api.inventario")
 
@@ -89,12 +88,18 @@ async def sincronizar_inventario(
     try:
         r = await asyncio.to_thread(SincronizarInventario(c.uow).ejecutar, event_id, catalogo)
     except ErrorDeSales as exc:
-        log.warning("sincronizacion_rechazada", evento_id=event_id, code=exc.code, motivo=str(exc), cliente=principal.user_id)
+        log.warning(
+            "sincronizacion_rechazada", evento_id=event_id, code=exc.code, motivo=str(exc), cliente=principal.user_id
+        )
         if isinstance(exc, CatalogoRechazo) and getattr(exc, "status_code", None) == 401:
             c.invalidar_token_de_servicio()  # catalog no aceptó el token: el próximo reintento pide otro
         return _error(exc)
     return SincronizacionOut(
-        evento_id=r.evento_id, estado=r.estado.value, sectores=r.sectores, asientos=r.asientos, resultado=r.resultado.value
+        evento_id=r.evento_id,
+        estado=r.estado.value,
+        sectores=r.sectores,
+        asientos=r.asientos,
+        resultado=r.resultado.value,
     )
 
 
@@ -117,7 +122,12 @@ def _disponibilidad_out(d: Disponibilidad) -> DisponibilidadOut:
                 precio=str(s.precio),
                 capacidad=s.capacidad,
                 disponibles=s.disponibles,
-                asientos=[AsientoOut(asiento_evento_id=a.asiento_evento_id, fila=a.fila, numero=a.numero, estado=a.estado.value) for a in s.asientos]
+                asientos=[
+                    AsientoOut(
+                        asiento_evento_id=a.asiento_evento_id, fila=a.fila, numero=a.numero, estado=a.estado.value
+                    )
+                    for a in s.asientos
+                ]
                 if s.tipo is TipoSector.NUMERADO
                 else None,
             )

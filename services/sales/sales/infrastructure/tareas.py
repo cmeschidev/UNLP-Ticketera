@@ -12,6 +12,7 @@ cada reserva se procesa una sola vez porque el caso de uso la bloquea y vuelve a
 """
 
 import asyncio
+import contextlib
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,7 +43,5 @@ class TareaPeriodica:
             except Exception as exc:  # noqa: BLE001  (una falla no tiene que matar la tarea)
                 espera = min(max(espera * 2, 1.0), self.max_backoff)
                 log.warning("tarea_fallida", tarea=self.nombre, error_type=type(exc).__name__, reintento_en=espera)
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=espera)
-            except TimeoutError:
-                pass

@@ -98,6 +98,7 @@ def sembrar_evento(engine: Engine, evento_id: int, *, campo: int = 200, filas: s
     from datetime import UTC, datetime, timedelta
 
     from fabricas import config, sector_general, sector_numerado
+
     from sales.domain.valores import VentanaDeVentas
     from sales.infrastructure.sql import UnidadDeTrabajoSql
 

@@ -100,8 +100,13 @@ def test_restricciones_e_indices_de_reservas(engine):
     assert "WHERE ((estado)::text = 'PROCESANDO_PAGO'::text)" in definiciones["ix_sales_reserva_procesando_pago"]
     assert "WHERE (publicado_en IS NULL)" in definiciones["ix_sales_outbox_pendientes"]
     assert "creado_en DESC" in definiciones["ix_sales_reserva_usuario"]
-    for indice in ("ix_sales_item_reserva_reserva", "ix_sales_item_reserva_sector", "ix_sales_intento_evento_fecha",
-                   "ix_sales_intento_clave", "ix_sales_intento_resultado_fecha"):
+    for indice in (
+        "ix_sales_item_reserva_reserva",
+        "ix_sales_item_reserva_sector",
+        "ix_sales_intento_evento_fecha",
+        "ix_sales_intento_clave",
+        "ix_sales_intento_resultado_fecha",
+    ):
         assert indice in definiciones
 
 
@@ -148,7 +153,7 @@ def test_bajar_la_migracion_de_compras(engine, database_url):
     finally:
         result = run_migrations(database_url)
         assert result.returncode == 0, result.stdout + result.stderr
-    assert COMPRAS <= set(inspect(engine).get_table_names(schema="sales"))
+    assert set(inspect(engine).get_table_names(schema="sales")) >= COMPRAS
 
 
 def test_bajar_la_migracion_de_reservas(engine, database_url):
@@ -167,7 +172,7 @@ def test_bajar_la_migracion_de_reservas(engine, database_url):
     finally:
         result = run_migrations(database_url)
         assert result.returncode == 0, result.stdout + result.stderr
-    assert RESERVAS | COMPRAS <= set(inspect(engine).get_table_names(schema="sales"))
+    assert set(inspect(engine).get_table_names(schema="sales")) >= RESERVAS | COMPRAS
 
 
 def test_bajar_hasta_antes_del_inventario(engine, database_url):
@@ -182,4 +187,4 @@ def test_bajar_hasta_antes_del_inventario(engine, database_url):
     finally:
         result = run_migrations(database_url)
         assert result.returncode == 0, result.stdout + result.stderr
-    assert INVENTARIO | RESERVAS | COMPRAS <= set(inspect(engine).get_table_names(schema="sales"))
+    assert set(inspect(engine).get_table_names(schema="sales")) >= INVENTARIO | RESERVAS | COMPRAS

@@ -8,8 +8,8 @@ from reflex.istate.data import ReflexURL
 
 import sales.container as container_module
 from sales.container import Container
-from sales.presentation.pages.inicio import InicioState
 from sales.presentation.pages.compra import compra_page
+from sales.presentation.pages.inicio import InicioState
 from sales.presentation.pages.mis_entradas import mis_entradas_page
 from sales.settings import SalesSettings
 from ticketera_auth import KeysUnavailable, StaticKeyProvider, load_config

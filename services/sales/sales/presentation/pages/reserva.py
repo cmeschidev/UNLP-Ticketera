@@ -14,15 +14,13 @@ from urllib.parse import urlsplit
 
 import reflex as rx
 
-from ticketera_auth import resolve_page_session
-from ticketera_logging import get_logger
-
 from sales import container as container_module
 from sales.domain.errores import ErrorDeSales, ReservaNoEncontrada
-from sales.domain.reservas import Reserva
-from sales.domain.reservas import ClaveIdempotencia
+from sales.domain.reservas import ClaveIdempotencia, Reserva
 from sales.domain.valores import EstadoReserva
 from sales.presentation.pages.evento import _fecha, _hora, encabezado, formatear_ars
+from ticketera_auth import resolve_page_session
+from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.reserva")
 
@@ -252,7 +250,10 @@ def contenido() -> rx.Component:
                 rx.vstack(
                     rx.heading("Tu reserva #", R.reserva_id, size="7"),
                     rx.text(R.evento, " · ", R.evento_fecha, color="var(--tk-color-texto-suave)"),
-                    rx.cond(pendiente, rx.text("Vence a las ", R.vence_hora, " h", color="var(--tk-color-texto-suave)", size="2")),
+                    rx.cond(
+                        pendiente,
+                        rx.text("Vence a las ", R.vence_hora, " h", color="var(--tk-color-texto-suave)", size="2"),
+                    ),
                     spacing="1",
                 ),
                 rx.spacer(),
@@ -261,7 +262,9 @@ def contenido() -> rx.Component:
                     rx.cond(
                         pendiente,
                         rx.vstack(
-                            rx.text(R.restante, size="7", weight="bold", color="var(--tk-color-aviso)", aria_live="polite"),
+                            rx.text(
+                                R.restante, size="7", weight="bold", color="var(--tk-color-aviso)", aria_live="polite"
+                            ),
                             rx.text("tiempo restante", size="1", color="var(--tk-color-texto-suave)"),
                             spacing="0",
                             align="end",
@@ -291,7 +294,12 @@ def contenido() -> rx.Component:
                 rx.table.body(rx.foreach(R.items, fila_item)),
                 width="100%",
             ),
-            rx.hstack(rx.text("Total", weight="bold", size="4"), rx.spacer(), rx.text(R.total, weight="bold", size="4"), width="100%"),
+            rx.hstack(
+                rx.text("Total", weight="bold", size="4"),
+                rx.spacer(),
+                rx.text(R.total, weight="bold", size="4"),
+                width="100%",
+            ),
             class_name="tk-tarjeta",
             width="100%",
         ),
@@ -382,7 +390,9 @@ def reserva_page() -> rx.Component:
                     ),
                     (
                         "no_disponible",
-                        rx.callout("No se pudo consultar la reserva. Probá de nuevo en unos minutos.", color_scheme="orange"),
+                        rx.callout(
+                            "No se pudo consultar la reserva. Probá de nuevo en unos minutos.", color_scheme="orange"
+                        ),
                     ),
                     rx.center(rx.spinner(size="3")),
                 ),

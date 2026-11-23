@@ -18,14 +18,19 @@ from urllib.parse import urlsplit
 
 import reflex as rx
 
-from ticketera_auth import resolve_page_session
-from ticketera_logging import get_logger
-
 from sales import container as container_module
 from sales.application.inventario import ConsultarDisponibilidad, Disponibilidad
-from sales.domain.errores import AsientosNoDisponibles, CupoInsuficiente, ErrorDeSales, EventoNoEncontrado, ReservaOcupada
+from sales.domain.errores import (
+    AsientosNoDisponibles,
+    CupoInsuficiente,
+    ErrorDeSales,
+    EventoNoEncontrado,
+    ReservaOcupada,
+)
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector
+from ticketera_auth import resolve_page_session
+from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.evento")
 
@@ -33,7 +38,11 @@ log = get_logger("sales.pages.evento")
 HORA_ARGENTINA = timezone(timedelta(hours=-3))
 
 SIMBOLOS = {EstadoAsiento.DISPONIBLE: "○", EstadoAsiento.RESERVADO: "◐", EstadoAsiento.VENDIDO: "●"}
-ETIQUETAS = {EstadoAsiento.DISPONIBLE: "Disponible", EstadoAsiento.RESERVADO: "Reservado", EstadoAsiento.VENDIDO: "Vendido"}
+ETIQUETAS = {
+    EstadoAsiento.DISPONIBLE: "Disponible",
+    EstadoAsiento.RESERVADO: "Reservado",
+    EstadoAsiento.VENDIDO: "Vendido",
+}
 COLORES = {
     "DISPONIBLE": "var(--tk-color-exito)",
     "RESERVADO": "var(--tk-color-aviso)",
@@ -162,7 +171,9 @@ def aplicar_seleccion(s) -> None:
     total, entradas, resumen, sectores = Decimal("0"), 0, [], []
     for sec in s.sectores:
         filas = [
-            dataclasses.replace(f, asientos=[dataclasses.replace(a, seleccionado=a.asiento_id in seleccion) for a in f.asientos])
+            dataclasses.replace(
+                f, asientos=[dataclasses.replace(a, seleccionado=a.asiento_id in seleccion) for a in f.asientos]
+            )
             for f in sec.filas
         ]
         cantidad = 0 if sec.numerado else int(s.cantidades.get(str(sec.sector_id), 0))
@@ -222,7 +233,9 @@ def items_de(s) -> list[ItemSolicitado]:
     items = []
     for sec in s.sectores:
         if sec.numerado:
-            items += [ItemSolicitado(sec.sector_id, asiento_evento_id=a) for a in s.seleccion if a in _ids_del_sector(sec)]
+            items += [
+                ItemSolicitado(sec.sector_id, asiento_evento_id=a) for a in s.seleccion if a in _ids_del_sector(sec)
+            ]
         elif sec.cantidad:
             items.append(ItemSolicitado(sec.sector_id, cantidad=sec.cantidad))
     return items
@@ -431,12 +444,18 @@ def leyenda() -> rx.Component:
     E = EventoDisponibilidadState
     return rx.hstack(
         *[
-            rx.hstack(rx.text(SIMBOLOS[e], color=COLORES[e.value], aria_hidden="true"), rx.text(ETIQUETAS[e], size="2"), spacing="1")
+            rx.hstack(
+                rx.text(SIMBOLOS[e], color=COLORES[e.value], aria_hidden="true"),
+                rx.text(ETIQUETAS[e], size="2"),
+                spacing="1",
+            )
             for e in EstadoAsiento
         ],
         rx.cond(
             E.a_la_venta,
-            rx.hstack(rx.text("✓", color=SELECCIONADO, aria_hidden="true"), rx.text("Seleccionado", size="2"), spacing="1"),
+            rx.hstack(
+                rx.text("✓", color=SELECCIONADO, aria_hidden="true"), rx.text("Seleccionado", size="2"), spacing="1"
+            ),
         ),
         spacing="5",
         wrap="wrap",
@@ -472,7 +491,9 @@ def sector(s: SectorVista) -> rx.Component:
     return rx.el.div(
         rx.vstack(
             rx.hstack(
-                rx.hstack(rx.heading(s.nombre, size="4"), rx.badge(s.tipo, color_scheme="gray"), align="center", spacing="2"),
+                rx.hstack(
+                    rx.heading(s.nombre, size="4"), rx.badge(s.tipo, color_scheme="gray"), align="center", spacing="2"
+                ),
                 rx.spacer(),
                 rx.text(s.precio, weight="bold", size="4"),
                 width="100%",
@@ -525,8 +546,11 @@ def resumen() -> rx.Component:
             rx.cond(
                 E.total_entradas > 0,
                 rx.vstack(rx.foreach(E.resumen, lambda linea: rx.text(linea, size="2")), spacing="1"),
-                rx.text("Elegí asientos disponibles o una cantidad de entradas generales.", size="2",
-                        color="var(--tk-color-texto-suave)"),
+                rx.text(
+                    "Elegí asientos disponibles o una cantidad de entradas generales.",
+                    size="2",
+                    color="var(--tk-color-texto-suave)",
+                ),
             ),
             rx.hstack(
                 rx.text(
@@ -600,7 +624,8 @@ def evento_page() -> rx.Component:
                     (
                         "error",
                         rx.callout(
-                            "No se pudo consultar la disponibilidad. Probá de nuevo en unos minutos.", color_scheme="orange"
+                            "No se pudo consultar la disponibilidad. Probá de nuevo en unos minutos.",
+                            color_scheme="orange",
                         ),
                     ),
                     rx.center(rx.spinner(size="3")),

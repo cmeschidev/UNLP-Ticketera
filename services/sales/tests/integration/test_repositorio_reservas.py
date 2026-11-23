@@ -7,14 +7,21 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fabricas import config, sector_general, sector_numerado
 from sqlalchemy import create_engine, text
 from structlog.contextvars import bind_contextvars, unbind_contextvars
 
-from fabricas import config, sector_general, sector_numerado
 from sales.application.reservas import VencerReservas
 from sales.domain.errores import AsientosNoDisponibles, CupoInsuficiente, ReservaOcupada
 from sales.domain.puertos import IntentoDeReserva
-from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado, Reserva, SolicitudDeReserva, ValidadorDeSolicitud, reserva_creada
+from sales.domain.reservas import (
+    ClaveIdempotencia,
+    ItemSolicitado,
+    Reserva,
+    SolicitudDeReserva,
+    ValidadorDeSolicitud,
+    reserva_creada,
+)
 from sales.domain.valores import EstadoReserva, ResultadoIntento, VentanaDeVentas
 from sales.infrastructure.reservas_sql import RegistroDeIntentosSql, UnidadDeTrabajoReservasSql
 from sales.infrastructure.sql import UnidadDeTrabajoSql
@@ -43,8 +50,12 @@ def evento(engine):
     with UnidadDeTrabajoSql(engine)() as repo:
         repo.crear(cfg, ahora)
     platea, campo = cfg.sectores
-    yield {"id": eid, "platea": platea.sector_evento_id, "campo": campo.sector_evento_id,
-           "asientos": [a.asiento_evento_id for a in platea.asientos]}
+    yield {
+        "id": eid,
+        "platea": platea.sector_evento_id,
+        "campo": campo.sector_evento_id,
+        "asientos": [a.asiento_evento_id for a in platea.asientos],
+    }
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM intento_reserva WHERE evento_id = :e"), {"e": eid})
         conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), {"e": eid})
@@ -67,12 +78,21 @@ def reservar(engine, evento, items, *, usuario=USUARIO, clave=None, ahora=None, 
 
 def estado(engine, evento):
     with engine.connect() as conn:
-        asientos = dict(conn.execute(
-            text("SELECT a.asiento_evento_id, a.estado FROM inventario_asiento a JOIN inventario_sector s"
-                 " ON s.id = a.inventario_sector_id WHERE s.evento_id = :e"), {"e": evento["id"]}).all())
-        sectores = dict(conn.execute(
-            text("SELECT sector_evento_id, cantidad_reservada FROM inventario_sector WHERE evento_id = :e"),
-            {"e": evento["id"]}).all())
+        asientos = dict(
+            conn.execute(
+                text(
+                    "SELECT a.asiento_evento_id, a.estado FROM inventario_asiento a JOIN inventario_sector s"
+                    " ON s.id = a.inventario_sector_id WHERE s.evento_id = :e"
+                ),
+                {"e": evento["id"]},
+            ).all()
+        )
+        sectores = dict(
+            conn.execute(
+                text("SELECT sector_evento_id, cantidad_reservada FROM inventario_sector WHERE evento_id = :e"),
+                {"e": evento["id"]},
+            ).all()
+        )
         reservas = conn.execute(text("SELECT count(*) FROM reserva WHERE evento_id = :e"), {"e": evento["id"]}).scalar()
     return asientos, sectores, reservas
 
@@ -96,8 +116,10 @@ def test_apartar_y_guardar(engine, evento):
     assert asientos[evento["asientos"][2]] == "DISPONIBLE"
     assert sectores == {evento["platea"]: 2, evento["campo"]: 3}
     with engine.connect() as conn:
-        fila = conn.execute(text("SELECT reserva_id, retencion_vence_en FROM inventario_asiento WHERE asiento_evento_id = :a"),
-                            {"a": evento["asientos"][0]}).one()
+        fila = conn.execute(
+            text("SELECT reserva_id, retencion_vence_en FROM inventario_asiento WHERE asiento_evento_id = :a"),
+            {"a": evento["asientos"][0]},
+        ).one()
     assert fila.reserva_id == r.id and fila.retencion_vence_en == r.vence_en
 
 
@@ -112,7 +134,8 @@ def test_buscar_por_clave_y_obtener(engine, evento):
     assert por_clave == por_id
     assert por_id.estado is EstadoReserva.PENDIENTE
     assert [(i.asiento_evento_id, i.fila, i.numero, i.cantidad) for i in por_id.items] == [
-        (evento["asientos"][3], "A", 4, 1), (None, None, None, 2)
+        (evento["asientos"][3], "A", 4, 1),
+        (None, None, None, 2),
     ]
     assert str(por_id.total) == "31000.00"
 
@@ -144,7 +167,10 @@ def test_lock_timeout_es_reserva_ocupada(engine, evento):
     """Otra transacción retiene el asiento: con `lock_timeout` corto, la espera termina en ReservaOcupada."""
     with engine.connect() as otra:
         otra.begin()
-        otra.execute(text("SELECT 1 FROM inventario_asiento WHERE asiento_evento_id = :a FOR UPDATE"), {"a": evento["asientos"][0]})
+        otra.execute(
+            text("SELECT 1 FROM inventario_asiento WHERE asiento_evento_id = :a FOR UPDATE"),
+            {"a": evento["asientos"][0]},
+        )
         with pytest.raises(ReservaOcupada):
             reservar(engine, evento, [seat(evento, 0)], uow=UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200))
         otra.rollback()
@@ -157,7 +183,10 @@ def test_for_share_del_evento_frena_una_cancelacion(engine, evento):
         with engine.connect() as otra:
             otra.execute(text("SET lock_timeout = 200"))
             with pytest.raises(Exception, match="lock"):
-                otra.execute(text("UPDATE estado_venta_evento SET estado = 'CANCELADO' WHERE evento_id = :e"), {"e": evento["id"]})
+                otra.execute(
+                    text("UPDATE estado_venta_evento SET estado = 'CANCELADO' WHERE evento_id = :e"),
+                    {"e": evento["id"]},
+                )
 
 
 def test_advisory_lock_por_clave(engine, evento):
@@ -165,9 +194,8 @@ def test_advisory_lock_por_clave(engine, evento):
     with UnidadDeTrabajoReservasSql(engine)() as repo:
         repo.bloquear_clave(USUARIO, clave)
         # Misma clave del mismo usuario: espera (y con lock_timeout corto, se rinde).
-        with pytest.raises(ReservaOcupada):
-            with UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)() as otro:
-                otro.bloquear_clave(USUARIO, clave)
+        with pytest.raises(ReservaOcupada), UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)() as otro:
+            otro.bloquear_clave(USUARIO, clave)
         # Otra clave, u otro usuario con la misma clave: no esperan.
         with UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)() as otro:
             otro.bloquear_clave(USUARIO, uuid.uuid4())
@@ -188,8 +216,10 @@ def test_liberar_inventario(engine, evento):
     with UnidadDeTrabajoReservasSql(engine)() as repo:
         assert repo.obtener(r.id).estado is EstadoReserva.VENCIDA
     with engine.connect() as conn:
-        fila = conn.execute(text("SELECT reserva_id, retencion_vence_en FROM inventario_asiento WHERE asiento_evento_id = :a"),
-                            {"a": evento["asientos"][0]}).one()
+        fila = conn.execute(
+            text("SELECT reserva_id, retencion_vence_en FROM inventario_asiento WHERE asiento_evento_id = :a"),
+            {"a": evento["asientos"][0]},
+        ).one()
     assert tuple(fila) == (None, None)
 
 
@@ -229,8 +259,10 @@ def test_dos_vencimientos_simultaneos_vencen_una_sola_vez(engine, evento):
     assert sorted(resultados) == [0, 0, 0, 1]
     assert estado(engine, evento)[1] == {evento["platea"]: 0, evento["campo"]: 0}
     with engine.connect() as conn:
-        n = conn.execute(text("SELECT count(*) FROM outbox WHERE tipo = 'ReservaVencida' AND (datos->>'reserva_id')::bigint = :r"),
-                         {"r": r.id}).scalar()
+        n = conn.execute(
+            text("SELECT count(*) FROM outbox WHERE tipo = 'ReservaVencida' AND (datos->>'reserva_id')::bigint = :r"),
+            {"r": r.id},
+        ).scalar()
     assert n == 1
 
 
@@ -244,8 +276,13 @@ def test_outbox_con_request_id(engine, evento):
     finally:
         unbind_contextvars("request_id")
     with engine.connect() as conn:
-        fila = conn.execute(text("SELECT tipo, version, request_id, datos, publicado_en FROM outbox"
-                                 " WHERE (datos->>'reserva_id')::bigint = :r"), {"r": r.id}).one()
+        fila = conn.execute(
+            text(
+                "SELECT tipo, version, request_id, datos, publicado_en FROM outbox"
+                " WHERE (datos->>'reserva_id')::bigint = :r"
+            ),
+            {"r": r.id},
+        ).one()
     assert (fila.tipo, fila.version, fila.request_id, fila.publicado_en) == ("ReservaCreada", 1, "req-reservas-1", None)
     assert fila.datos["items"][0]["asiento_evento_id"] == evento["asientos"][4]
 
@@ -255,18 +292,38 @@ def test_intento_registrado_aunque_la_reserva_se_revierta(engine, evento):
     reservar(engine, evento, [seat(evento, 0)])
     with pytest.raises(AsientosNoDisponibles):
         reservar(engine, evento, [seat(evento, 0)], usuario=uuid.uuid4(), clave=ClaveIdempotencia(clave))
-    RegistroDeIntentosSql(engine).registrar(IntentoDeReserva(
-        clave=clave, evento_id=evento["id"], usuario_id=USUARIO, resultado=ResultadoIntento.RECHAZADO, duracion_ms=12,
-        codigo_error="SEATS_NOT_AVAILABLE", detalle_error={"asientos_evento_id": [evento["asientos"][0]]},
-    ))
+    RegistroDeIntentosSql(engine).registrar(
+        IntentoDeReserva(
+            clave=clave,
+            evento_id=evento["id"],
+            usuario_id=USUARIO,
+            resultado=ResultadoIntento.RECHAZADO,
+            duracion_ms=12,
+            codigo_error="SEATS_NOT_AVAILABLE",
+            detalle_error={"asientos_evento_id": [evento["asientos"][0]]},
+        )
+    )
     with engine.connect() as conn:
-        fila = conn.execute(text("SELECT resultado, codigo_error, detalle_error, duracion_ms, reserva_id FROM intento_reserva"
-                                 " WHERE clave_idempotencia = :k"), {"k": clave}).one()
-    assert tuple(fila) == ("RECHAZADO", "SEATS_NOT_AVAILABLE", {"asientos_evento_id": [evento["asientos"][0]]}, 12, None)
+        fila = conn.execute(
+            text(
+                "SELECT resultado, codigo_error, detalle_error, duracion_ms, reserva_id FROM intento_reserva"
+                " WHERE clave_idempotencia = :k"
+            ),
+            {"k": clave},
+        ).one()
+    assert tuple(fila) == (
+        "RECHAZADO",
+        "SEATS_NOT_AVAILABLE",
+        {"asientos_evento_id": [evento["asientos"][0]]},
+        12,
+        None,
+    )
 
 
 def test_falla_del_registro_no_lanza():
     caida = create_engine("postgresql+psycopg://x:y@127.0.0.1:1/z", connect_args={"connect_timeout": 1})
-    RegistroDeIntentosSql(caida).registrar(IntentoDeReserva(
-        clave=uuid.uuid4(), evento_id=1, usuario_id=USUARIO, resultado=ResultadoIntento.EXITO, duracion_ms=1
-    ))
+    RegistroDeIntentosSql(caida).registrar(
+        IntentoDeReserva(
+            clave=uuid.uuid4(), evento_id=1, usuario_id=USUARIO, resultado=ResultadoIntento.EXITO, duracion_ms=1
+        )
+    )

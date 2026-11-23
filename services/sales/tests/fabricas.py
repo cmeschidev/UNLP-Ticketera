@@ -46,7 +46,9 @@ def config(
         inicia_en=inicia,
         finaliza_en=inicia + timedelta(hours=3),
         ventas=VentanaDeVentas(AHORA - timedelta(days=1), inicia),
-        sectores=sectores if sectores is not None else (sector_numerado(evento_id * 10 + 1), sector_general(evento_id * 10 + 2)),
+        sectores=sectores
+        if sectores is not None
+        else (sector_numerado(evento_id * 10 + 1), sector_general(evento_id * 10 + 2)),
     )
 
 
@@ -62,7 +64,11 @@ def reprogramar(c: ConfiguracionDeVenta, dias: int) -> ConfiguracionDeVenta:
 
 def respuesta_catalog(c: ConfiguracionDeVenta, estado: str | None = None) -> dict:
     """Cuerpo de `GET /api/v1/events/{id}/sales-configuration` (contrato supuesto, design D14)."""
-    inverso = {EstadoVenta.HABILITADO: "publicado", EstadoVenta.SUSPENDIDO: "suspendido", EstadoVenta.CANCELADO: "cancelado"}
+    inverso = {
+        EstadoVenta.HABILITADO: "publicado",
+        EstadoVenta.SUSPENDIDO: "suspendido",
+        EstadoVenta.CANCELADO: "cancelado",
+    }
     return {
         "evento_id": c.evento_id,
         "nombre": c.nombre,
