@@ -8,7 +8,7 @@ import reflex as rx
 
 from identity.application import use_cases as uc
 from identity.application.errors import ApplicationError
-from identity.presentation.pages.common import aviso, boton_logout, contenedor, ejecutar, pagina, revisar_sesion
+from identity.presentation.pages.common import aviso, contenedor, ejecutar, pagina, revisar_sesion
 
 ROLES_GESTIONADOS = ("event_owner", "admin")
 TAMANIO = 20
@@ -244,5 +244,4 @@ def admin_usuarios_page() -> rx.Component:
                 rx.cond(AdminUsuariosState.cargado, rx.center(_listado()), rx.center(rx.spinner(), padding_top="4em")),
             ),
         ),
-        items_barra=(rx.link("Mi cuenta", href="/cuenta", class_name="tk-link"), boton_logout()),
     )

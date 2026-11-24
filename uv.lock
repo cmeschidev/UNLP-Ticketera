@@ -14,6 +14,7 @@ members = [
     "ticketera-auth",
     "ticketera-dbtools",
     "ticketera-logging",
+    "ticketera-ui",
 ]
 
 [[package]]
@@ -132,6 +133,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -147,6 +149,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -443,6 +446,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -461,6 +465,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -557,6 +562,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -576,6 +582,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -618,6 +625,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -637,6 +645,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -1208,6 +1217,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -1226,6 +1236,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -1433,6 +1444,23 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "ticketera-dbtools", editable = "packages/ticketera-dbtools" }]
+
+[[package]]
+name = "ticketera-ui"
+version = "0.1.0"
+source = { editable = "packages/ticketera-ui" }
+dependencies = [
+    { name = "reflex" },
+    { name = "ticketera-auth" },
+    { name = "ticketera-logging" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "reflex", specifier = "==0.11.0" },
+    { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+]
 
 [[package]]
 name = "typing-extensions"

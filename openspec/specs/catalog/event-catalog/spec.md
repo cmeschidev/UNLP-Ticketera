@@ -179,14 +179,19 @@ los campos JSON ni los identificadores técnicos.
 - **THEN** se cargan el logo y la hoja de estilos de `/shared/...`
 
 ### Requirement: Encabezado y representación segura
-El encabezado de `/events` SHALL mostrar "Ingresar" y "Registrarse" para visitantes anónimos, y
-"Mi cuenta"/"Cerrar sesión" solo cuando haya una sesión válida. Los datos del evento SHALL
-renderizarse como texto escapado, sin interpretar HTML ni scripts.
+El encabezado de `/events` SHALL terminar con el menú de usuario compartido (`platform/user-menu`) y
+MUST NOT mostrar links ni botones de sesión propios. Los datos del evento SHALL renderizarse como
+texto escapado, sin interpretar HTML ni scripts.
 
 #### Scenario: Encabezado con sesión válida
 - **GIVEN** un navegador con un access token válido
 - **WHEN** se abre la página
-- **THEN** el encabezado muestra "Mi cuenta" y "Cerrar sesión" en lugar de "Ingresar"/"Registrarse"
+- **THEN** el encabezado muestra el menú de usuario con sesión, sin "Mi cuenta" ni "Cerrar sesión" fuera del menú
+
+#### Scenario: Encabezado de un visitante
+- **GIVEN** un navegador sin sesión
+- **WHEN** se abre la página
+- **THEN** el encabezado muestra el ícono que lleva al login, sin "Ingresar" ni "Registrarse" propios
 
 #### Scenario: Contenido hostil en un evento
 - **GIVEN** un evento publicado cuyo `nombre` contiene `<script>alert(1)</script>`
