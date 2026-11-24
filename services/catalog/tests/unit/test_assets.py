@@ -13,5 +13,15 @@ def test_rxconfig_sincroniza_los_assets_compartidos():
     assert result.returncode == 0, result.stderr
 
     shared = SERVICE_DIR / "assets" / "shared"
-    for rel in ("brand/logo.svg", "brand/favicon.svg", "styles/ticketera.css"):
+    for rel in (
+        "brand/logo.svg",
+        "brand/favicon.svg",
+        "styles/ticketera.css",
+        "eventos/recital.svg",
+        "eventos/teatro.svg",
+        "eventos/concierto.svg",
+        "eventos/festival.svg",
+        "eventos/comedia.svg",
+        "eventos/generico.svg",
+    ):
         assert (shared / rel).read_bytes() == (ROOT_ASSETS / rel).read_bytes()
