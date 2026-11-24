@@ -266,6 +266,25 @@ def test_dos_vencimientos_simultaneos_vencen_una_sola_vez(engine, evento):
     assert n == 1
 
 
+def test_reservas_de_usuario_filtra_ordena_y_pagina(engine, evento):
+    otro = uuid.uuid4()
+    primera = reservar(engine, evento, [seat(evento, 0)], usuario=USUARIO)
+    segunda = reservar(engine, evento, [seat(evento, 1)], usuario=USUARIO)
+    ajena = reservar(engine, evento, [seat(evento, 2)], usuario=otro)
+
+    with UnidadDeTrabajoReservasSql(engine)() as repo:
+        propias = repo.reservas_de_usuario(USUARIO, [EstadoReserva.PENDIENTE], 100)
+        assert [r.id for r in propias] == [segunda.id, primera.id]
+        assert [r.id for r in repo.reservas_de_usuario(otro, [EstadoReserva.PENDIENTE], 100)] == [ajena.id]
+        assert [r.id for r in repo.reservas_de_usuario(USUARIO, [EstadoReserva.PENDIENTE], 1, 1)] == [primera.id]
+        assert repo.reservas_de_usuario(USUARIO, [EstadoReserva.CONFIRMADA], 100) == []
+        assert all(r.vence_en and r.items for r in propias)
+
+    with engine.connect() as conn:
+        vence = conn.execute(text("SELECT vence_en FROM reserva WHERE id = :r"), {"r": primera.id}).scalar_one()
+    assert vence == primera.vence_en  # la consulta de carrito no reescribe el TTL
+
+
 # --- 3.5 outbox e intentos ---------------------------------------------------------------------
 
 

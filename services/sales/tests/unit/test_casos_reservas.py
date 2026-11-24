@@ -3,12 +3,19 @@
 import uuid
 from contextlib import contextmanager
 from dataclasses import replace
+from types import SimpleNamespace
 from datetime import timedelta
 
 import pytest
 from fabricas import AHORA, config, sector_general, sector_numerado
 
-from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas, token_de_locks
+from sales.application.reservas import (
+    ConsultarReserva,
+    ListarReservasDelUsuario,
+    ReservarEntradas,
+    VencerReservas,
+    token_de_locks,
+)
 from sales.domain.errores import (
     AsientosNoDisponibles,
     ClaveIdempotenciaReutilizada,
@@ -101,6 +108,11 @@ class Repo:
 
     def obtener(self, reserva_id):
         return self.b.reservas.get(reserva_id)
+
+    def reservas_de_usuario(self, usuario_id, estados, limite, offset=0):
+        propias = [r for r in self.b.reservas.values() if r.usuario_id == usuario_id and r.estado in estados]
+        propias.sort(key=lambda r: (r.creada_en, r.id), reverse=True)
+        return propias[offset : offset + limite]
 
     bloquear_reserva = obtener
 
@@ -371,6 +383,49 @@ def test_consultar(mundo):
     assert consultar.ejecutar(r.id, U1, False).estado_efectivo == "VENCIDA"  # antes de que corra la tarea
     assert mundo.base.reservas[r.id].estado is EstadoReserva.PENDIENTE
     assert mundo.base.asientos[A1][0] is EstadoAsiento.RESERVADO  # consultar no libera
+
+
+def test_listar_reservas_del_usuario(mundo):
+    propia = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A2))  # otro cliente
+    listar = ListarReservasDelUsuario(uow_de(mundo.base), mundo.reloj)
+
+    vistas = listar.ejecutar(U1)
+    assert [v.reserva.id for v in vistas] == [propia.id]
+    assert (vistas[0].estado_efectivo, vistas[0].orden_id, vistas[0].checkout_url) == ("PENDIENTE", None, None)
+    assert listar.ejecutar(uuid.uuid4()) == []  # nunca devuelve reservas ajenas
+    assert listar.ejecutar(U1, limite=1, offset=1) == []
+
+    mundo.reloj.valor = propia.vence_en
+    vencidas = listar.ejecutar(U1)
+    assert vencidas[0].estado_efectivo == "VENCIDA"  # informa vencida sin correr el job
+    assert mundo.base.reservas[propia.id].estado is EstadoReserva.PENDIENTE
+    assert mundo.base.reservas[propia.id].vence_en == propia.vence_en  # no renueva el TTL
+    assert mundo.base.asientos[A1][0] is EstadoAsiento.RESERVADO  # no libera inventario
+
+
+def test_listar_reservas_incluye_la_orden_y_su_checkout(mundo):
+    r = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    orden = SimpleNamespace(id=55, checkout_url="https://pagos.test/checkout/55")
+
+    @contextmanager
+    def uow_con_orden():
+        with uow_de(mundo.base)() as repo:
+            original = repo.orden_de_reserva
+            repo.orden_de_reserva = lambda rid: orden if rid == r.id else original(rid)
+            yield repo
+
+    vistas = ListarReservasDelUsuario(uow_con_orden, mundo.reloj).ejecutar(U1)
+    assert (vistas[0].orden_id, vistas[0].checkout_url) == (55, "https://pagos.test/checkout/55")
+
+
+def test_listar_reservas_ordenadas_y_paginadas(mundo):
+    primera = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    segunda = mundo.caso().ejecutar(U1, k(), "101", items(A2)).reserva
+    listar = ListarReservasDelUsuario(uow_de(mundo.base), mundo.reloj)
+
+    assert [v.reserva.id for v in listar.ejecutar(U1)] == [segunda.id, primera.id]
+    assert [v.reserva.id for v in listar.ejecutar(U1, limite=1, offset=1)] == [primera.id]
 
 
 def test_vencer_reservas(mundo):

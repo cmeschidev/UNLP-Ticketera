@@ -131,6 +131,9 @@ class ReservaOut(BaseModel):
     moneda: Literal["ARS"] = "ARS"
     items: list[ItemReservaOut]
     orden_id: int | None = Field(default=None, description="Orden de la reserva, si ya se inició el pago")
+    checkout_url: str | None = Field(
+        default=None, description="Checkout vigente de la orden, si ya se inició el pago"
+    )
 
 
 class ConflictoReservaOut(ErrorOut):

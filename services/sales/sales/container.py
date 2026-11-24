@@ -21,7 +21,7 @@ from sales.application.compras import (
     IniciarCheckout,
 )
 from sales.application.inventario import SincronizarCatalogo
-from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas
+from sales.application.reservas import ConsultarReserva, ListarReservasDelUsuario, ReservarEntradas, VencerReservas
 from sales.domain.listado import ParametrosProvisorios
 from sales.domain.puertos import CatalogoDeEventos, ListadoDeEventos, LocksRapidos, PasarelaDePagos
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
@@ -134,6 +134,9 @@ class Container:
 
     def consultar_reserva(self) -> ConsultarReserva:
         return ConsultarReserva(self.uow_compras)
+
+    def listar_reservas_del_usuario(self) -> ListarReservasDelUsuario:
+        return ListarReservasDelUsuario(self.uow_compras)
 
     def vencer_reservas(self) -> VencerReservas:
         return VencerReservas(self.uow_reservas)

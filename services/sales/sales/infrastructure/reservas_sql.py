@@ -166,6 +166,21 @@ class SqlReservas:
         row = self.s.get(ReservaRow, reserva_id)
         return self._reserva(row) if row else None
 
+    def reservas_de_usuario(self, usuario_id, estados, limite, offset=0):
+        """Solo reservas del dueño en los estados pedidos. Orden estable por fecha de creación;
+        usa el índice `ix_sales_reserva_usuario (usuario_id, creado_en DESC)` (sin migración)."""
+        filas = self.s.execute(
+            select(ReservaRow)
+            .where(
+                ReservaRow.usuario_id == usuario_id,
+                ReservaRow.estado.in_([e.value for e in estados]),
+            )
+            .order_by(ReservaRow.creado_en.desc(), ReservaRow.id.desc())
+            .limit(limite)
+            .offset(offset)
+        ).scalars().all()
+        return [self._reserva(f) for f in filas]
+
     def bloquear_reserva(self, reserva_id: int) -> Reserva | None:
         row = self.s.execute(
             select(ReservaRow).where(ReservaRow.id == reserva_id).with_for_update()

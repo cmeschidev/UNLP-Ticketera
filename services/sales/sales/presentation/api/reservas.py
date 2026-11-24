@@ -1,6 +1,7 @@
 """Reservas de entradas (design D9):
 
 - `POST /api/v1/reservations`: reserva atómica e idempotente (`Idempotency-Key`), rol `customer`.
+- `GET /api/v1/reservations/mine`: el reservas pendientes del usuario autenticado, leído de la base.
 - `GET /api/v1/reservations/{reservation_id}`: la reserva para su dueño o un `admin`; una ajena
   responde 404 igual que una inexistente.
 """
@@ -10,7 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Path, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from sales.domain.errores import (
@@ -81,7 +82,9 @@ def _respuesta(modelo, codigos: str, descripcion: str) -> dict:
     return {"model": modelo, "description": f"{codigos}: {descripcion}"}
 
 
-def reserva_out(reserva: Reserva, ahora: datetime, orden_id: int | None = None) -> ReservaOut:
+def reserva_out(
+    reserva: Reserva, ahora: datetime, orden_id: int | None = None, checkout_url: str | None = None
+) -> ReservaOut:
     return ReservaOut(
         reserva_id=reserva.id,
         evento_id=reserva.evento_id,
@@ -104,6 +107,7 @@ def reserva_out(reserva: Reserva, ahora: datetime, orden_id: int | None = None) 
             for i in reserva.items
         ],
         orden_id=orden_id,
+        checkout_url=checkout_url,
     )
 
 
@@ -181,6 +185,33 @@ async def reservar(
 
 
 @router.get(
+    "/mine",
+    summary="Mis reservas pendientes",
+    description="Reservas del usuario autenticado que todavía no se pagaron, más recientes primero. Lee la base: "
+    "no recrea ni renueva el vencimiento original. Una `PENDIENTE` vencida se informa `VENCIDA`.",
+    response_model=list[ReservaOut],
+    responses={**AUTH_RESPONSES},
+)
+async def mis_reservas(
+    request: Request,
+    response: Response,
+    principal: Principal = Depends(require_roles("customer")),
+    limite: int = Query(default=100, ge=1, le=100, description="Máximo de reservas devueltas"),
+    offset: int = Query(default=0, ge=0, description="Desplazamiento para paginar"),
+):
+    c = request.app.state.container
+    usuario = usuario_de(principal)
+    if usuario is None:
+        return _usuario_invalido()
+    vistas = await asyncio.to_thread(
+        c.listar_reservas_del_usuario().ejecutar, usuario, limite=limite, offset=offset
+    )
+    response.headers.update(NO_STORE)
+    ahora = datetime.now(UTC)
+    return [reserva_out(v.reserva, ahora, v.orden_id, v.checkout_url) for v in vistas]
+
+
+@router.get(
     "/{reservation_id}",
     summary="Consultar una reserva",
     description="Estado, ítems, total, vencimiento y la orden (si ya se inició el pago). Solo para el dueño o un `admin`; una reserva ajena "
@@ -201,4 +232,4 @@ async def consultar(
     except ReservaNoEncontrada as exc:
         return _error(exc)
     response.headers.update(NO_STORE)
-    return reserva_out(v.reserva, datetime.now(UTC), v.orden_id)
+    return reserva_out(v.reserva, datetime.now(UTC), v.orden_id, v.checkout_url)

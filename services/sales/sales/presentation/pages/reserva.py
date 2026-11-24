@@ -18,7 +18,7 @@ from sales import container as container_module
 from sales.domain.errores import ErrorDeSales, ReservaNoEncontrada
 from sales.domain.reservas import ClaveIdempotencia, Reserva
 from sales.domain.valores import EstadoReserva
-from sales.presentation.pages.evento import _fecha, _hora, encabezado, formatear_ars
+from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -110,9 +110,16 @@ class ReservaState(rx.State):
     clave_checkout_reserva_id: int = 0  # la reserva de `clave_checkout`: el State sobrevive a la navegación
     enviando: bool = False
     pago_mensaje: str = ""
+    con_sesion: bool = False
+    roles: list[str] = []
+    reservas_pendientes: int = 0
+    tiene_entradas: bool = False
+    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
+        self.siguiente = str(self.router.url.path) if hasattr(self.router.url,"path") else "/"
+        await _cargar_sesion_header(self)
         c = container_module.get_container()
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
@@ -145,6 +152,7 @@ class ReservaState(rx.State):
         self.orden_id = vista.orden_id or 0
         self.checkout_url = vista.checkout_url or ""
         if self.estado_reserva == EstadoReserva.PENDIENTE.value:
+            self.reservas_pendientes = max(self.reservas_pendientes, 1)
             return ReservaState.cuenta_regresiva
         return None
 
@@ -378,7 +386,7 @@ def contenido() -> rx.Component:
 def reserva_page() -> rx.Component:
     R = ReservaState
     return rx.box(
-        encabezado(),
+        encabezado(R.con_sesion, R.roles, R.reservas_pendientes, R.tiene_entradas, R.siguiente),
         rx.center(
             rx.box(
                 rx.match(
