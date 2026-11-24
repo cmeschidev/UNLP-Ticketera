@@ -77,7 +77,7 @@ class SalesSettings:
     owner_provisorio_id: str = OWNER_PROVISORIO_ID
     # Reservas (design D3, D5, D6 y D11).
     reserva_ttl_minutos: int = 10
-    reserva_job_intervalo_segundos: int = 60
+    reserva_job_intervalo_segundos: int = 5
     reserva_max_entradas: int = 10
     reserva_lock_espera_ms: int = 1000
     # Checkout y pagos (design D4, D9 y D16 de etapa1-sales-checkout).

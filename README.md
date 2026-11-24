@@ -331,9 +331,9 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        `GET /api/v1/reservations/{id}` con el mismo token devuelve la reserva; con el de otro
        usuario responde 404.
     4. Vencimiento: una reserva vencida sigue apartando sus lugares hasta que la tarea de
-       vencimiento la procesa (cada 60 s, `RESERVA_JOB_INTERVALO_SEGUNDOS`). Para verlo rápido,
+       vencimiento la procesa (cada 5 s, `RESERVA_JOB_INTERVALO_SEGUNDOS`). Para verlo rápido,
        levantar con `RESERVA_TTL_MINUTOS=1 docker compose up -d sales` y reservar: al minuto la
-       página de la reserva muestra "Vencida" y, a lo sumo 60 s después, los asientos vuelven a
+       página de la reserva muestra "Vencida" y, a lo sumo 5 s después, los asientos vuelven a
        "Disponible". Después, `docker compose up -d sales` (sin la variable) vuelve a la vigencia
        normal de 10 minutos.
 
