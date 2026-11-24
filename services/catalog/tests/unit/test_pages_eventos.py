@@ -136,6 +136,7 @@ async def test_carga_con_eventos_y_llama_directamente_al_caso_de_uso(usar_contai
             "lugar": "Teatro Argentino",
             "precio_desde": "100.00",
             "sectores": "Platea numerada: 100.00",
+            "imagen": "/shared/eventos/concierto.svg",
         }
     ]
 
@@ -200,7 +201,7 @@ def test_encabezado_visitante(usar_container):
     c = usar_container()
     render = str(encabezado_visitante())
 
-    assert "Ingresar" in render and "Registrarse" in render
+    assert "Inicio" in render and "Registrarse" in render and "/login" in render
     assert f"{c.auth_config.identity_ui_url}/login" in render
     assert f"{c.auth_config.identity_ui_url}/registro" in render
 
@@ -209,7 +210,7 @@ def test_encabezado_con_sesion(usar_container):
     c = usar_container()
     render = str(encabezado_sesion())
 
-    assert "Mi cuenta" in render and jsx("Cerrar sesión") in render
+    assert jsx("Cerrar sesión") in render
     assert f"{c.auth_config.identity_ui_url}/cuenta" in render
 
     logout = (
@@ -224,8 +225,7 @@ def test_encabezado_reutiliza_logo_y_clases(usar_container):
     usar_container()
     render = str(encabezado())
 
-    assert "Ingresar" in render and "Mi cuenta" in render
-    assert "/shared/brand/logo.svg" in render
+    assert "Inicio" in render and "/shared/brand/logo.svg" in render
     assert "tk-encabezado" in render and "tk-logo" in render and "tk-link" in render
 
 
