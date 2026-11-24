@@ -692,3 +692,41 @@ no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-i
   simulado quedaron `PAGADA` con sus tickets y los asientos `VENDIDO`.
 - La página `/compra/{id}` con el pago pendiente no ofrece un link para ir a pagar (ya pasaba
   antes de este change): una orden creada por API no se puede pagar desde la interfaz.
+
+## 2026-11-24 — etapa1-platform-menu-usuario (Etapa 1)
+
+**Resumen:** el header de cada interfaz termina con un menú de usuario compartido (paquete
+`ticketera-ui`): un ícono de persona que sin sesión lleva al login de identity y con sesión
+muestra "Perfil" y "Cerrar sesión", más la sección "Servicios" para administradores. Cada servicio
+conserva su propio header. Surge de `.scratch/menu-usuario/spec.md`.
+
+**Decisiones:**
+- D1: paquete nuevo `ticketera-ui` solo con el menú (regla pura, configuración, estado y
+  componente); no hay header compartido, a pedido del usuario, para que cada servicio mantenga sus
+  links y el buscador de catalog.
+- D2: el menú resuelve la sesión al montarse (`on_mount`), validando la cookie con el JWKS en el
+  backend del servicio; nunca redirige y nunca manda el token al navegador.
+- D3: sin sesión, el ícono es un link a la página de login de identity con `next` en la página actual
+  (salvo en el login y el registro, donde conserva el `next` que traían); con sesión, abre un menú
+  desplegable. La primera versión desplegaba el login en un popover y se quitó al probarla, porque
+  confundía. Los ítems son el propio link o botón (`as_child`) para que
+  Enter navegue o cierre la sesión; el logout envía un formulario oculto por su id.
+- D4: Pagos lleva a `/simulador` (liquidaciones); Catálogo y Ventas a su inicio porque no tienen
+  página de administración; "Dashboard" detrás de `TICKETERA_MENU_DASHBOARD`. El menú
+  no tiene entradas de cliente ni de owner: se quitaron al probarlo, a pedido del usuario.
+- D5: URLs por `TICKETERA_<SERVICIO>_UI_URL`, definidas una vez en compose con un ancla YAML.
+- D6: "Mi saldo" va en el header de payments, para `event_owner`, con los roles que ya resolvió el
+  menú. El menú tampoco muestra el email: se había previsto con un claim nuevo en el token y se quitó
+  al probarlo, junto con el soporte en `ticketera-auth`.
+
+**Problemas:**
+- `rx.menu` de Reflex 0.11 no tiene `label` y no acepta un `<form>` como padre de un ítem: el
+  título es texto común y el logout usa el atributo `form` del botón.
+- La spec `catalog/event-catalog` pedía "Ingresar"/"Registrarse" y "Mi cuenta"/"Cerrar sesión" en el
+  encabezado de `/events` y no se había actualizado: se modificó ese requisito en este change.
+- `rx.el.a` se compila como link de React Router, igual que el `rx.link` que ya usaban los
+  servicios para ir a otro puerto.
+- Durante el change entraron a `dev` los headers de customer de sales (#72) y de catalog (#78), con
+  sus propios links de sesión: se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas" y
+  "Configuración" en catalog) y los links de sesión pasaron al menú. Los dos siguen leyendo la sesión
+  para decidir esos links, además del menú.
