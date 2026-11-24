@@ -12,6 +12,7 @@ from typing import Protocol, Self
 from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
 from identity.domain.sesion import RefreshToken, SesionRefresh
+from identity.domain.solicitud_rol import EstadoSolicitud, SolicitudRol
 from identity.domain.usuario import Usuario
 from identity.domain.values import Email
 
@@ -20,6 +21,16 @@ from identity.domain.values import Email
 class FiltroUsuarios:
     email: str | None = None  # coincidencia parcial
     rol: str | None = None
+    page: int = 1
+    size: int = 20
+
+
+@dataclass(frozen=True)
+class FiltroSolicitudes:
+    servicio: str | None = None
+    estado: EstadoSolicitud | None = None
+    rol: str | None = None
+    usuario_id: str | None = None
     page: int = 1
     size: int = 20
 
@@ -38,6 +49,16 @@ class UsuarioRepository(Protocol):
         ...
 
     def por_id(self, usuario_id: str) -> Usuario | None: ...
+
+    def por_id_bloqueado(self, usuario_id: str) -> Usuario | None:
+        """La cuenta, bloqueada hasta el final de la transacción.
+
+        Toda operación que cambia roles, estado o solicitudes de una cuenta la bloquea primero: así
+        compiten en orden y no hay interbloqueos.
+        """
+        ...
+
+    def por_ids(self, usuario_ids: Sequence[str]) -> Sequence[Usuario]: ...
 
     def por_email(self, email: Email) -> Usuario | None: ...
 
@@ -88,6 +109,30 @@ class ClienteDeServicioRepository(Protocol):
         ...
 
 
+class SolicitudRolRepository(Protocol):
+    def agregar(self, solicitud: SolicitudRol) -> bool:
+        """La inserta si no hay otra pendiente del mismo usuario y rol. Devuelve si la insertó."""
+        ...
+
+    def usuario_de(self, solicitud_id: str) -> str | None:
+        """Id de la cuenta de la solicitud, sin bloquear (nunca cambia)."""
+        ...
+
+    def por_id(self, solicitud_id: str) -> SolicitudRol | None: ...
+
+    def pendiente(self, usuario_id: str, rol: str) -> SolicitudRol | None: ...
+
+    def pendientes_de(self, usuario_id: str) -> Sequence[SolicitudRol]: ...
+
+    def guardar(self, solicitud: SolicitudRol) -> None: ...
+
+    def listar(self, filtro: FiltroSolicitudes) -> tuple[Sequence[SolicitudRol], int]:
+        """Página y total: las pendientes de la más antigua a la más nueva; si no, al revés."""
+        ...
+
+    def contar_pendientes(self) -> int: ...
+
+
 class Outbox(Protocol):
     def registrar(self, evento: EventoDominio) -> None: ...
 
@@ -98,6 +143,7 @@ class UnitOfWork(Protocol):
     usuarios: UsuarioRepository
     sesiones: SesionRepository
     clientes: ClienteDeServicioRepository
+    solicitudes: SolicitudRolRepository
     outbox: Outbox
 
     def __enter__(self) -> Self: ...

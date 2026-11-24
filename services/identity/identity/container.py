@@ -74,6 +74,8 @@ class Container:
             clock=SystemClock(),
             refresh_ttl=timedelta(seconds=self.settings.refresh_token_ttl_seconds),
             gracia=timedelta(seconds=self.settings.refresh_reuse_grace_seconds),
+            roles_administrados={c.client_id: c.managed_roles for c in self.settings.service_clients},
+            origenes_permitidos=frozenset(self.auth_config.allowed_origins),
         )
 
     @cached_property

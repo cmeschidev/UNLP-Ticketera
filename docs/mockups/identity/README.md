@@ -9,6 +9,7 @@ cualquier editor de texto o con Inkscape) y se ve en el navegador.
 | `/login` | público | [login.svg](login.svg) |
 | `/registro` | público | [registro.svg](registro.svg) |
 | `/cuenta` | autenticado | [cuenta.svg](cuenta.svg) |
-| `/admin/usuarios` | `admin` | [admin-usuarios.svg](admin-usuarios.svg) |
+| `/admin/usuarios` | `admin`, `identity:admin` | [admin-usuarios.svg](admin-usuarios.svg) |
+| `/admin/solicitudes` | `admin`, `identity:admin` | [admin-solicitudes.svg](admin-solicitudes.svg) |
 
 La ruta `/` no tiene pantalla propia: redirige a `/cuenta`.

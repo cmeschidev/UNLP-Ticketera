@@ -15,6 +15,7 @@ from identity.application.use_cases import (
     RenovarSesion,
     RevocarRol,
 )
+from identity.domain.permisos import Actor
 from ticketera_logging import configure_logging
 
 IP = "10.0.0.1"
@@ -55,7 +56,7 @@ def test_login_con_email_normalizado(env):
 
 def test_token_con_los_roles_de_la_cuenta(env):
     usuario_id = next(iter(env.store.usuarios))
-    AsignarRol(env.deps)(actor_id="admin", usuario_id=usuario_id, rol="event_owner")
+    AsignarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario_id, rol="event_owner")
 
     assert login(env).access.token == f"access:{usuario_id}:customer,event_owner"
 
@@ -171,11 +172,11 @@ def test_renovacion_rota_el_refresh(env):
 def test_renovacion_con_roles_actuales(env):
     sesion = login(env)
     usuario_id = sesion.usuario_id
-    AsignarRol(env.deps)(actor_id="admin", usuario_id=usuario_id, rol="event_owner")
+    AsignarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario_id, rol="event_owner")
     renovada = RenovarSesion(env.deps)(sesion.refresh)
     assert "event_owner" in renovada.access.token
 
-    RevocarRol(env.deps)(actor_id="admin", usuario_id=usuario_id, rol="event_owner")
+    RevocarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario_id, rol="event_owner")
     assert "event_owner" not in RenovarSesion(env.deps)(renovada.refresh).access.token
 
 

@@ -13,6 +13,18 @@ class Conflicto(ApplicationError):
     """409: email existente o una regla del agregado."""
 
 
+class NoPermitido(ApplicationError):
+    """403: el actor no puede hacer esa operación sobre ese rol o esa cuenta."""
+
+
+class SolicitudYaDecidida(Conflicto):
+    """409 con el estado actual de la solicitud."""
+
+    def __init__(self, estado: str) -> None:
+        super().__init__(f"La solicitud ya está {estado}")
+        self.estado = estado
+
+
 class DatosInvalidos(ApplicationError):
     """422 con un mensaje por campo."""
 

@@ -42,3 +42,9 @@ def test_password_fuera_de_los_limites(largo):
     with pytest.raises(PasswordInvalida) as exc:
         validar_password("x" * largo)
     assert isinstance(exc.value, DatoInvalido) and exc.value.campo == "password"
+
+
+def test_rol_de_servicio_con_largo_maximo():
+    assert Rol.crear("a:" + "b" * 62).valor == "a:" + "b" * 62
+    with pytest.raises(RolInvalido):
+        Rol.crear("a:" + "b" * 63)

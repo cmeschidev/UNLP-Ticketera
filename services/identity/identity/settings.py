@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 
 from identity.domain.cliente_servicio import roles_de_servicio, validar_client_id
 from identity.domain.errors import DatoInvalido
+from identity.domain.values import ADMIN, Rol
 
 SECRETO_MINIMO = 16
+ROLE_MANAGER = "identity:role_manager"  # rol de servicio para pedir y quitar roles
 
 
 class SettingsError(ValueError):
@@ -50,11 +52,26 @@ class ConfigClienteServicio:
     client_id: str
     secret: str = field(repr=False)
     roles: frozenset[str]
+    managed_roles: frozenset[str] = frozenset()  # roles que puede pedir y quitar a un usuario
 
 
 def env_prefix(client_id: str) -> str:
     """`payments-simulador` -> `SERVICE_CLIENT_PAYMENTS_SIMULADOR`."""
     return "SERVICE_CLIENT_" + client_id.upper().replace("-", "_")
+
+
+def _managed_roles(env: Mapping[str, str], prefix: str, roles: frozenset[str]) -> frozenset[str]:
+    name = f"{prefix}_MANAGED_ROLES"
+    raw = [r.strip() for r in (env.get(name) or "").split(",") if r.strip()]
+    try:
+        managed = frozenset(Rol.crear(r).valor for r in raw)
+    except DatoInvalido as exc:
+        raise SettingsError(f"{name}: {exc.mensaje}") from None
+    if ADMIN in managed:
+        raise SettingsError(f"{name}: un servicio no puede administrar el rol {ADMIN!r}")
+    if managed and ROLE_MANAGER not in roles:
+        raise SettingsError(f"{name}: el cliente necesita el rol {ROLE_MANAGER!r} en {prefix}_ROLES")
+    return managed
 
 
 def _service_clients(env: Mapping[str, str]) -> tuple[ConfigClienteServicio, ...]:
@@ -81,7 +98,7 @@ def _service_clients(env: Mapping[str, str]) -> tuple[ConfigClienteServicio, ...
             roles = roles_de_servicio(roles_raw)
         except DatoInvalido as exc:
             raise SettingsError(f"{prefix}_ROLES: {exc.mensaje}") from None
-        clientes.append(ConfigClienteServicio(client_id, secret, roles))
+        clientes.append(ConfigClienteServicio(client_id, secret, roles, _managed_roles(env, prefix, roles)))
     return tuple(clientes)
 
 
