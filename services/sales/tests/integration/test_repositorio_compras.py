@@ -19,7 +19,7 @@ from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(85_000)
+_ids = map(str, itertools.count(85_000))  # ids de catalog: texto
 
 
 @pytest.fixture
@@ -27,7 +27,7 @@ def evento(engine):
     """Evento a la venta (ventana de ayer a dentro de 30 días) con "Platea" de 10 asientos y "Campo" de 5."""
     eid = next(_ids)
     ahora = datetime.now(UTC)
-    cfg = config(eid, sectores=(sector_numerado(eid * 10 + 1), sector_general(eid * 10 + 2, capacidad=5)))
+    cfg = config(eid, sectores=(sector_numerado(int(eid) * 10 + 1), sector_general(int(eid) * 10 + 2, capacidad=5)))
     cfg = replace(cfg, ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta))
     with UnidadDeTrabajoSql(engine)() as repo:
         repo.crear(cfg, ahora)
@@ -137,7 +137,7 @@ def test_ordenes_en_curso(engine, evento):
 def test_datos_del_evento(engine, evento):
     with UnidadDeTrabajoComprasSql(engine)() as repo:
         datos = repo.datos_evento(evento["id"])
-        assert repo.datos_evento(999_999_999) is None
+        assert repo.datos_evento("999999999") is None
     assert datos.estado is EstadoVenta.HABILITADO and datos.nombre == "Recital X"
     assert datos.finaliza_en > datos.inicia_en
 

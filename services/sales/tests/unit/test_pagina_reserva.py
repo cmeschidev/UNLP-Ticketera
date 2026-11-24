@@ -31,7 +31,7 @@ def reserva(creada: datetime) -> Reserva:
         **{**inv.__dict__, "ventas": inv.ventas.__class__(creada - timedelta(days=1), inv.ventas.hasta)}
     )
     sol = SolicitudDeReserva.desde_items(
-        101, [ItemSolicitado(11, asiento_evento_id=11000), ItemSolicitado(12, cantidad=2)]
+        "101", [ItemSolicitado("11", asiento_evento_id="11000"), ItemSolicitado("12", cantidad=2)]
     )
     plan = ValidadorDeSolicitud(10).planificar(inv, sol, creada)
     r = Reserva.nueva(plan, uuid.UUID(DUENO), ClaveIdempotencia(uuid.uuid4()), sol.hash, creada, timedelta(minutes=10))
@@ -127,7 +127,7 @@ async def test_reserva_vencida(usar):
     s = state(f"{UI}/reservas/7")
     assert await ReservaState.on_load.fn(s) is None
     assert (s.estado_reserva, s.estado_texto, s.estado_color) == ("VENCIDA", "Vencida", "red")
-    assert s.evento_id == 101  # para el link "Volver al evento"
+    assert s.evento_id == "101"  # para el link "Volver al evento"
 
 
 async def test_admin_ve_la_reserva(usar):
@@ -152,3 +152,31 @@ async def test_sin_sesion_va_al_login(usar):
     usar(r, inv)
     evento = await ReservaState.on_load.fn(state(f"{UI}/reservas/7", sub=None))
     assert redirect_url(evento).startswith("http://localhost:8001/api/v1/auth/refresh?next=")
+
+
+async def test_cada_reserva_paga_con_su_propia_clave(monkeypatch):
+    """El State sobrevive a la navegación: pagar otra reserva en la misma sesión no reutiliza la clave
+    (si no, sales responde "la clave ya se usó para el checkout de otra reserva")."""
+    claves: list[tuple[int, uuid.UUID]] = []
+
+    class Checkout:
+        def ejecutar(self, usuario, reserva_id, clave, pagos):
+            claves.append((reserva_id, clave.valor))
+            return SimpleNamespace(orden=SimpleNamespace(id=reserva_id, checkout_url=f"http://pagos/{reserva_id}"))
+
+    async def pagos():
+        return object()
+
+    c = Container(SalesSettings(), load_config({}), key_provider=StaticKeyProvider(KEYPAIR.jwks))
+    c.pagos = pagos
+    c.iniciar_checkout = Checkout
+    monkeypatch.setattr(container_module, "get_container", lambda: c)
+
+    s = state(f"{UI}/reservas/7")
+    s.__dict__.update(clave_checkout="", clave_checkout_reserva_id=0, enviando=False, pago_mensaje="")
+    for reserva_id in (7, 7, 8):  # reintento de la 7 y después otra reserva
+        s.reserva_id = reserva_id
+        assert redirect_url(await ReservaState.pagar.fn(s)) == f"http://pagos/{reserva_id}"
+
+    assert claves[0] == claves[1]  # reintentar la misma reserva es idempotente
+    assert claves[2][0] == 8 and claves[2][1] != claves[0][1]

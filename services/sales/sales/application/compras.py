@@ -326,6 +326,8 @@ class VistaCompra:
     reserva: Reserva
     evento_nombre: str
     tickets: list[TicketVista] = field(default_factory=list)
+    # True solo cuando se consultó a payments en esta carga; habilita el link "Continuar el pago".
+    pago_consultado: bool = False
 
 
 class ActualizarCompra:
@@ -345,9 +347,12 @@ class ActualizarCompra:
     ) -> VistaCompra:
         with self.lectura() as repo:
             orden = _visible(repo.obtener_orden(orden_id), usuario_id, es_admin)
+        pago_consultado = False
         if pagos is not None and orden.pendiente and orden.intento_pago_id is not None:
             try:
-                self.aplicar.ejecutar(orden, pagos.consultar_intento(orden.intento_pago_id))
+                resultado = pagos.consultar_intento(orden.intento_pago_id)
+                pago_consultado = True
+                self.aplicar.ejecutar(orden, resultado)
             except (PagosNoDisponible, PagosRechazo) as exc:
                 log.warning("consulta_de_pago_fallida", orden_id=orden_id, error=exc.code)
         with self.uow() as repo:
@@ -356,4 +361,4 @@ class ActualizarCompra:
         with self.lectura() as repo:
             orden = repo.obtener_orden(orden_id)
             tickets = repo.tickets_de_orden(orden_id)
-        return VistaCompra(orden, reserva, evento.nombre if evento else "", tickets)
+        return VistaCompra(orden, reserva, evento.nombre if evento else "", tickets, pago_consultado)

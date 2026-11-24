@@ -15,7 +15,8 @@ Si todo está disponible SHALL responder 201 con la reserva en estado `PENDIENTE
 el precio unitario vigente, el total y `vence_en`.
 
 #### Scenario: Asientos numerados y entradas generales
-- **GIVEN** el evento demo a la venta, con "Platea" numerada y "Campo" general con 200 disponibles
+- **GIVEN** un evento a la venta, con "Platea" numerada a 15000.00 y "Campo" general a 8000.00
+  con 200 disponibles
 - **WHEN** un `customer` reserva los asientos A1 y A2 de "Platea" y 3 entradas de "Campo"
 - **THEN** responde 201 con la reserva `PENDIENTE`, 3 ítems (A1, A2 y "Campo" × 3), el total
   `"54000.00"` (2 × 15000 + 3 × 8000) y `vence_en` 10 minutos después de su creación
@@ -167,7 +168,7 @@ responder 422 `TOO_MANY_TICKETS`.
 - **THEN** responde 422 `INVALID_ITEMS`
 
 #### Scenario: Asiento de otro evento
-- **WHEN** un `customer` pide en el evento demo un asiento que pertenece a otro evento
+- **WHEN** un `customer` pide en un evento un asiento que pertenece a otro evento
 - **THEN** responde 422 `INVALID_ITEMS`
 
 #### Scenario: Cantidad en un sector numerado
@@ -179,8 +180,24 @@ responder 422 `TOO_MANY_TICKETS`.
 - **THEN** responde 422 `TOO_MANY_TICKETS`
 
 #### Scenario: Cuerpo inválido
-- **WHEN** un `customer` envía un `evento_id` no numérico o sin `items`
+- **WHEN** un `customer` envía un `evento_id` con formato inválido o sin `items`
 - **THEN** responde 422
+
+#### Scenario: Ids de catalog como strings
+- **GIVEN** el evento `e-1` de catalog, con el sector numerado `s-1` y el general `s-2`
+- **WHEN** un `customer` reserva con `"evento_id": "e-1"` y los ítems
+  `{"sector_evento_id": "s-1", "asiento_evento_id": "<id de un asiento de s-1>"}` y
+  `{"sector_evento_id": "s-2", "cantidad": 3}`
+- **THEN** responde 201 y la reserva devuelve esos ids como strings
+
+#### Scenario: Ids enviados como números
+- **WHEN** un `customer` envía `"evento_id": 900001` o un `sector_evento_id` numérico
+- **THEN** responde 422 sin tocar el inventario
+
+#### Scenario: Reintento idéntico con ids de texto
+- **GIVEN** una reserva creada con la clave K1 y los ids como strings
+- **WHEN** el mismo `customer` repite la solicitud con K1 y el mismo cuerpo
+- **THEN** responde 200 con la misma reserva, sin reservar de nuevo
 
 ### Requirement: Solo eventos a la venta
 Sales SHALL reservar solo entradas de eventos `HABILITADO` dentro de su ventana de ventas
@@ -349,7 +366,7 @@ Con sesión de `customer`, la página `/eventos/{evento_id}` SHALL permitir eleg
 rechazo SHALL mostrarse sin perder el resto de la selección.
 
 #### Scenario: Reserva exitosa
-- **GIVEN** un `customer` con sesión en la página del evento demo
+- **GIVEN** un `customer` con sesión en la página de un evento a la venta
 - **WHEN** elige A1 y 2 entradas de "Campo" y presiona "Reservar"
 - **THEN** se crea la reserva y la página pasa a `/reservas/{reserva_id}`
 

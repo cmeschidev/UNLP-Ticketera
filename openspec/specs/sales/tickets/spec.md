@@ -115,12 +115,12 @@ detalle en `/entradas`, y un link a `/mis-entradas`.
 La página `/mis-entradas` SHALL exigir sesión y mostrar los tickets del usuario agrupados por
 evento, con el sector, la fila y el número (o "General"), el estado y el código, cada uno con un
 acceso a su detalle en `/entradas`. Sin tickets SHALL mostrar "Todavía no tenés entradas" con un
-link al evento demo.
+link al catálogo de eventos de catalog.
 
 #### Scenario: Cliente con tickets
-- **GIVEN** un `customer` con 4 tickets del evento demo
+- **GIVEN** un `customer` con 4 tickets de un evento
 - **WHEN** abre `http://localhost:3003/mis-entradas`
-- **THEN** ve el evento demo con sus 4 tickets
+- **THEN** ve ese evento con sus 4 tickets
 
 #### Scenario: Detalle desde mis entradas
 - **GIVEN** un `customer` con tickets
@@ -142,9 +142,9 @@ sector, fila y número si es numerado, precio pagado y fecha de emisión, sin el
 `Cache-Control: no-store`. Es una consulta sin efectos: no exige `Idempotency-Key`.
 
 #### Scenario: Ticket numerado del dueño
-- **GIVEN** un `customer` con el ticket de A1 de "Platea" del evento demo, pagado a 15000.00
+- **GIVEN** un `customer` con el ticket de A1 de "Platea" de un evento, pagado a 15000.00
 - **WHEN** consulta `POST /api/v1/tickets/consulta` con el código de ese ticket
-- **THEN** responde 200 con estado `VALIDO`, el evento demo, "Platea", fila "A", número 1, precio
+- **THEN** responde 200 con estado `VALIDO`, el evento, "Platea", fila "A", número 1, precio
   `"15000.00"` y el id de su orden
 
 #### Scenario: Ticket general
@@ -211,7 +211,7 @@ entradas". El código no SHALL aparecer en la URL. Una entrada ajena o inexisten
 - **GIVEN** el dueño en `/mis-entradas`
 - **WHEN** elige su entrada de A1
 - **THEN** el navegador va a `http://localhost:3003/entradas`, sin el código en la URL, y ve el
-  evento demo, "Platea", "Fila A, asiento 1", "Válida", el precio y el código, con los links "Ver la
+  evento, "Platea", "Fila A, asiento 1", "Válida", el precio y el código, con los links "Ver la
   compra" y "Mis entradas"
 
 #### Scenario: Entrada general

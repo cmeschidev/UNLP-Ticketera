@@ -8,7 +8,7 @@ import reflex as rx
 
 from sales import container as container_module
 from sales.presentation.pages.entrada import EntradaState
-from sales.presentation.pages.evento import encabezado, formatear_ars
+from sales.presentation.pages.evento import _cargar_sesion_header, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 
 
@@ -19,12 +19,12 @@ class TicketEntradaVista:
     sector: str = ""
     lugar: str = ""
     precio: str = ""
-    evento_id: int = 0
+    evento_id: str = ""
 
 
 @dataclasses.dataclass
 class EventoEntradasVista:
-    evento_id: int = 0
+    evento_id: str = ""
     nombre: str = ""
     tickets: list[TicketEntradaVista] = dataclasses.field(default_factory=list)
 
@@ -32,10 +32,19 @@ class EventoEntradasVista:
 class MisEntradasState(rx.State):
     estado: str = "cargando"
     eventos: list[EventoEntradasVista] = []
+    catalogo_url: str = "http://localhost:3002/events"  # se completa con CATALOG_UI_URL al cargar
+    con_sesion: bool = False
+    roles: list[str] = []
+    reservas_pendientes: int = 0
+    tiene_entradas: bool = False
+    siguiente: str = "/mis-entradas"
 
     @rx.event
     async def on_load(self):
         c = container_module.get_container()
+        self.catalogo_url = f"{c.settings.catalog_ui_url}/events"
+        self.siguiente = "/mis-entradas"
+        await _cargar_sesion_header(self)
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
         )
@@ -69,17 +78,28 @@ class MisEntradasState(rx.State):
                 )
             )
         self.eventos = list(agrupados.values())
+        self.tiene_entradas = len(tickets) > 0
         self.estado = "ok"
         return None
 
 
 def ticket_mis_entradas(t: TicketEntradaVista) -> rx.Component:
     return rx.el.li(
-        rx.text(t.sector, " · ", t.lugar),
-        rx.text(t.estado, " · ", t.precio),
-        rx.code(t.codigo),
-        # El detalle se abre por estado de la sesión: el código no va en la URL (etapa1-sales-tickets).
-        rx.button("Ver la entrada", on_click=EntradaState.abrir(t.codigo), variant="soft", size="1"),
+        rx.el.div(class_name="tk-entrada__muesca tk-entrada__muesca--izq"),
+        rx.el.div(class_name="tk-entrada__muesca tk-entrada__muesca--der"),
+        rx.el.div(
+            rx.el.span("ENTRADA", class_name="tk-entrada__etiqueta"),
+            rx.badge(t.estado, variant="soft", size="1"),
+            class_name="tk-entrada__encabezado",
+        ),
+        rx.el.div(
+            rx.text(t.sector, " • ", t.lugar, weight="medium"),
+            rx.text(t.precio, color="var(--tk-color-texto-suave)", size="2"),
+            rx.code(t.codigo),
+            rx.button("Ver la entrada", on_click=EntradaState.abrir(t.codigo), variant="soft", size="1"),
+            class_name="tk-entrada__cuerpo",
+        ),
+        class_name="tk-entrada",
     )
 
 
@@ -95,7 +115,7 @@ def evento_mis_entradas(e: EventoEntradasVista) -> rx.Component:
 def mis_entradas_page() -> rx.Component:
     M = MisEntradasState
     return rx.box(
-        encabezado(),
+        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas, M.siguiente),
         rx.center(
             rx.box(
                 rx.match(
@@ -107,7 +127,7 @@ def mis_entradas_page() -> rx.Component:
                             rx.vstack(rx.foreach(M.eventos, evento_mis_entradas), width="100%"),
                             rx.el.div(
                                 rx.heading("Todavía no tenés entradas", size="5"),
-                                rx.link("Ir al evento demo", href="/eventos/900001"),
+                                rx.link("Ver el catálogo de eventos", href=M.catalogo_url),
                                 class_name="tk-tarjeta",
                             ),
                         ),

@@ -32,7 +32,7 @@ from sales.infrastructure.models import (
 from sales.infrastructure.reservas_sql import SqlReservas, UnidadDeTrabajoReservasSql
 
 
-def _orden(row: OrdenRow, evento_id: int) -> Orden:
+def _orden(row: OrdenRow, evento_id: str) -> Orden:
     return Orden(
         id=row.id,
         reserva_id=row.reserva_id,
@@ -57,7 +57,7 @@ def _select_orden():
 class SqlCompras(SqlReservas):
     # --- evento y órdenes ----------------------------------------------------------------------
 
-    def datos_evento(self, evento_id: int) -> DatosDeEvento | None:
+    def datos_evento(self, evento_id: str) -> DatosDeEvento | None:
         row = self.s.execute(
             select(EstadoVentaEventoRow).where(EstadoVentaEventoRow.evento_id == evento_id).with_for_update(read=True)
         ).scalar_one_or_none()

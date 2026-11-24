@@ -18,7 +18,7 @@ from sales import container as container_module
 from sales.domain.errores import ErrorDeSales, ReservaNoEncontrada
 from sales.domain.reservas import ClaveIdempotencia, Reserva
 from sales.domain.valores import EstadoReserva
-from sales.presentation.pages.evento import _fecha, _hora, encabezado, formatear_ars
+from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -93,7 +93,7 @@ def marcar_vencida(s) -> None:
 class ReservaState(rx.State):
     estado: str = "cargando"  # cargando | ok | no_encontrada | no_disponible
     reserva_id: int = 0
-    evento_id: int = 0
+    evento_id: str = ""
     evento: str = ""
     evento_fecha: str = ""
     items: list[ItemVista] = []
@@ -107,11 +107,19 @@ class ReservaState(rx.State):
     orden_id: int = 0
     checkout_url: str = ""
     clave_checkout: str = ""
+    clave_checkout_reserva_id: int = 0  # la reserva de `clave_checkout`: el State sobrevive a la navegación
     enviando: bool = False
     pago_mensaje: str = ""
+    con_sesion: bool = False
+    roles: list[str] = []
+    reservas_pendientes: int = 0
+    tiene_entradas: bool = False
+    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
+        self.siguiente = str(self.router.url.path) if hasattr(self.router.url, "path") else "/"
+        await _cargar_sesion_header(self)
         c = container_module.get_container()
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
@@ -144,6 +152,7 @@ class ReservaState(rx.State):
         self.orden_id = vista.orden_id or 0
         self.checkout_url = vista.checkout_url or ""
         if self.estado_reserva == EstadoReserva.PENDIENTE.value:
+            self.reservas_pendientes = max(self.reservas_pendientes, 1)
             return ReservaState.cuenta_regresiva
         return None
 
@@ -153,8 +162,11 @@ class ReservaState(rx.State):
             return None
         self.enviando = True
         self.pago_mensaje = ""
-        if not self.clave_checkout:
+        if not self.clave_checkout or self.clave_checkout_reserva_id != self.reserva_id:
+            # Una clave por reserva: reintentar el pago de la misma reserva la reutiliza (idempotente);
+            # pagar otra reserva en la misma sesión usa una nueva (si no, 409 IDEMPOTENCY_KEY_REUSED).
             self.clave_checkout = str(uuid.uuid4())
+            self.clave_checkout_reserva_id = self.reserva_id
         c = container_module.get_container()
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
@@ -214,7 +226,7 @@ class ReservaState(rx.State):
                 self.restante = formatear_restante(vence, ahora)
 
 
-def datos_del_evento(c, evento_id: int) -> tuple[str, str]:
+def datos_del_evento(c, evento_id: str) -> tuple[str, str]:
     """Nombre y fecha del evento para el encabezado; si la base no responde, solo el id."""
     try:
         with c.lectura() as repo:
@@ -357,7 +369,7 @@ def contenido() -> rx.Component:
                     rx.callout(
                         rx.vstack(
                             rx.text("Esta reserva está ", R.estado_texto, "."),
-                            rx.link("← Volver al evento", href="/eventos/" + R.evento_id.to_string()),
+                            rx.link("← Volver al evento", href="/eventos/" + R.evento_id),
                             spacing="1",
                         ),
                         color_scheme=R.estado_color,
@@ -374,7 +386,7 @@ def contenido() -> rx.Component:
 def reserva_page() -> rx.Component:
     R = ReservaState
     return rx.box(
-        encabezado(),
+        encabezado(R.con_sesion, R.roles, R.reservas_pendientes, R.tiene_entradas, R.siguiente),
         rx.center(
             rx.box(
                 rx.match(

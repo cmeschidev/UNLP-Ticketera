@@ -17,7 +17,7 @@ from ticketera_auth.testing import issue_service_token, issue_token
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(96_000)
+_ids = map(str, itertools.count(96_000))  # ids de catalog: texto
 U1, U2 = str(uuid.uuid4()), str(uuid.uuid4())
 
 
@@ -120,7 +120,7 @@ async def test_sin_rol_customer_y_token_de_servicio(client, ev):
 async def test_evento_inexistente(client):
     r = await client.post(
         "/api/v1/reservations",
-        json={"evento_id": 999_999_999, "items": [{"sector_evento_id": 1, "cantidad": 1}]},
+        json={"evento_id": "999999999", "items": [{"sector_evento_id": "1", "cantidad": 1}]},
         headers=headers(),
     )
     assert r.status_code == 404 and r.json()["code"] == "EVENT_NOT_FOUND"
@@ -169,7 +169,7 @@ async def test_solicitudes_invalidas(client, ev, items, codigo):
     a0 = {"sector_evento_id": ev["platea"], "asiento_evento_id": ev["asientos"][0]}
     casos = {
         "asiento_repetido": [a0, a0],
-        "asiento_ajeno": [{"sector_evento_id": ev["platea"], "asiento_evento_id": 123}],
+        "asiento_ajeno": [{"sector_evento_id": ev["platea"], "asiento_evento_id": "123"}],
         "cantidad_en_numerado": [{"sector_evento_id": ev["platea"], "cantidad": 2}],
         "cantidad_cero": [{"sector_evento_id": ev["campo"], "cantidad": 0}],
         "once": [a0, {"sector_evento_id": ev["campo"], "cantidad": 10}],
@@ -179,10 +179,45 @@ async def test_solicitudes_invalidas(client, ev, items, codigo):
     assert r.status_code == 422 and r.json()["code"] == codigo, r.text
 
 
-@pytest.mark.parametrize("body", [{"evento_id": "abc", "items": []}, {"evento_id": 1}, {"items": []}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"evento_id": "abc", "items": []},
+        {"evento_id": "1"},
+        {"items": []},
+        {"evento_id": "x" * 37, "items": [{"sector_evento_id": "1", "cantidad": 1}]},
+        {"evento_id": "e 1", "items": [{"sector_evento_id": "1", "cantidad": 1}]},
+    ],
+)
 async def test_cuerpo_mal_formado(client, body):
     r = await client.post("/api/v1/reservations", json=body, headers=headers())
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("campo", ["evento_id", "sector_evento_id", "asiento_evento_id"])
+async def test_ids_enviados_como_numeros(client, ev, engine, campo):
+    """Los ids de catalog son strings JSON: un número responde 422 sin tocar el inventario."""
+    body = {
+        "evento_id": ev["id"],
+        "items": [{"sector_evento_id": ev["platea"], "asiento_evento_id": ev["asientos"][0]}],
+    }
+    if campo == "evento_id":
+        body["evento_id"] = int(ev["id"])
+    else:
+        body["items"][0][campo] = int(body["items"][0][campo])
+    r = await client.post("/api/v1/reservations", json=body, headers=headers())
+    assert r.status_code == 422, r.text
+    asientos, _ = await disponibilidad(client, ev)
+    assert asientos[ev["asientos"][0]] == "DISPONIBLE"
+
+
+async def test_ids_de_catalog_como_strings_en_la_respuesta(client, ev):
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=2), headers=headers())
+    assert r.status_code == 201, r.text
+    reserva = r.json()
+    assert reserva["evento_id"] == ev["id"] and isinstance(reserva["evento_id"], str)
+    assert {i["sector_evento_id"] for i in reserva["items"]} == {ev["platea"], ev["campo"]}
+    assert [i["asiento_evento_id"] for i in reserva["items"] if i["asiento_evento_id"]] == [ev["asientos"][0]]
 
 
 async def test_lock_timeout_responde_503(container, ev, engine):
@@ -235,6 +270,64 @@ async def test_consultar_reserva(client, ev, engine):
         )
     r = await client.get(f"/api/v1/reservations/{rid}", headers=headers(U1, clave=None))
     assert r.json()["estado"] == "VENCIDA"
+
+
+# --- GET /api/v1/reservations/mine (reservas pendientes) ----------------------------------------------------
+
+
+async def test_mis_reservas_devuelve_solo_las_del_usuario(client, ev):
+    propia = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(U1))
+    ajena = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(2,), campo=0), headers=headers(U2))
+    assert (propia.status_code, ajena.status_code) == (201, 201)
+
+    r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    ids = [f["reserva_id"] for f in r.json()]
+    assert propia.json()["reserva_id"] in ids
+    assert ajena.json()["reserva_id"] not in ids
+    assert all(f["evento_id"] == ev["id"] and f["estado"] == "PENDIENTE" for f in r.json())
+    assert all(f["orden_id"] is None and f["checkout_url"] is None for f in r.json())
+    assert all(f["vence_en"] and f["items"] and f["total"] for f in r.json())
+
+    assert (await client.get("/api/v1/reservations/mine")).status_code == 401
+    servicio = {"Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=['admin'])}"}
+    assert (await client.get("/api/v1/reservations/mine", headers=servicio)).status_code == 403
+    assert (
+        await client.get("/api/v1/reservations/mine", headers=headers(U1, roles=("event_owner",), clave=None))
+    ).status_code == 403
+
+
+async def test_mis_reservas_estan_ordenadas_y_se_paginan(client, ev):
+    primera = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=0), headers=headers(U1))
+    segunda = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(1,), campo=0), headers=headers(U1))
+    r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
+    ids = [f["reserva_id"] for f in r.json()]
+    assert ids == [segunda.json()["reserva_id"], primera.json()["reserva_id"]]
+
+    uno = await client.get("/api/v1/reservations/mine?limite=1&offset=1", headers=headers(U1, clave=None))
+    assert uno.status_code == 200
+    assert [f["reserva_id"] for f in uno.json()] == [primera.json()["reserva_id"]]
+
+
+async def test_mis_reservas_no_renueva_el_vencimiento(client, ev, engine):
+    rid = (await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(U1))).json()["reserva_id"]
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE reserva SET creado_en = creado_en - interval '11 minute',"
+                " vence_en = vence_en - interval '11 minute' WHERE id = :r"
+            ),
+            {"r": rid},
+        )
+        vence_antes = conn.execute(text("SELECT vence_en FROM reserva WHERE id = :r"), {"r": rid}).scalar_one()
+
+    r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
+    assert [f["reserva_id"] for f in r.json()] == [rid]
+    assert r.json()[0]["estado"] == "VENCIDA"
+
+    with engine.connect() as conn:
+        vence_despues = conn.execute(text("SELECT vence_en FROM reserva WHERE id = :r"), {"r": rid}).scalar_one()
+    assert vence_despues == vence_antes  # informar VENCIDA no reescribe el TTL original
 
 
 # --- 7.4 outbox e intentos ---------------------------------------------------------------------

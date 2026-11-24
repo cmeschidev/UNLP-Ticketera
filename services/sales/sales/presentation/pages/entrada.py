@@ -13,7 +13,7 @@ import reflex as rx
 
 from sales import container as container_module
 from sales.domain.errores import TicketNoEncontrado
-from sales.presentation.pages.evento import _fecha, _hora, encabezado, formatear_ars
+from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -60,6 +60,11 @@ class EntradaState(rx.State):
     precio: str = ""
     codigo_mostrado: str = ""
     orden_id: int = 0
+    con_sesion: bool = False
+    roles: list[str] = []
+    reservas_pendientes: int = 0
+    tiene_entradas: bool = False
+    siguiente: str = "/entradas"
 
     @rx.event
     def abrir(self, codigo: str):
@@ -70,6 +75,8 @@ class EntradaState(rx.State):
 
     @rx.event
     async def on_load(self):
+        self.siguiente = "/entradas"
+        await _cargar_sesion_header(self)
         c = container_module.get_container()
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
@@ -161,7 +168,7 @@ def contenido() -> rx.Component:
 def entrada_page() -> rx.Component:
     E = EntradaState
     return rx.box(
-        encabezado(),
+        encabezado(E.con_sesion, E.roles, E.reservas_pendientes, E.tiene_entradas, E.siguiente),
         rx.center(
             rx.box(
                 rx.match(
