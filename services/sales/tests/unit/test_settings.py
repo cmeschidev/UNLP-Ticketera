@@ -13,7 +13,7 @@ def test_valores_por_defecto_para_el_compose():
     assert (s.catalog_sync_intervalo_segundos, s.duracion_evento_horas) == (60, 3)
     assert s.owner_provisorio_id == OWNER_PROVISORIO_ID
     assert s.reserva_ttl_minutos == 10
-    assert s.reserva_job_intervalo_segundos == 60
+    assert s.reserva_job_intervalo_segundos == 5
     assert s.reserva_max_entradas == 10
     assert s.reserva_lock_espera_ms == 1000
     assert s.payments_api_url == "http://payments:8004"

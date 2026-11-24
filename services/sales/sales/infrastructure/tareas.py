@@ -2,7 +2,7 @@
 
 | Tarea | Intervalo | Trabajo |
 |---|---|---|
-| vencimiento de reservas | `RESERVA_JOB_INTERVALO_SEGUNDOS` (60) | vence las `PENDIENTE` vencidas y libera su inventario |
+| vencimiento de reservas | `RESERVA_JOB_INTERVALO_SEGUNDOS` (5) | vence las `PENDIENTE` vencidas y libera su inventario |
 | consulta de pagos | `PAGOS_CONSULTA_INTERVALO_SEGUNDOS` (15) | aplica el resultado de los intentos de las órdenes en curso |
 
 Cada ciclo corre el trabajo: uno sincrónico, en un hilo; uno asíncrono (por ejemplo, el que primero

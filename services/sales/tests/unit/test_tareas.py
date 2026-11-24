@@ -70,5 +70,5 @@ def test_el_lifespan_lanza_las_tres_tareas():
     settings = SalesSettings(pagos_consulta_intervalo_segundos=7, catalog_sync_intervalo_segundos=30)
     c = Container(settings, load_config({}))
     nombres = {t.nombre: t.intervalo for t in tareas(c)}
-    assert nombres == {"sincronizacion_catalog": 30.0, "vencimiento_reservas": 60.0, "consulta_pagos": 7.0}
+    assert nombres == {"sincronizacion_catalog": 30.0, "vencimiento_reservas": 5.0, "consulta_pagos": 7.0}
     assert tareas(c)[0].nombre == "sincronizacion_catalog"  # la primera: los eventos llegan al arrancar
