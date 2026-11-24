@@ -1,19 +1,24 @@
 """2.3: repositorio SQL contra PostgreSQL real (paginación, orden, propiedad y publicación)."""
 
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait as esperar_futuros
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from threading import Event as Senal
 
 import pytest
 from sqlalchemy import delete, event, func, insert, select, update
 
-from catalog.domain.evento import DatosEdicionEvento, Evento
+from catalog.domain.errors import PublicacionInvalida
+from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
+from catalog.domain.repositories import ResultadoPublicacion
 from catalog.infrastructure.models import EventoRow, SectorRow
 from catalog.infrastructure.sql import RepositorioEventosSQL
 
 pytestmark = pytest.mark.integration
 
 FECHA_SEMILLA = date(2026, 12, 15)
+AHORA_PUBLICACION = datetime(2026, 12, 1, 12, 0, tzinfo=ZONA_REFERENCIA)
 SEMILLA_PUBLICADOS = ["e-1", "e-2", "e-3", "e-4", "e-5", "e-6"]
 TOTAL_SEMILLA = len(SEMILLA_PUBLICADOS)
 
@@ -299,3 +304,117 @@ def test_gestion_con_parametros_hostiles_no_ejecuta_sql(engine, repositorio, cap
     assert all("DROP TABLE" not in sentencia for sentencia, _ in capturador_sql)
     with engine.connect() as conn:
         assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == TOTAL_SEMILLA
+
+
+# ---------------------------------------------------------------------------
+# Bloque de aplicación y atomicidad: transición única, bloqueo de fila e interleaving.
+# ---------------------------------------------------------------------------
+
+
+def validar_publicacion(evento):
+    evento.validar_publicacion(ahora=AHORA_PUBLICACION)
+
+
+def test_publicacion_atomica_con_alcance_global_no_cambia_owner(engine, repositorio, capturador_sql):
+    id_evento = "e-gestion-global"
+    owner = "o-gestion-global"
+    try:
+        insertar_evento(engine, id_evento, date(2026, 12, 17), publicado=False, owner_id=owner)
+
+        assert (
+            repositorio.publicar_atomico(id_evento, None, validar=validar_publicacion) is ResultadoPublicacion.PUBLICADO
+        )
+        assert (
+            repositorio.publicar_atomico(id_evento, None, validar=validar_publicacion)
+            is ResultadoPublicacion.YA_PUBLICADO
+        )
+        final = repositorio.obtener_por_id(id_evento, None)
+    finally:
+        borrar_eventos(engine, [id_evento])
+
+    assert final.publicado is True and final.owner_id == owner
+    assert any("FOR UPDATE" in sentencia for sentencia, _ in capturador_sql)
+
+
+def test_publicacion_atomica_valida_la_edicion_confirmada(engine, repositorio):
+    id_evento = "e-gestion-edicion-previa"
+    owner = "o-gestion-edicion-previa"
+    try:
+        insertar_evento(engine, id_evento, date(2026, 12, 17), publicado=False, owner_id=owner)
+        datos_tardios = datos_edicion(
+            nombre="Venta después del inicio",
+            fecha_inicio=date(2026, 12, 17),
+            hora_inicio=time(20, 0),
+            inicio_venta=datetime(2026, 12, 18, tzinfo=UTC),
+        )
+        assert repositorio.editar(id_evento, owner, datos_tardios) is True
+
+        with pytest.raises(PublicacionInvalida) as exc:
+            repositorio.publicar_atomico(id_evento, owner, validar=validar_publicacion)
+
+        final = repositorio.obtener_por_id(id_evento, owner)
+    finally:
+        borrar_eventos(engine, [id_evento])
+
+    assert exc.value.campo == "inicio_venta"
+    assert final.publicado is False and final.inicio_venta == datos_tardios.inicio_venta
+
+
+def test_doble_publicacion_atomica_simultanea(engine):
+    id_evento = "e-gestion-doble-atomica"
+    owner = "o-gestion-doble-atomica"
+    repositorio = RepositorioEventosSQL(engine)
+    try:
+        insertar_evento(engine, id_evento, date(2026, 12, 17), publicado=False, owner_id=owner)
+
+        def intentar(_):
+            return RepositorioEventosSQL(engine).publicar_atomico(id_evento, owner, validar=validar_publicacion)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            resultados = list(pool.map(intentar, range(2)))
+
+        final = repositorio.obtener_por_id(id_evento, None)
+    finally:
+        borrar_eventos(engine, [id_evento])
+
+    assert set(resultados) == {ResultadoPublicacion.PUBLICADO, ResultadoPublicacion.YA_PUBLICADO}
+    assert final.publicado is True and final.owner_id == owner
+
+
+def test_publicacion_atomica_bloquea_edicion_concurrente(engine, repositorio):
+    id_evento = "e-gestion-interleaving"
+    owner = "o-gestion-interleaving"
+    en_validacion = Senal()
+    liberar = Senal()
+    edicion_iniciada = Senal()
+
+    def validar_bloqueante(evento):
+        en_validacion.set()
+        if not liberar.wait(timeout=15):
+            raise AssertionError("La validación no se liberó a tiempo")
+        validar_publicacion(evento)
+
+    def editar():
+        edicion_iniciada.set()
+        return repositorio.editar(id_evento, owner, datos_edicion(nombre="Edición tardía"))
+
+    try:
+        insertar_evento(engine, id_evento, date(2026, 12, 17), publicado=False, owner_id=owner)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            publicacion = pool.submit(repositorio.publicar_atomico, id_evento, owner, validar=validar_bloqueante)
+            assert en_validacion.wait(timeout=15)
+
+            edicion = pool.submit(editar)
+            assert edicion_iniciada.wait(timeout=15)
+            assert esperar_futuros([edicion], timeout=0.5).done == set()
+
+            liberar.set()
+            assert publicacion.result(timeout=15) is ResultadoPublicacion.PUBLICADO
+            assert edicion.result(timeout=15) is False
+
+        final = repositorio.obtener_por_id(id_evento, None)
+    finally:
+        liberar.set()
+        borrar_eventos(engine, [id_evento])
+
+    assert final.publicado is True and final.nombre == f"Evento {id_evento}"

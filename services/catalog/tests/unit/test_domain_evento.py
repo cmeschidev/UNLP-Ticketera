@@ -241,6 +241,17 @@ def test_crear_borrador_rechaza_inicio_venta_naive():
     assert exc.value.campo == "inicio_venta"
 
 
+def test_editar_basico_rechaza_inicio_venta_naive():
+    e = evento(publicado=False)
+    inicio_original = e.inicio_venta
+
+    with pytest.raises(DatoInvalido) as exc:
+        e.editar_basico(datos_edicion(inicio_venta=datetime(2026, 11, 2)))
+
+    assert exc.value.campo == "inicio_venta"
+    assert e.inicio_venta == inicio_original
+
+
 def test_editar_basico_actualiza_campos_y_conserva_identidad():
     e = evento(publicado=False)
     id_original = e.id

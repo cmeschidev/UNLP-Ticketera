@@ -28,7 +28,7 @@ iguales a `EventoOut` más `estado` y `owner_id`; envoltura `items`/`page`/`size
 
 ## 2. Aplicación (`catalog`)
 
-- [ ] 2.1 Implementar los cinco casos de uso calculando el filtro en el caso de uso: `None` para
+- [x] 2.1 Implementar los cinco casos de uso calculando el filtro en el caso de uso: `None` para
   `admin`, `Principal.user_id` para el propietario y 404 para otro `event_owner`; `listar_por_owner`
   exige `owner_id` real y solo lo usa "Mis eventos" con `event_owner`; la edición/publicación nunca
   escribe `owner_id`, `id` ni `estado`. Escribir tests unitarios con repo en memoria de owner,
@@ -38,12 +38,12 @@ iguales a `EventoOut` más `estado` y `owner_id`; envoltura `items`/`page`/`size
 
 ## 3. Infraestructura y migración (`catalog`)
 
-- [ ] 3.1 Implementar los métodos del repositorio con `owner_id: str | None` provisto por el caso
+- [x] 3.1 Implementar los métodos del repositorio con `owner_id: str | None` provisto por el caso
   de uso: `WHERE id = :id AND (:owner_id IS NULL OR owner_id = :owner_id)` en lectura y
   `... AND publicado = false AND (:owner_id IS NULL OR owner_id = :owner_id)` en escritura, todo
   enlazado; `None` nunca llega del request. Cablear en `Container` sin conectar al importar;
   escribir tests unitarios del fake y verificarlos con `uv run pytest tests/unit`
-- [ ] 3.2 Generar solo la migración del índice `(owner_id, publicado, fecha_inicio, id)` (sin columna
+- [x] 3.2 Generar solo la migración del índice `(owner_id, publicado, fecha_inicio, id)` (sin columna
   de zona horaria). Escribir tests de integración con testcontainers de migración, índice,
   downgrade, inyección SQL, doble publicación simultánea, admin sin `event_owner` y 503/500,
   y verificarlos con `uv run pytest -m integration`

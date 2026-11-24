@@ -2,8 +2,8 @@
 
 El dominio valida la forma de los datos y las reglas de publicación con fecha y hora completas
 en `America/Argentina/Buenos_Aires`. La transición de estado (`publicar`) es independiente de su
-persistencia: el caso de uso del siguiente PR coordinará la secuencia validar → UPDATE condicional
-y decidirá los permisos. Aquí no se decide autorización ni se abre una transacción de base.
+persistencia: los casos de uso coordinan la secuencia validar → UPDATE condicional y deciden los
+permisos. Aquí no se decide autorización ni se abre una transacción de base.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 # I1 — Autorización del alcance global
 
-Status: pendiente-pr2
+Status: resuelto-pr2
 Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/etapa1-catalog-gestion-eventos/proposal.md)
 Spec: [`catalog/event-management`](../../../openspec/changes/etapa1-catalog-gestion-eventos/specs/catalog/event-management/spec.md)
 Origen: auditoría del PR 1, commit `b61195e9ef1a8ab4301f8395501cca7b10bee364`
@@ -28,3 +28,8 @@ Prioridad: importante
 ## Comments
 
 - 2026-11-23: registrado desde la auditoría del primer PR. Debe resolverse antes de habilitar el PR 2.
+- 2026-11-24: resuelto en el bloque de aplicación. `alcance_owner.py` deriva `None` solo de un
+  `Principal` de usuario con el rol exacto `admin`; los cinco casos de uso rechazan roles
+  insuficientes y tokens de servicio sin consultar la base. Tests unitarios y de integración
+  cubren admin global, owner, owner ajeno (404), admin sin `event_owner` en listado (403) y
+  que ningún parámetro externo produce alcance global. No depende de los bloques de API o UI.
