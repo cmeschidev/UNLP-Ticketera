@@ -16,6 +16,7 @@ from identity.application.use_cases import (
     RevocarRol,
 )
 from identity.domain import events
+from identity.domain.permisos import Actor
 
 ADMIN = "admin-id"
 
@@ -102,7 +103,7 @@ def test_listar_filtra_por_rol_y_email_y_pagina(env):
     for i in range(3):
         env.clock.avanzar(seconds=1)
         registrar(env, email=f"cli{i}@otro.com")
-    AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=ana.id, rol="event_owner")
+    AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=ana.id, rol="event_owner")
     listar = ListarUsuarios(env.deps)
 
     por_rol = listar(rol="event_owner")
@@ -120,7 +121,7 @@ def test_listar_filtra_por_rol_y_email_y_pagina(env):
 def test_promover_a_event_owner(env):
     usuario = registrar(env)
 
-    actualizado = AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="event_owner")
+    actualizado = AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="event_owner")
 
     assert actualizado.roles == ["customer", "event_owner"]
     [evento] = env.eventos(events.ROL_ASIGNADO)
@@ -131,8 +132,8 @@ def test_asignacion_repetida_no_genera_otro_evento(env):
     usuario = registrar(env)
     asignar = AsignarRol(env.deps)
 
-    asignar(actor_id=ADMIN, usuario_id=usuario.id, rol="event_owner")
-    segunda = asignar(actor_id=ADMIN, usuario_id=usuario.id, rol="event_owner")
+    asignar(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="event_owner")
+    segunda = asignar(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="event_owner")
 
     assert segunda.roles == ["customer", "event_owner"]
     assert len(env.eventos(events.ROL_ASIGNADO)) == 1
@@ -142,7 +143,7 @@ def test_asignacion_repetida_no_genera_otro_evento(env):
 def test_rol_invalido_da_422(env, rol):
     usuario = registrar(env)
     with pytest.raises(DatosInvalidos):
-        AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol=rol)
+        AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol=rol)
     assert env.store.usuarios[usuario.id].roles == {"customer"}
 
 
@@ -150,21 +151,21 @@ def test_permiso_con_prefijo_de_servicio(env):
     usuario = registrar(env)
     assert (
         "catalog:moderator"
-        in AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="catalog:moderator").roles
+        in AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="catalog:moderator").roles
     )
 
 
 @pytest.mark.parametrize("caso", [AsignarRol, RevocarRol])
 def test_rol_a_usuario_inexistente_da_404(env, caso):
     with pytest.raises(NoEncontrado):
-        caso(env.deps)(actor_id=ADMIN, usuario_id="no-existe", rol="event_owner")
+        caso(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id="no-existe", rol="event_owner")
 
 
 def test_revocar_event_owner(env):
     usuario = registrar(env)
-    AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="event_owner")
+    AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="event_owner")
 
-    actualizado = RevocarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="event_owner")
+    actualizado = RevocarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="event_owner")
 
     assert actualizado.roles == ["customer"]
     [evento] = env.eventos(events.ROL_REVOCADO)
@@ -173,16 +174,18 @@ def test_revocar_event_owner(env):
 
 def test_revocar_rol_que_no_tiene(env):
     usuario = registrar(env)
-    assert RevocarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="event_owner").roles == ["customer"]
+    assert RevocarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="event_owner").roles == [
+        "customer"
+    ]
     assert env.eventos(events.ROL_REVOCADO) == []
 
 
 def test_admin_se_quita_su_propio_admin_da_409(env):
     usuario = registrar(env)
-    AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="admin")
+    AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="admin")
 
     with pytest.raises(Conflicto):
-        RevocarRol(env.deps)(actor_id=usuario.id, usuario_id=usuario.id, rol="admin")
+        RevocarRol(env.deps)(actor=Actor.de(usuario.id, {"admin"}), usuario_id=usuario.id, rol="admin")
     assert "admin" in env.store.usuarios[usuario.id].roles
 
 
@@ -219,7 +222,7 @@ def test_admin_intenta_desactivarse_da_409(env):
 
 def test_reactivar_conserva_roles_y_permite_login(env):
     usuario = registrar(env)
-    AsignarRol(env.deps)(actor_id=ADMIN, usuario_id=usuario.id, rol="event_owner")
+    AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="event_owner")
     DesactivarUsuario(env.deps)(actor_id=ADMIN, usuario_id=usuario.id)
     with pytest.raises(CredencialesInvalidas):
         IniciarSesion(env.deps)(email="ana@example.com", password="secreta123", ip="1.1.1.1")

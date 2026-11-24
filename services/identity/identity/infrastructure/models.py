@@ -7,7 +7,7 @@ deprecado. `reflex db makemigrations` las incluye igual, porque comparten `SQLMo
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Column, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
@@ -98,3 +98,36 @@ class ClienteServicioRolRow(SQLModel, table=True):
         sa_column=Column(String(64), ForeignKey("cliente_servicio.client_id", ondelete="CASCADE"), primary_key=True)
     )
     rol: str = Field(primary_key=True, max_length=64)
+
+
+class SolicitudRolRow(SQLModel, table=True):
+    """Pedido de un servicio para que se apruebe un rol. Como máximo una pendiente por usuario y rol."""
+
+    __tablename__ = "solicitud_rol"
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('pendiente', 'aprobada', 'rechazada', 'cancelada')", name="ck_solicitud_rol_estado"
+        ),
+        Index(
+            "uq_solicitud_rol_pendiente",
+            "usuario_id",
+            "rol",
+            unique=True,
+            postgresql_where=text("estado = 'pendiente'"),
+        ),
+        Index("ix_solicitud_rol_estado_creada", "estado", "creada_en", "id"),
+        Index("ix_solicitud_rol_servicio_creada", "servicio", "creada_en", "id"),
+    )
+
+    id: str = Field(primary_key=True, max_length=36)
+    usuario_id: str = Field(sa_column=Column(String(36), ForeignKey("usuario.id", ondelete="CASCADE"), nullable=False))
+    rol: str = Field(max_length=64)
+    servicio: str = Field(max_length=64)  # sin FK: el historial queda aunque el cliente deje de existir
+    resumen: str = Field(max_length=500)
+    link: str = Field(max_length=2048)
+    referencia: str | None = Field(default=None, max_length=100)
+    estado: str = Field(max_length=16)
+    creada_en: datetime = _ts()
+    actualizada_en: datetime = _ts()
+    decidida_por: str | None = Field(default=None, max_length=36)
+    decidida_en: datetime | None = _ts(nullable=True)
