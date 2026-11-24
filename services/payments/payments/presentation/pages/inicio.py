@@ -4,7 +4,7 @@ import reflex as rx
 
 from payments import container as container_module
 from ticketera_auth import resolve_page_session
-from ticketera_ui import menu_usuario
+from ticketera_ui import MenuUsuarioState, menu_usuario
 
 NOMBRE = "Pagos"
 
@@ -39,10 +39,18 @@ class InicioState(rx.State):
 
 
 def encabezado() -> rx.Component:
-    """Logo y, al final, el menú de usuario compartido (login, perfil, cerrar sesión)."""
+    """Logo, "Mi saldo" para el event owner y, al final, el menú de usuario compartido."""
     return rx.el.header(
         rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
-        menu_usuario(),
+        rx.hstack(
+            rx.cond(
+                MenuUsuarioState.roles.contains("event_owner"),
+                rx.link("Mi saldo", href="/owner/saldo", class_name="tk-link"),
+            ),
+            menu_usuario(),
+            align="center",
+            spacing="4",
+        ),
         class_name="tk-encabezado",
     )
 

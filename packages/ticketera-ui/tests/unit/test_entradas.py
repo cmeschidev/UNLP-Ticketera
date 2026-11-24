@@ -1,6 +1,9 @@
 """Regla del menú: qué ve cada combinación de roles, en qué orden y adónde lleva."""
 
+import pytest
+
 from ticketera_ui import MenuConfig, SesionMenu, entradas_menu
+from ticketera_ui.entradas import url_login
 
 CONFIG = MenuConfig.from_env({})
 
@@ -13,35 +16,26 @@ def destino(secciones, etiqueta):
     return next(e.href for s in secciones for e in s.entradas if e.etiqueta == etiqueta)
 
 
-def menu(*roles, email="u@ticketera.local", config=CONFIG):
-    return entradas_menu(SesionMenu.de(True, email, roles), config)
+def menu(*roles, config=CONFIG):
+    return entradas_menu(SesionMenu.de(True, roles), config)
 
 
 def test_visitante_no_tiene_secciones():
     assert entradas_menu(SesionMenu(), CONFIG) == []
 
 
-def test_cliente():
-    s = menu("customer", email="cliente@ticketera.local")
+@pytest.mark.parametrize(
+    "roles", [("customer",), ("event_owner",), ("event_owner", "customer"), ("notifications:send",), ()]
+)
+def test_sin_administrar_solo_perfil_y_cerrar_sesion(roles):
+    s = menu(*roles)
 
-    assert etiquetas(s) == ["Sesión iniciada como cliente@ticketera.local", "Mis entradas", "Perfil", "Cerrar sesión"]
-    assert destino(s, "Mis entradas") == "http://localhost:3003/mis-entradas"
+    assert etiquetas(s) == ["Perfil", "Cerrar sesión"]
     assert destino(s, "Perfil") == "http://localhost:3001/cuenta"
 
 
-def test_event_owner_sin_gestion_de_eventos_disponible():
-    s = menu("event_owner", "customer")
-
-    assert etiquetas(s, "rol") == ["Mis entradas", "Mi saldo"]
-    assert destino(s, "Mi saldo") == "http://localhost:3004/owner/saldo"
-
-
-def test_event_owner_con_gestion_de_eventos_disponible():
-    config = MenuConfig.from_env({"TICKETERA_MENU_MIS_EVENTOS": "true"})
-    s = menu("event_owner", "customer", config=config)
-
-    assert etiquetas(s, "rol") == ["Mis entradas", "Mis eventos", "Mi saldo"]
-    assert destino(s, "Mis eventos") == "http://localhost:3002/owner/events"
+def test_admin_con_otros_roles_no_suma_entradas():
+    assert etiquetas(menu("admin", "event_owner", "customer")) == etiquetas(menu("admin"))
 
 
 def test_admin_ve_todos_los_servicios_sin_mailpit():
@@ -79,22 +73,8 @@ def test_cliente_no_ve_servicios():
     assert not [x for x in menu("customer") if x.nombre == "servicios"]
 
 
-def test_usuario_sin_roles_de_negocio():
-    assert etiquetas(menu("notifications:send")) == [
-        "Sesión iniciada como u@ticketera.local",
-        "Perfil",
-        "Cerrar sesión",
-    ]
-
-
-def test_sin_email_se_omite_la_linea():
-    s = menu("customer", email="")
-
-    assert [x.nombre for x in s] == ["rol", "cuenta"]
-
-
 def test_orden_de_las_secciones():
-    assert [x.nombre for x in menu("admin", "event_owner")] == ["usuario", "rol", "servicios", "cuenta"]
+    assert [x.nombre for x in menu("admin", "event_owner")] == ["servicios", "cuenta"]
 
 
 def test_entradas_sin_repetir_con_varios_roles():
@@ -112,4 +92,25 @@ def test_cerrar_sesion_es_un_post_a_identity():
 def test_urls_configuradas():
     config = MenuConfig.from_env({"TICKETERA_SALES_UI_URL": "https://ventas.ejemplo.test"})
 
-    assert destino(menu("customer", config=config), "Mis entradas") == "https://ventas.ejemplo.test/mis-entradas"
+    assert destino(menu("admin", config=config), "Ventas") == "https://ventas.ejemplo.test/"
+
+
+LOGIN = "http://localhost:3001/login"
+EVENTO = "http://localhost:3003/eventos/e-1?x=1&y=2"
+EVENTO_CODIFICADO = "http%3A%2F%2Flocalhost%3A3003%2Feventos%2Fe-1%3Fx%3D1%26y%3D2"
+
+
+@pytest.mark.parametrize(
+    ("pagina", "esperada"),
+    [
+        (EVENTO, f"{LOGIN}?next={EVENTO_CODIFICADO}"),
+        ("", LOGIN),
+        (LOGIN, LOGIN),
+        (f"{LOGIN}/", LOGIN),
+        (f"{LOGIN}?error=credenciales&next={EVENTO_CODIFICADO}", f"{LOGIN}?next={EVENTO_CODIFICADO}"),
+        ("http://localhost:3001/registro", LOGIN),
+        ("http://localhost:3002/login", f"{LOGIN}?next=http%3A%2F%2Flocalhost%3A3002%2Flogin"),
+    ],
+)
+def test_url_login_vuelve_a_la_pagina_salvo_desde_el_login_o_el_registro(pagina, esperada):
+    assert url_login(CONFIG, pagina) == esperada

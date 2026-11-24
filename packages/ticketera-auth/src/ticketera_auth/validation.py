@@ -139,6 +139,4 @@ class TokenValidator:
         # Los servicios mandan su token solo en el header: uno de servicio en la cookie no vale.
         if kind is PrincipalKind.SERVICIO and source is TokenSource.COOKIE:
             return invalid
-        email = claims.get("email")
-        email = email if isinstance(email, str) and kind is PrincipalKind.USUARIO else ""
-        return Principal(user_id=sub, roles=frozenset(roles), jti=jti, source=source, kind=kind, email=email)
+        return Principal(user_id=sub, roles=frozenset(roles), jti=jti, source=source, kind=kind)

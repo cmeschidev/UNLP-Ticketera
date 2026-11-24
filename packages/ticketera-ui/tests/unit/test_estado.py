@@ -1,6 +1,7 @@
 """Estado del menú: sesión desde la cookie, sin redirigir y sin exponer el token."""
 
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from reflex.istate.data import ReflexURL
@@ -35,16 +36,7 @@ def usar(monkeypatch):
 
 
 def state(cookie=""):
-    s = SimpleNamespace(
-        con_sesion=True,
-        email="",
-        roles=[],
-        pagina_actual="",
-        login_action="",
-        registro_url="",
-        logout_action="",
-        items=[],
-    )
+    s = SimpleNamespace(con_sesion=True, roles=[], login_url="", logout_action="", items=[])
     s.router = SimpleNamespace(headers=SimpleNamespace(cookie=cookie), url=ReflexURL(PAGINA))
     return s
 
@@ -61,24 +53,21 @@ def etiquetas(s):
 
 async def test_sesion_valida(usar):
     usar()
-    token = issue_token(KEYPAIR, roles=["customer"], email="cliente@ticketera.local")
+    token = issue_token(KEYPAIR, roles=["customer"])
 
     s = await cargar(f"access_token={token}; otra=1")
 
-    assert s.con_sesion and s.email == "cliente@ticketera.local" and s.roles == ["customer"]
-    assert etiquetas(s) == ["Sesión iniciada como cliente@ticketera.local", "Mis entradas", "Perfil", "Cerrar sesión"]
-    assert s.pagina_actual == PAGINA
-    assert s.login_action == "http://localhost:8001/api/v1/auth/login/form"
-    assert s.registro_url == "http://localhost:3001/registro"
+    assert s.con_sesion and s.roles == ["customer"]
+    assert etiquetas(s) == ["Perfil", "Cerrar sesión"]
     assert s.logout_action.startswith("http://localhost:8001/api/v1/auth/logout?next=")
 
 
 async def test_items_con_separadores_y_titulo(usar):
     usar()
-    s = await cargar(f"access_token={issue_token(KEYPAIR, roles=['admin'], email='a@t.l')}")
+    s = await cargar(f"access_token={issue_token(KEYPAIR, roles=['admin'])}")
 
     assert [i["tipo"] for i in s.items] == [
-        "texto", "separador", "titulo", "link", "link", "link", "link", "link", "separador", "link", "logout",
+        "titulo", "link", "link", "link", "link", "link", "separador", "link", "logout",
     ]  # fmt: skip
 
 
@@ -87,7 +76,7 @@ async def test_sin_cookie(usar):
     s = await cargar()
 
     assert not s.con_sesion and s.items == [] and s.roles == []
-    assert s.pagina_actual == PAGINA and s.login_action  # el login vuelve a esta página
+    assert s.login_url == "http://localhost:3001/login?next=" + quote(PAGINA, safe="")  # vuelve a esta página
 
 
 async def test_token_vencido(usar):
@@ -120,12 +109,14 @@ async def test_fallo_inesperado_del_validador(usar):
 
 async def test_el_estado_no_contiene_el_token(usar):
     usar()
-    token = issue_token(KEYPAIR, roles=["customer"], email="cliente@ticketera.local")
+    token = issue_token(KEYPAIR, roles=["customer"])
     s = await cargar(f"access_token={token}")
     publico = {k: v for k, v in vars(s).items() if k != "router"}
 
     assert token not in repr(publico)
-    assert "cliente@ticketera.local" in repr(publico) and "customer" in repr(publico)
-    assert set(MenuUsuarioState.base_vars) == {
-        "con_sesion", "email", "roles", "pagina_actual", "login_action", "registro_url", "logout_action", "items",
-    }  # fmt: skip
+    assert "customer" in repr(publico)
+    assert set(MenuUsuarioState.base_vars) == {"con_sesion", "roles", "login_url", "logout_action", "items"}
+
+
+def test_el_icono_tiene_destino_antes_de_cargar():
+    assert MenuUsuarioState.get_fields()["login_url"].default.endswith("/login")

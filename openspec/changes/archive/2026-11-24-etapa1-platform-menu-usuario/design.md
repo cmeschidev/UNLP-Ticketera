@@ -16,7 +16,7 @@ Ver `proposal.md` (Why). Estado actual relevante:
   `ACCESS_TOKEN_COOKIE` y `Principal` (`user_id`, `roles`, `jti`, `source`, `kind`). Catalog ya
   valida la cookie sin redirigir en su listado público.
 - El token de usuario hoy trae `sub`, `roles`, `iat`, `exp`, `jti`, `iss` y opcionalmente
-  `token_use`; no trae `email`. `issue_token` de `ticketera_auth.testing` ya acepta claims extra.
+  `token_use`.
 - `AUTH_ALLOWED_ORIGINS` ya incluye `http://localhost:3001` a `:3009`, así que el `next` de
   cualquier página de un servicio es aceptado por identity.
 - Reflex 0.11 con Radix: `rx.menu` (dropdown menu) y `rx.popover` disponibles; `rx.icon` con Lucide.
@@ -32,7 +32,7 @@ Ver `proposal.md` (Why). Estado actual relevante:
 **Non-Goals:**
 - Un header compartido o un layout común de páginas.
 - Login por API (fetch) desde la página o errores de credenciales dentro del desplegable.
-- Emitir el claim `email` en identity (change propio de identity).
+- Mostrar el email del usuario en el menú.
 - Cambiar `resolve_page_session` ni el comportamiento de las páginas protegidas.
 
 ## Decisions
@@ -43,11 +43,10 @@ Ver `proposal.md` (Why). Estado actual relevante:
 los servicios) y `ticketera-auth`:
 
 1. **Regla del menú (pura):** `entradas_menu(sesion, config) -> list[Seccion]`, donde `sesion` es un
-   valor simple (`con_sesion`, `email`, `roles`) y `config` contiene las URLs de cada interfaz y las
-   marcas de páginas disponibles. Devuelve secciones ordenadas (`usuario`, `rol`, `servicios`,
+   valor simple (`con_sesion`, `roles`) y `config` contiene las URLs de cada interfaz y las
+   marcas de páginas disponibles. Devuelve secciones ordenadas (`servicios`,
    `cuenta`) con entradas `(etiqueta, href)` o la acción de logout. Sin Reflex ni red.
-2. **Configuración:** `MenuConfig.from_env()` lee `TICKETERA_<SERVICIO>_UI_URL` y las marcas
-   `TICKETERA_MENU_MIS_EVENTOS` y `TICKETERA_MENU_DASHBOARD` (booleanas, `false` por defecto), y
+2. **Configuración:** `MenuConfig.from_env()` lee `TICKETERA_<SERVICIO>_UI_URL` y `TICKETERA_MENU_DASHBOARD` (booleana, `false` por defecto), y
    reutiliza `AuthConfig` para la URL pública de la API de identity.
 3. **Componente y estado:** `menu_usuario() -> rx.Component` y `MenuUsuarioState(rx.State)`.
 
@@ -60,13 +59,13 @@ también las APIs.
 El componente dispara `MenuUsuarioState.cargar` en `on_mount`. El handler, en el backend del
 servicio, lee `self.router.headers.cookie`, extrae `access_token` y lo valida con un
 `TokenValidator` propio del paquete (un `JwksKeyProvider` por proceso, creado de forma perezosa
-desde `AuthConfig`). Con `Principal` de usuario guarda `con_sesion=True`, `email` y `roles`; con
+desde `AuthConfig`). Con `Principal` de usuario guarda `con_sesion=True` y `roles`; con
 cualquier rechazo, token de servicio o excepción de claves, `con_sesion=False`. También guarda
-`pagina_actual = self.router.url` para el `next` del login.
+`login_url`, la página de login con `next` en `self.router.url`.
 
 Así ningún servicio tiene que agregar nada a sus `on_load`: el menú se carga solo, también en
-páginas públicas. El estado del navegador solo recibe `con_sesion`, `email`, `roles` y
-`pagina_actual`; el token nunca se asigna a una variable de estado.
+páginas públicas. El estado del navegador solo recibe `con_sesion`, `roles` y
+`login_url`; el token nunca se asigna a una variable de estado.
 
 Alternativa descartada: que cada página pase la sesión al componente desde su `on_load` (obliga a
 tocar cada `on_load`, y las páginas públicas no resuelven sesión).
@@ -87,21 +86,22 @@ sequenceDiagram
         S->>I: GET /api/v1/auth/jwks (sync, timeout)
         I-->>S: claves (o timeout → visitante)
     end
-    S->>S: valida token → con_sesion, email, roles
+    S->>S: valida token → con_sesion, roles
     S-->>N: delta de estado (sin token)
     N->>N: dibuja el ícono y el menú
 ```
 
-### D3. Popover para el login, menú desplegable para la sesión
+### D3. Link al login sin sesión, menú desplegable con sesión
 
-- Sin sesión: `rx.popover` con el formulario nativo (`rx.el.form`, `method="post"`,
-  `on_submit=None`, campos `email`, `password` y `next` oculto con `pagina_actual`). El dropdown
-  menu de Radix captura el teclado para la navegación por tipeo, lo que rompe los campos de texto;
-  el popover no.
+- Sin sesión: el ícono es un link a `<identity>/login?next=<página actual>`. Desde `/login` y
+  `/registro` se conserva el `next` que ya traían, para no volver al login después de ingresar. El
+  valor inicial es el login sin `next`, así el ícono tiene destino aunque el estado no cargue.
+  Alternativa descartada: un popover con el formulario nativo de login. Se implementó y se quitó al
+  probarlo: confundía, y el login ya tiene su página con errores y registro.
 - Con sesión: `rx.menu.root` con `rx.menu.trigger` (el ícono) y `rx.menu.content` con
-  `rx.menu.label` (email), `rx.menu.item` con links, `rx.menu.separator` entre secciones y un
+  `rx.menu.item` con links, `rx.menu.separator` entre secciones y un
   formulario nativo de logout dentro del último ítem.
-- Radix resuelve apertura con Enter/Espacio, navegación con flechas/Tab, cierre con Escape o click
+- En el menú, Radix resuelve apertura con Enter/Espacio, navegación con flechas/Tab, cierre con Escape o click
   afuera y retorno del foco al disparador. El disparador es un `rx.icon_button` con `aria_label`
   "Cuenta" y el ícono `circle-user`; con sesión usa `var(--tk-color-primario)`, sin sesión
   `var(--tk-color-texto-suave)`.
@@ -110,10 +110,6 @@ sequenceDiagram
 
 | Sección | Condición | Entrada | Destino |
 |---|---|---|---|
-| usuario | email no vacío | "Sesión iniciada como <email>" | (etiqueta, sin link) |
-| rol | `customer` | Mis entradas | `<sales>/mis-entradas` |
-| rol | `event_owner` y marca | Mis eventos | `<catalog>/owner/events` |
-| rol | `event_owner` | Mi saldo | `<payments>/owner/saldo` |
 | servicios | `admin` o `identity:admin` | Identity | `<identity>/admin/usuarios` |
 | servicios | `admin` o `catalog:admin` | Catálogo | `<catalog>/` |
 | servicios | `admin` o `sales:admin` | Ventas | `<sales>/` |
@@ -123,7 +119,8 @@ sequenceDiagram
 | cuenta | con sesión | Perfil | `<identity>/cuenta` |
 | cuenta | con sesión | Cerrar sesión | `POST <identity-api>/api/v1/auth/logout?next=<identity>/login` |
 
-Las secciones vacías no se dibujan, y tampoco el separador que las precede. Los roles
+El menú no tiene entradas de cliente ni de owner: la primera versión las incluía y se quitaron al
+probarla, porque van en el header o las páginas de cada servicio. Las secciones vacías no se dibujan, y tampoco el separador que las precede. Los roles
 `<servicio>:admin` todavía no los asigna nadie (los define la spec del dashboard); la regla ya los
 contempla para no cambiar el menú cuando aparezcan. La página de administración de pagos es
 `/simulador` (gateways, retenciones y liquidaciones); catalog y sales no tienen una todavía, por eso
@@ -141,11 +138,11 @@ está y la otra no, se usa la de `ticketera-ui`, con la de auth como valor por d
 Alternativa descartada: reutilizar las variables propias de cada servicio (`SALES_UI_URL`,
 `CATALOG_UI_URL`): cada servicio solo define algunas y con nombres distintos.
 
-### D6. `email` opcional en `Principal`
+### D6. "Mi saldo" en el header de payments
 
-`Principal` gana `email: str = ""`. `TokenValidator` lo llena con el claim `email` si es un string
-no vacío y lo deja vacío en cualquier otro caso, sin rechazar el token. Los servicios que no lo usan
-no cambian. Es aditivo y compatible con tokens ya emitidos.
+El menú no tiene entradas de owner y ninguna otra página enlazaba `/owner/saldo`. El header de
+payments muestra "Mi saldo" si `MenuUsuarioState.roles` incluye `event_owner`: reutiliza la sesión que
+ya resolvió el menú, sin validar la cookie otra vez. La autorización sigue en la página.
 
 ### D7. Incorporación en cada servicio
 
@@ -161,10 +158,10 @@ no cambian. Es aditivo y compatible con tokens ya emitidos.
 
 ### Microservicios, contratos, roles y datos
 
-- **Afectados:** platform (`ticketera-ui`, `ticketera-auth`, compose) y la capa de presentación de
+- **Afectados:** platform (`ticketera-ui`, compose) y la capa de presentación de
   identity, catalog, sales, payments y notifications. Ningún agregado ni evento de dominio cambia.
-- **Contratos:** ninguno nuevo. Interacciones existentes con identity: login y logout por
-  formulario nativo desde el navegador; JWKS desde el backend de cada servicio (sync, con el
+- **Contratos:** ninguno nuevo. Interacciones existentes con identity: link a la
+  página de login y logout por formulario nativo desde el navegador; JWKS desde el backend de cada servicio (sync, con el
   timeout, caché y circuito ya definidos en `platform/service-auth`). Si identity no responde, el
   menú queda como visitante y el resto de la página funciona; el login desde el menú fallará como
   falla hoy desde la página de login.
@@ -190,16 +187,13 @@ no cambian. Es aditivo y compatible con tokens ya emitidos.
 - [Las entradas de "Servicios" llevan a páginas que el usuario con `<servicio>:admin` quizás no
   pueda abrir hasta que existan sus permisos] → la página de destino sigue autorizando; se resuelve
   con el change del dashboard que crea esos roles.
-- [Sin el claim `email` hasta el change de identity] → la línea del email se omite; el resto del
-  menú funciona.
 
 ## Migration Plan
 
-1. Agregar `email` opcional a `Principal` y su lectura en `TokenValidator`, con tests.
-2. Crear `ticketera-ui` (regla, configuración, estado y componente) con sus tests.
-3. Incorporar el menú servicio por servicio, ajustando sus tests de header.
-4. Variables en compose, `.env.example` y README; mockup.
-5. Verificar desde una copia limpia con Docker.
+1. Crear `ticketera-ui` (regla, configuración, estado y componente) con sus tests.
+2. Incorporar el menú servicio por servicio, ajustando sus tests de header.
+3. Variables en compose, `.env.example` y README; mockup.
+4. Verificar desde una copia limpia con Docker.
 
 Rollback: revertir los commits; sin migraciones ni cambios de API. Un servicio puede volver a sus
 links anteriores sin afectar a los demás.

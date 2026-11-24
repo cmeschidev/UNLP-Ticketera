@@ -16,7 +16,7 @@ def test_sin_links_de_sesion_propios():
     render = str(encabezado())
 
     assert "Mi cuenta" not in render
-    assert render.count("Ingresar") == 1 and render.count("Registrarse") == 1  # solo los del menú
+    assert "Ingresar" not in render and "Registrarse" not in render
 
 
 def test_envios_muestra_el_menu():

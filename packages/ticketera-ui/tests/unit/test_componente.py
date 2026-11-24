@@ -1,6 +1,8 @@
-"""Componente del menú compilado: ícono accesible, login, registro y logout nativos."""
+"""Componente del menú compilado: link al login sin sesión, menú y logout nativo con sesión."""
 
-from ticketera_ui import ETIQUETA_ICONO, menu_usuario
+import json
+
+from ticketera_ui import ETIQUETA_ICONO, ETIQUETA_LOGIN, menu_usuario
 from ticketera_ui.componente import FORM_LOGOUT_ID
 
 
@@ -11,7 +13,9 @@ def render():
 def test_icono_accesible_en_los_dos_estados():
     r = render()
 
-    assert r.count(f'"aria-label":"{ETIQUETA_ICONO}"') == 2  # visitante y con sesión
+    assert r.count(f'"aria-label":"{ETIQUETA_ICONO}"') == 1  # con sesión
+    assert r.count(f'"aria-label":{json.dumps(ETIQUETA_LOGIN)}') == 1  # visitante
+    assert r.count("LucideCircleUser") == 2
     assert "LucideCircleUser" in r
     assert "var(--tk-color-primario)" in r and "var(--tk-color-texto-suave)" in r
 
@@ -20,20 +24,11 @@ def test_carga_la_sesion_al_montarse():
     assert "on_mount" in menu_usuario().event_triggers
 
 
-def test_formulario_de_login_nativo_con_next():
+def test_sin_sesion_el_icono_es_un_link_al_login():
     r = render()
 
-    assert "RadixThemesPopover.Root" in r
-    assert 'jsx("form",{action:reflex___state____state__ticketera_ui___estado____menu_usuario_state.login_action' in r
-    assert 'name:"email"' in r and 'name:"password"' in r and 'type:"password"' in r
-    assert 'name:"next",type:"hidden"' in r and "pagina_actual" in r
-    assert 'method:"post"' in r
-
-
-def test_link_de_registro():
-    r = render()
-
-    assert "Registrarse" in r and "registro_url" in r
+    assert "menu_usuario_state.login_url" in r
+    assert "Popover" not in r and 'name:"password"' not in r and 'name:"email"' not in r
 
 
 def test_menu_con_sesion_y_logout_nativo():

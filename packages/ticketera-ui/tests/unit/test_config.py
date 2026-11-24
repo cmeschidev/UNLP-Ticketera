@@ -18,7 +18,7 @@ def test_valores_por_defecto():
         "dashboard": "http://localhost:3006",
     }
     assert c.identity_api_url == "http://localhost:8001"
-    assert not c.mis_eventos_disponible and not c.dashboard_disponible
+    assert not c.dashboard_disponible
 
 
 def test_urls_configuradas_sin_barra_final():
@@ -42,8 +42,8 @@ def test_url_propia_de_identity_gana_sobre_la_de_auth():
 
 @pytest.mark.parametrize("valor", ["true", "1", "TRUE", "sí", "yes"])
 def test_marcas_verdaderas(valor):
-    c = MenuConfig.from_env({"TICKETERA_MENU_MIS_EVENTOS": valor, "TICKETERA_MENU_DASHBOARD": valor})
-    assert c.mis_eventos_disponible and c.dashboard_disponible
+    c = MenuConfig.from_env({"TICKETERA_MENU_DASHBOARD": valor})
+    assert c.dashboard_disponible
 
 
 @pytest.mark.parametrize("valor", ["quizas", "2"])

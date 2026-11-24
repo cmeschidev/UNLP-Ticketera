@@ -42,7 +42,6 @@ class MenuConfig:
 
     ui_urls: Mapping[str, str]
     identity_api_url: str
-    mis_eventos_disponible: bool = False
     dashboard_disponible: bool = False
 
     def ui(self, servicio: str) -> str:
@@ -59,6 +58,5 @@ class MenuConfig:
         return cls(
             ui_urls=urls,
             identity_api_url=auth.identity_public_url.rstrip("/"),
-            mis_eventos_disponible=_marca(env, "TICKETERA_MENU_MIS_EVENTOS"),
             dashboard_disponible=_marca(env, "TICKETERA_MENU_DASHBOARD"),
         )

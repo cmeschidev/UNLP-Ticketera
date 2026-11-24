@@ -203,7 +203,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 9. Catálogo público de eventos (`catalog`):
    1. Abrir `http://localhost:3002/events` en una ventana sin sesión (o en modo incógnito): se ve
       "Eventos", las etiquetas "Fecha", "Hora", "Lugar" y "Precio", las tres tarjetas demo y el
-      encabezado "Ingresar"/"Registrarse" (o "No hay eventos publicados por ahora." si la tabla
+      ícono de persona que lleva al login (o "No hay eventos publicados por ahora." si la tabla
       está vacía). No debe redirigir al login.
    2. La API pública responde sin cookie:
 
@@ -213,8 +213,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
       Devuelve `{"items":[...],"page":1,"size":20,"total":3}` con los eventos ordenados por
       `fecha_inicio` e `id`. `GET /api/v1/events` es la ruta real; `/api/v1/eventos` no existe.
-   3. Con un usuario logueado en `http://localhost:3001`, recargar `/events`: el encabezado pasa a
-      "Mi cuenta"/"Cerrar sesión"; "Cerrar sesión" vuelve al login de identity. Si la página llega
+   3. Con un usuario logueado en `http://localhost:3001`, recargar `/events`: el ícono se
+      resalta y abre el menú; "Cerrar sesión" vuelve al login de identity. Si la página llega
       a ejecutar `on_load`, un token vencido o inválido, o identity caído, deja el encabezado de
       visitante y no hay redirect; el middleware global puede responder 401/503 antes de que Reflex
       hidrate (ver punto 4).
@@ -413,19 +413,18 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
 16. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
     de cada servicio conserva sus elementos propios y termina con un ícono de persona:
-    1. Sin sesión, en `http://localhost:3003/eventos/e-1`, el ícono despliega el login: ingresar con
-       `cliente@ticketera.local` / `demo1234` vuelve a la misma página con el ícono resaltado. Con
-       una contraseña incorrecta se llega al login de identity con el error.
-    2. Con sesión, el menú muestra el email (cuando identity lo incluya en el token), "Mis entradas"
-       (cliente), "Mi saldo" (owner), "Perfil" y "Cerrar sesión". Con `admin@ticketera.local` /
-       `admin1234` aparece además "Servicios", con una entrada a Identity, Catálogo, Ventas, Pagos
-       y Notificaciones.
+    1. Sin sesión, en `http://localhost:3003/eventos/e-1`, el ícono lleva a la página de login de
+       identity: ingresar con `cliente@ticketera.local` / `demo1234` vuelve a la misma página con el
+       ícono resaltado.
+    2. Con sesión, el menú muestra "Perfil" y "Cerrar sesión". Con `admin@ticketera.local` /
+       `admin1234` aparece además "Servicios", con una entrada a Identity, Catálogo, Ventas, Pagos y
+       Notificaciones. Con `owner@ticketera.local` / `demo1234`, el header de
+       `http://localhost:3004` muestra "Mi saldo".
     3. El menú se abre con Enter, se recorre con el teclado y se cierra con Escape o con un click
        afuera. Con identity detenido, `http://localhost:3002/events` se muestra con el menú como
        visitante.
-    4. Las URLs de cada interfaz se cambian con `TICKETERA_<SERVICIO>_UI_URL`; "Mis eventos" y
-       "Dashboard" se activan con `TICKETERA_MENU_MIS_EVENTOS` y `TICKETERA_MENU_DASHBOARD` cuando
-       existan esas páginas.
+    4. Las URLs de cada interfaz se cambian con `TICKETERA_<SERVICIO>_UI_URL`; "Dashboard"
+       se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página.
 
 ### Detener y resetear
 
@@ -488,8 +487,8 @@ los usan con rutas `/shared/...`. Se editan siempre en `assets/` de la raíz.
 
 ### Menú de usuario
 
-El ícono de persona del header (login, entradas por rol, "Servicios" para administradores, perfil
-y cierre de sesión) es el paquete [`ticketera-ui`](packages/ticketera-ui/README.md). Cada servicio
+El ícono de persona del header (login, "Servicios" para administradores, perfil y cierre de
+sesión) es el paquete [`ticketera-ui`](packages/ticketera-ui/README.md). Cada servicio
 arma su propio header y agrega `menu_usuario()` al final.
 
 ### Tests

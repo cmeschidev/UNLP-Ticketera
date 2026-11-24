@@ -1,4 +1,4 @@
-"""Header de payments: logo y, al final, el menú de usuario compartido, sin links de sesión propios."""
+"""Header de payments: logo, "Mi saldo" para el owner y, al final, el menú de usuario compartido."""
 
 from payments.presentation.pages.inicio import encabezado
 from ticketera_ui import ETIQUETA_ICONO
@@ -12,11 +12,20 @@ def test_header_con_logo_y_menu():
     assert render.index("tk-logo") < render.index("tk-menu-usuario-raiz")
 
 
+def test_mi_saldo_solo_para_el_event_owner():
+    render = str(encabezado())
+
+    i = render.index("Mi saldo")
+    condicion = render[:i]
+    assert "menu_usuario_state.roles" in condicion and '"event_owner"' in condicion
+    assert "/owner/saldo" in render and i < render.index("tk-menu-usuario-raiz")
+
+
 def test_sin_links_de_sesion_propios():
     render = str(encabezado())
 
     assert "Mi cuenta" not in render
-    assert render.count("Ingresar") == 1 and render.count("Registrarse") == 1  # solo los del menú
+    assert "Ingresar" not in render and "Registrarse" not in render
 
 
 def test_paginas_con_header_comparten_el_menu():

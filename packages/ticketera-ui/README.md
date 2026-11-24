@@ -3,10 +3,10 @@
 Menú de usuario compartido por las interfaces Reflex de tiketeAR. Cada servicio **conserva su
 header** (logo, links propios, buscador) y agrega el menú como último elemento.
 
-- Sin sesión: un ícono de persona que despliega el login de identity (formulario nativo que vuelve a
-  la página actual) y el link "Registrarse".
-- Con sesión: el ícono resaltado y un menú con el email, las entradas del rol, la sección
-  "Servicios" para administradores, "Perfil" y "Cerrar sesión".
+- Sin sesión: un ícono de persona que lleva a la página de login de identity y vuelve a la página
+  actual después de ingresar.
+- Con sesión: el ícono resaltado y un menú con "Perfil" y "Cerrar sesión", más la
+  sección "Servicios" para administradores. Los links de clientes y owners van en cada servicio.
 
 El menú resuelve la sesión solo, al montarse: lee la cookie `access_token` en el backend del
 servicio y la valida con el JWKS de identity. Nunca redirige: sin sesión válida, con un token de
@@ -39,7 +39,7 @@ servicio o con identity caído se muestra como visitante. Al navegador no llega 
    ```
 
    No hace falta tocar los `on_load` de las páginas. El servicio no debe mostrar además sus propios
-   "Mi cuenta", "Cerrar sesión", "Ingresar" ni "Registrarse".
+   "Mi cuenta", "Cerrar sesión", "Iniciar sesión" ni "Registrarse".
 
 3. Estilos: las clases `tk-menu-usuario*` están en `assets/styles/ticketera.css` (assets compartidos).
 
@@ -49,10 +49,6 @@ servicio o con identity caído se muestra como visitante. Al navegador no llega 
 
 | Sección | Condición | Entrada | Destino |
 |---|---|---|---|
-| usuario | email en el token | "Sesión iniciada como &lt;email&gt;" | (texto) |
-| rol | `customer` | Mis entradas | sales `/mis-entradas` |
-| rol | `event_owner` y `TICKETERA_MENU_MIS_EVENTOS` | Mis eventos | catalog `/owner/events` |
-| rol | `event_owner` | Mi saldo | payments `/owner/saldo` |
 | Servicios | `admin` o `identity:admin` | Identity | identity `/admin/usuarios` |
 | Servicios | `admin` o `catalog:admin` | Catálogo | catalog `/` |
 | Servicios | `admin` o `sales:admin` | Ventas | sales `/` |
@@ -74,10 +70,9 @@ Las secciones vacías no se muestran. Mailpit y otras herramientas de desarrollo
 | `TICKETERA_PAYMENTS_UI_URL` | `http://localhost:3004` |
 | `TICKETERA_NOTIFICATIONS_UI_URL` | `http://localhost:3005` |
 | `TICKETERA_DASHBOARD_UI_URL` | `http://localhost:3006` |
-| `TICKETERA_MENU_MIS_EVENTOS` | `false` (habilitar cuando exista la gestión de eventos de catalog) |
 | `TICKETERA_MENU_DASHBOARD` | `false` (habilitar cuando exista el dashboard) |
 
-La URL pública de la API de identity (login y logout) sale de `AUTH_IDENTITY_PUBLIC_URL`.
+La URL pública de la API de identity (logout) sale de `AUTH_IDENTITY_PUBLIC_URL`.
 
 ## Tests
 

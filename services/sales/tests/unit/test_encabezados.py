@@ -41,5 +41,6 @@ def test_header_del_inicio():
 def test_sin_links_de_sesion_propios(header):
     render = str(header())
 
-    assert "Mi cuenta" not in render and "Iniciar sesi" not in render
-    assert render.count("Ingresar") == 1 and render.count("Registrarse") == 1  # solo los del menú
+    assert "Mi cuenta" not in render
+    assert render.count("Iniciar sesi") == 2  # nombre y título del ícono del menú
+    assert "Ingresar" not in render and "Registrarse" not in render

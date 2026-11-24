@@ -14,8 +14,7 @@ x-menu-usuario: &menu-usuario
   TICKETERA_PAYMENTS_UI_URL: http://localhost:${PAYMENTS_UI_PORT:-3004}
   TICKETERA_NOTIFICATIONS_UI_URL: http://localhost:${NOTIFICATIONS_UI_PORT:-3005}
   TICKETERA_DASHBOARD_UI_URL: ${TICKETERA_DASHBOARD_UI_URL:-http://localhost:3006}
-  # Activar cuando existan la gestión de eventos de catalog y el dashboard.
-  TICKETERA_MENU_MIS_EVENTOS: ${TICKETERA_MENU_MIS_EVENTOS:-false}
+  # Activar cuando exista el dashboard.
   TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-false}
 
 services:

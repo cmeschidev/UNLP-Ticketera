@@ -1,8 +1,8 @@
 """Estado del menú de usuario: resuelve la sesión desde la cookie, sin redirigir.
 
 El componente dispara `MenuUsuarioState.cargar` al montarse, así que ningún servicio tiene que
-tocar sus `on_load`. Al navegador solo llegan si hay sesión, el email, los roles, la página
-actual y las entradas ya calculadas: nunca el token ni el valor de la cookie.
+tocar sus `on_load`. Al navegador solo llegan si hay sesión, los roles, las URLs
+de login y logout y las entradas ya calculadas: nunca el token ni el valor de la cookie.
 """
 
 from functools import lru_cache
@@ -20,7 +20,7 @@ from ticketera_auth import (
 from ticketera_auth.validation import parse_cookie_header
 from ticketera_logging import get_logger
 from ticketera_ui.config import MenuConfig
-from ticketera_ui.entradas import SesionMenu, entradas_menu, url_login, url_logout, url_registro
+from ticketera_ui.entradas import SesionMenu, entradas_menu, url_login, url_logout
 
 log = get_logger("ticketera_ui.menu")
 
@@ -40,7 +40,7 @@ def obtener_validador() -> TokenValidator:
 def items_menu(sesion: SesionMenu, config: MenuConfig) -> list[dict[str, str]]:
     """Aplana las secciones en filas para dibujarlas con un solo `rx.foreach`.
 
-    `tipo` es `texto`, `titulo`, `link`, `logout` o `separador`.
+    `tipo` es `titulo`, `link`, `logout` o `separador`.
     """
     filas: list[dict[str, str]] = []
     for i, seccion in enumerate(entradas_menu(sesion, config)):
@@ -49,7 +49,7 @@ def items_menu(sesion: SesionMenu, config: MenuConfig) -> list[dict[str, str]]:
         if seccion.titulo:
             filas.append({"tipo": "titulo", "etiqueta": seccion.titulo, "href": ""})
         for e in seccion.entradas:
-            tipo = "logout" if e.es_logout else ("link" if e.href else "texto")
+            tipo = "logout" if e.es_logout else "link"
             filas.append({"tipo": tipo, "etiqueta": e.etiqueta, "href": e.href})
     return filas
 
@@ -65,16 +65,14 @@ async def resolver_sesion(cookie_header: str | None, validador: TokenValidator) 
         return SesionMenu()
     if not isinstance(resultado, Principal) or resultado.is_service:
         return SesionMenu()
-    return SesionMenu.de(True, resultado.email, resultado.roles)
+    return SesionMenu.de(True, resultado.roles)
 
 
 class MenuUsuarioState(rx.State):
     con_sesion: bool = False
-    email: str = ""
     roles: list[str] = []
-    pagina_actual: str = ""
-    login_action: str = ""
-    registro_url: str = ""
+    # Por defecto, el login sin `next`: el ícono sirve aunque `cargar` no llegue a correr.
+    login_url: str = url_login(MenuConfig.from_env())
     logout_action: str = ""
     items: list[dict[str, str]] = []
 
@@ -83,10 +81,7 @@ class MenuUsuarioState(rx.State):
         config = obtener_config()
         sesion = await resolver_sesion(self.router.headers.cookie, obtener_validador())
         self.con_sesion = sesion.con_sesion
-        self.email = sesion.email
         self.roles = sorted(sesion.roles)
-        self.pagina_actual = str(self.router.url)
-        self.login_action = url_login(config)
-        self.registro_url = url_registro(config)
+        self.login_url = url_login(config, str(self.router.url))
         self.logout_action = url_logout(config)
         self.items = items_menu(sesion, config)

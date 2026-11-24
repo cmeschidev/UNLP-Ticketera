@@ -211,9 +211,10 @@ def test_encabezado_sin_links_de_sesion_propios(usar_container):
     usar_container()
     render = str(eventos_page())
 
-    assert "Mi cuenta" not in render and "Iniciar sesi" not in render
+    assert "Mi cuenta" not in render
+    assert render.count("Iniciar sesi") == 2  # nombre y título del ícono del menú
     assert jsx("Cerrar sesión") not in render  # el del menú llega con el estado, al montarse
-    assert render.count("Ingresar") == 1 and render.count("Registrarse") == 1  # solo los del menú
+    assert "Ingresar" not in render and "Registrarse" not in render
 
 
 async def test_valida_la_cookie_con_el_validador_del_contenedor(usar_container):

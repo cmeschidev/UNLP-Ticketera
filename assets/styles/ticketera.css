@@ -191,17 +191,17 @@ body {
   margin-left: auto;
 }
 
+.tk-menu-usuario-icono {
+  display: inline-flex;
+}
+
 .tk-menu-usuario {
   min-width: 14em;
 }
 
-.tk-menu-usuario-titulo,
-.tk-menu-usuario-email {
+.tk-menu-usuario-titulo {
   padding: 4px 12px;
   color: var(--tk-color-texto-suave);
-}
-
-.tk-menu-usuario-titulo {
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
