@@ -3,9 +3,9 @@
 Microservicio N = 3 de tiketeAR: interfaz Reflex en `http://localhost:3003` y API en
 `http://localhost:8003` (Swagger en `/docs`).
 
-Responsabilidad (se implementa en los changes de dominio): la reserva temporal de butacas (entradas numeradas) y de cupos por zona (no numeradas), la compra de entradas por los clientes sin vender dos veces la misma, las colas de venta para eventos masivos (Etapa III) y los reembolsos.
+Responsabilidad (se implementa en los changes de dominio; inventario y reservas ya están): la reserva temporal de butacas (entradas numeradas) y de cupos por zona (no numeradas), la compra de entradas por los clientes sin vender dos veces la misma, las colas de venta para eventos masivos (Etapa III) y los reembolsos.
 
-Por ahora es el esqueleto común de los servicios:
+Base común de los servicios:
 
 - `GET /health` y `GET /health/ready` (base y Redis).
 - `GET /api/v1/sesion`: el usuario del access token, validado con la clave pública de identity.
@@ -13,6 +13,112 @@ Por ahora es el esqueleto común de los servicios:
   usuario y sus roles, con el logo y los estilos de [`assets/`](../../assets/README.md).
 - Schema `sales` en PostgreSQL, con la tabla `log_entry` de la bitácora; las migraciones se
   aplican al arrancar el contenedor.
+
+## Inventario y disponibilidad (Etapa I)
+
+Modelo de datos: [`docs/sales/modelo-de-datos.md`](../../docs/sales/modelo-de-datos.md). Tablas
+`estado_venta_evento`, `inventario_sector` e `inventario_asiento`, con las invariantes (sin
+sobreventa, ids de catalog únicos, asiento reservado con reserva y vencimiento) garantizadas por
+la base.
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `PUT /api/v1/events/{event_id}/inventory` | token de servicio con el rol `sales:inventario` (cliente `catalog`) | "Sincronizá ya" de un evento: sales lo busca en el listado de catalog y lo aplica, igual que el ciclo periódico. 200 (`creado`, `actualizado`, `sin_cambios`), 401, 403, 404 `EVENT_NOT_FOUND`, 409 `IMMUTABLE_CONFIGURATION`, 422, 502 `CATALOG_INVALID_CONFIGURATION` / `CATALOG_REJECTED`, 503 `CATALOG_UNAVAILABLE` |
+| `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, con `Cache-Control: no-store`. 200, 404, 422 |
+| Página `/eventos/[evento_id]` | pública (reservar exige `customer`) | La misma disponibilidad con el plano de asientos y, si el evento está a la venta, la selección y la reserva ([mockups](../../docs/mockups/sales/README.md)) |
+
+- **Sincronización desde el listado de catalog (`etapa1-sales-eventos-catalog`).** Al arrancar y
+  cada `CATALOG_SYNC_INTERVALO_SEGUNDOS`, sales lee todas las páginas de `GET /api/v1/events` de
+  catalog (público, sin token) y sincroniza cada evento por separado. Un evento `HABILITADO` que
+  deja de publicarse pasa a `SUSPENDIDO` (solo si el listado se leyó completo); un cambio comercial
+  en un evento ya sincronizado no se aplica y deja un aviso. Datos **provisorios** hasta que catalog
+  los publique: inicio en hora de Argentina (UTC−3), fin = inicio + `SALES_DURACION_EVENTO_HORAS`,
+  venta hasta el inicio, owner `SALES_OWNER_PROVISORIO_ID` y asientos generados desde la capacidad
+  (filas de 10, ids `uuid5`). Es un desvío deliberado del patrón de eventos del proyecto: el
+  contrato definitivo con catalog (y sus eventos) queda para `etapa1-sales-contrato-catalog`.
+- Cada sincronización es todo o nada y se serializa por evento con un advisory lock de
+  PostgreSQL, desde la consulta a catalog hasta la escritura. Las llamadas a catalog tienen
+  timeout, reintentos con backoff y circuit breaker (estado en Redis, `sales:breaker:catalog`).
+- La configuración comercial (sectores, capacidades, precios y asientos) es inmutable: solo se
+  sincronizan el estado, el nombre, el owner y las fechas (reprogramación y cancelación).
+- **Eventos:** son los del listado de catalog (en local, `e-1`, `e-2` y `e-3`); ya no hay evento
+  demo propio. El evento `900001` de una base anterior queda `SUSPENDIDO`, con sus compras. Los ids
+  de catalog (evento, sector y asiento) son texto en la base y strings en el JSON de la API, por
+  ejemplo `"evento_id": "e-1"` (`etapa1-sales-ids-catalog`).
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `CATALOG_API_URL` | `http://catalog:8002` | API de catalog |
+| `CATALOG_TIMEOUT_SECONDS` | `5` | Timeout de cada llamada a catalog |
+| `SERVICE_CLIENT_ID` / `SERVICE_CLIENT_SECRET` | `sales` / `dev-sales-secret-change-me` | Cliente de servicio de sales en identity |
+| `AUTH_TOKEN_URL` | `http://identity:8001/api/v1/oauth/token` | Endpoint de tokens de servicio |
+| `CATALOG_SYNC_INTERVALO_SEGUNDOS` | `60` | Cada cuánto se sincroniza el listado de catalog |
+| `SALES_DURACION_EVENTO_HORAS` | `3` | Duración provisoria de un evento (su fin = inicio + duración) |
+| `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner provisorio de los eventos de catalog (lo recibe payments) |
+| `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets |
+
+## Reservas (Etapa I)
+
+Tablas `reserva`, `item_reserva`, `intento_reserva` y `outbox`, y la FK de
+`inventario_asiento.reserva_id` a `reserva`. Una reserva es de un solo evento y aparta, todo o
+nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MINUTOS`.
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `POST /api/v1/reservations` | rol `customer`, header `Idempotency-Key` (UUID) | Reserva atómica e idempotente. 201 nueva, 200 reintento con la misma clave y el mismo contenido, 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`, 401, 403, 404 `EVENT_NOT_FOUND`, 409 `SEATS_NOT_AVAILABLE` / `INSUFFICIENT_CAPACITY` / `IDEMPOTENCY_KEY_REUSED` / `EVENT_NOT_ON_SALE`, 422 `INVALID_ITEMS` / `TOO_MANY_TICKETS`, 503 `RESERVATION_BUSY` con `Retry-After` |
+| `GET /api/v1/reservations/{reservation_id}` | dueño o `admin` | Estado (una `PENDIENTE` vencida se informa `VENCIDA`), ítems, total y vencimiento. Una ajena responde 404 `RESERVATION_NOT_FOUND`, igual que una inexistente |
+| Página `/reservas/[reserva_id]` | sesión; dueño o `admin` | Detalle con la cuenta regresiva; el pago llega con el change de checkout |
+
+- **Sin sobreventa.** Locks cortos en Redis (`sales:lock:asiento:*` falla rápido; `sales:lock:sector:*`
+  espera hasta `RESERVA_LOCK_ESPERA_MS` y, si se agota, sigue sin el lock) para no cargar la base;
+  la garantía la dan `SELECT ... FOR UPDATE` de los asientos, el `UPDATE` condicional del cupo y
+  los `CHECK` de la base. Si Redis no responde, se reserva solo con PostgreSQL.
+- **Idempotencia.** Advisory lock por usuario y clave + `UNIQUE(usuario_id, clave_idempotencia)` +
+  `hash_solicitud`. Un rechazo no consume la clave.
+- **Vencimiento.** Solo la tarea periódica (`RESERVA_JOB_INTERVALO_SEGUNDOS`, lanzada en el
+  `lifespan`) vence las reservas y libera el inventario; hasta entonces los lugares siguen
+  apartados. Con varias réplicas, cada reserva se vence una vez (`FOR UPDATE SKIP LOCKED` + recheck).
+- **Monitoreo y eventos.** Cada solicitud autenticada queda en `intento_reserva` (`EXITO`,
+  `REPETIDA`, `RECHAZADO`, `ERROR`), en una transacción aparte. `ReservaCreada` y `ReservaVencida`
+  se registran en `outbox` en la misma transacción que el cambio; se publican desde la Etapa III.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `RESERVA_TTL_MINUTOS` | `10` | Vigencia de una reserva (plazo para pagar) |
+| `RESERVA_JOB_INTERVALO_SEGUNDOS` | `5` | Intervalo de la tarea de vencimiento |
+| `RESERVA_MAX_ENTRADAS` | `10` | Máximo de entradas por reserva (y por compra) |
+| `RESERVA_LOCK_ESPERA_MS` | `1000` | Espera máxima del lock de Redis de un sector general |
+
+## Compras y tickets (Etapa I)
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `POST /api/v1/reservations/{reservation_id}/checkout` | rol `customer`, header `Idempotency-Key` (UUID) | Crea o recupera una sola orden y crea el intento en payments. 201 nueva, 200 repetida, 400 clave inválida, 404 reserva ajena, 409 reserva no pagable o clave reutilizada, 502 rechazo de payments, 503 payments no disponible |
+| `GET /api/v1/orders/{order_id}` | dueño o `admin` | Consulta el estado de la orden sin llamar a payments |
+| `GET /api/v1/orders/{order_id}/tickets` | dueño o `admin` | Lista los tickets emitidos por una orden |
+| `GET /api/v1/tickets` | rol `customer` | Lista las entradas del usuario, más recientes primero |
+| `POST /api/v1/tickets/consulta` | dueño o `admin` | Detalle de un ticket, con `{"codigo_ticket": "<uuid>"}` en el cuerpo. 200, 401, 403, 404 `TICKET_NOT_FOUND` (ajeno o inexistente, misma respuesta), 422 cuerpo inválido |
+
+- Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]`, `/mis-entradas` y `/entradas` (detalle
+  de una entrada).
+- El detalle de un ticket usa `POST` aunque es una lectura sin efectos: así el código (que en la
+  Etapa III va a ser el contenido del QR) no queda en la URL, en el historial ni en la bitácora de
+  solicitudes. Por lo mismo, la página `/entradas` no lleva el código en la URL: la entrada se elige
+  en "Mis entradas" o en la compra y el código queda en el estado de la sesión.
+- Una orden sin intento se completa con payments en el checkout posterior o en la tarea periódica.
+  Si llega `vence_en`, reserva y orden pasan a `VENCIDA` y se libera el inventario.
+- La tarea `ConsultarPagosEnCurso` consulta órdenes pendientes cada
+  `PAGOS_CONSULTA_INTERVALO_SEGUNDOS` (15 por defecto), aplica aprobados/vencidos una sola vez
+  y continúa ante fallas de una orden.
+- `OrdenCreada`, `CompraConfirmada` y `ReservaVencida` se guardan en `outbox` en la misma
+  transacción. En la Etapa I no se publican.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `PAYMENTS_API_URL` | `http://payments:8004` | API interna de payments |
+| `PAYMENTS_TIMEOUT_SECONDS` | `5` | Timeout de creación y consulta de intentos |
+| `SALES_UI_URL` | `http://localhost:3003` | Base pública de la interfaz para `return_url` |
+| `PAGOS_CONSULTA_INTERVALO_SEGUNDOS` | `15` | Intervalo de consulta de pagos en curso |
 
 ## Estructura
 
