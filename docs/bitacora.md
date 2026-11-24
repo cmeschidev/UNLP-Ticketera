@@ -692,3 +692,35 @@ no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-i
   simulado quedaron `PAGADA` con sus tickets y los asientos `VENDIDO`.
 - La página `/compra/{id}` con el pago pendiente no ofrece un link para ir a pagar (ya pasaba
   antes de este change): una orden creada por API no se puede pagar desde la interfaz.
+
+## 2026-11-24 — etapa1-platform-menu-usuario (Etapa 1)
+
+**Resumen:** el header de cada interfaz termina con un menú de usuario compartido (paquete
+`ticketera-ui`): un ícono de persona que sin sesión despliega el login de identity y con sesión
+muestra el email, las entradas del rol, la sección "Servicios" para administradores, "Perfil" y
+"Cerrar sesión". Cada servicio conserva su propio header. Surge de `.scratch/menu-usuario/spec.md`.
+
+**Decisiones:**
+- D1: paquete nuevo `ticketera-ui` solo con el menú (regla pura, configuración, estado y
+  componente); no hay header compartido, a pedido del usuario, para que cada servicio mantenga sus
+  links y el buscador de catalog.
+- D2: el menú resuelve la sesión al montarse (`on_mount`), validando la cookie con el JWKS en el
+  backend del servicio; nunca redirige y nunca manda el token al navegador. Catalog dejó de validar
+  la cookie en su listado.
+- D3: el login va en un popover (el menú desplegable de Radix captura el teclado y no deja escribir)
+  y la sesión en un menú desplegable. Los ítems son el propio link o botón (`as_child`) para que
+  Enter navegue o cierre la sesión; el logout envía un formulario oculto por su id.
+- D4: Pagos lleva a `/simulador` (liquidaciones); Catálogo y Ventas a su inicio porque no tienen
+  página de administración; "Mis eventos" y "Dashboard" detrás de `TICKETERA_MENU_*`.
+- D5: URLs por `TICKETERA_<SERVICIO>_UI_URL`, definidas una vez en compose con un ancla YAML.
+- D6: `Principal` expone el claim opcional `email`; identity todavía no lo emite (queda para
+  `etapa1-identity-email-en-token`, porque cada change apunta a un solo servicio).
+
+**Problemas:**
+- `rx.menu` de Reflex 0.11 no tiene `label` y no acepta un `<form>` como padre de un ítem: el
+  título y el email son texto común y el logout usa el atributo `form` del botón.
+- `rx.el.a` se compila como link de React Router, igual que el `rx.link` que ya usaban los
+  servicios para ir a otro puerto.
+- Durante el change entró a `dev` el header de customer de sales, con sus propios links de sesión:
+  se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas") y los links de sesión pasaron
+  al menú. El PR #78 de catalog rehace el header del listado y tiene el mismo choque pendiente.

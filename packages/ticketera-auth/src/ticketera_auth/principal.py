@@ -28,6 +28,7 @@ class Principal:
     jti: str
     source: TokenSource
     kind: PrincipalKind = PrincipalKind.USUARIO
+    email: str = ""  # claim opcional `email` del token de usuario; vacío si no viene o no es texto
 
     @property
     def is_service(self) -> bool:

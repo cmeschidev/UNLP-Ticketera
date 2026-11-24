@@ -1,23 +1,21 @@
 """Página pública `/events`: catálogo de eventos publicados, sin exigir sesión.
 
 La carga usa directamente `ListarEventos` con el repositorio del contenedor: no hay una llamada
-HTTP interna a `GET /api/v1/events`. La cookie se valida con el `TokenValidator` del contenedor;
-cualquier rechazo o fallo de identity deja el encabezado en modo visitante, sin redirigir.
+HTTP interna a `GET /api/v1/events`. La sesión la resuelve el menú de usuario compartido del
+encabezado (`ticketera_ui`), que valida la cookie sin redirigir.
 """
 
 from __future__ import annotations
 
 import asyncio
 from decimal import Decimal
-from urllib.parse import quote
 
 import reflex as rx
 
 from catalog import container as container_module
 from catalog.application import use_cases as uc
 from catalog.domain.evento import Evento
-from ticketera_auth import ACCESS_TOKEN_COOKIE, Principal, TokenSource
-from ticketera_auth.validation import parse_cookie_header
+from ticketera_ui import menu_usuario
 
 TITULO = "Eventos"
 MENSAJE_VACIO = "No hay eventos publicados por ahora."
@@ -46,20 +44,10 @@ class EventosState(rx.State):
     estado: str = "cargando"  # cargando | ok | vacio | no_disponible
     eventos: list[dict] = []
     total: int = 0
-    con_sesion: bool = False
 
     @rx.event
     async def on_load(self):
         c = container_module.get_container()
-
-        self.con_sesion = False
-        token = parse_cookie_header(self.router.headers.cookie).get(ACCESS_TOKEN_COOKIE)
-        if token:
-            try:
-                resultado = await c.validator.validate(token, TokenSource.COOKIE)
-                self.con_sesion = isinstance(resultado, Principal)
-            except Exception:  # noqa: BLE001 - cualquier fallo de identity deja el encabezado de visitante
-                self.con_sesion = False
 
         self.estado = "cargando"
         self.eventos = []
@@ -79,46 +67,11 @@ class EventosState(rx.State):
         return None
 
 
-def _urls_identity() -> tuple[str, str]:
-    c = container_module.get_container()
-    return c.auth_config.identity_public_url, c.auth_config.identity_ui_url
-
-
-def boton_logout() -> rx.Component:
-    """Formulario nativo: la respuesta de identity borra las cookies `HttpOnly`."""
-    api, ui = _urls_identity()
-    return rx.el.form(
-        rx.button("Cerrar sesión", type="submit", variant="outline", color_scheme="gray"),
-        action=f"{api}/api/v1/auth/logout?next={quote(ui + '/login', safe='')}",
-        method="post",
-        on_submit=None,
-    )
-
-
-def encabezado_visitante() -> rx.Component:
-    _, ui = _urls_identity()
-    return rx.hstack(
-        rx.link("Ingresar", href=f"{ui}/login", class_name="tk-link"),
-        rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
-        align="center",
-        spacing="4",
-    )
-
-
-def encabezado_sesion() -> rx.Component:
-    _, ui = _urls_identity()
-    return rx.hstack(
-        rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"),
-        boton_logout(),
-        align="center",
-        spacing="4",
-    )
-
-
 def encabezado() -> rx.Component:
+    """Logo y, al final, el menú de usuario compartido (resuelve la sesión sin redirigir)."""
     return rx.el.header(
         rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
-        rx.cond(EventosState.con_sesion, encabezado_sesion(), encabezado_visitante()),
+        menu_usuario(),
         class_name="tk-encabezado",
     )
 

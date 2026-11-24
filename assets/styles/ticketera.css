@@ -183,3 +183,38 @@ body {
 .tk-carrusel-pista:focus-visible { outline: 2px solid var(--tk-color-primario); outline-offset: 2px; }
 .tk-carrusel-boton { flex: 0 0 auto; }
 @media (max-width: 640px) { .tk-carrusel-pista > * { flex-basis: min(86vw, 340px); } }
+
+/* Menú de usuario compartido (ticketera-ui): último elemento del header de cada servicio. */
+.tk-menu-usuario-raiz {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.tk-menu-usuario {
+  min-width: 14em;
+}
+
+.tk-menu-usuario-titulo,
+.tk-menu-usuario-email {
+  padding: 4px 12px;
+  color: var(--tk-color-texto-suave);
+}
+
+.tk-menu-usuario-titulo {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tk-menu-usuario-link,
+.tk-menu-usuario-boton {
+  display: block;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}

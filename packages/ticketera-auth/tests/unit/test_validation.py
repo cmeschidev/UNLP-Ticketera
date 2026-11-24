@@ -132,3 +132,33 @@ async def test_token_de_servicio_en_la_cookie_es_invalido(validator, keypair):
     token = issue_token(keypair, sub="svc:sales", roles=["payments:client"], token_use="service")
 
     assert await validator.validate(token, TokenSource.COOKIE) == INVALID
+
+
+# --- Datos del usuario: email opcional --------------------------------------------------------
+
+
+async def test_token_con_email(validator, keypair):
+    result = await validator.validate(issue_token(keypair, email="cliente@ticketera.local"))
+
+    assert isinstance(result, Principal) and result.email == "cliente@ticketera.local"
+
+
+async def test_token_sin_email(validator, keypair):
+    result = await validator.validate(issue_token(keypair))
+
+    assert isinstance(result, Principal) and result.email == ""
+
+
+@pytest.mark.parametrize("valor", [42, ["a@b.c"], None, {"x": 1}])
+async def test_email_que_no_es_texto_queda_vacio(validator, keypair, valor):
+    result = await validator.validate(issue_token(keypair, email=valor))
+
+    assert isinstance(result, Principal) and result.email == ""
+
+
+async def test_token_de_servicio_sin_email(validator, keypair):
+    from ticketera_auth.testing import issue_service_token
+
+    result = await validator.validate(issue_service_token(keypair, "sales", email="x@y.z"))
+
+    assert isinstance(result, Principal) and result.is_service and result.email == ""
