@@ -66,9 +66,9 @@ class SolicitudDeCheckout:
 class DatosDeEvento:
     """Lo que payments necesita del evento (desde `estado_venta_evento`)."""
 
-    evento_id: int
+    evento_id: str
     nombre: str
-    owner_id: uuid.UUID
+    owner_id: str
     estado: EstadoVenta
     inicia_en: datetime
     finaliza_en: datetime
@@ -80,7 +80,7 @@ class Orden:
 
     id: int | None
     reserva_id: int
-    evento_id: int
+    evento_id: str
     usuario_id: uuid.UUID
     estado: EstadoOrden
     monto_total: Precio
@@ -196,9 +196,9 @@ class Ticket:
     codigo: uuid.UUID
     orden_id: int
     item_reserva_id: int
-    evento_id: int
-    sector_evento_id: int
-    asiento_evento_id: int | None
+    evento_id: str
+    sector_evento_id: str
+    asiento_evento_id: str | None
     usuario_id: uuid.UUID
     estado: EstadoTicket
     precio_pagado: Precio

@@ -33,7 +33,7 @@ class SqlInventario:
         self.s = s
         self.lock_timeout_ms = lock_timeout_ms
 
-    def bloquear_evento(self, evento_id: int) -> None:
+    def bloquear_evento(self, evento_id: str) -> None:
         try:
             self.s.execute(text(f"SET LOCAL lock_timeout = {int(self.lock_timeout_ms)}"))
             self.s.execute(
@@ -42,7 +42,7 @@ class SqlInventario:
         except OperationalError as exc:  # lock_not_available
             raise CatalogoNoDisponible(f"otra sincronización del evento {evento_id} sigue en curso") from exc
 
-    def obtener(self, evento_id: int) -> InventarioDeEvento | None:
+    def obtener(self, evento_id: str) -> InventarioDeEvento | None:
         ev = self.s.get(EstadoVentaEventoRow, evento_id)
         if ev is None:
             return None
@@ -154,6 +154,25 @@ class SqlInventario:
                 )
                 .values(nombre=sector.nombre, actualizado_en=ahora)
             )
+
+    def eventos_habilitados(self) -> list[str]:
+        filas = self.s.execute(
+            select(EstadoVentaEventoRow.evento_id).where(EstadoVentaEventoRow.estado == EstadoVenta.HABILITADO.value)
+        )
+        return list(filas.scalars())
+
+    def suspender(self, evento_id: str, ahora: datetime) -> bool:
+        """`HABILITADO` → `SUSPENDIDO` (etapa1-sales-eventos-catalog, design D5). La fila del evento
+        queda bloqueada por el UPDATE: espera a las reservas que la tomaron `FOR SHARE`."""
+        filas = self.s.execute(
+            update(EstadoVentaEventoRow)
+            .where(
+                EstadoVentaEventoRow.evento_id == evento_id,
+                EstadoVentaEventoRow.estado == EstadoVenta.HABILITADO.value,
+            )
+            .values(estado=EstadoVenta.SUSPENDIDO.value, actualizado_en=ahora)
+        )
+        return filas.rowcount == 1
 
 
 def _datos_evento(config: ConfiguracionDeVenta) -> dict:

@@ -4,11 +4,18 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from fabricas import AHORA, config, sector_general, sector_numerado
 
-from sales.application.reservas import ConsultarReserva, ReservarEntradas, VencerReservas, token_de_locks
+from sales.application.reservas import (
+    ConsultarReserva,
+    ListarReservasDelUsuario,
+    ReservarEntradas,
+    VencerReservas,
+    token_de_locks,
+)
 from sales.domain.errores import (
     AsientosNoDisponibles,
     ClaveIdempotenciaReutilizada,
@@ -23,8 +30,8 @@ from sales.domain.puertos import LocksTomados
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta, ResultadoIntento
 
-PLATEA, CAMPO = 11, 12
-A1, A2 = 11000, 11001
+PLATEA, CAMPO = "11", "12"
+A1, A2 = "11000", "11001"
 U1 = uuid.UUID("77777777-7777-4777-8777-777777777777")
 
 
@@ -101,6 +108,11 @@ class Repo:
 
     def obtener(self, reserva_id):
         return self.b.reservas.get(reserva_id)
+
+    def reservas_de_usuario(self, usuario_id, estados, limite, offset=0):
+        propias = [r for r in self.b.reservas.values() if r.usuario_id == usuario_id and r.estado in estados]
+        propias.sort(key=lambda r: (r.creada_en, r.id), reverse=True)
+        return propias[offset : offset + limite]
 
     bloquear_reserva = obtener
 
@@ -233,7 +245,7 @@ def items(*asientos, campo=0):
 
 def test_reserva_nueva(mundo):
     clave = k()
-    r = mundo.caso().ejecutar(U1, clave, 101, items(A1, A2, campo=3))
+    r = mundo.caso().ejecutar(U1, clave, "101", items(A1, A2, campo=3))
     assert r.nueva and r.reserva.id == 1 and str(r.reserva.total) == "54000.00"
     assert mundo.base.asientos[A1] == (EstadoAsiento.RESERVADO, 1)
     assert mundo.base.reservado == {PLATEA: 2, CAMPO: 3}
@@ -248,9 +260,9 @@ def test_reserva_nueva(mundo):
 
 def test_reintento_con_la_misma_clave(mundo):
     clave = k()
-    primera = mundo.caso().ejecutar(U1, clave, 101, items(A1, A2, campo=3))
+    primera = mundo.caso().ejecutar(U1, clave, "101", items(A1, A2, campo=3))
     mundo.reloj.valor = primera.reserva.vence_en + timedelta(hours=1)  # aunque ya haya vencido
-    otra = mundo.caso().ejecutar(U1, clave, 101, list(reversed(items(A1, A2, campo=3))))
+    otra = mundo.caso().ejecutar(U1, clave, "101", list(reversed(items(A1, A2, campo=3))))
     assert not otra.nueva and otra.reserva == primera.reserva
     assert mundo.base.reservado == {PLATEA: 2, CAMPO: 3} and len(mundo.base.outbox) == 1
     assert [i.resultado for i in mundo.registro.intentos] == [ResultadoIntento.EXITO, ResultadoIntento.REPETIDA]
@@ -258,17 +270,17 @@ def test_reintento_con_la_misma_clave(mundo):
 
 def test_misma_clave_con_otro_contenido(mundo):
     clave = k()
-    mundo.caso().ejecutar(U1, clave, 101, items(A1))
+    mundo.caso().ejecutar(U1, clave, "101", items(A1))
     with pytest.raises(ClaveIdempotenciaReutilizada):
-        mundo.caso().ejecutar(U1, clave, 101, items(A2))
+        mundo.caso().ejecutar(U1, clave, "101", items(A2))
     assert mundo.base.asientos[A2][0] is EstadoAsiento.DISPONIBLE
     assert mundo.registro.intentos[-1].codigo_error == "IDEMPOTENCY_KEY_REUSED"
 
 
 def test_asiento_no_disponible(mundo):
-    mundo.caso().ejecutar(uuid.uuid4(), k(), 101, items(A2))
+    mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A2))
     with pytest.raises(AsientosNoDisponibles) as e:
-        mundo.caso().ejecutar(U1, k(), 101, items(A1, A2, campo=3))
+        mundo.caso().ejecutar(U1, k(), "101", items(A1, A2, campo=3))
     assert e.value.asientos == [A2]
     assert mundo.base.asientos[A1][0] is EstadoAsiento.DISPONIBLE and mundo.base.reservado[CAMPO] == 0
     ultimo = mundo.registro.intentos[-1]
@@ -280,9 +292,9 @@ def test_asiento_no_disponible(mundo):
 
 
 def test_cupo_insuficiente_por_prechequeo(mundo):
-    mundo.caso().ejecutar(uuid.uuid4(), k(), 101, items(campo=4))
+    mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(campo=4))
     with pytest.raises(CupoInsuficiente):
-        mundo.caso().ejecutar(U1, k(), 101, items(A1, campo=2))
+        mundo.caso().ejecutar(U1, k(), "101", items(A1, campo=2))
     assert len(mundo.locks.llamadas) == 1  # el pre-chequeo rechaza sin tomar locks
 
 
@@ -302,34 +314,34 @@ def test_cupo_insuficiente_por_update_condicional(mundo):
     caso.lectura = lectura
     mundo.base.reservado[CAMPO] = 4
     with pytest.raises(CupoInsuficiente):
-        caso.ejecutar(U1, k(), 101, items(campo=2))
+        caso.ejecutar(U1, k(), "101", items(campo=2))
     assert len(mundo.locks.liberados) == 1
 
 
 def test_lock_de_asiento_tomado(mundo):
     locks = Locks(ocupados={A1})
     with pytest.raises(AsientosNoDisponibles):
-        mundo.caso(locks=locks).ejecutar(U1, k(), 101, items(A1))
+        mundo.caso(locks=locks).ejecutar(U1, k(), "101", items(A1))
     assert mundo.base.reservas == {} and locks.liberados == []
 
 
 def test_espera_de_sector_agotada_continua(mundo):
     """Si el lock del sector no se obtuvo (espera agotada), decide la base: 201 o 409 según el cupo."""
     sin_sector = Locks(caido=True)
-    assert mundo.caso(locks=sin_sector).ejecutar(U1, k(), 101, items(campo=5)).nueva
+    assert mundo.caso(locks=sin_sector).ejecutar(U1, k(), "101", items(campo=5)).nueva
     with pytest.raises(CupoInsuficiente):
-        mundo.caso(locks=sin_sector).ejecutar(U1, k(), 101, items(campo=1))
+        mundo.caso(locks=sin_sector).ejecutar(U1, k(), "101", items(campo=1))
 
 
 def test_redis_caido(mundo):
-    r = mundo.caso(locks=Locks(caido=True)).ejecutar(U1, k(), 101, items(A1))
+    r = mundo.caso(locks=Locks(caido=True)).ejecutar(U1, k(), "101", items(A1))
     assert r.nueva
 
 
 def test_evento_no_a_la_venta_y_desconocido(mundo):
     mundo.base.inventario = replace(mundo.base.inventario, estado=EstadoVenta.CANCELADO)
     with pytest.raises(EventoNoALaVenta):
-        mundo.caso().ejecutar(U1, k(), 101, items(A1))
+        mundo.caso().ejecutar(U1, k(), "101", items(A1))
     with pytest.raises(EventoNoEncontrado):
         mundo.caso().ejecutar(U1, k(), 999, items(A1))
     assert mundo.locks.llamadas == []
@@ -337,19 +349,19 @@ def test_evento_no_a_la_venta_y_desconocido(mundo):
 
 
 def test_reintento_despues_de_un_rechazo(mundo):
-    otro = mundo.caso().ejecutar(uuid.uuid4(), k(), 101, items(A1)).reserva
+    otro = mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A1)).reserva
     clave = k()
     with pytest.raises(AsientosNoDisponibles):
-        mundo.caso().ejecutar(U1, clave, 101, items(A1))
+        mundo.caso().ejecutar(U1, clave, "101", items(A1))
     mundo.reloj.valor = otro.vence_en
     VencerReservas(uow_de(mundo.base), mundo.reloj).ejecutar()
-    assert mundo.caso().ejecutar(U1, clave, 101, items(A1)).nueva  # la clave no se consumió
+    assert mundo.caso().ejecutar(U1, clave, "101", items(A1)).nueva  # la clave no se consumió
 
 
 def test_reserva_ocupada_se_registra_como_error(mundo):
     mundo.base.fallar_en = "apartar"
     with pytest.raises(ReservaOcupada):
-        mundo.caso().ejecutar(U1, k(), 101, items(A1))
+        mundo.caso().ejecutar(U1, k(), "101", items(A1))
     ultimo = mundo.registro.intentos[-1]
     assert (ultimo.resultado, ultimo.codigo_error) == (ResultadoIntento.ERROR, "RESERVATION_BUSY")
     assert len(mundo.locks.liberados) == 1
@@ -359,7 +371,7 @@ def test_reserva_ocupada_se_registra_como_error(mundo):
 
 
 def test_consultar(mundo):
-    r = mundo.caso().ejecutar(U1, k(), 101, items(A1)).reserva
+    r = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
     consultar = ConsultarReserva(uow_de(mundo.base), mundo.reloj)
     assert consultar.ejecutar(r.id, U1, False).estado_efectivo == "PENDIENTE"
     assert consultar.ejecutar(r.id, uuid.uuid4(), True).reserva == r  # admin
@@ -373,8 +385,51 @@ def test_consultar(mundo):
     assert mundo.base.asientos[A1][0] is EstadoAsiento.RESERVADO  # consultar no libera
 
 
+def test_listar_reservas_del_usuario(mundo):
+    propia = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A2))  # otro cliente
+    listar = ListarReservasDelUsuario(uow_de(mundo.base), mundo.reloj)
+
+    vistas = listar.ejecutar(U1)
+    assert [v.reserva.id for v in vistas] == [propia.id]
+    assert (vistas[0].estado_efectivo, vistas[0].orden_id, vistas[0].checkout_url) == ("PENDIENTE", None, None)
+    assert listar.ejecutar(uuid.uuid4()) == []  # nunca devuelve reservas ajenas
+    assert listar.ejecutar(U1, limite=1, offset=1) == []
+
+    mundo.reloj.valor = propia.vence_en
+    vencidas = listar.ejecutar(U1)
+    assert vencidas[0].estado_efectivo == "VENCIDA"  # informa vencida sin correr el job
+    assert mundo.base.reservas[propia.id].estado is EstadoReserva.PENDIENTE
+    assert mundo.base.reservas[propia.id].vence_en == propia.vence_en  # no renueva el TTL
+    assert mundo.base.asientos[A1][0] is EstadoAsiento.RESERVADO  # no libera inventario
+
+
+def test_listar_reservas_incluye_la_orden_y_su_checkout(mundo):
+    r = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    orden = SimpleNamespace(id=55, checkout_url="https://pagos.test/checkout/55")
+
+    @contextmanager
+    def uow_con_orden():
+        with uow_de(mundo.base)() as repo:
+            original = repo.orden_de_reserva
+            repo.orden_de_reserva = lambda rid: orden if rid == r.id else original(rid)
+            yield repo
+
+    vistas = ListarReservasDelUsuario(uow_con_orden, mundo.reloj).ejecutar(U1)
+    assert (vistas[0].orden_id, vistas[0].checkout_url) == (55, "https://pagos.test/checkout/55")
+
+
+def test_listar_reservas_ordenadas_y_paginadas(mundo):
+    primera = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    segunda = mundo.caso().ejecutar(U1, k(), "101", items(A2)).reserva
+    listar = ListarReservasDelUsuario(uow_de(mundo.base), mundo.reloj)
+
+    assert [v.reserva.id for v in listar.ejecutar(U1)] == [segunda.id, primera.id]
+    assert [v.reserva.id for v in listar.ejecutar(U1, limite=1, offset=1)] == [primera.id]
+
+
 def test_vencer_reservas(mundo):
-    r = mundo.caso().ejecutar(U1, k(), 101, items(A1, campo=3)).reserva
+    r = mundo.caso().ejecutar(U1, k(), "101", items(A1, campo=3)).reserva
     vencer = VencerReservas(uow_de(mundo.base), mundo.reloj)
     assert vencer.ejecutar() == 0
     mundo.reloj.valor = r.vence_en
@@ -386,7 +441,7 @@ def test_vencer_reservas(mundo):
 
 
 def test_lote_lleno_repite(mundo):
-    for a in (A1, A2, 11002):
-        mundo.caso().ejecutar(uuid.uuid4(), k(), 101, items(a))
+    for a in (A1, A2, "11002"):
+        mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(a))
     mundo.reloj.valor = AHORA + timedelta(minutes=10)
     assert VencerReservas(uow_de(mundo.base), mundo.reloj, lote=2).ejecutar() == 3

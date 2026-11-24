@@ -30,7 +30,7 @@ No existen claves foráneas entre bases de datos de distintos microservicios: lo
 - **Autenticación contra Identity.**
   - Los usuarios se autentican con el JWT que emite Identity, validado por `ticketera-auth`, y se autorizan por roles.
   - Los servicios (Catalog → Sales, Sales → Payments) usan tokens de servicio que Identity emite con `client_credentials`. Sales llama a Payments con su cliente de servicio `sales`, que tiene el rol `payments:client`.
-- **Sincronización con Catalog por push HTTP (Etapa I).** Catalog notifica a Sales el **id del evento** cuando cambia algo relevante (`PUT /api/v1/events/{event_id}/inventory`). Sales vuelve a consultar `GET /api/v1/events/{event_id}/sales-configuration` y aplica la configuración vigente. No se usan `configuration_version`, `catalog_updated_at` ni `revision`.
+- **Sincronización desde el listado de Catalog (Etapa I).** Sales lee periódicamente el listado público `GET /api/v1/events` de Catalog y aplica cada evento publicado; `PUT /api/v1/events/{event_id}/inventory` fuerza la sincronización de un evento. Los datos que el listado no trae se completan de forma **provisoria** (ver §8). No se usan `configuration_version`, `catalog_updated_at` ni `revision`.
   > El patrón general del proyecto (`openspec/config.yaml`) es comunicar por Redis Streams con outbox lo que no necesita respuesta inmediata. En la Etapa I la comunicación es HTTP. El design del change lo registra como **desvío deliberado**, con la migración a eventos en la Etapa III.
 - **Sincronización serializada por evento.** Las sincronizaciones del mismo evento se serializan, desde la lectura remota hasta la aplicación local, para que una consulta vieja no pise una nueva. Catalog reintenta las notificaciones que fallan. La recuperación ante pérdidas permanentes requeriría una reconciliación, que no está definida.
 - **Configuración inmutable.** La configuración de sectores, capacidades, asientos y precios de un evento publicado no cambia durante la Etapa I. Las reprogramaciones y cancelaciones sí se sincronizan. Sales rechaza nuevas reservas de eventos no habilitados, cancelados o fuera de la ventana de ventas (409 `EVENT_NOT_ON_SALE`).
@@ -47,7 +47,7 @@ No existen claves foráneas entre bases de datos de distintos microservicios: lo
 - **Idempotencia con dos claves, ambas generadas por el frontend.**
   - **K1:** un UUID por intento lógico de crear una reserva, enviado en el header `Idempotency-Key` de `POST /api/v1/reservations` y reutilizado en los reintentos HTTP. No es la clave de Redis ni reemplaza `reserva.id`.
   - **K2:** un UUID por checkout, enviado en el header `Idempotency-Key` de `POST /api/v1/reservations/{reservation_id}/checkout`. La orden guarda la K2 con la que se creó y **esa misma clave es la que Sales envía a Payments**, así que ningún reintento crea un segundo intento de pago.
-- **Vigencia de la reserva.** Las reservas duran **10 minutos** (configurable): es el plazo para iniciar el pago. Es independiente del lock de Redis. **Solo el job periódico** (cada 60 segundos) libera las reservas `PENDIENTE` vencidas: hasta que corre, sus asientos siguen `RESERVADO` y su cupo general sigue descontado, sin poder reservarse ni comprarse. La consulta de la reserva la informa `VENCIDA` desde `vence_en`, pero no libera inventario.
+- **Vigencia de la reserva.** Las reservas duran **10 minutos** (configurable): es el plazo para iniciar el pago. Es independiente del lock de Redis. **Solo el job periódico** (cada 5 segundos) libera las reservas `PENDIENTE` vencidas: hasta que corre, sus asientos siguen `RESERVADO` y su cupo general sigue descontado, sin poder reservarse ni comprarse. La consulta de la reserva la informa `VENCIDA` desde `vence_en`, pero no libera inventario.
 - **Máximo de entradas.** Una reserva, y por lo tanto una compra, tiene como máximo **10 entradas** (`RESERVA_MAX_ENTRADAS`). No hay límite por usuario: un usuario puede tener varias reservas y compras del mismo evento.
 - **Orden y pago.**
   - La orden comercial pertenece a Sales. Una reserva genera como máximo **una orden**, creada cuando el cliente inicia el pago.
@@ -69,9 +69,9 @@ Estado comercial local del evento, sincronizado desde Catalog. También guarda l
 
 | Campo | Tipo | Restricción / significado |
 |---|---|---|
-| `evento_id` | BIGINT | PK. Referencia lógica al evento de Catalog |
+| `evento_id` | VARCHAR(36) | PK. Referencia lógica al evento de Catalog (id de texto, ver §11 punto 1) |
 | `nombre` | VARCHAR(200) | Nombre del evento (se envía a Payments como `evento_nombre`) |
-| `owner_id` | UUID | Referencia lógica al event owner en Identity (se envía a Payments) |
+| `owner_id` | VARCHAR(64) | Referencia lógica al event owner, tal como lo informa Catalog (se envía a Payments) |
 | `estado` | VARCHAR(20) | `PENDIENTE`, `HABILITADO`, `SUSPENDIDO`, `CANCELADO` |
 | `inicia_en` | TIMESTAMPTZ | Inicio del evento |
 | `finaliza_en` | TIMESTAMPTZ | Fin del evento (se envía a Payments como `fin_evento`, para la retención del dinero) |
@@ -89,8 +89,8 @@ Inventario por sector de un evento. Los sectores generales y los numerados manti
 | Campo | Tipo | Restricción / significado |
 |---|---|---|
 | `id` | BIGINT | PK identity |
-| `evento_id` | BIGINT | FK a `estado_venta_evento.evento_id` |
-| `sector_evento_id` | BIGINT | UNIQUE. Referencia lógica al sector de Catalog |
+| `evento_id` | VARCHAR(36) | FK a `estado_venta_evento.evento_id` |
+| `sector_evento_id` | VARCHAR(36) | UNIQUE. Referencia lógica al sector de Catalog |
 | `nombre` | VARCHAR(100) | Nombre del sector (por ejemplo "Platea", "Campo") |
 | `tipo_sector` | VARCHAR(20) | `NUMERADO` o `GENERAL` |
 | `capacidad` | INTEGER | Mayor o igual a 0 |
@@ -110,7 +110,7 @@ Una fila por asiento numerado del evento.
 |---|---|---|
 | `id` | BIGINT | PK identity |
 | `inventario_sector_id` | BIGINT | FK al sector numerado |
-| `asiento_evento_id` | BIGINT | UNIQUE. Referencia lógica al asiento de Catalog |
+| `asiento_evento_id` | VARCHAR(36) | UNIQUE. Referencia lógica al asiento de Catalog |
 | `fila` | VARCHAR(10) | Fila del asiento, para mostrar |
 | `numero` | INTEGER | Número del asiento, para mostrar |
 | `estado` | VARCHAR(20) | `DISPONIBLE`, `RESERVADO`, `VENDIDO` |
@@ -128,7 +128,7 @@ Cabecera de la reserva de un único evento. Tiene el vencimiento de la reserva c
 | Campo | Tipo | Restricción / significado |
 |---|---|---|
 | `id` | BIGINT | PK identity |
-| `evento_id` | BIGINT | FK a `estado_venta_evento` |
+| `evento_id` | VARCHAR(36) | FK a `estado_venta_evento` |
 | `usuario_id` | UUID | Referencia lógica al usuario de Identity |
 | `estado` | VARCHAR(25) | `PENDIENTE`, `PROCESANDO_PAGO`, `CONFIRMADA`, `VENCIDA`, `CANCELADA` |
 | `vence_en` | TIMESTAMPTZ | Fecha límite de la reserva (creación + 10 minutos, configurable) |
@@ -217,9 +217,9 @@ Entrada emitida después del pago confirmado. Una fila por entrada, aunque el í
 | `id` | BIGINT | PK identity |
 | `orden_id` | BIGINT | FK a `orden.id` |
 | `item_reserva_id` | BIGINT | FK a `item_reserva.id` |
-| `evento_id` | BIGINT | Referencia lógica al evento de Catalog (redundancia útil para consultas) |
-| `sector_evento_id` | BIGINT | Referencia lógica al sector de Catalog |
-| `asiento_evento_id` | BIGINT NULL | Referencia lógica al asiento numerado |
+| `evento_id` | VARCHAR(36) | Referencia lógica al evento de Catalog (redundancia útil para consultas) |
+| `sector_evento_id` | VARCHAR(36) | Referencia lógica al sector de Catalog |
+| `asiento_evento_id` | VARCHAR(36) NULL | Referencia lógica al asiento numerado |
 | `usuario_id` | UUID | Dueño del ticket (redundancia útil para "mis entradas") |
 | `codigo_ticket` | UUID | UNIQUE. Código público no secuencial |
 | `estado` | VARCHAR(20) | `VALIDO`, `CANCELADO`, `DEVUELTO` |
@@ -243,7 +243,7 @@ Registro de cada ejecución de una solicitud de reserva, incluidos los reintento
 |---|---|---|
 | `id` | BIGINT | PK identity |
 | `clave_idempotencia` | UUID | K1 enviada por el frontend; **no** es UNIQUE en esta tabla |
-| `evento_id` | BIGINT | Referencia lógica al evento pedido |
+| `evento_id` | VARCHAR(36) | Referencia lógica al evento pedido |
 | `usuario_id` | UUID | Referencia lógica al cliente |
 | `reserva_id` | BIGINT NULL | FK a la reserva, si existe |
 | `resultado` | VARCHAR(20) | `EXITO`, `REPETIDA`, `RECHAZADO`, `ERROR` |
@@ -411,7 +411,7 @@ Las reservas en `PROCESANDO_PAGO` **no** las vence este job: se resuelven con el
 ### Configuración
 
 - `RESERVA_TTL_MINUTOS=10`.
-- `RESERVA_JOB_INTERVALO_SEGUNDOS=60`.
+- `RESERVA_JOB_INTERVALO_SEGUNDOS=5`.
 - Procesamiento por lotes, para evitar transacciones largas.
 - El job corre como tarea de fondo del servicio, lanzada en el `lifespan` de la API, igual que las tareas de Identity y de Payments.
 
@@ -428,7 +428,7 @@ La **liberación del inventario** (pasos 2 y 3) es una sola operación que reuti
 
 **Regla esencial:** un checkout y un vencimiento no pueden ganar a la vez. Los dos bloquean la misma reserva y verifican su estado antes de cambiarlo: la reserva pasa a `PROCESANDO_PAGO` o a `VENCIDA`, nunca a las dos.
 
-**Solo el job libera inventario vencido.** Crear una reserva no libera holds vencidos: hasta que el job procese una reserva vencida (como máximo un intervalo, 60 s, después de `vence_en`), sus asientos y su cupo siguen apartados y la disponibilidad los muestra así. Se descartaron las notificaciones de expiración de Redis (se pierden si el servicio está caído) y una cola con retardo por reserva.
+**Solo el job libera inventario vencido.** Crear una reserva no libera holds vencidos: hasta que el job procese una reserva vencida (como máximo un intervalo, 5 s, después de `vence_en`), sus asientos y su cupo siguen apartados y la disponibilidad los muestra así. Se descartaron las notificaciones de expiración de Redis (se pierden si el servicio está caído) y una cola con retardo por reserva.
 
 ## 7. Checkout, pago y emisión de tickets
 
@@ -543,23 +543,30 @@ En la Etapa III, el consumo del stream `payments.pago` (`payments.pago.aprobado`
 
 ## 8. Sincronización con Catalog
 
-**Notificación.** Catalog llama a `PUT /api/v1/events/{event_id}/inventory`, sin body de datos: solo indica "volvé a consultar este evento". El endpoint es **idempotente**, así que recibirlo varias veces da el mismo resultado.
+> Desde `etapa1-sales-eventos-catalog`. El contrato que Sales suponía (`sales-configuration` con asientos paginados) no existe; Sales usa el listado público de Catalog y completa lo que falta con datos provisorios hasta el contrato definitivo (`etapa1-sales-contrato-catalog`, ver los issues de `.scratch/sales-integracion-catalog/`).
 
-**Autenticación de la notificación.** Catalog se autentica con un **token de servicio emitido por Identity** (grant `client_credentials`). Sales lo exige con la dependencia para endpoints de servicio de `ticketera-auth`.
+**Ciclo periódico.** Al arrancar y cada `CATALOG_SYNC_INTERVALO_SEGUNDOS` (60), Sales lee todas las páginas de `GET /api/v1/events?page=N&size=100`, sin token (es público), con httpx, timeout, reintentos con backoff y circuit breaker. Cada evento se sincroniza por separado, todo o nada: uno inválido o con un cambio comercial se saltea con un aviso en el log y no frena a los demás. Si Catalog no responde, el ciclo no cambia nada y se reintenta con espera creciente.
 
-**Consulta.** Sales llama a `GET /api/v1/events/{event_id}/sales-configuration` de Catalog y, para los sectores numerados, al endpoint paginado de asientos. Lo hace con httpx, un timeout explícito, reintentos con backoff (es una lectura, así que es idempotente) y un circuit breaker. La configuración trae el nombre, el owner, las fechas del evento y de la venta, el estado, y por sector su nombre, tipo, capacidad, precio y asientos.
+**Datos provisorios.** El listado trae id, nombre, `fecha_inicio` + `hora_inicio` (sin zona), `inicio_venta` y los sectores con id, nombre, `es_numerado`, capacidad y precio. Sales completa:
 
-**Publicación.** Sales crea o actualiza de forma idempotente `estado_venta_evento`, `inventario_sector` e `inventario_asiento`. El evento queda `HABILITADO` solo cuando la inicialización del inventario terminó bien.
+| Dato | Provisorio | Se reemplaza cuando Catalog publique |
+|---|---|---|
+| Inicio | `fecha_inicio` + `hora_inicio` en hora de Argentina (UTC−3 fijo) | fechas con zona horaria |
+| Fin del evento | inicio + `SALES_DURACION_EVENTO_HORAS` (3) | el fin real (issue 04) |
+| Ventana de venta | desde `inicio_venta` hasta el inicio | el fin de la venta (issue 05) |
+| Estado | `HABILITADO` mientras esté en el listado | los estados de Catalog (issue 07) |
+| Owner | `SALES_OWNER_PROVISORIO_ID` (el listado no expone `owner_id`) | el owner de Identity (issue 02) |
+| Asientos de un sector numerado | generados desde la capacidad en filas de 10 (A1..A10, B1..B10, …), con id `uuid5(sector, fila, número)` | los asientos reales (issue 06; requiere migrar los ids de los vendidos) |
 
-**Si Catalog no responde.** La sincronización falla sin cambios parciales, el estado local queda como estaba (un evento nuevo no se habilita) y Sales responde un error a la notificación (503) para que Catalog reintente.
+**Evento que deja de publicarse.** Si el listado se leyó completo y un evento `HABILITADO` no está, pasa a `SUSPENDIDO` sin borrar reservas, órdenes ni tickets; si vuelve, vuelve a `HABILITADO`. Un evento `CANCELADO` en Sales no se reactiva. El evento demo `900001` de una base anterior queda `SUSPENDIDO` por esta regla.
 
-**Reprogramación y cancelación.** Sales consulta el estado vigente y actualiza las fechas y el estado local. Si el evento está `CANCELADO`, impide nuevas reservas.
+**Notificación ("sincronizá ya").** `PUT /api/v1/events/{event_id}/inventory`, sin body, autenticado con un **token de servicio emitido por Identity** con el rol `sales:inventario`, busca el evento en el listado y lo aplica igual que el ciclo. Es **idempotente**. Si el evento no está en el listado completo responde 404; si Catalog no responde, 503 con `Retry-After`.
 
-**Concurrencia.** La sincronización se serializa por `evento_id` desde antes del GET remoto hasta completar la escritura local, con `pg_advisory_xact_lock(evento_id)`. Repetir notificaciones es seguro. Recibir una notificación no garantiza la entrega si el servicio destino está caído, por eso Catalog reintenta. Sin un número de versión no se puede demostrar un orden global entre snapshots; el diseño se apoya en consultar el estado vigente bajo serialización y en la inmutabilidad comercial de la Etapa I.
+**Inmutabilidad comercial.** Para un evento ya sincronizado no se aplican cambios de sectores, capacidad, precio ni asientos: la notificación responde 409 y el ciclo lo deja como estaba con un aviso. Sí se aplican el nombre y las fechas (reprogramación).
 
-**Datos demo.** Mientras Catalog no implemente su parte, Sales carga al arrancar, de forma idempotente, un evento demo con un sector numerado y uno general. Cuando exista la sincronización, el seed se reemplaza por ella.
+**Concurrencia.** Cada evento se serializa con `pg_advisory_xact_lock(hashtextextended('sales:inventario:<evento_id>', 0))` desde antes de leer el inventario hasta completar la escritura; el ciclo, una notificación y otra réplica se serializan por evento. La suspensión relee el estado bajo el mismo lock y espera a las reservas que tienen el evento `FOR SHARE`.
 
-> **Desvío del patrón general.** En la Etapa I la notificación de Catalog es un push HTTP, en lugar del patrón de eventos por Redis Streams con outbox. En la Etapa III, Catalog publicaría `EventoPublicado` / `EventoActualizado` y Sales los consumiría deduplicando por el id del evento. La lógica de "volver a consultar y aplicar" no cambia.
+> **Desvío del patrón general.** La sincronización es por consulta HTTP periódica, en lugar del patrón de eventos por Redis Streams con outbox. Con el contrato definitivo, Catalog publicaría `catalog.evento` y Sales lo consumiría deduplicando por el id del evento; la lógica de "aplicar la configuración vigente bajo el lock del evento" no cambia.
 
 ## 9. Eventos
 
@@ -619,8 +626,8 @@ Los nombres y códigos definitivos se formalizan en las specs y el OpenAPI de Sa
 
 ## 11. Puntos abiertos
 
-1. **Tipos de los ids de Catalog (desalineado, a decidir con Catalog).** Sales guarda `evento_id`, `sector_evento_id` y `asiento_evento_id` como BIGINT. Catalog, ya integrado en `dev`, usa ids de texto (`evento.id` y `sector.id` VARCHAR(36), UUID) y todavía no tiene asientos individuales. Payments guarda `evento_id` como VARCHAR(64). Antes de integrar Sales con eventos reales de Catalog hace falta un change de Sales que migre esos ids a texto (VARCHAR(64), para aceptar los 36 de Catalog sin acotar a Payments) y adapte el cliente de Catalog y el evento demo. Ver `docs/modelo-de-datos/05-decisiones-pendientes.md`, decisiones 4 y 12.
-2. **Contrato de Catalog (desalineado, a decidir con Catalog).** Sales supone `PUT /api/v1/events/{event_id}/inventory` (notificación) y `GET /api/v1/events/{event_id}/sales-configuration` con asientos paginados. Catalog no implementa ninguno de los dos. Su change `etapa1-catalog-contrato-eventos` propone otro contrato: el stream `catalog.evento` (publicado, reprogramado, cancelado) y `GET /api/v1/eventos/{evento_id}` con el rol `catalog:reader`, con owner, nombre, estado, inicio, fin y `version_evento`, pero sin sectores, precios ni asientos. Además, el modelo de Catalog tiene `fecha_inicio` + `hora_inicio` e `inicio_venta`, sin fin del evento, fin de la venta ni estados suspendido o cancelado. Hay que acordar con Catalog cómo obtiene Sales la configuración de venta (sectores, tipo, capacidad, precio, asientos por fila y número, y la ventana de ventas). Hasta entonces Sales funciona con su evento demo.
+1. **Tipos de los ids de Catalog (resuelto del lado de Sales, `etapa1-sales-ids-catalog`).** Sales guarda `evento_id`, `sector_evento_id` y `asiento_evento_id` como VARCHAR(36), el mismo tipo que Catalog, y el `owner_id` como VARCHAR(64), como Catalog y Payments. Un id de Catalog SHALL tener de 1 a 36 letras, dígitos, `-` o `_` (cubre UUIDs y los ids actuales `e-1`, `s-1`); la API los envía y recibe como strings JSON. Sigue pendiente del lado de Catalog que los ids sean UUID y que el `owner_id` sea el id de usuario de Identity (`.scratch/sales-integracion-catalog/issues/01` y `02`). Ver `docs/modelo-de-datos/05-decisiones-pendientes.md`, decisiones 4 y 12.
+2. **Contrato de Catalog (desalineado, a decidir con Catalog).** Sales supone `PUT /api/v1/events/{event_id}/inventory` (notificación) y `GET /api/v1/events/{event_id}/sales-configuration` con asientos paginados. Catalog no implementa ninguno de los dos. Lo que Catalog sí expone (spec `catalog/event-catalog`) es el listado público `GET /api/v1/events`, paginado y sin autenticación: cada evento trae `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `inicio_venta`, `precio_desde` y `sectores` con `id`, `nombre`, `es_numerado`, `capacidad` y `precio`. Es decir, los sectores con su tipo, capacidad y precio ya existen, pero solo en el listado: no hay consulta de un evento por id. Su change `etapa1-catalog-contrato-eventos` propone además el stream `catalog.evento` (publicado, reprogramado, cancelado) y `GET /api/v1/eventos/{evento_id}` con el rol `catalog:reader` (owner, nombre, estado, inicio, fin y `version_evento`, sin sectores); esa ruta en español no coincide con la del listado (`/events`). Sigue faltando en Catalog: asientos por fila y número, fin del evento, fin de la venta y los estados suspendido o cancelado. Hay que acordar con Catalog cómo obtiene Sales la configuración de venta completa de un evento (sectores, asientos y ventana de ventas) y por qué ruta. Hasta entonces Sales sincroniza el listado público con datos provisorios (§8, `etapa1-sales-eventos-catalog`).
 3. **Cliente de servicio de Catalog.** Sales exige el rol `sales:inventario` en la notificación y declara el cliente `catalog` en `docker-compose.yml` (con `sales:inventario`). Sales tiene `catalog:reader`, el rol que pide el endpoint de consulta del contrato de Catalog. Si se adopta el contrato por eventos, `sales:inventario` deja de hacer falta.
 4. **Respuesta de la notificación.** 202 (la sincronización sigue en segundo plano) o 200 (cuando terminó).
 5. **Acceso a la disponibilidad.** Si `GET /api/v1/events/{event_id}/availability` es público o requiere el rol `customer`.

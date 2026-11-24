@@ -116,13 +116,14 @@ def test_la_pagina_se_construye():
 @pytest.mark.parametrize(
     ("url", "esperado"),
     [
-        (f"{UI}/eventos/101", 101),
-        (f"{UI}/eventos/101/", 101),
-        (f"{UI}/eventos/abc", None),
-        (f"{UI}/eventos/0", None),
-        (f"{UI}/eventos/-3", None),
+        (f"{UI}/eventos/101", "101"),
+        (f"{UI}/eventos/101/", "101"),
+        (f"{UI}/eventos/e-1", "e-1"),
+        (f"{UI}/eventos/3f2b8c1e-9a4d-4e7b-8c2f-1d5e6a7b8c9d", "3f2b8c1e-9a4d-4e7b-8c2f-1d5e6a7b8c9d"),
         (f"{UI}/otra/101", None),
-        (f"{UI}/eventos/{2**63}", None),
+        (f"{UI}/eventos/{'x' * 37}", None),
+        (f"{UI}/eventos/e.1", None),
+        (f"{UI}/eventos/a%20b", None),
     ],
 )
 def test_evento_id_de_url(url, esperado):
@@ -311,7 +312,7 @@ async def test_reserva_exitosa(usar):
     eventos = await reservar(s)
     assert redirect_url(eventos[-1]) == "/reservas/500"
     ((usuario, clave, evento_id, items),) = falso.llamadas
-    assert usuario == uuid.UUID(CLIENTE) and evento_id == 101
+    assert usuario == uuid.UUID(CLIENTE) and evento_id == "101"
     assert [(i.sector_evento_id, i.asiento_evento_id, i.cantidad) for i in items] == [
         (s.sectores[0].sector_id, ids_platea(s)[0], None),
         (s.sectores[1].sector_id, None, 2),

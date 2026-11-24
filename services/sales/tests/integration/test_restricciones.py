@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.integration
 
-EVENTO = 5001
+EVENTO = "5001"
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def evento(engine):
             {"s": numerado},
         )
         reserva = insertar_reserva(conn, USUARIO, CLAVE)
-        asiento = conn.execute(text("SELECT id FROM inventario_asiento WHERE asiento_evento_id = 7001")).scalar()
+        asiento = conn.execute(text("SELECT id FROM inventario_asiento WHERE asiento_evento_id = '7001'")).scalar()
     yield {"general": general, "numerado": numerado, "reserva": reserva, "asiento": asiento}
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), {"e": EVENTO})
@@ -114,13 +114,13 @@ def test_asiento_duplicado(engine, evento):
 
 
 def test_asiento_reservado_sin_reserva(engine, evento):
-    rechaza(engine, "UPDATE inventario_asiento SET estado = 'RESERVADO' WHERE asiento_evento_id = 7001")
+    rechaza(engine, "UPDATE inventario_asiento SET estado = 'RESERVADO' WHERE asiento_evento_id = '7001'")
 
 
 def test_asiento_reservado_sin_vencimiento(engine, evento):
     rechaza(
         engine,
-        "UPDATE inventario_asiento SET estado = 'RESERVADO', reserva_id = :r WHERE asiento_evento_id = 7001",
+        "UPDATE inventario_asiento SET estado = 'RESERVADO', reserva_id = :r WHERE asiento_evento_id = '7001'",
         r=evento["reserva"],
     )
 
@@ -128,7 +128,7 @@ def test_asiento_reservado_sin_vencimiento(engine, evento):
 def test_reserva_en_un_asiento_disponible(engine, evento):
     rechaza(
         engine,
-        "UPDATE inventario_asiento SET reserva_id = :r, retencion_vence_en = now() WHERE asiento_evento_id = 7001",
+        "UPDATE inventario_asiento SET reserva_id = :r, retencion_vence_en = now() WHERE asiento_evento_id = '7001'",
         r=evento["reserva"],
     )
 
@@ -138,14 +138,14 @@ def test_asiento_reservado_valido(engine, evento):
         conn.execute(
             text(
                 "UPDATE inventario_asiento SET estado = 'RESERVADO', reserva_id = :r,"
-                " retencion_vence_en = now() + interval '10 minute' WHERE asiento_evento_id = 7001"
+                " retencion_vence_en = now() + interval '10 minute' WHERE asiento_evento_id = '7001'"
             ),
             {"r": evento["reserva"]},
         )
 
 
 def test_estado_de_asiento_invalido(engine, evento):
-    rechaza(engine, "UPDATE inventario_asiento SET estado = 'ROTO' WHERE asiento_evento_id = 7001")
+    rechaza(engine, "UPDATE inventario_asiento SET estado = 'ROTO' WHERE asiento_evento_id = '7001'")
 
 
 @pytest.mark.parametrize(
@@ -168,7 +168,7 @@ def test_asiento_reservado_con_reserva_inexistente(engine, evento):
     rechaza(
         engine,
         "UPDATE inventario_asiento SET estado = 'RESERVADO', reserva_id = 999999999,"
-        " retencion_vence_en = now() + interval '10 minute' WHERE asiento_evento_id = 7001",
+        " retencion_vence_en = now() + interval '10 minute' WHERE asiento_evento_id = '7001'",
     )
 
 
