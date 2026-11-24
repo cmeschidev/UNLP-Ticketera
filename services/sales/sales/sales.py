@@ -9,6 +9,7 @@ from sales.presentation.pages.entrada import EntradaState, entrada_page
 from sales.presentation.pages.evento import EventoDisponibilidadState, evento_page
 from sales.presentation.pages.inicio import InicioState, inicio_page
 from sales.presentation.pages.mis_entradas import MisEntradasState, mis_entradas_page
+from sales.presentation.pages.mis_reservas import MisReservasState, mis_reservas_page
 from sales.presentation.pages.reserva import ReservaState, reserva_page
 from ticketera_logging import configure_logging
 
@@ -44,6 +45,12 @@ app.add_page(
     route="/mis-entradas",
     title="Mis entradas | tiketeAR",
     on_load=MisEntradasState.on_load,
+)
+app.add_page(
+    mis_reservas_page,
+    route="/mis-reservas",
+    title="Mis reservas | tiketeAR",
+    on_load=MisReservasState.on_load,
 )
 app.add_page(
     entrada_page,

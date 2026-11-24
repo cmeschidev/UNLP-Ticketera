@@ -11,7 +11,7 @@ from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, Resultad
 from sales.domain.configuracion import ConfiguracionDeVenta
 from sales.domain.inventario import InventarioDeEvento
 from sales.domain.reservas import EventoDeDominio, PlanDeReserva, Reserva
-from sales.domain.valores import ResultadoIntento
+from sales.domain.valores import EstadoReserva, ResultadoIntento
 
 
 class CatalogoDeEventos(Protocol):
@@ -102,6 +102,12 @@ class RepositorioReservas(Protocol):
         ...
 
     def obtener(self, reserva_id: int) -> Reserva | None: ...
+
+    def reservas_de_usuario(
+        self, usuario_id: uuid.UUID, estados: Sequence[EstadoReserva], limite: int, offset: int = 0
+    ) -> Sequence[Reserva]:
+        """Reservas del usuario en esos estados, más recientes primero (fuente del carrito)."""
+        ...
 
     def bloquear_reserva(self, reserva_id: int) -> Reserva | None:
         """`SELECT ... FOR UPDATE` de la reserva."""
