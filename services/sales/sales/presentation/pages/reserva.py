@@ -118,7 +118,7 @@ class ReservaState(rx.State):
 
     @rx.event
     async def on_load(self):
-        self.siguiente = str(self.router.url.path) if hasattr(self.router.url,"path") else "/"
+        self.siguiente = str(self.router.url.path) if hasattr(self.router.url, "path") else "/"
         await _cargar_sesion_header(self)
         c = container_module.get_container()
         session = await resolve_page_session(

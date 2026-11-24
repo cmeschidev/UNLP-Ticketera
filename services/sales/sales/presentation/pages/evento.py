@@ -278,10 +278,10 @@ async def cargar_disponibilidad(s, evento_id: str, *, conservar: bool = False) -
     s.estado = "ok"
 
 
-
 async def _cargar_sesion_header(s) -> None:
     """Carga sesión y contadores para header. Falla en silencio."""
     import uuid as _uuid
+
     c = container_module.get_container()
     try:
         session = await resolve_page_session(
@@ -298,7 +298,7 @@ async def _cargar_sesion_header(s) -> None:
         return
     try:
         uid = _uuid.UUID(session.principal.user_id)
-    except Exception:
+    except (ValueError, AttributeError, TypeError):
         return
     try:
         vistas = await asyncio.to_thread(c.listar_reservas_del_usuario().ejecutar, uid)
@@ -310,6 +310,7 @@ async def _cargar_sesion_header(s) -> None:
         s.tiene_entradas = len(tickets) > 0
     except Exception:  # noqa: BLE001
         pass
+
 
 class EventoDisponibilidadState(rx.State):
     estado: str = "cargando"  # cargando | ok | no_encontrado | error
@@ -342,6 +343,7 @@ class EventoDisponibilidadState(rx.State):
     async def on_load(self):
         self.mensaje, self.enviando = "", False
         from urllib.parse import urlsplit
+
         _p = urlsplit(str(self.router.url))
         self.siguiente = (_p.path or "/") + (f"?{_p.query}" if _p.query else "")
         await _cargar_sesion_header(self)
@@ -438,6 +440,7 @@ def _identity_urls() -> tuple[str, str]:
 def boton_logout() -> rx.Component:
     api, ui = _identity_urls()
     from urllib.parse import quote
+
     return rx.el.form(
         rx.button("Cerrar sesión", type="submit", variant="outline", color_scheme="gray"),
         action=f"{api}/api/v1/auth/logout?next={quote(ui + '/login', safe='')}",
@@ -451,25 +454,41 @@ def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entrad
     catalogo = _catalogo_url()
     _, ui = _identity_urls()
     roles = roles if roles is not None else []
-    logo = rx.link(rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href=f"{catalogo}/events")
+    logo = rx.link(
+        rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href=f"{catalogo}/events"
+    )
     inicio = rx.link("Inicio", href=f"{catalogo}/events", class_name="tk-link")
 
-    if not isinstance(con_sesion, bool) or not isinstance(roles, list) or not isinstance(reservas_pendientes, int) or not isinstance(tiene_entradas, bool):
+    if (
+        not isinstance(con_sesion, bool)
+        or not isinstance(roles, list)
+        or not isinstance(reservas_pendientes, int)
+        or not isinstance(tiene_entradas, bool)
+    ):
         es_customer = roles.contains("customer")
-        login_href = (ui + "/login?next=" + siguiente) if not isinstance(siguiente, str) else f"{ui}/login?next={siguiente}"
+        login_href = (
+            (ui + "/login?next=" + siguiente) if not isinstance(siguiente, str) else f"{ui}/login?next={siguiente}"
+        )
         visitante = rx.hstack(
             inicio,
             rx.link("Iniciar sesión", href=login_href, class_name="tk-link"),
             rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
-            align="center", spacing="4", wrap="wrap",
+            align="center",
+            spacing="4",
+            wrap="wrap",
         )
         sesion = rx.hstack(
             inicio,
-            rx.cond(es_customer & (reservas_pendientes > 0), rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link")),
+            rx.cond(
+                es_customer & (reservas_pendientes > 0),
+                rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link"),
+            ),
             rx.cond(es_customer & tiene_entradas, rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link")),
             rx.cond(es_customer, rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link")),
             boton_logout(),
-            align="center", spacing="4", wrap="wrap",
+            align="center",
+            spacing="4",
+            wrap="wrap",
         )
         return rx.el.header(logo, rx.cond(con_sesion, sesion, visitante), class_name="tk-encabezado")
 
@@ -479,7 +498,9 @@ def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entrad
             inicio,
             rx.link("Iniciar sesión", href=f"{ui}/login?next={siguiente}", class_name="tk-link"),
             rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
-            align="center", spacing="4", wrap="wrap",
+            align="center",
+            spacing="4",
+            wrap="wrap",
         )
         return rx.el.header(logo, visit, class_name="tk-encabezado")
     items = [inicio]

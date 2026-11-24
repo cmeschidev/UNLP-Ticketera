@@ -3,8 +3,8 @@
 import uuid
 from contextlib import contextmanager
 from dataclasses import replace
-from types import SimpleNamespace
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from fabricas import AHORA, config, sector_general, sector_numerado

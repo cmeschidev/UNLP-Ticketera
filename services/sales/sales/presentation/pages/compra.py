@@ -131,7 +131,7 @@ class CompraState(rx.State):
 
     @rx.event
     async def on_load(self):
-        self.siguiente = str(self.router.url.path) if hasattr(self.router.url,"path") else "/"
+        self.siguiente = str(self.router.url.path) if hasattr(self.router.url, "path") else "/"
         await _cargar_sesion_header(self)
         orden_id = compra_id_de_url(self.router.url)
         r = await consultar_compra(self.router.headers.cookie, str(self.router.url), orden_id)

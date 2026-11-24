@@ -14,7 +14,7 @@ import reflex as rx
 
 from sales import container as container_module
 from sales.domain.valores import EstadoReserva
-from sales.presentation.pages.evento import _cargar_sesion_header, encabezado
+from sales.presentation.pages.evento import encabezado
 from sales.presentation.pages.reserva import TEXTOS_ESTADO, datos_del_evento, formatear_restante
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger

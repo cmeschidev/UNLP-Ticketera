@@ -203,9 +203,7 @@ async def mis_reservas(
     usuario = usuario_de(principal)
     if usuario is None:
         return _usuario_invalido()
-    vistas = await asyncio.to_thread(
-        c.listar_reservas_del_usuario().ejecutar, usuario, limite=limite, offset=offset
-    )
+    vistas = await asyncio.to_thread(c.listar_reservas_del_usuario().ejecutar, usuario, limite=limite, offset=offset)
     response.headers.update(NO_STORE)
     ahora = datetime.now(UTC)
     return [reserva_out(v.reserva, ahora, v.orden_id, v.checkout_url) for v in vistas]

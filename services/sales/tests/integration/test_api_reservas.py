@@ -277,9 +277,7 @@ async def test_consultar_reserva(client, ev, engine):
 
 async def test_mis_reservas_devuelve_solo_las_del_usuario(client, ev):
     propia = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(U1))
-    ajena = await client.post(
-        "/api/v1/reservations", json=cuerpo(ev, asientos=(2,), campo=0), headers=headers(U2)
-    )
+    ajena = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(2,), campo=0), headers=headers(U2))
     assert (propia.status_code, ajena.status_code) == (201, 201)
 
     r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
@@ -300,12 +298,8 @@ async def test_mis_reservas_devuelve_solo_las_del_usuario(client, ev):
 
 
 async def test_mis_reservas_estan_ordenadas_y_se_paginan(client, ev):
-    primera = await client.post(
-        "/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=0), headers=headers(U1)
-    )
-    segunda = await client.post(
-        "/api/v1/reservations", json=cuerpo(ev, asientos=(1,), campo=0), headers=headers(U1)
-    )
+    primera = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=0), headers=headers(U1))
+    segunda = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(1,), campo=0), headers=headers(U1))
     r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
     ids = [f["reserva_id"] for f in r.json()]
     assert ids == [segunda.json()["reserva_id"], primera.json()["reserva_id"]]
