@@ -47,7 +47,7 @@ No existen claves foráneas entre bases de datos de distintos microservicios: lo
 - **Idempotencia con dos claves, ambas generadas por el frontend.**
   - **K1:** un UUID por intento lógico de crear una reserva, enviado en el header `Idempotency-Key` de `POST /api/v1/reservations` y reutilizado en los reintentos HTTP. No es la clave de Redis ni reemplaza `reserva.id`.
   - **K2:** un UUID por checkout, enviado en el header `Idempotency-Key` de `POST /api/v1/reservations/{reservation_id}/checkout`. La orden guarda la K2 con la que se creó y **esa misma clave es la que Sales envía a Payments**, así que ningún reintento crea un segundo intento de pago.
-- **Vigencia de la reserva.** Las reservas duran **10 minutos** (configurable): es el plazo para iniciar el pago. Es independiente del lock de Redis. **Solo el job periódico** (cada 60 segundos) libera las reservas `PENDIENTE` vencidas: hasta que corre, sus asientos siguen `RESERVADO` y su cupo general sigue descontado, sin poder reservarse ni comprarse. La consulta de la reserva la informa `VENCIDA` desde `vence_en`, pero no libera inventario.
+- **Vigencia de la reserva.** Las reservas duran **10 minutos** (configurable): es el plazo para iniciar el pago. Es independiente del lock de Redis. **Solo el job periódico** (cada 5 segundos) libera las reservas `PENDIENTE` vencidas: hasta que corre, sus asientos siguen `RESERVADO` y su cupo general sigue descontado, sin poder reservarse ni comprarse. La consulta de la reserva la informa `VENCIDA` desde `vence_en`, pero no libera inventario.
 - **Máximo de entradas.** Una reserva, y por lo tanto una compra, tiene como máximo **10 entradas** (`RESERVA_MAX_ENTRADAS`). No hay límite por usuario: un usuario puede tener varias reservas y compras del mismo evento.
 - **Orden y pago.**
   - La orden comercial pertenece a Sales. Una reserva genera como máximo **una orden**, creada cuando el cliente inicia el pago.
@@ -411,7 +411,7 @@ Las reservas en `PROCESANDO_PAGO` **no** las vence este job: se resuelven con el
 ### Configuración
 
 - `RESERVA_TTL_MINUTOS=10`.
-- `RESERVA_JOB_INTERVALO_SEGUNDOS=60`.
+- `RESERVA_JOB_INTERVALO_SEGUNDOS=5`.
 - Procesamiento por lotes, para evitar transacciones largas.
 - El job corre como tarea de fondo del servicio, lanzada en el `lifespan` de la API, igual que las tareas de Identity y de Payments.
 
@@ -428,7 +428,7 @@ La **liberación del inventario** (pasos 2 y 3) es una sola operación que reuti
 
 **Regla esencial:** un checkout y un vencimiento no pueden ganar a la vez. Los dos bloquean la misma reserva y verifican su estado antes de cambiarlo: la reserva pasa a `PROCESANDO_PAGO` o a `VENCIDA`, nunca a las dos.
 
-**Solo el job libera inventario vencido.** Crear una reserva no libera holds vencidos: hasta que el job procese una reserva vencida (como máximo un intervalo, 60 s, después de `vence_en`), sus asientos y su cupo siguen apartados y la disponibilidad los muestra así. Se descartaron las notificaciones de expiración de Redis (se pierden si el servicio está caído) y una cola con retardo por reserva.
+**Solo el job libera inventario vencido.** Crear una reserva no libera holds vencidos: hasta que el job procese una reserva vencida (como máximo un intervalo, 5 s, después de `vence_en`), sus asientos y su cupo siguen apartados y la disponibilidad los muestra así. Se descartaron las notificaciones de expiración de Redis (se pierden si el servicio está caído) y una cola con retardo por reserva.
 
 ## 7. Checkout, pago y emisión de tickets
 

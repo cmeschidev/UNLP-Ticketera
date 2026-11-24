@@ -85,7 +85,7 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `RESERVA_TTL_MINUTOS` | `10` | Vigencia de una reserva (plazo para pagar) |
-| `RESERVA_JOB_INTERVALO_SEGUNDOS` | `60` | Intervalo de la tarea de vencimiento |
+| `RESERVA_JOB_INTERVALO_SEGUNDOS` | `5` | Intervalo de la tarea de vencimiento |
 | `RESERVA_MAX_ENTRADAS` | `10` | Máximo de entradas por reserva (y por compra) |
 | `RESERVA_LOCK_ESPERA_MS` | `1000` | Espera máxima del lock de Redis de un sector general |
 

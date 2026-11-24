@@ -152,3 +152,31 @@ async def test_sin_sesion_va_al_login(usar):
     usar(r, inv)
     evento = await ReservaState.on_load.fn(state(f"{UI}/reservas/7", sub=None))
     assert redirect_url(evento).startswith("http://localhost:8001/api/v1/auth/refresh?next=")
+
+
+async def test_cada_reserva_paga_con_su_propia_clave(monkeypatch):
+    """El State sobrevive a la navegación: pagar otra reserva en la misma sesión no reutiliza la clave
+    (si no, sales responde "la clave ya se usó para el checkout de otra reserva")."""
+    claves: list[tuple[int, uuid.UUID]] = []
+
+    class Checkout:
+        def ejecutar(self, usuario, reserva_id, clave, pagos):
+            claves.append((reserva_id, clave.valor))
+            return SimpleNamespace(orden=SimpleNamespace(id=reserva_id, checkout_url=f"http://pagos/{reserva_id}"))
+
+    async def pagos():
+        return object()
+
+    c = Container(SalesSettings(), load_config({}), key_provider=StaticKeyProvider(KEYPAIR.jwks))
+    c.pagos = pagos
+    c.iniciar_checkout = Checkout
+    monkeypatch.setattr(container_module, "get_container", lambda: c)
+
+    s = state(f"{UI}/reservas/7")
+    s.__dict__.update(clave_checkout="", clave_checkout_reserva_id=0, enviando=False, pago_mensaje="")
+    for reserva_id in (7, 7, 8):  # reintento de la 7 y después otra reserva
+        s.reserva_id = reserva_id
+        assert redirect_url(await ReservaState.pagar.fn(s)) == f"http://pagos/{reserva_id}"
+
+    assert claves[0] == claves[1]  # reintentar la misma reserva es idempotente
+    assert claves[2][0] == 8 and claves[2][1] != claves[0][1]
