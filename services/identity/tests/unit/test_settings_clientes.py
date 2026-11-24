@@ -63,3 +63,42 @@ def test_configuracion_invalida_nombra_la_variable(cambios, variable):
 
     assert variable in str(exc.value)
     assert SECRETO not in str(exc.value)
+
+
+# --- Roles administrados -------------------------------------------------------------------------
+
+GESTOR = {"SERVICE_CLIENT_SALES_ROLES": "payments:client,identity:role_manager"}
+
+
+def test_sin_la_variable_no_administra_ningun_rol():
+    assert all(c.managed_roles == frozenset() for c in load_settings(env(**GESTOR)).service_clients)
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperados"),
+    [
+        ("event_owner", {"event_owner"}),
+        (" event_owner , sales:vendedor ,", {"event_owner", "sales:vendedor"}),
+        ("event_owner,event_owner", {"event_owner"}),
+        ("", set()),
+    ],
+)
+def test_roles_administrados(valor, esperados):
+    sales, simulador = load_settings(env(**GESTOR, SERVICE_CLIENT_SALES_MANAGED_ROLES=valor)).service_clients
+
+    assert sales.managed_roles == esperados and simulador.managed_roles == frozenset()
+
+
+@pytest.mark.parametrize(
+    "cambios",
+    [
+        {**GESTOR, "SERVICE_CLIENT_SALES_MANAGED_ROLES": "admin"},
+        {**GESTOR, "SERVICE_CLIENT_SALES_MANAGED_ROLES": "event_owner,admin"},
+        {**GESTOR, "SERVICE_CLIENT_SALES_MANAGED_ROLES": "superuser"},
+        {**GESTOR, "SERVICE_CLIENT_SALES_MANAGED_ROLES": "Catalog:X"},
+        {"SERVICE_CLIENT_SALES_MANAGED_ROLES": "event_owner"},  # sin identity:role_manager
+    ],
+)
+def test_roles_administrados_invalidos_nombran_la_variable(cambios):
+    with pytest.raises(SettingsError, match="SERVICE_CLIENT_SALES_MANAGED_ROLES"):
+        load_settings(env(**cambios))

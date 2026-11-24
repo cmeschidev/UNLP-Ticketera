@@ -692,3 +692,72 @@ no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-i
   simulado quedaron `PAGADA` con sus tickets y los asientos `VENDIDO`.
 - La página `/compra/{id}` con el pago pendiente no ofrece un link para ir a pagar (ya pasaba
   antes de este change): una orden creada por API no se puede pagar desde la interfaz.
+
+## 2026-11-24 — etapa1-platform-menu-usuario (Etapa 1)
+
+**Resumen:** el header de cada interfaz termina con un menú de usuario compartido (paquete
+`ticketera-ui`): un ícono de persona que sin sesión lleva al login de identity y con sesión
+muestra "Perfil" y "Cerrar sesión", más la sección "Servicios" para administradores. Cada servicio
+conserva su propio header. Surge de `.scratch/menu-usuario/spec.md`.
+
+**Decisiones:**
+- D1: paquete nuevo `ticketera-ui` solo con el menú (regla pura, configuración, estado y
+  componente); no hay header compartido, a pedido del usuario, para que cada servicio mantenga sus
+  links y el buscador de catalog.
+- D2: el menú resuelve la sesión al montarse (`on_mount`), validando la cookie con el JWKS en el
+  backend del servicio; nunca redirige y nunca manda el token al navegador.
+- D3: sin sesión, el ícono es un link a la página de login de identity con `next` en la página actual
+  (salvo en el login y el registro, donde conserva el `next` que traían); con sesión, abre un menú
+  desplegable. La primera versión desplegaba el login en un popover y se quitó al probarla, porque
+  confundía. Los ítems son el propio link o botón (`as_child`) para que
+  Enter navegue o cierre la sesión; el logout envía un formulario oculto por su id.
+- D4: Pagos lleva a `/simulador` (liquidaciones); Catálogo y Ventas a su inicio porque no tienen
+  página de administración; "Dashboard" detrás de `TICKETERA_MENU_DASHBOARD`. El menú
+  no tiene entradas de cliente ni de owner: se quitaron al probarlo, a pedido del usuario.
+- D5: URLs por `TICKETERA_<SERVICIO>_UI_URL`, definidas una vez en compose con un ancla YAML.
+- D6: "Mi saldo" va en el header de payments, para `event_owner`, con los roles que ya resolvió el
+  menú. El menú tampoco muestra el email: se había previsto con un claim nuevo en el token y se quitó
+  al probarlo, junto con el soporte en `ticketera-auth`.
+
+**Problemas:**
+- `rx.menu` de Reflex 0.11 no tiene `label` y no acepta un `<form>` como padre de un ítem: el
+  título es texto común y el logout usa el atributo `form` del botón.
+- La spec `catalog/event-catalog` pedía "Ingresar"/"Registrarse" y "Mi cuenta"/"Cerrar sesión" en el
+  encabezado de `/events` y no se había actualizado: se modificó ese requisito en este change.
+- `rx.el.a` se compila como link de React Router, igual que el `rx.link` que ya usaban los
+  servicios para ir a otro puerto.
+- Durante el change entraron a `dev` los headers de customer de sales (#72) y de catalog (#78), con
+  sus propios links de sesión: se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas" y
+  "Configuración" en catalog) y los links de sesión pasaron al menú. Los dos siguen leyendo la sesión
+  para decidir esos links, además del menú.
+
+## 2026-11-24 — etapa1-identity-solicitudes-roles (Etapa 1)
+
+**Resumen:** el servicio dueño de un rol (catalog para `event_owner`) le pide a identity que se apruebe
+para un usuario y un administrador lo decide en `/admin/solicitudes`. El servicio también puede quitar
+los roles que tiene habilitados. `identity:admin` administra los roles comunes y `/admin/usuarios`
+permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
+
+**Decisiones:**
+- D1: `SolicitudRol` como agregado propio; una pendiente por usuario y rol con un índice único parcial.
+- D2: toda operación sobre roles, estado o solicitudes de una cuenta bloquea primero su fila
+  (`FOR NO KEY UPDATE`, que no frena los logins) y después relee la solicitud.
+- D3: una regla de permisos en el dominio para la API y las páginas. `admin` y todo `<servicio>:admin`
+  los asigna solo `admin`; si no, un `identity:admin` llegaría a otro servicio con una segunda cuenta.
+- D4: endpoints separados por tipo de token: un usuario con `identity:role_manager` no pide roles y un
+  servicio con `identity:admin` no los aprueba.
+- D5: los roles de cada servicio van en `SERVICE_CLIENT_<ID>_MANAGED_ROLES`; sumar uno es configuración.
+- D6: los eventos van a un stream propio, `identity:events:solicitud_rol`, sin resumen, link ni datos
+  personales.
+- D8: la baja por el servicio es directa, sin aprobación (decisión del usuario): solo reduce permisos y
+  el servicio es quien sabe que las condiciones dejaron de cumplirse.
+- D9: el detalle de una solicitud y la asignación de roles son popups, y el estado de cada cuenta es el
+  botón que la activa o desactiva (pedidos del usuario al probar). El nombre de un rol de servicio se
+  escribe porque ningún servicio publica los suyos.
+- Sin motivos de decisión y sin nada visible para el usuario en identity (decisiones del usuario).
+
+**Problemas:**
+- Un rol de más de 64 caracteres terminaba en un error 500 (límite de la columna): ahora responde 422.
+- El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
+- Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
+  flujo de `event_owner`.

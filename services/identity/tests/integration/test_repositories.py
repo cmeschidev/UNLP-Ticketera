@@ -20,6 +20,7 @@ from identity.application.use_cases import (
     RenovarSesion,
 )
 from identity.domain.events import rol_asignado
+from identity.domain.permisos import Actor
 from identity.infrastructure.models import OutboxRow, RefreshTokenRow, SesionRefreshRow, UsuarioRow
 from identity.infrastructure.sql import SqlUnitOfWork
 
@@ -124,7 +125,7 @@ def test_dos_asignaciones_concurrentes_un_solo_evento(deps, db):
 
     def asignar(_):
         barrier.wait()
-        return AsignarRol(deps)(actor_id="admin", usuario_id=usuario.id, rol="event_owner")
+        return AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario.id, rol="event_owner")
 
     with ThreadPoolExecutor(2) as pool:
         resultados = list(pool.map(asignar, range(2)))
@@ -159,7 +160,7 @@ def test_commit_que_falla_no_deja_el_rol_ni_el_evento(deps, db, monkeypatch):
 
     monkeypatch.setattr(SqlUnitOfWork, "commit", commit_roto)
     with pytest.raises(DBAPIError):
-        AsignarRol(deps)(actor_id="admin", usuario_id=usuario.id, rol="event_owner")
+        AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario.id, rol="event_owner")
     monkeypatch.undo()
 
     with SqlUnitOfWork(db) as uow:
@@ -173,7 +174,7 @@ def test_listado_filtrado_y_paginado(deps, db):
     for i in range(3):
         deps.clock.now += timedelta(seconds=1)
         registrar(deps, email=f"x{i}_%@otro.com")
-    AsignarRol(deps)(actor_id="admin", usuario_id=ana.id, rol="event_owner")
+    AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=ana.id, rol="event_owner")
     listar = ListarUsuarios(deps)
 
     por_rol = listar(rol="event_owner")

@@ -1,11 +1,10 @@
 """Página inicial (`/`): exige una sesión de identity y muestra el usuario y sus roles."""
 
-from urllib.parse import quote
-
 import reflex as rx
 
 from payments import container as container_module
-from ticketera_auth import get_auth_config, resolve_page_session
+from ticketera_auth import resolve_page_session
+from ticketera_ui import MenuUsuarioState, menu_usuario
 
 NOMBRE = "Pagos"
 
@@ -39,28 +38,18 @@ class InicioState(rx.State):
         return None
 
 
-def _urls_identity() -> tuple[str, str]:
-    config = get_auth_config()
-    return config.identity_public_url, config.identity_ui_url
-
-
-def boton_logout() -> rx.Component:
-    """Formulario HTML nativo a identity: su respuesta borra las cookies `HttpOnly`."""
-    api, ui = _urls_identity()
-    return rx.el.form(
-        rx.button("Cerrar sesión", type="submit", variant="outline", color_scheme="gray"),
-        action=f"{api}/api/v1/auth/logout?next={quote(ui + '/login', safe='')}",
-        method="post",
-        on_submit=None,  # sin esto Reflex agrega preventDefault y no hay POST nativo
-    )
-
-
 def encabezado() -> rx.Component:
-    _, ui = _urls_identity()
+    """Logo, "Mi saldo" para el event owner y, al final, el menú de usuario compartido."""
     return rx.el.header(
         rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
         rx.hstack(
-            rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"), boton_logout(), align="center", spacing="4"
+            rx.cond(
+                MenuUsuarioState.roles.contains("event_owner"),
+                rx.link("Mi saldo", href="/owner/saldo", class_name="tk-link"),
+            ),
+            menu_usuario(),
+            align="center",
+            spacing="4",
         ),
         class_name="tk-encabezado",
     )

@@ -9,6 +9,7 @@ import reflex as rx
 
 from identity import container as container_module
 from ticketera_auth import PageSession, resolve_page_session
+from ticketera_ui import menu_usuario
 
 
 def contenedor() -> Any:
@@ -44,9 +45,10 @@ def logout_action() -> str:
 
 
 def barra(*items: rx.Component) -> rx.Component:
+    """Header de identity: logo, links propios de la página y, al final, el menú de usuario compartido."""
     return rx.el.header(
         rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
-        rx.hstack(*items, align="center", spacing="4"),
+        rx.hstack(*items, menu_usuario(), align="center", spacing="4"),
         class_name="tk-encabezado",
     )
 

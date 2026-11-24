@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="850" viewBox="0 0 1100 850" font-family="Helvetica, Arial, sans-serif">
+  <title>identity - /admin/solicitudes</title>
+  <rect width="1100" height="850" fill="#0d1117"/>
+  <rect width="1100" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <circle cx="1066" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <circle cx="1066" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <path d="M1059 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <text x="940" y="32" fill="#4fa8dc" font-size="13" text-decoration="underline">Usuarios</text>
+  <text x="30" y="96" fill="#e8edf4" font-size="22" font-weight="bold">Solicitudes de roles</text>
+  <rect x="30" y="114" width="150" height="32" rx="4" fill="#161b24" stroke="#263042"/>
+  <text x="42" y="135" fill="#e8edf4" font-size="12" >pendiente  ▾</text>
+  <rect x="192" y="114" width="200" height="32" rx="4" fill="#161b24" stroke="#263042"/>
+  <text x="204" y="135" fill="#9aa6b8" font-size="12" >Rol…</text>
+  <rect x="404" y="114" width="80" height="32" rx="4" fill="#0d5090"/>
+  <text x="444" y="135" fill="#e8edf4" font-size="12" text-anchor="middle">Filtrar</text>
+  <rect x="30" y="162" width="1040" height="300" rx="6" fill="#161b24" stroke="#263042"/>
+  <text x="44" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Usuario</text>
+  <text x="260" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Rol</text>
+  <text x="390" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Servicio</text>
+  <text x="490" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Resumen</text>
+  <text x="760" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Pedida</text>
+  <text x="890" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Decisión</text>
+  <line x1="30" y1="196" x2="1070" y2="196" stroke="#263042"/>
+  <text x="44" y="222" fill="#e8edf4" font-size="12" >ana@example.com</text>
+  <text x="44" y="238" fill="#9aa6b8" font-size="11" >Ana</text>
+  <rect x="260" y="207" width="91" height="22" rx="4" fill="#12263f"/>
+  <text x="267" y="222" fill="#4fa8dc" font-size="11" >event_owner</text>
+  <text x="390" y="222" fill="#e8edf4" font-size="12" >catalog</text>
+  <text x="490" y="222" fill="#e8edf4" font-size="12" >Datos fiscales completos y validados</text>
+  <text x="490" y="238" fill="#9aa6b8" font-size="11" >Ref.: tramite-7</text>
+  <text x="490" y="255" fill="#4fa8dc" font-size="12" text-decoration="underline">Ver detalle</text>
+  <text x="760" y="222" fill="#e8edf4" font-size="12" >24/11/2026 15:30</text>
+  <rect x="890" y="206" width="70" height="24" rx="4" fill="none" stroke="#4cc38a"/>
+  <text x="925" y="222" fill="#4cc38a" font-size="12" text-anchor="middle">Aprobar</text>
+  <rect x="970" y="206" width="78" height="24" rx="4" fill="none" stroke="#ff6b6b"/>
+  <text x="1009" y="222" fill="#ff6b6b" font-size="12" text-anchor="middle">Rechazar</text>
+  <line x1="30" y1="270" x2="1070" y2="270" stroke="#263042"/>
+  <text x="44" y="302" fill="#e8edf4" font-size="12" >beto@example.com</text>
+  <text x="44" y="318" fill="#9aa6b8" font-size="11" >Beto</text>
+  <rect x="260" y="287" width="112" height="22" rx="4" fill="#12263f"/>
+  <text x="267" y="302" fill="#4fa8dc" font-size="11" >payments:admin</text>
+  <text x="390" y="302" fill="#e8edf4" font-size="12" >payments</text>
+  <text x="490" y="302" fill="#e8edf4" font-size="12" >Alta de operador interno</text>
+  <text x="490" y="335" fill="#4fa8dc" font-size="12" text-decoration="underline">Ver detalle</text>
+  <text x="760" y="302" fill="#e8edf4" font-size="12" >24/11/2026 16:02</text>
+  <text x="890" y="302" fill="#ffb347" font-size="12" >pendiente</text>
+  <line x1="30" y1="350" x2="1070" y2="350" stroke="#263042"/>
+  <text x="44" y="382" fill="#e8edf4" font-size="12" >carla@example.com</text>
+  <text x="44" y="398" fill="#9aa6b8" font-size="11" >Carla</text>
+  <rect x="260" y="367" width="91" height="22" rx="4" fill="#12263f"/>
+  <text x="267" y="382" fill="#4fa8dc" font-size="11" >event_owner</text>
+  <text x="390" y="382" fill="#e8edf4" font-size="12" >catalog</text>
+  <text x="490" y="382" fill="#e8edf4" font-size="12" >Datos fiscales completos y validados</text>
+  <text x="490" y="398" fill="#9aa6b8" font-size="11" >Ref.: tramite-5</text>
+  <text x="490" y="415" fill="#4fa8dc" font-size="12" text-decoration="underline">Ver detalle</text>
+  <text x="760" y="382" fill="#e8edf4" font-size="12" >23/11/2026 10:11</text>
+  <text x="890" y="382" fill="#ff6b6b" font-size="12" >rechazada</text>
+  <text x="890" y="398" fill="#9aa6b8" font-size="11" >23/11/2026 11:00 por admin</text>
+  <text x="30" y="492" fill="#9aa6b8" font-size="12" >Total: 3</text>
+  <rect x="900" y="476" width="80" height="24" rx="4" fill="none" stroke="#9aa6b8"/>
+  <text x="940" y="492" fill="#9aa6b8" font-size="12" text-anchor="middle">Anterior</text>
+  <rect x="990" y="476" width="80" height="24" rx="4" fill="none" stroke="#9aa6b8"/>
+  <text x="1030" y="492" fill="#9aa6b8" font-size="12" text-anchor="middle">Siguiente</text>
+  <text x="30" y="530" fill="#9aa6b8" font-size="12" >La segunda fila es como la ve un identity:admin: payments:admin solo lo decide un admin. El resumen se muestra como texto.</text>
+  <text x="30" y="572" fill="#9aa6b8" font-size="12" >Popup de "Ver detalle", sobre la misma página:</text>
+  <rect x="300" y="590" width="500" height="240" rx="8" fill="#161b24" stroke="#4fa8dc"/>
+  <text x="324" y="622" fill="#e8edf4" font-size="18" font-weight="bold">Solicitud de event_owner</text>
+  <text x="324" y="642" fill="#9aa6b8" font-size="12" >ana@example.com</text>
+  <text x="324" y="668" fill="#9aa6b8" font-size="12" >Usuario</text>
+  <text x="430" y="668" fill="#e8edf4" font-size="12" >Ana</text>
+  <text x="324" y="688" fill="#9aa6b8" font-size="12" >Servicio</text>
+  <text x="430" y="688" fill="#e8edf4" font-size="12" >catalog</text>
+  <text x="324" y="708" fill="#9aa6b8" font-size="12" >Resumen</text>
+  <text x="430" y="708" fill="#e8edf4" font-size="12" >Datos fiscales completos y validados</text>
+  <text x="324" y="728" fill="#9aa6b8" font-size="12" >Referencia</text>
+  <text x="430" y="728" fill="#e8edf4" font-size="12" >tramite-7</text>
+  <text x="324" y="748" fill="#9aa6b8" font-size="12" >Pedida</text>
+  <text x="430" y="748" fill="#e8edf4" font-size="12" >24/11/2026 15:30</text>
+  <text x="324" y="768" fill="#9aa6b8" font-size="12" >Estado</text>
+  <text x="430" y="768" fill="#e8edf4" font-size="12" >pendiente</text>
+  <text x="324" y="811" fill="#4fa8dc" font-size="12" text-decoration="underline">Abrir el trámite en catalog</text>
+  <rect x="706" y="794" width="70" height="26" rx="4" fill="#12263f"/>
+  <text x="741" y="811" fill="#4fa8dc" font-size="12" text-anchor="middle">Cerrar</text>
+</svg>
