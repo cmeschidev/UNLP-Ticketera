@@ -107,6 +107,7 @@ class ReservaState(rx.State):
     orden_id: int = 0
     checkout_url: str = ""
     clave_checkout: str = ""
+    clave_checkout_reserva_id: int = 0  # la reserva de `clave_checkout`: el State sobrevive a la navegación
     enviando: bool = False
     pago_mensaje: str = ""
 
@@ -153,8 +154,11 @@ class ReservaState(rx.State):
             return None
         self.enviando = True
         self.pago_mensaje = ""
-        if not self.clave_checkout:
+        if not self.clave_checkout or self.clave_checkout_reserva_id != self.reserva_id:
+            # Una clave por reserva: reintentar el pago de la misma reserva la reutiliza (idempotente);
+            # pagar otra reserva en la misma sesión usa una nueva (si no, 409 IDEMPOTENCY_KEY_REUSED).
             self.clave_checkout = str(uuid.uuid4())
+            self.clave_checkout_reserva_id = self.reserva_id
         c = container_module.get_container()
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
