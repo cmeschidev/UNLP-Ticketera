@@ -50,14 +50,14 @@ iguales a `EventoOut` más `estado` y `owner_id`; envoltura `items`/`page`/`size
 
 ## 4. API (`catalog`)
 
-- [ ] 4.1 Agregar `EventoGestionIn`, `EventoGestionOut` y `PaginaEventosPropios` con `extra="forbid"`,
+- [x] 4.1 Agregar `EventoGestionIn`, `EventoGestionOut` y `PaginaEventosPropios` con `extra="forbid"`,
   importes como cadena y `estado` derivado; escribir tests unitarios del contrato y del ejemplo de
   respuesta, y verificarlos con `uv run pytest tests/unit`
-- [ ] 4.2 Agregar el router con `require_roles("event_owner")` en colección y
+- [x] 4.2 Agregar el router con `require_roles("event_owner")` en colección y
   `require_roles("admin", "event_owner")` en las tres rutas por `evento_id`; documentar 403 para
   admin en "Mis eventos" y 404 para owner ajeno; registrar en `create_app()`. Escribir tests
   unitarios de OpenAPI y matriz 401/403, y verificarlos con `uv run pytest tests/unit`
-- [ ] 4.3 Escribir tests de integración HTTP con tokens reales: crear/listar con `event_owner`,
+- [x] 4.3 Escribir tests de integración HTTP con tokens reales: crear/listar con `event_owner`,
   admin sin `event_owner` 403 en colección pero 200 en detalle/edición/publicación ajena con
   `owner_id` inalterado, owner ajeno 404, borrador visible solo al owner, publicado visible en
   `GET /api/v1/events`, `Origin` inválido 403, token de servicio 403, doble publicación, reintento

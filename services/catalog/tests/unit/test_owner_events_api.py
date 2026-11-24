@@ -1,0 +1,370 @@
+"""Tests unitarios del router de gestión de eventos (tareas 4.2 y 4.3 en memoria)."""
+
+from datetime import UTC, date, datetime, time
+
+import httpx
+import pytest
+from fakes import RepositorioEventosEnMemoria
+from fastapi.testclient import TestClient
+
+from catalog.application.errors import CatalogoNoDisponible
+from catalog.container import Container
+from catalog.domain.evento import ZONA_REFERENCIA, Evento
+from catalog.presentation.api.app import create_app
+from catalog.settings import CatalogSettings
+from ticketera_auth import StaticKeyProvider, get_auth_config, load_config
+from ticketera_auth.testing import generate_keypair, issue_service_token, issue_token
+
+KEYPAIR = generate_keypair("k-catalog-owner-events")
+OWNER = "u-owner"
+OTRO_OWNER = "u-otro"
+AHORA = datetime(2026, 11, 24, 12, 0, tzinfo=ZONA_REFERENCIA)
+ID_BORRADOR = "11111111-1111-4111-8111-111111111111"
+
+CUERPO = {
+    "nombre": "Concierto de primavera",
+    "descripcion": "Una descripción",
+    "lugar": "Teatro Argentino",
+    "direccion": "Av. Colón 1234",
+    "fecha_inicio": "2026-12-15",
+    "hora_inicio": "20:00:00",
+    "inicio_venta": "2026-11-01T00:00:00Z",
+}
+
+RUTAS = [
+    ("POST", "/api/v1/owner/events"),
+    ("GET", "/api/v1/owner/events"),
+    ("GET", f"/api/v1/owner/events/{ID_BORRADOR}"),
+    ("PUT", f"/api/v1/owner/events/{ID_BORRADOR}"),
+    ("POST", f"/api/v1/owner/events/{ID_BORRADOR}/publish"),
+]
+
+
+def evento(**kwargs):
+    datos = {
+        "id": ID_BORRADOR,
+        "nombre": "Concierto de primavera",
+        "descripcion": None,
+        "fecha_inicio": date(2026, 11, 24),
+        "hora_inicio": time(14, 0),
+        "lugar": "Teatro Argentino",
+        "direccion": None,
+        "inicio_venta": datetime(2026, 11, 24, 1, tzinfo=UTC),
+        "owner_id": OWNER,
+        "publicado": False,
+        "sectores": [],
+    }
+    datos.update(kwargs)
+    return Evento(**datos)
+
+
+def contenedor(repositorio=None, *, reloj=None, allowed_origins=None) -> tuple[Container, object]:
+    app_container = Container(
+        CatalogSettings(),
+        load_config({}),
+        key_provider=StaticKeyProvider(KEYPAIR.jwks),
+    )
+    if repositorio is not None:
+        app_container.repositorio_eventos = repositorio
+    if reloj is not None:
+        app_container.reloj_publicacion = reloj
+    app = create_app(app_container, run_lifespan=False)
+    if allowed_origins is not None:
+        app.dependency_overrides[get_auth_config] = lambda: load_config({"AUTH_ALLOWED_ORIGINS": allowed_origins})
+    return app_container, app
+
+
+def cliente(app) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+
+def token_owner(**kwargs):
+    return issue_token(KEYPAIR, sub=OWNER, roles=["event_owner"], **kwargs)
+
+
+def token_admin(**kwargs):
+    return issue_token(KEYPAIR, sub="u-admin", roles=["admin"], **kwargs)
+
+
+def bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_openapi_documenta_las_cinco_rutas_de_gestion():
+    spec = TestClient(contenedor()[1]).get("/openapi.json").json()
+
+    rutas = {
+        "/api/v1/owner/events": {"post", "get"},
+        "/api/v1/owner/events/{evento_id}": {"get", "put"},
+        "/api/v1/owner/events/{evento_id}/publish": {"post"},
+    }
+    assert set(spec["paths"]) >= set(rutas)
+    for ruta, metodos in rutas.items():
+        for metodo in metodos:
+            endpoint = spec["paths"][ruta][metodo]
+            assert endpoint["tags"] == ["owner-events"]
+            assert endpoint["summary"]
+            exitoso = "201" if metodo == "post" and ruta == "/api/v1/owner/events" else "200"
+            assert {exitoso, "401", "403", "503", "500"} <= set(endpoint["responses"])
+    assert spec["paths"]["/api/v1/owner/events"]["post"]["responses"]["201"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/EventoGestionOut")
+    assert spec["paths"]["/api/v1/owner/events"]["get"]["responses"]["200"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/PaginaEventosPropios")
+    assert spec["paths"]["/api/v1/owner/events"]["post"]["requestBody"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/EventoGestionIn")
+    assert spec["paths"]["/api/v1/owner/events"]["get"]["responses"]["403"]
+    assert "404" in spec["paths"]["/api/v1/owner/events/{evento_id}"]["get"]["responses"]
+    assert "409" in spec["paths"]["/api/v1/owner/events/{evento_id}/publish"]["post"]["responses"]
+
+
+async def test_respuesta_ejemplo_del_contrato():
+    repositorio = RepositorioEventosEnMemoria()
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post("/api/v1/owner/events", json=CUERPO, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 201
+    cuerpo = respuesta.json()
+    assert set(cuerpo) == {
+        "id",
+        "nombre",
+        "descripcion",
+        "fecha_inicio",
+        "hora_inicio",
+        "lugar",
+        "direccion",
+        "inicio_venta",
+        "owner_id",
+        "estado",
+        "precio_desde",
+        "sectores",
+    }
+    assert len(cuerpo["id"]) == 36
+    assert cuerpo["owner_id"] == OWNER
+    assert cuerpo["estado"] == "borrador"
+    assert cuerpo["precio_desde"] is None
+    assert cuerpo["sectores"] == []
+    assert repositorio.agregados[0].owner_id == OWNER
+
+
+@pytest.mark.parametrize("campo", ["owner_id", "publicado", "estado", "sectores", "id"])
+async def test_campos_internos_no_se_aceptan_por_http(campo):
+    repositorio = RepositorioEventosEnMemoria()
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post(
+            "/api/v1/owner/events", json={**CUERPO, campo: "inyectado"}, headers=bearer(token_owner())
+        )
+
+    assert respuesta.status_code == 422
+    assert repositorio.agregados == []
+
+
+async def test_listado_propio_pide_solo_los_eventos_del_sub():
+    repositorio = RepositorioEventosEnMemoria([evento(), evento(id="otro-id", owner_id=OTRO_OWNER, nombre="Otro")])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.get("/api/v1/owner/events", params={"page": 1, "size": 20}, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 200
+    cuerpo = respuesta.json()
+    assert [item["id"] for item in cuerpo["items"]] == [ID_BORRADOR]
+    assert (cuerpo["page"], cuerpo["size"], cuerpo["total"]) == (1, 20, 1)
+    assert repositorio.llamadas_owner == [(OWNER, 1, 20)]
+
+
+@pytest.mark.parametrize("parametros", [{"page": 0}, {"size": 101}, {"size": "abc"}])
+async def test_paginacion_invalida_da_422(parametros):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.get("/api/v1/owner/events", params=parametros, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 422
+    assert repositorio.llamadas_owner == []
+
+
+async def test_admin_sin_event_owner_ve_el_detalle_ajeno_sin_cambiar_owner_id():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.get(f"/api/v1/owner/events/{ID_BORRADOR}?owner_id=", headers=bearer(token_admin()))
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["owner_id"] == OWNER
+    assert repositorio.lecturas == [(ID_BORRADOR, None)]
+
+
+@pytest.mark.parametrize(
+    "metodo,ruta",
+    [
+        ("GET", f"/api/v1/owner/events/{ID_BORRADOR}"),
+        ("PUT", f"/api/v1/owner/events/{ID_BORRADOR}"),
+        ("POST", f"/api/v1/owner/events/{ID_BORRADOR}/publish"),
+    ],
+)
+async def test_owner_ajeno_recibe_404(metodo, ruta):
+    repositorio = RepositorioEventosEnMemoria([evento(owner_id=OTRO_OWNER)])
+    token = issue_token(KEYPAIR, sub=OWNER, roles=["event_owner"])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.request(metodo, ruta, json=CUERPO, headers=bearer(token))
+
+    assert respuesta.status_code == 404
+    assert respuesta.json() == {"detail": "Evento no encontrado"}
+
+
+async def test_edicion_devuelve_los_datos_guardados_sin_tocar_owner_id():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    cuerpo = {**CUERPO, "nombre": "Nuevo nombre"}
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(f"/api/v1/owner/events/{ID_BORRADOR}", json=cuerpo, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["nombre"] == "Nuevo nombre"
+    assert respuesta.json()["owner_id"] == OWNER
+    assert respuesta.json()["estado"] == "borrador"
+    assert repositorio.escrituras == [(ID_BORRADOR, OWNER)]
+
+
+async def test_edicion_de_publicado_da_409_con_campo():
+    repositorio = RepositorioEventosEnMemoria([evento(publicado=True)])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(f"/api/v1/owner/events/{ID_BORRADOR}", json=CUERPO, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["campo"] == "publicado"
+
+
+async def test_publicacion_valida_con_reloj_fijo_y_actualiza_estado():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio, reloj=lambda: AHORA)[1]) as c:
+        respuesta = await c.post(f"/api/v1/owner/events/{ID_BORRADOR}/publish", headers=bearer(token_owner()))
+        listado = await c.get("/api/v1/events")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["estado"] == "publicado"
+    assert [item["id"] for item in listado.json()["items"]] == [ID_BORRADOR]
+    assert repositorio.publicaciones_atomicas == [(ID_BORRADOR, OWNER)]
+
+
+@pytest.mark.parametrize(
+    "cambios,campo",
+    [
+        ({"hora_inicio": "10:00:00"}, "hora_inicio"),
+        ({"fecha_inicio": "2026-11-23"}, "fecha_inicio"),
+        ({"inicio_venta": "2026-11-24T21:00:00Z"}, "inicio_venta"),
+    ],
+)
+async def test_publicacion_invalida_da_409_con_campo(cambios, campo):
+    datos = {
+        "nombre": "Concierto de primavera",
+        "descripcion": None,
+        "lugar": "Teatro Argentino",
+        "direccion": None,
+        "fecha_inicio": "2026-11-24",
+        "hora_inicio": "14:00:00",
+        "inicio_venta": "2026-11-24T01:00:00Z",
+        **cambios,
+    }
+    repositorio = RepositorioEventosEnMemoria(
+        [
+            Evento(
+                id=ID_BORRADOR,
+                nombre=datos["nombre"],
+                descripcion=None,
+                fecha_inicio=date.fromisoformat(datos["fecha_inicio"]),
+                hora_inicio=time.fromisoformat(datos["hora_inicio"]),
+                lugar=datos["lugar"],
+                direccion=None,
+                inicio_venta=datetime.fromisoformat(datos["inicio_venta"].replace("Z", "+00:00")),
+                owner_id=OWNER,
+                publicado=False,
+            )
+        ]
+    )
+
+    async with cliente(contenedor(repositorio, reloj=lambda: AHORA)[1]) as c:
+        respuesta = await c.post(f"/api/v1/owner/events/{ID_BORRADOR}/publish", headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["campo"] == campo
+
+
+@pytest.mark.parametrize("metodo,ruta", RUTAS)
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Bearer no-es-un-jwt"},
+        {"Authorization": f"Bearer {issue_token(KEYPAIR, sub='u-1', roles=['customer'])}"},
+        {
+            "Authorization": "Bearer "
+            + issue_service_token(KEYPAIR, "catalog", ["event_owner", "admin", "identity:role_manager"])
+        },
+    ],
+    ids=["sin-token", "malformado", "customer", "servicio-con-todos-los-roles"],
+)
+async def test_matrix_de_acceso(metodo, ruta, headers):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.request(metodo, ruta, json=CUERPO, headers=headers)
+
+    assert respuesta.status_code in (401, 403)
+    if not headers:
+        assert respuesta.headers["www-authenticate"] == "Bearer"
+    assert repositorio.agregados == []
+
+
+@pytest.mark.parametrize("metodo,ruta", RUTAS[:2])
+async def test_admin_sin_event_owner_no_puede_usar_la_coleccion(metodo, ruta):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.request(metodo, ruta, json=CUERPO, headers=bearer(token_admin()))
+
+    assert respuesta.status_code == 403
+    assert repositorio.agregados == []
+
+
+@pytest.mark.parametrize("metodo,ruta", [RUTAS[0], RUTAS[3]])
+async def test_origin_no_permitido_rechaza_la_mutacion(metodo, ruta):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    token = token_owner()
+    _, app = contenedor(repositorio, allowed_origins="http://localhost:3002")
+
+    async with cliente(app) as c:
+        respuesta = await c.request(
+            metodo,
+            ruta,
+            json=CUERPO,
+            headers={"Cookie": f"access_token={token}", "Origin": "https://malicioso.example"},
+        )
+
+    assert respuesta.status_code == 403
+    assert repositorio.agregados == []
+    assert repositorio.escrituras == []
+
+
+async def test_503_y_500_no_filtran_secretos_en_las_rutas_nuevas():
+    dsn = "postgresql://catalog:supersecreto@db.ticketera:5432/catalog"
+    token = token_owner()
+
+    async with cliente(contenedor(RepositorioEventosEnMemoria(error=CatalogoNoDisponible()))[1]) as c:
+        respuesta = await c.get("/api/v1/owner/events", headers=bearer(token))
+    assert respuesta.status_code == 503
+    assert respuesta.json() == {"detail": "Catálogo no disponible"}
+    assert "supersecreto" not in respuesta.text
+
+    app = contenedor(RepositorioEventosEnMemoria(error=RuntimeError(dsn)))[1]
+    respuesta = TestClient(app, raise_server_exceptions=False).get("/api/v1/owner/events", headers=bearer(token))
+    assert respuesta.status_code == 500
+    assert respuesta.json() == {"detail": "Error interno"}
+    assert "supersecreto" not in respuesta.text

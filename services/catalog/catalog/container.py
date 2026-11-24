@@ -4,11 +4,14 @@ Todo se crea de forma perezosa: importar la app (por ejemplo, en `reflex export`
 build de la imagen) no conecta a la base ni a Redis ni consulta el JWKS de identity.
 """
 
+from collections.abc import Callable
+from datetime import datetime
 from functools import cached_property, lru_cache
 
 import redis
 from sqlalchemy import Engine, create_engine
 
+from catalog.domain.evento import ZONA_REFERENCIA
 from catalog.domain.repositories import RepositorioEventos
 from catalog.infrastructure.redis_client import crear_cliente_redis
 from catalog.infrastructure.sql import RepositorioEventosSQL
@@ -39,6 +42,11 @@ class Container:
     @cached_property
     def repositorio_eventos(self) -> RepositorioEventos:
         return RepositorioEventosSQL(self.engine)
+
+    @cached_property
+    def reloj_publicacion(self) -> Callable[[], datetime]:
+        """Reloj de la validación temporal; los tests pueden reemplazarlo por uno fijo."""
+        return lambda: datetime.now(ZONA_REFERENCIA)
 
     @cached_property
     def redis(self) -> redis.Redis:
