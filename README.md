@@ -116,7 +116,7 @@ Clientes de servicio (los microservicios que se llaman entre sí), también solo
 |---|---|---|
 | `sales` | `dev-sales-secret-change-me` | `payments:client`, `catalog:reader` |
 | `payments-simulador` | `dev-simulador-secret-change-me` | `payments:client` |
-| `catalog` | `dev-catalog-secret-change-me` | `sales:inventario` |
+| `catalog` | `dev-catalog-secret-change-me` | `sales:inventario`, `identity:role_manager` (administra `event_owner`) |
 | `notifications` | `dev-notifications-secret-change-me` | `identity:contact_reader` |
 | `identity` | `dev-identity-secret-change-me` | `notifications:send` |
 
@@ -172,7 +172,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 6. Promoción de un cliente a event owner:
    1. Con el admin, en "Administrar usuarios" (`http://localhost:3001/admin/usuarios`), presionar
-      "+ event_owner" en la fila de `cliente@ticketera.local`.
+      "Asignar rol" en la fila de `cliente@ticketera.local`, dejar "Toda la plataforma", elegir
+      `event_owner` y presionar "Asignar".
    2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Mi cuenta" muestra los
       roles `customer` y `event_owner`.
    3. El evento quedó publicado en Redis Streams:
@@ -425,6 +426,36 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        visitante.
     4. Las URLs de cada interfaz se cambian con `TICKETERA_<SERVICIO>_UI_URL`; "Dashboard"
        se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página.
+
+17. Solicitudes de roles (`identity`). El servicio dueño de un rol pide que se apruebe; hasta que catalog
+    tenga sus páginas, se prueba con su token de servicio:
+    1. Obtener el id del cliente demo y el token de catalog, y pedir `event_owner`:
+
+       ```bash
+       ADMIN=$(curl -s -H 'Content-Type: application/json' http://localhost:8001/api/v1/auth/login \
+         -d '{"email":"admin@ticketera.local","password":"admin1234"}' | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       ID=$(curl -s -H "Authorization: Bearer $ADMIN" 'http://localhost:8001/api/v1/users?email=cliente@' \
+         | sed 's/.*"items":\[{"id":"\([^"]*\)".*/\1/')
+       TOKEN=$(curl -s -u catalog:dev-catalog-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -i -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+         http://localhost:8001/api/v1/role-requests -d '{"user_id":"'$ID'","rol":"event_owner",
+         "resumen":"Datos validados","link":"http://localhost:3002/events","referencia":"tramite-1"}'
+       ```
+
+       Responde 201; repetirlo, 200 con el mismo `id`; con `"rol":"payments:operador"`, 403.
+    2. Como `admin@ticketera.local` / `admin1234`, `http://localhost:3001/admin/usuarios` muestra
+       "Solicitudes de roles" con un 1 y `http://localhost:3001/admin/solicitudes`, la solicitud. Al
+       aprobarla, el cliente tiene `event_owner` al renovar su sesión.
+    3. catalog quita el rol en el momento: responde 200 con `"revocado":true` (repetirlo, `false`):
+
+       ```bash
+       curl -i -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+         http://localhost:8001/api/v1/role-revocations -d '{"user_id":"'$ID'","rol":"event_owner"}'
+       ```
+
+    4. Los eventos, sin el resumen ni el link:
+       `docker compose exec redis redis-cli XRANGE identity:events:solicitud_rol - +`.
 
 ### Detener y resetear
 

@@ -9,8 +9,9 @@ from identity.application.ports import AccessToken, LimitadorNoDisponible
 from identity.application.use_cases import Dependencias
 from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
-from identity.domain.repositories import EmailDuplicado, FiltroUsuarios
+from identity.domain.repositories import EmailDuplicado, FiltroSolicitudes, FiltroUsuarios
 from identity.domain.sesion import RefreshToken, SesionRefresh
+from identity.domain.solicitud_rol import EstadoSolicitud, SolicitudRol
 from identity.domain.usuario import Usuario
 from identity.domain.values import Email
 
@@ -98,6 +99,7 @@ class Store:
     tokens: dict[str, RefreshToken] = field(default_factory=dict)  # por hash
     outbox: list[EventoDominio] = field(default_factory=list)
     clientes: dict[str, ClienteDeServicio] = field(default_factory=dict)
+    solicitudes: dict[str, SolicitudRol] = field(default_factory=dict)
 
 
 class _Usuarios:
@@ -117,6 +119,12 @@ class _Usuarios:
     def por_id(self, usuario_id: str) -> Usuario | None:
         u = self.s.usuarios.get(usuario_id)
         return copy.deepcopy(u) if u else None
+
+    def por_id_bloqueado(self, usuario_id: str) -> Usuario | None:
+        return self.por_id(usuario_id)
+
+    def por_ids(self, usuario_ids) -> list[Usuario]:
+        return [self.por_id(i) for i in set(usuario_ids) if i in self.s.usuarios]
 
     def por_email(self, email: Email) -> Usuario | None:
         return next((copy.deepcopy(u) for u in self.s.usuarios.values() if u.email == email), None)
@@ -204,6 +212,54 @@ class _Clientes:
         self.s.clientes[cliente.client_id] = copy.deepcopy(cliente)
 
 
+class _Solicitudes:
+    def __init__(self, store: Store) -> None:
+        self.s = store
+
+    def _todas(self) -> list[SolicitudRol]:
+        items = sorted(self.s.solicitudes.values(), key=lambda s: (s.creada_en, s.id))
+        return [copy.deepcopy(s) for s in items]
+
+    def agregar(self, solicitud: SolicitudRol) -> bool:
+        if self.pendiente(solicitud.usuario_id, solicitud.rol) is not None:
+            return False
+        self.s.solicitudes[solicitud.id] = copy.deepcopy(solicitud)
+        return True
+
+    def usuario_de(self, solicitud_id: str) -> str | None:
+        s = self.s.solicitudes.get(solicitud_id)
+        return s.usuario_id if s else None
+
+    def por_id(self, solicitud_id: str) -> SolicitudRol | None:
+        return next((s for s in self._todas() if s.id == solicitud_id), None)
+
+    def pendiente(self, usuario_id: str, rol: str) -> SolicitudRol | None:
+        return next((s for s in self.pendientes_de(usuario_id) if s.rol == rol), None)
+
+    def pendientes_de(self, usuario_id: str) -> list[SolicitudRol]:
+        return [s for s in self._todas() if s.usuario_id == usuario_id and s.pendiente]
+
+    def guardar(self, solicitud: SolicitudRol) -> None:
+        self.s.solicitudes[solicitud.id] = copy.deepcopy(solicitud)
+
+    def listar(self, filtro: FiltroSolicitudes):
+        items = [
+            s
+            for s in self._todas()
+            if (not filtro.servicio or s.servicio == filtro.servicio)
+            and (not filtro.estado or s.estado is filtro.estado)
+            and (not filtro.rol or s.rol == filtro.rol)
+            and (not filtro.usuario_id or s.usuario_id == filtro.usuario_id)
+        ]
+        if filtro.estado is not EstadoSolicitud.PENDIENTE:
+            items.reverse()
+        start = (filtro.page - 1) * filtro.size
+        return items[start : start + filtro.size], len(items)
+
+    def contar_pendientes(self) -> int:
+        return sum(s.pendiente for s in self.s.solicitudes.values())
+
+
 class _Outbox:
     def __init__(self, store: Store) -> None:
         self.s = store
@@ -223,6 +279,7 @@ class FakeUnitOfWork:
         self.usuarios = _Usuarios(self._work)
         self.sesiones = _Sesiones(self._work)
         self.clientes = _Clientes(self._work)
+        self.solicitudes = _Solicitudes(self._work)
         self.outbox = _Outbox(self._work)
         return self
 
@@ -248,6 +305,12 @@ class Entorno:
 def crear_entorno() -> Entorno:
     store, clock, hasher, limiter = Store(), FakeClock(), FakeHasher(), FakeLimiter()
     deps = Dependencias(
-        uow=lambda: FakeUnitOfWork(store), hasher=hasher, tokens=FakeTokens(), limiter=limiter, clock=clock
+        uow=lambda: FakeUnitOfWork(store),
+        hasher=hasher,
+        tokens=FakeTokens(),
+        limiter=limiter,
+        clock=clock,
+        roles_administrados={"catalog": frozenset({"event_owner"}), "payments": frozenset({"payments:operador"})},
+        origenes_permitidos=frozenset({"http://localhost:3002"}),
     )
     return Entorno(store, clock, hasher, limiter, deps)
