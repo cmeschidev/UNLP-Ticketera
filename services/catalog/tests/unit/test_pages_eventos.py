@@ -26,7 +26,7 @@ from catalog.presentation.pages.eventos import (
     eventos_page,
 )
 from catalog.settings import CatalogSettings
-from ticketera_auth import StaticKeyProvider, load_config
+from ticketera_auth import KeysUnavailable, StaticKeyProvider, TokenSource, load_config
 from ticketera_auth.testing import generate_keypair, issue_token
 from ticketera_ui import ETIQUETA_ICONO
 
@@ -57,6 +57,21 @@ def valor_literal(var):
     return valores.get(nombre) if isinstance(valores, dict) and isinstance(nombre, str) else None
 
 
+class SinClaves:
+    async def get_key(self, kid):
+        raise KeysUnavailable("identity no responde")
+
+
+class ValidadorEspia:
+    def __init__(self, real):
+        self.real = real
+        self.llamadas: list[tuple[str, TokenSource]] = []
+
+    async def validate(self, token, source=TokenSource.HEADER):
+        self.llamadas.append((token, source))
+        return await self.real.validate(token, source)
+
+
 @pytest.fixture
 def usar_container(monkeypatch):
     def _usar(repositorio=None, key_provider=None):
@@ -74,7 +89,7 @@ def usar_container(monkeypatch):
 
 
 def state(cookie=""):
-    s = SimpleNamespace(estado="cargando", eventos=[], total=0)
+    s = SimpleNamespace(estado="cargando", eventos=[], total=0, con_sesion=False)
     s.router = SimpleNamespace(
         headers=SimpleNamespace(cookie=cookie),
         url=ReflexURL("http://localhost:3002/events"),
@@ -119,6 +134,7 @@ async def test_carga_con_eventos_y_llama_directamente_al_caso_de_uso(usar_contai
             "lugar": "Teatro Argentino",
             "precio_desde": "100.00",
             "sectores": "Platea numerada: 100.00",
+            "imagen": "/shared/eventos/concierto.svg",
         }
     ]
 
@@ -179,35 +195,67 @@ def test_cuatro_estados_visibles_en_el_render(usar_container):
     assert jsx(MENSAJE_NO_DISPONIBLE) in render  # error genérico
 
 
-def test_encabezado_logo_y_menu_de_usuario(usar_container):
-    usar_container()
+def test_encabezado_conserva_la_navegacion_y_termina_con_el_menu(usar_container):
+    c = usar_container()
     render = str(encabezado())
 
     assert "/shared/brand/logo.svg" in render
-    assert "tk-encabezado" in render and "tk-logo" in render
+    assert "tk-encabezado" in render and "tk-logo" in render and "tk-link" in render
     assert f'"aria-label":"{ETIQUETA_ICONO}"' in render
-    assert render.index("tk-logo") < render.index("tk-menu-usuario-raiz")
+    propios = ["Inicio", "/mis-reservas", "/mis-entradas", f"{c.auth_config.identity_ui_url}/admin/usuarios"]
+    for propio in propios:
+        assert render.index(propio) < render.index("tk-menu-usuario-raiz"), propio
 
 
 def test_encabezado_sin_links_de_sesion_propios(usar_container):
     usar_container()
     render = str(eventos_page())
 
-    assert "Mi cuenta" not in render
+    assert "Mi cuenta" not in render and "Iniciar sesi" not in render
+    assert jsx("Cerrar sesión") not in render  # el del menú llega con el estado, al montarse
     assert render.count("Ingresar") == 1 and render.count("Registrarse") == 1  # solo los del menú
-    assert f'to:"{load_config({}).identity_ui_url}/cuenta"' not in render
 
 
-async def test_la_carga_no_valida_la_cookie(usar_container):
-    """La sesión la resuelve el menú compartido: la carga del catálogo no toca el validador."""
-    c = usar_container(RepositorioEventosEnMemoria([evento()]))
-    c.validator = Mock()
-    s = state(cookie=f"access_token={issue_token(KEYPAIR, sub='u-1', roles=['customer'])}")
+async def test_valida_la_cookie_con_el_validador_del_contenedor(usar_container):
+    c = usar_container()
+    espia = ValidadorEspia(c.validator)
+    c.validator = espia
+    token = issue_token(KEYPAIR, sub="u-1", roles=["customer"])
+    s = state(cookie=f"theme=dark; access_token={token}")
 
     await EventosState.on_load.fn(s)
 
-    assert s.estado == "ok"
-    c.validator.validate.assert_not_called()
+    assert espia.llamadas == [(token, TokenSource.COOKIE)]
+    assert s.con_sesion is True
+
+
+@pytest.mark.parametrize(
+    "cookie",
+    [
+        "",
+        "access_token=basura",
+        f"access_token={issue_token(KEYPAIR, ttl_seconds=-120)}",
+    ],
+    ids=["sin_cookie", "token_invalido", "token_vencido"],
+)
+async def test_cookie_invalida_o_vencida_muestra_visitante(usar_container, cookie):
+    usar_container()
+    s = state(cookie=cookie)
+
+    await EventosState.on_load.fn(s)
+
+    assert s.con_sesion is False
+
+
+async def test_identity_no_disponible_muestra_visitante(usar_container):
+    usar_container(RepositorioEventosEnMemoria([evento()]), SinClaves())
+    token = issue_token(KEYPAIR, sub="u-1", roles=["customer"])
+    s = state(cookie=f"access_token={token}")
+
+    await EventosState.on_load.fn(s)
+
+    assert s.con_sesion is False
+    assert s.estado == "ok"  # la página pública sigue mostrando el catálogo
 
 
 async def test_no_llama_a_resolve_page_session_ni_redirige(usar_container, monkeypatch):

@@ -705,8 +705,7 @@ muestra el email, las entradas del rol, la sección "Servicios" para administrad
   componente); no hay header compartido, a pedido del usuario, para que cada servicio mantenga sus
   links y el buscador de catalog.
 - D2: el menú resuelve la sesión al montarse (`on_mount`), validando la cookie con el JWKS en el
-  backend del servicio; nunca redirige y nunca manda el token al navegador. Catalog dejó de validar
-  la cookie en su listado.
+  backend del servicio; nunca redirige y nunca manda el token al navegador.
 - D3: el login va en un popover (el menú desplegable de Radix captura el teclado y no deja escribir)
   y la sesión en un menú desplegable. Los ítems son el propio link o botón (`as_child`) para que
   Enter navegue o cierre la sesión; el logout envía un formulario oculto por su id.
@@ -721,6 +720,7 @@ muestra el email, las entradas del rol, la sección "Servicios" para administrad
   título y el email son texto común y el logout usa el atributo `form` del botón.
 - `rx.el.a` se compila como link de React Router, igual que el `rx.link` que ya usaban los
   servicios para ir a otro puerto.
-- Durante el change entró a `dev` el header de customer de sales, con sus propios links de sesión:
-  se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas") y los links de sesión pasaron
-  al menú. El PR #78 de catalog rehace el header del listado y tiene el mismo choque pendiente.
+- Durante el change entraron a `dev` los headers de customer de sales (#72) y de catalog (#78), con
+  sus propios links de sesión: se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas" y
+  "Configuración" en catalog) y los links de sesión pasaron al menú. Los dos siguen leyendo la sesión
+  para decidir esos links, además del menú, y "Mis entradas" aparece en el header y en el menú.
