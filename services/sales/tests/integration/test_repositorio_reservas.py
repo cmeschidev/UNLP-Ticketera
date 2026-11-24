@@ -28,7 +28,7 @@ from sales.infrastructure.sql import UnidadDeTrabajoSql
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(80_000)
+_ids = map(str, itertools.count(80_000))  # ids de catalog: texto
 USUARIO = uuid.UUID("66666666-6666-4666-8666-666666666666")
 
 
@@ -45,7 +45,7 @@ def evento(engine):
     """Evento a la venta (ventana de ayer a dentro de 30 días) con "Platea" de 10 asientos y "Campo" de 5."""
     eid = next(_ids)
     ahora = datetime.now(UTC)
-    cfg = config(eid, sectores=(sector_numerado(eid * 10 + 1), sector_general(eid * 10 + 2, capacidad=5)))
+    cfg = config(eid, sectores=(sector_numerado(int(eid) * 10 + 1), sector_general(int(eid) * 10 + 2, capacidad=5)))
     cfg = replace(cfg, ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta))
     with UnidadDeTrabajoSql(engine)() as repo:
         repo.crear(cfg, ahora)
@@ -160,7 +160,7 @@ def test_cupo_insuficiente_no_deja_cambios(engine, evento):
 
 def test_evento_inexistente(engine):
     with UnidadDeTrabajoReservasSql(engine)() as repo:
-        assert repo.inventario_para_reservar(999_999_999) is None
+        assert repo.inventario_para_reservar("999999999") is None
 
 
 def test_lock_timeout_es_reserva_ocupada(engine, evento):
@@ -264,6 +264,25 @@ def test_dos_vencimientos_simultaneos_vencen_una_sola_vez(engine, evento):
             {"r": r.id},
         ).scalar()
     assert n == 1
+
+
+def test_reservas_de_usuario_filtra_ordena_y_pagina(engine, evento):
+    otro = uuid.uuid4()
+    primera = reservar(engine, evento, [seat(evento, 0)], usuario=USUARIO)
+    segunda = reservar(engine, evento, [seat(evento, 1)], usuario=USUARIO)
+    ajena = reservar(engine, evento, [seat(evento, 2)], usuario=otro)
+
+    with UnidadDeTrabajoReservasSql(engine)() as repo:
+        propias = repo.reservas_de_usuario(USUARIO, [EstadoReserva.PENDIENTE], 100)
+        assert [r.id for r in propias] == [segunda.id, primera.id]
+        assert [r.id for r in repo.reservas_de_usuario(otro, [EstadoReserva.PENDIENTE], 100)] == [ajena.id]
+        assert [r.id for r in repo.reservas_de_usuario(USUARIO, [EstadoReserva.PENDIENTE], 1, 1)] == [primera.id]
+        assert repo.reservas_de_usuario(USUARIO, [EstadoReserva.CONFIRMADA], 100) == []
+        assert all(r.vence_en and r.items for r in propias)
+
+    with engine.connect() as conn:
+        vence = conn.execute(text("SELECT vence_en FROM reserva WHERE id = :r"), {"r": primera.id}).scalar_one()
+    assert vence == primera.vence_en  # la consulta de carrito no reescribe el TTL
 
 
 # --- 3.5 outbox e intentos ---------------------------------------------------------------------

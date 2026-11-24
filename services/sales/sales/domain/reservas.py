@@ -31,9 +31,7 @@ from sales.domain.errores import (
     TransicionInvalida,
 )
 from sales.domain.inventario import AsientoInventario, InventarioDeEvento, SectorInventario
-from sales.domain.valores import CENTAVO, EstadoAsiento, EstadoReserva, Precio, TipoSector
-
-MAX_BIGINT = 2**63 - 1
+from sales.domain.valores import CENTAVO, EstadoAsiento, EstadoReserva, Precio, TipoSector, es_id_catalogo
 
 
 @dataclass(frozen=True)
@@ -60,30 +58,30 @@ class ItemSolicitado:
     """Un ítem tal como lo pide el cliente: un asiento de un sector numerado, o una cantidad de un
     sector general."""
 
-    sector_evento_id: int
-    asiento_evento_id: int | None = None
+    sector_evento_id: str
+    asiento_evento_id: str | None = None
     cantidad: int | None = None
 
 
 def _id_valido(valor: object) -> bool:
-    return isinstance(valor, int) and not isinstance(valor, bool) and 0 < valor <= MAX_BIGINT
+    return es_id_catalogo(valor)
 
 
 @dataclass(frozen=True)
 class SolicitudDeReserva:
     """Solicitud normalizada: asientos `(sector, asiento)` y generales `(sector, cantidad)`, ordenados."""
 
-    evento_id: int
-    asientos: tuple[tuple[int, int], ...]
-    generales: tuple[tuple[int, int], ...]
+    evento_id: str
+    asientos: tuple[tuple[str, str], ...]  # (sector, asiento)
+    generales: tuple[tuple[str, int], ...]  # (sector, cantidad)
 
     @classmethod
-    def desde_items(cls, evento_id: int, items: Iterable[ItemSolicitado]) -> "SolicitudDeReserva":
+    def desde_items(cls, evento_id: str, items: Iterable[ItemSolicitado]) -> "SolicitudDeReserva":
         items = list(items)
         if not items:
             raise SolicitudInvalida("la reserva necesita al menos un ítem")
-        asientos: dict[int, int] = {}
-        generales: dict[int, int] = {}
+        asientos: dict[str, str] = {}
+        generales: dict[str, int] = {}
         for it in items:
             if not _id_valido(it.sector_evento_id):
                 raise SolicitudInvalida(f"sector inválido: {it.sector_evento_id!r}")
@@ -116,11 +114,11 @@ class SolicitudDeReserva:
         return len(self.asientos) + sum(c for _, c in self.generales)
 
     @property
-    def ids_asientos(self) -> tuple[int, ...]:
+    def ids_asientos(self) -> tuple[str, ...]:
         return tuple(sorted(a for _, a in self.asientos))
 
     @property
-    def ids_sectores_generales(self) -> tuple[int, ...]:
+    def ids_sectores_generales(self) -> tuple[str, ...]:
         return tuple(s for s, _ in self.generales)
 
     @property
@@ -146,12 +144,12 @@ class LineaDePlan:
 class PlanDeReserva:
     """Lo que la transacción intentará apartar, con los precios vigentes de cada sector."""
 
-    evento_id: int
+    evento_id: str
     lineas: tuple[LineaDePlan, ...]
 
     @property
-    def cantidades_por_sector(self) -> dict[int, int]:
-        out: dict[int, int] = {}
+    def cantidades_por_sector(self) -> dict[str, int]:
+        out: dict[str, int] = {}
         for linea in self.lineas:
             out[linea.sector.sector_evento_id] = out.get(linea.sector.sector_evento_id, 0) + linea.cantidad
         return out
@@ -210,12 +208,12 @@ class ValidadorDeSolicitud:
 
 @dataclass(frozen=True)
 class ItemReserva:
-    sector_evento_id: int
+    sector_evento_id: str
     sector_nombre: str
     tipo_sector: TipoSector
     cantidad: int
     precio_unitario: Precio
-    asiento_evento_id: int | None = None
+    asiento_evento_id: str | None = None
     fila: str | None = None
     numero: int | None = None
     id: int | None = None  # id de `item_reserva` (None antes de guardarse)
@@ -230,7 +228,7 @@ class Reserva:
     """Agregado raíz: una reserva de un único evento."""
 
     id: int | None
-    evento_id: int
+    evento_id: str
     usuario_id: uuid.UUID
     estado: EstadoReserva
     creada_en: datetime

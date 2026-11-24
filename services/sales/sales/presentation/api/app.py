@@ -1,8 +1,8 @@
 """App FastAPI del servicio, montada dentro de la app Reflex con `api_transformer`.
 
 `RequestLogMiddleware` + `JwtAuthenticator` (con el JWKS de identity) registran cada request en
-la bitácora de solicitudes. El `lifespan` siembra el evento demo (`SALES_DEMO_SEED`) y lanza las
-tareas de vencimiento de reservas y de consulta de pagos.
+la bitácora de solicitudes. El `lifespan` lanza las tareas de sincronización con el listado de
+catalog, de vencimiento de reservas y de consulta de pagos.
 """
 
 import asyncio
@@ -10,28 +10,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from sales.application.inventario import SembrarEventoDemo
 from sales.container import Container, get_container
 from sales.infrastructure.tareas import TareaPeriodica
 from sales.presentation.api import compras, health, inventario, reservas, sesion
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("sales.api")
-
-
-def sembrar_demo(container: Container) -> bool | None:
-    """Crea el evento demo si `SALES_DEMO_SEED` está activado. Devuelve None si está desactivado.
-
-    Un error (por ejemplo, la base caída) se registra y no impide arrancar: el seed es idempotente
-    y se vuelve a intentar en el próximo arranque."""
-    if not container.settings.demo_seed:
-        log.info("evento_demo_desactivado")
-        return None
-    try:
-        return SembrarEventoDemo(container.uow, container.settings.demo_owner_id).ejecutar()
-    except Exception as exc:  # noqa: BLE001
-        log.error("evento_demo_fallo", error_type=type(exc).__name__)
-        return False
 
 
 def consulta_de_pagos(container: Container):
@@ -50,7 +34,14 @@ def consulta_de_pagos(container: Container):
 
 
 def tareas(container: Container) -> list[TareaPeriodica]:
+    """La sincronización con catalog corre primero al arrancar y después cada
+    `CATALOG_SYNC_INTERVALO_SEGUNDOS`; si catalog no responde, reintenta con backoff."""
     return [
+        TareaPeriodica(
+            "sincronizacion_catalog",
+            container.sincronizar_catalogo().ejecutar,
+            float(container.settings.catalog_sync_intervalo_segundos),
+        ),
         TareaPeriodica(
             "vencimiento_reservas",
             container.vencer_reservas().ejecutar,
@@ -67,7 +58,6 @@ def tareas(container: Container) -> list[TareaPeriodica]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     container = app.state.container
-    await asyncio.to_thread(sembrar_demo, container)
     stop = asyncio.Event()
     corriendo = [asyncio.create_task(t.run(stop)) for t in tareas(container)]
     log.info("sales_iniciado")

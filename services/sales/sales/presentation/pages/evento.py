@@ -28,7 +28,7 @@ from sales.domain.errores import (
     ReservaOcupada,
 )
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
-from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector
+from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector, es_id_catalogo
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -55,7 +55,7 @@ MENSAJE_REINTENTAR = "No pudimos completar la reserva. Intentá de nuevo: no se 
 
 @dataclasses.dataclass
 class AsientoVista:
-    asiento_id: int = 0
+    asiento_id: str = ""
     numero: int = 0
     estado: str = ""
     simbolo: str = ""
@@ -71,7 +71,7 @@ class FilaVista:
 
 @dataclasses.dataclass
 class SectorVista:
-    sector_id: int = 0
+    sector_id: str = ""
     nombre: str = ""
     tipo: str = ""
     precio: str = ""
@@ -145,11 +145,11 @@ def sectores_vista(d: Disponibilidad) -> list[SectorVista]:
     return vistas
 
 
-def evento_id_de_url(url: object) -> int | None:
+def evento_id_de_url(url: object) -> str | None:
+    """Id de catalog del segmento `/eventos/{id}`; `None` si no cumple el formato de catalog."""
     partes = [p for p in urlsplit(str(url)).path.split("/") if p]
-    if len(partes) == 2 and partes[0] == "eventos" and partes[1].isdigit():
-        valor = int(partes[1])
-        return valor if 0 < valor <= 2**63 - 1 else None
+    if len(partes) == 2 and partes[0] == "eventos" and es_id_catalogo(partes[1]):
+        return partes[1]
     return None
 
 
@@ -160,7 +160,7 @@ def _asientos(s) -> dict[int, tuple[SectorVista, FilaVista, AsientoVista]]:
     return {a.asiento_id: (sec, f, a) for sec in s.sectores for f in sec.filas for a in f.asientos}
 
 
-def nombre_de_asiento(s, asiento_id: int) -> str:
+def nombre_de_asiento(s, asiento_id: str) -> str:
     sec, f, a = _asientos(s).get(asiento_id, (None, None, None))
     return f"{sec.nombre} {f.fila}{a.numero}" if a else str(asiento_id)
 
@@ -192,7 +192,7 @@ def aplicar_seleccion(s) -> None:
     s.total = formatear_ars(total)
 
 
-def alternar_asiento(s, asiento_id: int) -> None:
+def alternar_asiento(s, asiento_id: str) -> None:
     if not s.a_la_venta or s.enviando:
         return
     encontrado = _asientos(s).get(asiento_id)
@@ -210,7 +210,7 @@ def alternar_asiento(s, asiento_id: int) -> None:
     aplicar_seleccion(s)
 
 
-def cambiar_cantidad(s, sector_id: int, delta: int) -> None:
+def cambiar_cantidad(s, sector_id: str, delta: int) -> None:
     if not s.a_la_venta or s.enviando:
         return
     sec = next((x for x in s.sectores if x.sector_id == sector_id and not x.numerado), None)
@@ -245,7 +245,7 @@ def _ids_del_sector(sec: SectorVista) -> set[int]:
     return {a.asiento_id for f in sec.filas for a in f.asientos}
 
 
-async def cargar_disponibilidad(s, evento_id: int, *, conservar: bool = False) -> None:
+async def cargar_disponibilidad(s, evento_id: str, *, conservar: bool = False) -> None:
     """Carga la disponibilidad. Con `conservar`, mantiene la selección que sigue siendo válida."""
     c = container_module.get_container()
     caso = ConsultarDisponibilidad(c.lectura)
@@ -278,9 +278,43 @@ async def cargar_disponibilidad(s, evento_id: int, *, conservar: bool = False) -
     s.estado = "ok"
 
 
+async def _cargar_sesion_header(s) -> None:
+    """Carga sesión y contadores para header. Falla en silencio."""
+    import uuid as _uuid
+
+    c = container_module.get_container()
+    try:
+        session = await resolve_page_session(
+            s.router.headers.cookie, str(s.router.url), config=c.auth_config, validator=c.validator
+        )
+    except Exception:  # noqa: BLE001
+        s.con_sesion, s.roles, s.reservas_pendientes, s.tiene_entradas = False, [], 0, False
+        return
+    s.con_sesion = session.principal is not None and not session.unavailable
+    s.roles = sorted(session.principal.roles) if s.con_sesion else []
+    s.reservas_pendientes = 0
+    s.tiene_entradas = False
+    if not s.con_sesion or "customer" not in s.roles:
+        return
+    try:
+        uid = _uuid.UUID(session.principal.user_id)
+    except (ValueError, AttributeError, TypeError):
+        return
+    try:
+        vistas = await asyncio.to_thread(c.listar_reservas_del_usuario().ejecutar, uid)
+        s.reservas_pendientes = sum(1 for v in vistas if v.estado_efectivo in {"PENDIENTE", "PROCESANDO_PAGO"})
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        tickets = await asyncio.to_thread(c.consultar_tickets().de_usuario, uid)
+        s.tiene_entradas = len(tickets) > 0
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class EventoDisponibilidadState(rx.State):
     estado: str = "cargando"  # cargando | ok | no_encontrado | error
-    evento_id: int = 0
+    evento_id: str = ""
     nombre: str = ""
     fechas: str = ""
     ventana: str = ""
@@ -290,7 +324,7 @@ class EventoDisponibilidadState(rx.State):
     sectores: list[SectorVista] = []
     # Selección y reserva.
     max_entradas: int = 10
-    seleccion: list[int] = []
+    seleccion: list[str] = []
     cantidades: dict[str, int] = {}
     resumen: list[str] = []
     total: str = ""
@@ -298,10 +332,21 @@ class EventoDisponibilidadState(rx.State):
     clave_intento: str = ""
     enviando: bool = False
     mensaje: str = ""
+    # Header global
+    con_sesion: bool = False
+    roles: list[str] = []
+    reservas_pendientes: int = 0
+    tiene_entradas: bool = False
+    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
         self.mensaje, self.enviando = "", False
+        from urllib.parse import urlsplit
+
+        _p = urlsplit(str(self.router.url))
+        self.siguiente = (_p.path or "/") + (f"?{_p.query}" if _p.query else "")
+        await _cargar_sesion_header(self)
         evento_id = evento_id_de_url(self.router.url)
         if evento_id is None:
             self.estado = "no_encontrado"
@@ -310,11 +355,11 @@ class EventoDisponibilidadState(rx.State):
         return None
 
     @rx.event
-    def alternar_asiento(self, asiento_id: int):
+    def alternar_asiento(self, asiento_id: str):
         alternar_asiento(self, asiento_id)
 
     @rx.event
-    def cambiar_cantidad(self, sector_id: int, delta: int):
+    def cambiar_cantidad(self, sector_id: str, delta: int):
         cambiar_cantidad(self, sector_id, delta)
 
     @rx.event
@@ -383,12 +428,90 @@ async def reservar(s):
 # --- componentes -------------------------------------------------------------------------------
 
 
-def encabezado() -> rx.Component:
-    return rx.el.header(
-        rx.link(rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href="/"),
-        rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link"),
-        class_name="tk-encabezado",
+def _catalogo_url() -> str:
+    return container_module.get_container().settings.catalog_ui_url.rstrip("/")
+
+
+def _identity_urls() -> tuple[str, str]:
+    c = container_module.get_container().auth_config
+    return c.identity_public_url.rstrip("/"), c.identity_ui_url.rstrip("/")
+
+
+def boton_logout() -> rx.Component:
+    api, ui = _identity_urls()
+    from urllib.parse import quote
+
+    return rx.el.form(
+        rx.button("Cerrar sesión", type="submit", variant="outline", color_scheme="gray"),
+        action=f"{api}/api/v1/auth/logout?next={quote(ui + '/login', safe='')}",
+        method="post",
+        on_submit=None,
     )
+
+
+def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entradas=False, siguiente="/"):
+    """Header global. Acepta Vars de Reflex o valores estáticos."""
+    catalogo = _catalogo_url()
+    _, ui = _identity_urls()
+    roles = roles if roles is not None else []
+    logo = rx.link(
+        rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href=f"{catalogo}/events"
+    )
+    inicio = rx.link("Inicio", href=f"{catalogo}/events", class_name="tk-link")
+
+    if (
+        not isinstance(con_sesion, bool)
+        or not isinstance(roles, list)
+        or not isinstance(reservas_pendientes, int)
+        or not isinstance(tiene_entradas, bool)
+    ):
+        es_customer = roles.contains("customer")
+        login_href = (
+            (ui + "/login?next=" + siguiente) if not isinstance(siguiente, str) else f"{ui}/login?next={siguiente}"
+        )
+        visitante = rx.hstack(
+            inicio,
+            rx.link("Iniciar sesión", href=login_href, class_name="tk-link"),
+            rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
+            align="center",
+            spacing="4",
+            wrap="wrap",
+        )
+        sesion = rx.hstack(
+            inicio,
+            rx.cond(
+                es_customer & (reservas_pendientes > 0),
+                rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link"),
+            ),
+            rx.cond(es_customer & tiene_entradas, rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link")),
+            rx.cond(es_customer, rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link")),
+            boton_logout(),
+            align="center",
+            spacing="4",
+            wrap="wrap",
+        )
+        return rx.el.header(logo, rx.cond(con_sesion, sesion, visitante), class_name="tk-encabezado")
+
+    # Static
+    if not con_sesion:
+        visit = rx.hstack(
+            inicio,
+            rx.link("Iniciar sesión", href=f"{ui}/login?next={siguiente}", class_name="tk-link"),
+            rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
+            align="center",
+            spacing="4",
+            wrap="wrap",
+        )
+        return rx.el.header(logo, visit, class_name="tk-encabezado")
+    items = [inicio]
+    if "customer" in roles and reservas_pendientes > 0:
+        items.append(rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link"))
+    if "customer" in roles and tiene_entradas:
+        items.append(rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link"))
+    if "customer" in roles:
+        items.append(rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"))
+    items.append(boton_logout())
+    return rx.el.header(logo, rx.hstack(*items, align="center", spacing="4", wrap="wrap"), class_name="tk-encabezado")
 
 
 def asiento(a: AsientoVista) -> rx.Component:
@@ -607,7 +730,7 @@ def contenido() -> rx.Component:
 def evento_page() -> rx.Component:
     E = EventoDisponibilidadState
     return rx.box(
-        encabezado(),
+        encabezado(E.con_sesion, E.roles, E.reservas_pendientes, E.tiene_entradas, E.siguiente),
         rx.center(
             rx.box(
                 rx.match(

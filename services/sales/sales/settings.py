@@ -6,7 +6,6 @@ credenciales del cliente de servicio (`SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRE
 """
 
 import os
-import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -40,25 +39,11 @@ def _positivo(env: Mapping[str, str], name: str, default: float) -> float:
     return value
 
 
-def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
-    raw = (env.get(name) or "").strip().lower()
-    if not raw:
-        return default
-    if raw in ("1", "true", "yes", "si", "on"):
-        return True
-    if raw in ("0", "false", "no", "off"):
-        return False
-    raise SettingsError(f"{name} debe ser true o false (valor recibido: {raw!r})")
-
-
-def _uuid(env: Mapping[str, str], name: str, default: uuid.UUID) -> uuid.UUID:
-    raw = (env.get(name) or "").strip()
-    if not raw:
-        return default
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise SettingsError(f"{name} debe ser un UUID (valor recibido: {raw!r})") from None
+def _owner(env: Mapping[str, str], name: str, default: str) -> str:
+    raw = _str(env, name, default)
+    if len(raw) > 64:
+        raise SettingsError(f"{name} debe tener de 1 a 64 caracteres (valor recibido: {raw!r})")
+    return raw
 
 
 def _entero_positivo(env: Mapping[str, str], name: str, default: int) -> int:
@@ -74,7 +59,9 @@ def _entero_positivo(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
-DEMO_OWNER_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+# Owner de los eventos del listado de catalog hasta que catalog lo exponga (design D7 de
+# etapa1-sales-eventos-catalog). Es el que usaba el evento demo.
+OWNER_PROVISORIO_ID = "00000000-0000-4000-8000-000000000001"
 
 
 @dataclass(frozen=True)
@@ -83,11 +70,14 @@ class SalesSettings:
     redis_url: str = "redis://redis:6379/0"
     catalog_api_url: str = "http://catalog:8002"
     catalog_timeout_seconds: float = 5.0
-    demo_seed: bool = True
-    demo_owner_id: uuid.UUID = DEMO_OWNER_ID
+    catalog_ui_url: str = "http://localhost:3002"
+    # Sincronización desde el listado de catalog y datos provisorios (etapa1-sales-eventos-catalog).
+    catalog_sync_intervalo_segundos: int = 60
+    duracion_evento_horas: int = 3
+    owner_provisorio_id: str = OWNER_PROVISORIO_ID
     # Reservas (design D3, D5, D6 y D11).
     reserva_ttl_minutos: int = 10
-    reserva_job_intervalo_segundos: int = 60
+    reserva_job_intervalo_segundos: int = 5
     reserva_max_entradas: int = 10
     reserva_lock_espera_ms: int = 1000
     # Checkout y pagos (design D4, D9 y D16 de etapa1-sales-checkout).
@@ -105,8 +95,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
         redis_url=_str(env, "REDIS_URL", d.redis_url),
         catalog_api_url=_url(env, "CATALOG_API_URL", d.catalog_api_url),
         catalog_timeout_seconds=_positivo(env, "CATALOG_TIMEOUT_SECONDS", d.catalog_timeout_seconds),
-        demo_seed=_bool(env, "SALES_DEMO_SEED", d.demo_seed),
-        demo_owner_id=_uuid(env, "SALES_DEMO_OWNER_ID", d.demo_owner_id),
+        catalog_ui_url=_url(env, "CATALOG_UI_URL", d.catalog_ui_url),
+        catalog_sync_intervalo_segundos=_entero_positivo(
+            env, "CATALOG_SYNC_INTERVALO_SEGUNDOS", d.catalog_sync_intervalo_segundos
+        ),
+        duracion_evento_horas=_entero_positivo(env, "SALES_DURACION_EVENTO_HORAS", d.duracion_evento_horas),
+        owner_provisorio_id=_owner(env, "SALES_OWNER_PROVISORIO_ID", d.owner_provisorio_id),
         reserva_ttl_minutos=_entero_positivo(env, "RESERVA_TTL_MINUTOS", d.reserva_ttl_minutos),
         reserva_job_intervalo_segundos=_entero_positivo(
             env, "RESERVA_JOB_INTERVALO_SEGUNDOS", d.reserva_job_intervalo_segundos

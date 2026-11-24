@@ -69,6 +69,29 @@ def test_openapi_documenta_el_inventario():
     assert spec["paths"]["/api/v1/events/{event_id}/inventory"]["put"]["responses"]["404"]["content"]
 
 
+def test_openapi_documenta_los_ids_de_catalog_como_texto():
+    """etapa1-sales-ids-catalog: `event_id` y los ids de los schemas son strings con el formato de catalog."""
+    spec = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
+    for path, metodo in [
+        ("/api/v1/events/{event_id}/inventory", "put"),
+        ("/api/v1/events/{event_id}/availability", "get"),
+    ]:
+        param = next(p for p in spec["paths"][path][metodo]["parameters"] if p["name"] == "event_id")
+        assert param["schema"]["type"] == "string" and param["schema"]["pattern"] == "^[A-Za-z0-9_-]{1,36}$"
+    schemas = spec["components"]["schemas"]
+    assert schemas["ReservaIn"]["properties"]["evento_id"]["type"] == "string"
+    assert schemas["ItemIn"]["properties"]["sector_evento_id"]["type"] == "string"
+    for nombre, campo in [
+        ("DisponibilidadOut", "evento_id"),
+        ("SectorOut", "sector_evento_id"),
+        ("AsientoOut", "asiento_evento_id"),
+        ("ReservaOut", "evento_id"),
+        ("OrdenOut", "evento_id"),
+        ("TicketOut", "sector_evento_id"),
+    ]:
+        assert schemas[nombre]["properties"][campo]["type"] == "string", (nombre, campo)
+
+
 def test_openapi_documenta_las_reservas():
     spec = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()
 

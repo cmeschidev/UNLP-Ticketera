@@ -21,7 +21,7 @@ from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 
 pytestmark = pytest.mark.integration
 
-_ids = itertools.count(98_000)
+_ids = map(str, itertools.count(98_000))  # ids de catalog: texto
 U1 = uuid.UUID("12121212-1212-4121-8121-121212121212")
 
 

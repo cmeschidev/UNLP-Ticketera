@@ -1,0 +1,138 @@
+"""Mapeo del listado de catalog con datos provisorios (etapa1-sales-eventos-catalog, tareas 1.1 y 1.2)."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from sales.domain.errores import ConfiguracionInvalida
+from sales.domain.listado import (
+    ParametrosProvisorios,
+    asientos_generados,
+    configuracion_desde_listado,
+    id_de_asiento,
+    nombre_de_fila,
+)
+from sales.domain.valores import EstadoVenta, TipoSector
+
+PROVISORIOS = ParametrosProvisorios(duracion=timedelta(hours=3), owner_id="owner-provisorio")
+
+
+def item(**kw) -> dict:
+    """Un evento como lo devuelve `GET /api/v1/events` (el `e-1` de la semilla de catalog)."""
+    base = {
+        "id": "e-1",
+        "nombre": "Concierto de primavera",
+        "fecha_inicio": "2026-12-15",
+        "hora_inicio": "20:00:00",
+        "lugar": "Teatro Argentino",
+        "direccion": None,
+        "inicio_venta": "2026-11-01T00:00:00Z",
+        "precio_desde": "50.00",
+        "sectores": [
+            {"id": "s-1", "nombre": "Platea numerada", "es_numerado": True, "capacidad": 100, "precio": "100.00"},
+            {"id": "s-2", "nombre": "Campo no numerado", "es_numerado": False, "capacidad": 200, "precio": "50.00"},
+        ],
+    }
+    return {**base, **kw}
+
+
+def test_fechas_del_evento():
+    c = configuracion_desde_listado(item(), PROVISORIOS)
+    assert c.inicia_en == datetime(2026, 12, 15, 23, 0, tzinfo=UTC)  # 20:00 en Argentina (UTC−3)
+    assert c.finaliza_en == datetime(2026, 12, 16, 2, 0, tzinfo=UTC)
+    assert (c.ventas.desde, c.ventas.hasta) == (datetime(2026, 11, 1, tzinfo=UTC), c.inicia_en)
+
+
+def test_estado_owner_y_sectores():
+    c = configuracion_desde_listado(item(), PROVISORIOS)
+    assert (c.evento_id, c.nombre, c.estado, c.owner_id) == (
+        "e-1",
+        "Concierto de primavera",
+        EstadoVenta.HABILITADO,
+        "owner-provisorio",
+    )
+    platea, campo = c.sectores
+    assert (platea.sector_evento_id, platea.tipo, platea.capacidad, str(platea.precio)) == (
+        "s-1",
+        TipoSector.NUMERADO,
+        100,
+        "100.00",
+    )
+    assert len(platea.asientos) == 100
+    assert (campo.tipo, campo.capacidad, campo.asientos) == (TipoSector.GENERAL, 200, ())
+
+
+def test_duracion_provisoria_configurable():
+    c = configuracion_desde_listado(item(), ParametrosProvisorios(timedelta(hours=5), "o"))
+    assert c.finaliza_en - c.inicia_en == timedelta(hours=5)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        {"inicio_venta": "2026-12-16T00:00:00Z"},  # la venta empieza después del evento
+        {"inicio_venta": "2026-11-01T00:00:00"},  # sin zona horaria
+        {"fecha_inicio": "15/12/2026"},
+        {"hora_inicio": None},
+        {"id": "x" * 37},
+        {"id": 1},
+        {"nombre": "  "},
+        {"sectores": None},
+        {"sectores": [{"id": "s/1", "nombre": "A", "es_numerado": False, "capacidad": 1, "precio": "1"}]},
+        {"sectores": [{"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": -1, "precio": "1"}]},
+        {"sectores": [{"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": 1, "precio": "-1"}]},
+        {"sectores": [{"id": "s-1", "nombre": "A", "es_numerado": "si", "capacidad": 1, "precio": "1"}]},
+        {"sectores": [{"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": 1}]},
+        {
+            "sectores": [
+                {"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": 1, "precio": "1"},
+                {"id": "s-1", "nombre": "B", "es_numerado": False, "capacidad": 1, "precio": "1"},
+            ]
+        },
+    ],
+)
+def test_evento_invalido(cambio):
+    with pytest.raises(ConfiguracionInvalida):
+        configuracion_desde_listado(item(**cambio), PROVISORIOS)
+
+
+def test_campo_faltante():
+    datos = item()
+    del datos["inicio_venta"]
+    with pytest.raises(ConfiguracionInvalida):
+        configuracion_desde_listado(datos, PROVISORIOS)
+
+
+# --- 1.2 asientos generados ---------------------------------------------------------------------
+
+
+def test_capacidad_25():
+    asientos = asientos_generados("s-1", 25)
+    assert [f"{a.fila}{a.numero}" for a in asientos] == (
+        [f"A{n}" for n in range(1, 11)] + [f"B{n}" for n in range(1, 11)] + [f"C{n}" for n in range(1, 6)]
+    )
+
+
+def test_capacidad_cero():
+    assert asientos_generados("s-1", 0) == ()
+
+
+def test_filas_despues_de_la_z():
+    assert [nombre_de_fila(i) for i in (0, 25, 26, 27, 51, 52)] == ["A", "Z", "AA", "AB", "AZ", "BA"]
+    asientos = asientos_generados("s-1", 265)
+    assert (asientos[259].fila, asientos[259].numero) == ("Z", 10)
+    assert (asientos[260].fila, asientos[260].numero, asientos[-1].numero) == ("AA", 1, 5)
+
+
+def test_ids_de_asiento_estables_unicos_y_de_36_caracteres():
+    uno, otro = asientos_generados("s-1", 30), asientos_generados("s-1", 30)
+    assert [a.asiento_evento_id for a in uno] == [a.asiento_evento_id for a in otro]
+    ids = {a.asiento_evento_id for a in uno} | {a.asiento_evento_id for a in asientos_generados("s-2", 30)}
+    assert len(ids) == 60
+    assert all(len(i) == 36 for i in ids)
+    uuid_sector = "3f2b8c1e-9a4d-4e7b-8c2f-1d5e6a7b8c9d"
+    assert len(id_de_asiento(uuid_sector, "AA", 10)) == 36
+
+
+def test_mismo_listado_misma_configuracion():
+    assert configuracion_desde_listado(item(), PROVISORIOS) == configuracion_desde_listado(item(), PROVISORIOS)
