@@ -184,12 +184,10 @@ class EventosState(rx.State):
         self.tiene_entradas = False
         self.siguiente = quote(str(self.router.url), safe="")
         token = parse_cookie_header(self.router.headers.cookie).get(ACCESS_TOKEN_COOKIE)
-        principal = None
         if token:
             try:
                 resultado = await c.validator.validate(token, TokenSource.COOKIE)
                 if isinstance(resultado, Principal):
-                    principal = resultado
                     self.con_sesion = True
                     self.roles = sorted(resultado.roles)
             except Exception:  # noqa: BLE001 - cualquier fallo de identity deja el encabezado de visitante
@@ -219,6 +217,7 @@ class EventosState(rx.State):
     async def _cargar_estado_customer(self) -> None:
         """Consulta sales para Mis reservas/Mis entradas. Falla en silencio."""
         import httpx
+
         c = container_module.get_container()
         base = c.settings.sales_api_url.rstrip("/")
         cookie = self.router.headers.cookie or ""
