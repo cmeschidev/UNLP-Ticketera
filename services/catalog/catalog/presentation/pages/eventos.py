@@ -1,8 +1,10 @@
 """Página pública `/events`: catálogo de eventos publicados, sin exigir sesión.
 
 La carga usa directamente `ListarEventos` con el repositorio del contenedor: no hay una llamada
-HTTP interna a `GET /api/v1/events`. La cookie se valida con el `TokenValidator` del contenedor;
-cualquier rechazo o fallo de identity deja el encabezado en modo visitante, sin redirigir.
+HTTP interna a `GET /api/v1/events`. La cookie se valida con el `TokenValidator` del contenedor solo
+para decidir los links propios del encabezado ("Mis reservas", "Mis entradas", "Configuración");
+cualquier rechazo o fallo de identity los oculta, sin redirigir. El login, el perfil y el cierre de
+sesión son del menú de usuario compartido (`ticketera_ui`), que resuelve la sesión por su cuenta.
 
 El listado es un carrusel: la pista tiene `overflow-x` nativo (dedo y touchpad) y un control de
 arrastre con `pointer` solo para mouse. Las flechas y el teclado usan el mismo `scrollBy`.
@@ -12,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 from decimal import Decimal
-from urllib.parse import quote
 
 import reflex as rx
 
@@ -21,6 +22,7 @@ from catalog.application import use_cases as uc
 from catalog.domain.evento import Evento
 from ticketera_auth import ACCESS_TOKEN_COOKIE, Principal, TokenSource
 from ticketera_auth.validation import parse_cookie_header
+from ticketera_ui import menu_usuario
 
 TITULO = "Eventos"
 MENSAJE_VACIO = "No hay eventos publicados por ahora."
@@ -145,18 +147,9 @@ class EventosState(rx.State):
     eventos: list[dict] = []
     total: int = 0
     con_sesion: bool = False
-    siguiente: str = ""  # URL absoluta ya codificada, para el `next` del login
     roles: list[str] = []
     reservas_pendientes: int = 0
     tiene_entradas: bool = False
-
-    @rx.var
-    def es_customer(self) -> bool:
-        return "customer" in self.roles
-
-    @rx.var
-    def es_owner(self) -> bool:
-        return "event_owner" in self.roles
 
     @rx.var
     def es_admin(self) -> bool:
@@ -182,7 +175,6 @@ class EventosState(rx.State):
         self.roles = []
         self.reservas_pendientes = 0
         self.tiene_entradas = False
-        self.siguiente = quote(str(self.router.url), safe="")
         token = parse_cookie_header(self.router.headers.cookie).get(ACCESS_TOKEN_COOKIE)
         if token:
             try:
@@ -237,69 +229,38 @@ class EventosState(rx.State):
             return
 
 
-def _urls_identity() -> tuple[str, str]:
-    c = container_module.get_container()
-    return c.auth_config.identity_public_url, c.auth_config.identity_ui_url
+def _url_identity_ui() -> str:
+    return container_module.get_container().auth_config.identity_ui_url
 
 
 def _url_ventas() -> str:
     return container_module.get_container().settings.sales_ui_url.rstrip("/")
 
 
-def boton_logout() -> rx.Component:
-    """Formulario nativo: la respuesta de identity borra las cookies `HttpOnly`."""
-    api, ui = _urls_identity()
-    return rx.el.form(
-        rx.button("Cerrar sesión", type="submit", variant="outline", color_scheme="gray"),
-        action=f"{api}/api/v1/auth/logout?next={quote(ui + '/login', safe='')}",
-        method="post",
-        on_submit=None,
-    )
-
-
-def encabezado_visitante() -> rx.Component:
-    _, ui = _urls_identity()
-    return rx.hstack(
-        rx.link("Inicio", href="/events", class_name="tk-link"),
-        rx.link("Iniciar sesión", href=f"{ui}/login?next={EventosState.siguiente}", class_name="tk-link"),
-        rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
-        align="center",
-        spacing="4",
-    )
-
-
-def encabezado_sesion() -> rx.Component:
-    _, ui = _urls_identity()
-    ventas = _url_ventas()
-    return rx.hstack(
-        rx.link("Inicio", href="/events", class_name="tk-link"),
-        rx.cond(
-            EventosState.mostrar_mis_reservas,
-            rx.link(EventosState.etiqueta_mis_reservas, href=f"{ventas}/mis-reservas", class_name="tk-link"),
-        ),
-        rx.cond(
-            EventosState.mostrar_mis_entradas,
-            rx.link("Mis entradas", href=f"{ventas}/mis-entradas", class_name="tk-link"),
-        ),
-        rx.cond(
-            EventosState.es_admin,
-            rx.link("Configuración", href=f"{ui}/admin/usuarios", class_name="tk-link"),
-        ),
-        rx.cond(
-            EventosState.es_customer & ~EventosState.es_owner & ~EventosState.es_admin,
-            rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"),
-        ),
-        boton_logout(),
-        align="center",
-        spacing="4",
-        wrap="wrap",
-    )
-
-
 def encabezado() -> rx.Component:
+    """Logo, navegación propia del catálogo y, al final, el menú de usuario compartido."""
+    ventas = _url_ventas()
     return rx.el.header(
         rx.link(rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href="/events"),
-        rx.cond(EventosState.con_sesion, encabezado_sesion(), encabezado_visitante()),
+        rx.hstack(
+            rx.link("Inicio", href="/events", class_name="tk-link"),
+            rx.cond(
+                EventosState.mostrar_mis_reservas,
+                rx.link(EventosState.etiqueta_mis_reservas, href=f"{ventas}/mis-reservas", class_name="tk-link"),
+            ),
+            rx.cond(
+                EventosState.mostrar_mis_entradas,
+                rx.link("Mis entradas", href=f"{ventas}/mis-entradas", class_name="tk-link"),
+            ),
+            rx.cond(
+                EventosState.es_admin,
+                rx.link("Configuración", href=f"{_url_identity_ui()}/admin/usuarios", class_name="tk-link"),
+            ),
+            menu_usuario(),
+            align="center",
+            spacing="4",
+            wrap="wrap",
+        ),
         class_name="tk-encabezado",
     )
 

@@ -3,6 +3,7 @@
 import reflex as rx
 
 from identity.application import use_cases as uc
+from identity.domain.permisos import ADMINISTRADORES
 from identity.presentation.pages.common import (
     aviso,
     boton_logout,
@@ -23,8 +24,8 @@ class CuentaState(rx.State):
     alta: str = ""
 
     @rx.var
-    def es_admin(self) -> bool:
-        return "admin" in self.roles
+    def es_administrador(self) -> bool:
+        return any(r in ADMINISTRADORES for r in self.roles)
 
     @rx.event
     async def on_load(self):
@@ -74,7 +75,8 @@ def cuenta_page() -> rx.Component:
         ),
         items_barra=(
             rx.cond(
-                CuentaState.es_admin, rx.link("Administrar usuarios", href="/admin/usuarios", class_name="tk-link")
+                CuentaState.es_administrador,
+                rx.link("Administrar usuarios", href="/admin/usuarios", class_name="tk-link"),
             ),
         ),
     )

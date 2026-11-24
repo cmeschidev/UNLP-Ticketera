@@ -17,8 +17,8 @@ El catálogo es público:
   exponen DSN, SQL ni credenciales.
 - Página `/events`: catálogo público que no llama a `resolve_page_session`. Muestra el título
   "Eventos", las etiquetas "Fecha", "Hora", "Lugar" y "Precio", una tarjeta por evento y los
-  estados de carga, sin eventos y de error. El encabezado muestra "Ingresar"/"Registrarse" para
-  visitantes y "Mi cuenta"/"Cerrar sesión" con un token de usuario válido; si la página llega a
+  estados de carga, sin eventos y de error. El encabezado termina con el menú de
+  usuario compartido ([`ticketera-ui`](../../packages/ticketera-ui/README.md)); si la página llega a
   ejecutar `on_load`, una cookie vencida, inválida o un fallo de identity deja el encabezado de
   visitante, sin redirigir. El middleware global puede responder 401/503 antes de que Reflex
   hidrate (ver más abajo). Los datos se
@@ -69,7 +69,7 @@ curl -s "http://localhost:8002/api/v1/events?page=1&size=20"
 
 Debe devolver `{"items":[...],"page":1,"size":20,"total":3}` sin necesidad de sesión. En el
 navegador, abrir `http://localhost:3002/events` sin sesión: se listan los eventos demo con sus
-etiquetas en español y el encabezado "Ingresar"/"Registrarse", sin redirect al login. Si la
+etiquetas en español y el ícono de persona que lleva al login, sin redirect. Si la
 semilla no está cargada, se ve "No hay eventos publicados por ahora.".
 
 **Riesgo conocido (decisión 8 del [design](../../openspec/changes/etapa1-catalog-listar-eventos/design.md)):**

@@ -31,6 +31,7 @@ from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector, es_id_catalogo
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
+from ticketera_ui import menu_usuario
 
 log = get_logger("sales.pages.evento")
 
@@ -432,32 +433,22 @@ def _catalogo_url() -> str:
     return container_module.get_container().settings.catalog_ui_url.rstrip("/")
 
 
-def _identity_urls() -> tuple[str, str]:
-    c = container_module.get_container().auth_config
-    return c.identity_public_url.rstrip("/"), c.identity_ui_url.rstrip("/")
-
-
-def boton_logout() -> rx.Component:
-    api, ui = _identity_urls()
-    from urllib.parse import quote
-
-    return rx.el.form(
-        rx.button("Cerrar sesión", type="submit", variant="outline", color_scheme="gray"),
-        action=f"{api}/api/v1/auth/logout?next={quote(ui + '/login', safe='')}",
-        method="post",
-        on_submit=None,
-    )
-
-
 def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entradas=False, siguiente="/"):
-    """Header global. Acepta Vars de Reflex o valores estáticos."""
+    """Header global de sales. Acepta Vars de Reflex o valores estáticos.
+
+    Conserva la navegación propia de sales ("Inicio", "Mis reservas", "Mis entradas") y termina con
+    el menú de usuario compartido (`ticketera_ui`), que maneja el login, el perfil y el cierre de
+    sesión. `siguiente` se mantiene por compatibilidad: el login del menú vuelve a la página actual.
+    """
+    del siguiente
     catalogo = _catalogo_url()
-    _, ui = _identity_urls()
     roles = roles if roles is not None else []
     logo = rx.link(
         rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href=f"{catalogo}/events"
     )
     inicio = rx.link("Inicio", href=f"{catalogo}/events", class_name="tk-link")
+    mis_reservas = rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link")
+    mis_entradas = rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link")
 
     if (
         not isinstance(con_sesion, bool)
@@ -465,53 +456,24 @@ def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entrad
         or not isinstance(reservas_pendientes, int)
         or not isinstance(tiene_entradas, bool)
     ):
-        es_customer = roles.contains("customer")
-        login_href = (
-            (ui + "/login?next=" + siguiente) if not isinstance(siguiente, str) else f"{ui}/login?next={siguiente}"
-        )
-        visitante = rx.hstack(
+        es_customer = con_sesion & roles.contains("customer")
+        items = [
             inicio,
-            rx.link("Iniciar sesión", href=login_href, class_name="tk-link"),
-            rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
-            align="center",
-            spacing="4",
-            wrap="wrap",
-        )
-        sesion = rx.hstack(
-            inicio,
-            rx.cond(
-                es_customer & (reservas_pendientes > 0),
-                rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link"),
-            ),
-            rx.cond(es_customer & tiene_entradas, rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link")),
-            rx.cond(es_customer, rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link")),
-            boton_logout(),
-            align="center",
-            spacing="4",
-            wrap="wrap",
-        )
-        return rx.el.header(logo, rx.cond(con_sesion, sesion, visitante), class_name="tk-encabezado")
-
-    # Static
-    if not con_sesion:
-        visit = rx.hstack(
-            inicio,
-            rx.link("Iniciar sesión", href=f"{ui}/login?next={siguiente}", class_name="tk-link"),
-            rx.link("Registrarse", href=f"{ui}/registro", class_name="tk-link"),
-            align="center",
-            spacing="4",
-            wrap="wrap",
-        )
-        return rx.el.header(logo, visit, class_name="tk-encabezado")
-    items = [inicio]
-    if "customer" in roles and reservas_pendientes > 0:
-        items.append(rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link"))
-    if "customer" in roles and tiene_entradas:
-        items.append(rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link"))
-    if "customer" in roles:
-        items.append(rx.link("Mi cuenta", href=f"{ui}/cuenta", class_name="tk-link"))
-    items.append(boton_logout())
-    return rx.el.header(logo, rx.hstack(*items, align="center", spacing="4", wrap="wrap"), class_name="tk-encabezado")
+            rx.cond(es_customer & (reservas_pendientes > 0), mis_reservas),
+            rx.cond(es_customer & tiene_entradas, mis_entradas),
+        ]
+    else:
+        es_customer = con_sesion and "customer" in roles
+        items = [inicio]
+        if es_customer and reservas_pendientes > 0:
+            items.append(mis_reservas)
+        if es_customer and tiene_entradas:
+            items.append(mis_entradas)
+    return rx.el.header(
+        logo,
+        rx.hstack(*items, menu_usuario(), align="center", spacing="4", wrap="wrap"),
+        class_name="tk-encabezado",
+    )
 
 
 def asiento(a: AsientoVista) -> rx.Component:
