@@ -16,7 +16,7 @@ import reflex as rx
 from sales import container as container_module
 from sales.domain.errores import OrdenNoEncontrada
 from sales.presentation.pages.entrada import EntradaState
-from sales.presentation.pages.evento import encabezado, formatear_ars
+from sales.presentation.pages.evento import _cargar_sesion_header, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -102,9 +102,14 @@ def tickets_de(vista) -> list[TicketCompraVista]:
 
 
 def aplicar_estado(s, vista) -> None:
-    """Lo que cambia al actualizar: el estado de la orden y sus tickets."""
+    """Lo que cambia al actualizar: estado, tickets y acceso al checkout vigente."""
     s.estado_orden = vista.orden.estado.value
     s.tickets = tickets_de(vista)
+    s.checkout_url = str(getattr(vista.orden, "checkout_url", None) or "")
+    # Sin una consulta exitosa a payments no se ofrece el link: puede estar vencido.
+    s.puede_continuar_pago = bool(
+        getattr(vista, "pago_consultado", False) and s.estado_orden == "PENDIENTE" and s.checkout_url
+    )
 
 
 class CompraState(rx.State):
@@ -116,9 +121,18 @@ class CompraState(rx.State):
     estado_orden: str = ""
     monto: str = ""
     tickets: list[TicketCompraVista] = []
+    checkout_url: str = ""
+    puede_continuar_pago: bool = False
+    con_sesion: bool = False
+    roles: list[str] = []
+    reservas_pendientes: int = 0
+    tiene_entradas: bool = False
+    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
+        self.siguiente = str(self.router.url.path) if hasattr(self.router.url, "path") else "/"
+        await _cargar_sesion_header(self)
         orden_id = compra_id_de_url(self.router.url)
         r = await consultar_compra(self.router.headers.cookie, str(self.router.url), orden_id)
         if r.redirect_to:
@@ -136,6 +150,7 @@ class CompraState(rx.State):
         self.evento = vista.evento_nombre or f"Evento {vista.orden.evento_id}"
         self.monto = formatear_ars(vista.orden.monto_total.valor)
         aplicar_estado(self, vista)
+        self.tiene_entradas = self.tiene_entradas or vista.orden.estado.value == "PAGADA"
         self.estado = "ok"
         if vista.orden.pendiente:
             return CompraState.consultar_periodicamente
@@ -209,7 +224,16 @@ def compra_contenido() -> rx.Component:
             pendiente,
             rx.el.div(
                 rx.text("Estamos procesando tu pago"),
-                rx.button("Actualizar", on_click=C.actualizar, size="2"),
+                rx.hstack(
+                    rx.button("Actualizar", on_click=C.actualizar, size="2"),
+                    rx.cond(
+                        C.puede_continuar_pago,
+                        rx.link("Continuar el pago", href=C.checkout_url, class_name="tk-link"),
+                        rx.fragment(),
+                    ),
+                    spacing="4",
+                    align="center",
+                ),
                 class_name="tk-tarjeta",
                 width="100%",
             ),
@@ -250,7 +274,7 @@ def compra_contenido() -> rx.Component:
 def compra_page() -> rx.Component:
     C = CompraState
     return rx.box(
-        encabezado(),
+        encabezado(C.con_sesion, C.roles, C.reservas_pendientes, C.tiene_entradas, C.siguiente),
         rx.center(
             rx.box(
                 rx.match(

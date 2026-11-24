@@ -38,12 +38,17 @@ from sales.domain.reservas import (
     reserva_creada,
     reserva_vencida,
 )
-from sales.domain.valores import ResultadoIntento
+from sales.domain.valores import EstadoReserva, ResultadoIntento
 from ticketera_logging import get_logger
 
 log = get_logger("sales.reservas")
 
 LOTE_VENCIMIENTO = 100
+
+# Estados que integran el carrito: pagos en curso y reservas todavía no pagadas. Una reserva cuyo
+# `vence_en` pasó sigue en BD como PENDIENTE hasta que corre VencerReservas; se informa VENCIDA.
+ESTADOS_CARRITO = (EstadoReserva.PENDIENTE, EstadoReserva.PROCESANDO_PAGO)
+LIMITE_CARRITO = 100
 
 
 @dataclass(frozen=True)
@@ -225,6 +230,42 @@ class ConsultarReserva:
             orden.id if orden else None,
             orden.checkout_url if orden else None,
         )
+
+
+class ListarReservasDelUsuario:
+    """Enuma el carrito del usuario autenticado desde la base, sin escribir ni renovar `vence_en`.
+
+    El `usuario_id` siempre viene de la sesión (nunca del query). A cada fila se le resuelve la orden
+    para saber si el pago ya se inició; el estado se calcula con `estado_efectivo` para informar
+    `VENCIDA` aunque el job de vencimiento todavía no haya corrido.
+    """
+
+    def __init__(self, uow: UnidadDeTrabajoCompras, reloj: Reloj | None = None) -> None:
+        self.uow = uow
+        self.reloj = reloj or RelojSistema()
+
+    def ejecutar(
+        self,
+        usuario_id: uuid.UUID,
+        estados: Sequence[EstadoReserva] = ESTADOS_CARRITO,
+        limite: int = LIMITE_CARRITO,
+        offset: int = 0,
+    ) -> list[VistaReserva]:
+        ahora = self.reloj.ahora()
+        with self.uow() as repo:
+            reservas = repo.reservas_de_usuario(usuario_id, estados, limite, offset)
+            vistas = []
+            for reserva in reservas:
+                orden = repo.orden_de_reserva(reserva.id)
+                vistas.append(
+                    VistaReserva(
+                        reserva,
+                        reserva.estado_efectivo(ahora).value,
+                        orden.id if orden else None,
+                        orden.checkout_url if orden else None,
+                    )
+                )
+        return vistas
 
 
 class VencerReservas:

@@ -272,6 +272,64 @@ async def test_consultar_reserva(client, ev, engine):
     assert r.json()["estado"] == "VENCIDA"
 
 
+# --- GET /api/v1/reservations/mine (reservas pendientes) ----------------------------------------------------
+
+
+async def test_mis_reservas_devuelve_solo_las_del_usuario(client, ev):
+    propia = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(U1))
+    ajena = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(2,), campo=0), headers=headers(U2))
+    assert (propia.status_code, ajena.status_code) == (201, 201)
+
+    r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    ids = [f["reserva_id"] for f in r.json()]
+    assert propia.json()["reserva_id"] in ids
+    assert ajena.json()["reserva_id"] not in ids
+    assert all(f["evento_id"] == ev["id"] and f["estado"] == "PENDIENTE" for f in r.json())
+    assert all(f["orden_id"] is None and f["checkout_url"] is None for f in r.json())
+    assert all(f["vence_en"] and f["items"] and f["total"] for f in r.json())
+
+    assert (await client.get("/api/v1/reservations/mine")).status_code == 401
+    servicio = {"Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=['admin'])}"}
+    assert (await client.get("/api/v1/reservations/mine", headers=servicio)).status_code == 403
+    assert (
+        await client.get("/api/v1/reservations/mine", headers=headers(U1, roles=("event_owner",), clave=None))
+    ).status_code == 403
+
+
+async def test_mis_reservas_estan_ordenadas_y_se_paginan(client, ev):
+    primera = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(0,), campo=0), headers=headers(U1))
+    segunda = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(1,), campo=0), headers=headers(U1))
+    r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
+    ids = [f["reserva_id"] for f in r.json()]
+    assert ids == [segunda.json()["reserva_id"], primera.json()["reserva_id"]]
+
+    uno = await client.get("/api/v1/reservations/mine?limite=1&offset=1", headers=headers(U1, clave=None))
+    assert uno.status_code == 200
+    assert [f["reserva_id"] for f in uno.json()] == [primera.json()["reserva_id"]]
+
+
+async def test_mis_reservas_no_renueva_el_vencimiento(client, ev, engine):
+    rid = (await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(U1))).json()["reserva_id"]
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE reserva SET creado_en = creado_en - interval '11 minute',"
+                " vence_en = vence_en - interval '11 minute' WHERE id = :r"
+            ),
+            {"r": rid},
+        )
+        vence_antes = conn.execute(text("SELECT vence_en FROM reserva WHERE id = :r"), {"r": rid}).scalar_one()
+
+    r = await client.get("/api/v1/reservations/mine", headers=headers(U1, clave=None))
+    assert [f["reserva_id"] for f in r.json()] == [rid]
+    assert r.json()[0]["estado"] == "VENCIDA"
+
+    with engine.connect() as conn:
+        vence_despues = conn.execute(text("SELECT vence_en FROM reserva WHERE id = :r"), {"r": rid}).scalar_one()
+    assert vence_despues == vence_antes  # informar VENCIDA no reescribe el TTL original
+
+
 # --- 7.4 outbox e intentos ---------------------------------------------------------------------
 
 
