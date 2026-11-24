@@ -14,6 +14,8 @@ from catalog.infrastructure.sql import RepositorioEventosSQL
 pytestmark = pytest.mark.integration
 
 FECHA_SEMILLA = date(2026, 12, 15)
+SEMILLA_PUBLICADOS = ["e-1", "e-2", "e-3", "e-4", "e-5", "e-6"]
+TOTAL_SEMILLA = len(SEMILLA_PUBLICADOS)
 
 
 @pytest.fixture
@@ -76,20 +78,25 @@ def datos_edicion(**kwargs):
 def test_paginacion_y_total_general(repositorio):
     primera, total = repositorio.listar_publicados(1, 2)
 
-    assert ids(primera) == ["e-1", "e-2"]
-    assert total == 3
+    assert ids(primera) == SEMILLA_PUBLICADOS[:2]
+    assert total == TOTAL_SEMILLA
 
     segunda, total = repositorio.listar_publicados(2, 2)
 
-    assert ids(segunda) == ["e-3"]
-    assert total == 3
+    assert ids(segunda) == SEMILLA_PUBLICADOS[2:4]
+    assert total == TOTAL_SEMILLA
+
+    tercera, total = repositorio.listar_publicados(3, 2)
+
+    assert ids(tercera) == SEMILLA_PUBLICADOS[4:]
+    assert total == TOTAL_SEMILLA
 
 
 def test_pagina_vacia_conserva_el_total(repositorio):
     eventos, total = repositorio.listar_publicados(4, 2)
 
     assert eventos == []
-    assert total == 3
+    assert total == TOTAL_SEMILLA
 
 
 def test_orden_por_id_cuando_la_fecha_es_la_misma(engine, repositorio):
@@ -103,7 +110,7 @@ def test_orden_por_id_cuando_la_fecha_es_la_misma(engine, repositorio):
         borrar_eventos(engine, nuevos)
 
     assert ids(eventos) == ["e-0", "e-1", "e-a"]
-    assert total == 5
+    assert total == TOTAL_SEMILLA + len(nuevos)
 
 
 def test_evento_no_publicado_no_aparece_ni_se_cuenta(engine, repositorio):
@@ -116,8 +123,8 @@ def test_evento_no_publicado_no_aparece_ni_se_cuenta(engine, repositorio):
         borrar_eventos(engine, [privado])
 
     assert privado not in ids(eventos)
-    assert ids(eventos) == ["e-1", "e-2", "e-3"]
-    assert total == 3
+    assert ids(eventos) == SEMILLA_PUBLICADOS
+    assert total == TOTAL_SEMILLA
 
 
 def test_mapea_owner_id_y_sectores_de_la_semilla(repositorio):
@@ -148,7 +155,7 @@ def test_intento_de_inyeccion_no_ejecuta_sql_ni_modifica_datos(engine, repositor
 
     assert sentencias == []
     with engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == 3
+        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == TOTAL_SEMILLA
 
 
 # ---------------------------------------------------------------------------
@@ -291,4 +298,4 @@ def test_gestion_con_parametros_hostiles_no_ejecuta_sql(engine, repositorio, cap
 
     assert all("DROP TABLE" not in sentencia for sentencia, _ in capturador_sql)
     with engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == 3
+        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == TOTAL_SEMILLA
