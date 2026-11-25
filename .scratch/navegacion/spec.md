@@ -40,7 +40,7 @@ explica.
 4. Como administrador, quiero llegar a la administración de usuarios al iniciar sesión, para empezar a trabajar.
 5. Como event owner, quiero llegar a mis eventos al iniciar sesión, para gestionarlos.
 6. Como cliente, quiero llegar a mis entradas al iniciar sesión, para tenerlas a mano.
-7. Como administrador de un solo servicio, quiero llegar a la página de administración de mi servicio al iniciar sesión.
+7. Como administrador de un solo servicio, quiero llegar a la página de administración de mi servicio al iniciar sesión, si existe una que acepte mi rol, y no a un aviso de falta de permiso.
 8. Como persona con varios roles, quiero que el destino siga una prioridad clara, para saber siempre adónde voy a llegar.
 9. Como visitante que está mirando un evento, quiero volver a ese evento después de iniciar sesión, para seguir con la compra.
 10. Como visitante que se registra desde un evento, quiero volver a ese evento después de ingresar, para no tener que buscarlo de nuevo.
@@ -89,7 +89,7 @@ explica.
 | Orden | Rol | URL de inicio |
 |---|---|---|
 | 1 | `admin` | identity `/admin/usuarios` |
-| 2 | `<servicio>:admin` | identity `/admin/usuarios`, payments `/simulador` o notifications `/envios`. Con varios, en el orden del menú "Servicios". `catalog:admin` y `sales:admin` se omiten mientras esos servicios no tengan página de administración |
+| 2 | `identity:admin` | identity `/admin/usuarios`. Los demás `<servicio>:admin` se omiten mientras su servicio no tenga una página de administración que los acepte: `/simulador` y `/envios` hoy exigen `admin` |
 | 3 | `event_owner` | catalog `/owner/events` |
 | 4 | `customer` | sales `/mis-entradas` |
 | 5 | Ninguno de los anteriores | catalog `/events` |
@@ -110,7 +110,7 @@ explica.
 ### Menú y headers
 
 - **Menú con sesión, en orden:** "Servicios" (administradores), "Mis eventos" (`event_owner`, con la marca encendida), "Mis entradas" (`customer` sin `admin` ni `event_owner`), "Perfil" y "Cerrar sesión". Decide solo con los roles del token, sin consultar a otros servicios.
-- **"Servicios":** Catálogo lleva a `/events` y Ventas se oculta hasta tener una página de administración. Como consecuencia, quien solo tiene `sales:admin` no ve la sección por ahora.
+- **"Servicios":** Catálogo lleva a `/events` y Ventas se oculta hasta tener una página de administración. Pagos y Notificaciones las ve solo `admin`, porque sus páginas no aceptan a `payments:admin` ni a `notifications:admin`. Como consecuencia, quien solo tiene uno de esos roles o `sales:admin` no ve la sección por ahora.
 - **Headers:** se quitan "Inicio" (lo cubre el logo), "Configuración" (lo cubre "Servicios") y "Mis entradas" (pasa al menú). Siguen "Mis reservas" y "Mi saldo".
 - **Perfil (`/cuenta`):** muestra un link a "Mis entradas" a quien tiene `customer` junto con `admin` o `event_owner`, sin consultar a sales.
 
@@ -132,7 +132,7 @@ explica.
 ## Testing Decisions
 
 - **Qué es un buen test:** prueba adónde llega cada persona y qué puede hacer, no la estructura de los componentes.
-- **Seam 1, reglas puras de `ticketera-ui`:** la única matriz completa de roles. URL de inicio (cada rol solo, `admin` con otros, `event_owner` con `customer`, varios `<servicio>:admin`, solo `sales:admin`, sin roles), con la marca encendida y apagada; entradas del menú y su orden; cuándo el ícono manda `next`; URLs tomadas de la configuración. Prior art: los tests de las entradas del menú.
+- **Seam 1, reglas puras de `ticketera-ui`:** la única matriz completa de roles. URL de inicio (cada rol solo, `admin` con otros, `event_owner` con `customer`, `identity:admin` y cada uno de los demás `<servicio>:admin`, solos y con `customer`, sin roles), con la marca encendida y apagada; entradas del menú y su orden; cuándo el ícono manda `next`; URLs tomadas de la configuración. Prior art: los tests de las entradas del menú.
 - **Seam 2, API HTTP de identity y de sales con base real (testcontainers):**
   - identity: el login sin `next` usa la URL de inicio (un caso por destino, sin repetir la matriz), con uno permitido lo respeta y con uno de otro origen o `javascript:` lo ignora; renovación y cierre de sesión. Prior art: los tests de login por formulario, renovación y logout, donde cambia el caso "sin `next` va a mi cuenta".
   - sales: reservar e iniciar el pago con `customer`; 403 con `customer` + `event_owner` y con `customer` + `admin`, sin crear la reserva ni la orden; permitido con `customer` + `sales:admin`; consultar reservas y ver entradas sigue permitido; rol recibido entre la reserva y el pago; pago ya iniciado que termina. Prior art: los tests de la API de reservas y de compras.
