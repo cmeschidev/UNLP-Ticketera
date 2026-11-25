@@ -4,7 +4,10 @@
 - Roles: `INSERT ... ON CONFLICT DO NOTHING RETURNING` / `DELETE`, y el evento se registra solo
   si cambió una fila. Estado: `UPDATE ... WHERE activo = <anterior>`.
 - Refresh tokens: `SELECT ... FOR UPDATE` sobre el token (bloqueo pesimista).
-- El outbox se escribe en la misma transacción que el cambio.
+- Roles, estado y solicitudes de una cuenta: la fila del usuario se bloquea primero
+  (`FOR NO KEY UPDATE`: serializa estas operaciones sin frenar los logins, cuya sesión tiene una
+  clave foránea al usuario).
+- El outbox se escribe en la misma transacción que el cambio, en el stream de su agregado.
 """
 
 from collections.abc import Sequence
@@ -18,8 +21,9 @@ from structlog.contextvars import get_contextvars
 
 from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
-from identity.domain.repositories import EmailDuplicado, FiltroUsuarios
+from identity.domain.repositories import EmailDuplicado, FiltroSolicitudes, FiltroUsuarios
 from identity.domain.sesion import RefreshToken, SesionRefresh
+from identity.domain.solicitud_rol import EVENTOS_SOLICITUD, EstadoSolicitud, SolicitudRol
 from identity.domain.usuario import Usuario
 from identity.domain.values import Email
 from identity.infrastructure.models import (
@@ -28,11 +32,13 @@ from identity.infrastructure.models import (
     OutboxRow,
     RefreshTokenRow,
     SesionRefreshRow,
+    SolicitudRolRow,
     UsuarioRolRow,
     UsuarioRow,
 )
 
 STREAM_USUARIO = "identity:events:usuario"
+STREAM_SOLICITUD_ROL = "identity:events:solicitud_rol"
 # Clave del advisory lock que serializa la sincronización de clientes de servicio entre réplicas.
 LOCK_SINCRONIZAR_CLIENTES = 0x7C5E_0001
 
@@ -113,6 +119,20 @@ class SqlUsuarios:
 
     def por_id(self, usuario_id: str) -> Usuario | None:
         return self._one(UsuarioRow.id == usuario_id)
+
+    def por_id_bloqueado(self, usuario_id: str) -> Usuario | None:
+        row = self.s.execute(
+            select(UsuarioRow)
+            .where(UsuarioRow.id == usuario_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        return self._to_domain(row, self._roles([row.id])[row.id]) if row else None
+
+    def por_ids(self, usuario_ids: Sequence[str]) -> list[Usuario]:
+        rows = self.s.execute(select(UsuarioRow).where(UsuarioRow.id.in_(usuario_ids))).scalars().all()
+        roles = self._roles([r.id for r in rows])
+        return [self._to_domain(r, roles[r.id]) for r in rows]
 
     def por_email(self, email: Email) -> Usuario | None:
         return self._one(UsuarioRow.email == email.valor)
@@ -316,6 +336,127 @@ class SqlClientes:
             )
 
 
+class SqlSolicitudes:
+    def __init__(self, session: Session) -> None:
+        self.s = session
+
+    @staticmethod
+    def _valores(s: SolicitudRol) -> dict:
+        return {
+            "id": s.id,
+            "usuario_id": s.usuario_id,
+            "rol": s.rol,
+            "servicio": s.servicio,
+            "resumen": s.resumen,
+            "link": s.link,
+            "referencia": s.referencia,
+            "estado": s.estado.value,
+            "creada_en": s.creada_en,
+            "actualizada_en": s.actualizada_en,
+            "decidida_por": s.decidida_por,
+            "decidida_en": s.decidida_en,
+        }
+
+    @staticmethod
+    def _a_dominio(row: SolicitudRolRow) -> SolicitudRol:
+        return SolicitudRol(
+            id=row.id,
+            usuario_id=row.usuario_id,
+            rol=row.rol,
+            servicio=row.servicio,
+            resumen=row.resumen,
+            link=row.link,
+            referencia=row.referencia,
+            estado=EstadoSolicitud(row.estado),
+            creada_en=row.creada_en,
+            actualizada_en=row.actualizada_en,
+            decidida_por=row.decidida_por,
+            decidida_en=row.decidida_en,
+        )
+
+    def _buscar(self, *condiciones) -> list[SolicitudRol]:
+        stmt = select(SolicitudRolRow).where(*condiciones).order_by(SolicitudRolRow.creada_en, SolicitudRolRow.id)
+        rows = self.s.execute(stmt.execution_options(populate_existing=True)).scalars().all()
+        return [self._a_dominio(r) for r in rows]
+
+    def agregar(self, solicitud: SolicitudRol) -> bool:
+        insertada = self.s.execute(
+            insert(SolicitudRolRow)
+            .values(**self._valores(solicitud))
+            .on_conflict_do_nothing(index_elements=["usuario_id", "rol"], index_where=text("estado = 'pendiente'"))
+            .returning(SolicitudRolRow.id)
+        ).first()
+        return insertada is not None
+
+    def usuario_de(self, solicitud_id: str) -> str | None:
+        return self.s.execute(
+            select(SolicitudRolRow.usuario_id).where(SolicitudRolRow.id == solicitud_id)
+        ).scalar_one_or_none()
+
+    def por_id(self, solicitud_id: str) -> SolicitudRol | None:
+        return next(iter(self._buscar(SolicitudRolRow.id == solicitud_id)), None)
+
+    def pendiente(self, usuario_id: str, rol: str) -> SolicitudRol | None:
+        return next(
+            iter(
+                self._buscar(
+                    SolicitudRolRow.usuario_id == usuario_id,
+                    SolicitudRolRow.rol == rol,
+                    SolicitudRolRow.estado == EstadoSolicitud.PENDIENTE.value,
+                )
+            ),
+            None,
+        )
+
+    def pendientes_de(self, usuario_id: str) -> list[SolicitudRol]:
+        return self._buscar(
+            SolicitudRolRow.usuario_id == usuario_id, SolicitudRolRow.estado == EstadoSolicitud.PENDIENTE.value
+        )
+
+    def guardar(self, solicitud: SolicitudRol) -> None:
+        valores = self._valores(solicitud)
+        self.s.execute(update(SolicitudRolRow).where(SolicitudRolRow.id == valores.pop("id")).values(**valores))
+
+    def listar(self, filtro: FiltroSolicitudes) -> tuple[list[SolicitudRol], int]:
+        condiciones = []
+        if filtro.servicio:
+            condiciones.append(SolicitudRolRow.servicio == filtro.servicio)
+        if filtro.estado:
+            condiciones.append(SolicitudRolRow.estado == filtro.estado.value)
+        if filtro.rol:
+            condiciones.append(SolicitudRolRow.rol == filtro.rol)
+        if filtro.usuario_id:
+            condiciones.append(SolicitudRolRow.usuario_id == filtro.usuario_id)
+        total = self.s.execute(select(func.count()).select_from(SolicitudRolRow).where(*condiciones)).scalar_one()
+        orden = (SolicitudRolRow.creada_en, SolicitudRolRow.id)
+        if filtro.estado is not EstadoSolicitud.PENDIENTE:
+            orden = tuple(c.desc() for c in orden)
+        rows = (
+            self.s.execute(
+                select(SolicitudRolRow)
+                .where(*condiciones)
+                .order_by(*orden)
+                .offset((filtro.page - 1) * filtro.size)
+                .limit(filtro.size)
+            )
+            .scalars()
+            .all()
+        )
+        return [self._a_dominio(r) for r in rows], total
+
+    def contar_pendientes(self) -> int:
+        return self.s.execute(
+            select(func.count())
+            .select_from(SolicitudRolRow)
+            .where(SolicitudRolRow.estado == EstadoSolicitud.PENDIENTE.value)
+        ).scalar_one()
+
+
+def stream_de(event_type: str) -> str:
+    """Un stream por agregado: entre los dos no hay orden garantizado."""
+    return STREAM_SOLICITUD_ROL if event_type in EVENTOS_SOLICITUD else STREAM_USUARIO
+
+
 def outbox_payload(evento: EventoDominio, request_id: str | None) -> dict:
     return {
         "event_id": evento.event_id,
@@ -338,7 +479,7 @@ class SqlOutbox:
                 event_id=evento.event_id,
                 event_type=evento.event_type,
                 version=evento.version,
-                stream=STREAM_USUARIO,
+                stream=stream_de(evento.event_type),
                 payload=outbox_payload(evento, request_id),
                 occurred_at=evento.occurred_at,
                 request_id=request_id,
@@ -356,6 +497,7 @@ class SqlUnitOfWork:
         self.usuarios = SqlUsuarios(self.session)
         self.sesiones = SqlSesiones(self.session)
         self.clientes = SqlClientes(self.session)
+        self.solicitudes = SqlSolicitudes(self.session)
         self.outbox = SqlOutbox(self.session)
         return self
 

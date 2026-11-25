@@ -730,3 +730,34 @@ conserva su propio header. Surge de `.scratch/menu-usuario/spec.md`.
   sus propios links de sesión: se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas" y
   "Configuración" en catalog) y los links de sesión pasaron al menú. Los dos siguen leyendo la sesión
   para decidir esos links, además del menú.
+
+## 2026-11-24 — etapa1-identity-solicitudes-roles (Etapa 1)
+
+**Resumen:** el servicio dueño de un rol (catalog para `event_owner`) le pide a identity que se apruebe
+para un usuario y un administrador lo decide en `/admin/solicitudes`. El servicio también puede quitar
+los roles que tiene habilitados. `identity:admin` administra los roles comunes y `/admin/usuarios`
+permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
+
+**Decisiones:**
+- D1: `SolicitudRol` como agregado propio; una pendiente por usuario y rol con un índice único parcial.
+- D2: toda operación sobre roles, estado o solicitudes de una cuenta bloquea primero su fila
+  (`FOR NO KEY UPDATE`, que no frena los logins) y después relee la solicitud.
+- D3: una regla de permisos en el dominio para la API y las páginas. `admin` y todo `<servicio>:admin`
+  los asigna solo `admin`; si no, un `identity:admin` llegaría a otro servicio con una segunda cuenta.
+- D4: endpoints separados por tipo de token: un usuario con `identity:role_manager` no pide roles y un
+  servicio con `identity:admin` no los aprueba.
+- D5: los roles de cada servicio van en `SERVICE_CLIENT_<ID>_MANAGED_ROLES`; sumar uno es configuración.
+- D6: los eventos van a un stream propio, `identity:events:solicitud_rol`, sin resumen, link ni datos
+  personales.
+- D8: la baja por el servicio es directa, sin aprobación (decisión del usuario): solo reduce permisos y
+  el servicio es quien sabe que las condiciones dejaron de cumplirse.
+- D9: el detalle de una solicitud y la asignación de roles son popups, y el estado de cada cuenta es el
+  botón que la activa o desactiva (pedidos del usuario al probar). El nombre de un rol de servicio se
+  escribe porque ningún servicio publica los suyos.
+- Sin motivos de decisión y sin nada visible para el usuario en identity (decisiones del usuario).
+
+**Problemas:**
+- Un rol de más de 64 caracteres terminaba en un error 500 (límite de la columna): ahora responde 422.
+- El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
+- Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
+  flujo de `event_owner`.

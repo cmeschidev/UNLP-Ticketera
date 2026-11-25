@@ -25,6 +25,39 @@ ENDPOINTS = [
     ("post", "/api/v1/users/{usuario_id}/deactivate", "users", "UsuarioOut", {"401", "403", "404", "409"}),
     ("post", "/api/v1/users/{usuario_id}/activate", "users", "UsuarioOut", {"401", "403", "404"}),
     ("post", "/api/v1/oauth/token", "oauth", "TokenServicioOut", {"400", "401", "429"}),
+    ("post", "/api/v1/role-requests", "role-requests", "SolicitudOut", {"200", "401", "403", "404", "409", "422"}),
+    ("get", "/api/v1/role-requests", "role-requests", "PaginaSolicitudes", {"401", "403", "422"}),
+    ("get", "/api/v1/role-requests/{solicitud_id}", "role-requests", "SolicitudOut", {"401", "403", "404"}),
+    (
+        "post",
+        "/api/v1/role-requests/{solicitud_id}/cancel",
+        "role-requests",
+        "SolicitudOut",
+        {"401", "403", "404", "409"},
+    ),
+    ("post", "/api/v1/role-revocations", "role-requests", "RolQuitadoOut", {"401", "403", "404", "422"}),
+    ("get", "/api/v1/admin/role-requests", "role-requests-admin", "PaginaSolicitudesAdmin", {"401", "403", "422"}),
+    (
+        "get",
+        "/api/v1/admin/role-requests/{solicitud_id}",
+        "role-requests-admin",
+        "SolicitudAdminOut",
+        {"401", "403", "404"},
+    ),
+    (
+        "post",
+        "/api/v1/admin/role-requests/{solicitud_id}/approve",
+        "role-requests-admin",
+        "SolicitudAdminOut",
+        {"401", "403", "404", "409"},
+    ),
+    (
+        "post",
+        "/api/v1/admin/role-requests/{solicitud_id}/reject",
+        "role-requests-admin",
+        "SolicitudAdminOut",
+        {"401", "403", "404", "409"},
+    ),
     ("get", "/health", "health", "HealthOut", set()),
     ("get", "/health/ready", "health", "ReadyOut", {"503"}),
 ]
@@ -61,3 +94,19 @@ def test_no_hay_endpoints_sin_documentar(spec):
 def test_esquemas_sin_contrasenias(spec):
     usuario = spec["components"]["schemas"]["UsuarioOut"]["properties"]
     assert set(usuario) == {"id", "email", "nombre", "roles", "activo", "creado_en"}
+
+
+def test_el_servicio_no_recibe_datos_del_usuario(spec):
+    esquemas = spec["components"]["schemas"]
+    assert not {"email", "nombre", "decidida_por"} & set(esquemas["SolicitudOut"]["properties"])
+    assert {"email", "nombre", "decidida_por", "puede_decidir"} <= set(esquemas["SolicitudAdminOut"]["properties"])
+    assert set(esquemas["SolicitudIn"]["properties"]) == {"user_id", "rol", "resumen", "link", "referencia"}
+    assert esquemas["SolicitudIn"]["additionalProperties"] is False
+    assert "estado" in esquemas["YaDecididaOut"]["properties"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/v1/admin/role-requests/{solicitud_id}/approve", "/api/v1/admin/role-requests/{solicitud_id}/reject"]
+)
+def test_decidir_no_pide_un_cuerpo(spec, path):
+    assert "requestBody" not in spec["paths"][path]["post"]
