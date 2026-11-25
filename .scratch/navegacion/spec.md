@@ -57,6 +57,20 @@ explica.
 21. Como cliente que pide ser event owner, quiero saber antes de pedirlo que voy a dejar de poder comprar con esa cuenta, para decidir informado.
 22. Como event owner o administrador, quiero poder recibir una cortesía o una entrada transferida, porque no la estoy comprando.
 23. Como integrante del equipo, quiero que la regla de la URL de inicio esté en un solo lugar, para que el login y el menú no se contradigan.
+24. Como event owner, mientras la página de mis eventos no exista, quiero llegar al catálogo al iniciar sesión y no a un error ni a "Mis entradas".
+25. Como cliente sin entradas, quiero llegar a "Mis entradas" vacía con un link al catálogo, para saber qué hacer.
+26. Como usuario sin ninguno de esos roles, quiero llegar al catálogo al iniciar sesión, para no quedar en una página que no puedo usar.
+27. Como usuario, quiero que un destino que no es de tiketeAR se ignore y me lleve a mi inicio, para que un link malicioso no me saque del sitio.
+28. Como usuario cuya sesión no acepta un servicio, quiero ver el formulario de login y no un ida y vuelta sin fin entre páginas.
+29. Como usuario que entra a una página sin permiso, quiero ver un aviso, para entender por qué no veo el contenido.
+30. Como administrador, quiero que "Servicios" no tenga entradas que lleven a páginas sin administración.
+31. Como event owner, quiero seguir viendo "Mi saldo" en payments, y como cliente, "Mis reservas" en el header, porque se usan en ese contexto.
+32. Como administrador de un servicio que también es cliente, quiero seguir pudiendo comprar, porque no soy administrador general ni event owner.
+33. Como cliente al que le aprueban el rol de event owner con un pago ya iniciado, quiero que esa compra termine, para no perder lo que pagué.
+34. Como cliente al que le aprueban el rol de event owner con una reserva sin pagar, quiero que el rechazo del pago me explique el motivo.
+35. Como persona a la que le quitan el rol de event owner, quiero volver a comprar sin hacer otro trámite.
+36. Como cliente de la API de sales, quiero un 403 con un motivo claro cuando la cuenta no puede comprar, para distinguirlo de la falta del rol `customer`.
+37. Como integrante del equipo, quiero que las URLs salgan de la configuración, para que la navegación funcione en otros puertos o dominios.
 
 ## Implementation Decisions
 
@@ -118,12 +132,11 @@ explica.
 ## Testing Decisions
 
 - **Qué es un buen test:** prueba adónde llega cada persona y qué puede hacer, no la estructura de los componentes.
-- **Seam 1, funciones puras de `ticketera-ui` (la principal):** URL de inicio por combinación de roles (cada rol solo, `admin` con otros, `event_owner` con `customer`, varios `<servicio>:admin`, solo `sales:admin`, sin roles), con la marca encendida y apagada, y URLs tomadas de la configuración; entradas del menú por combinación; cuándo el ícono manda `next`.
-- **Seam 2, API de identity:** login con cada combinación de roles, sin `next`, con uno permitido y con uno no permitido (otro origen, `javascript:`); renovación y cierre de sesión.
-- **Seam 3, páginas de identity:** `/login` con y sin sesión vigente, el caso sin bucles, `next` conservado en el registro, link de `/cuenta`.
-- **Seam 4, headers renderizados de cada servicio:** el logo enlaza a `/events` con la URL configurada, están los links que quedan y no los que se quitan; `/` redirige sin pedir sesión.
-- **Seam 5, API de sales con base real (testcontainers):** reservar e iniciar el pago con `customer`; 403 con `customer` + `event_owner` y con `customer` + `admin`, sin crear la reserva ni la orden; permitido con `customer` + `sales:admin`; consultar reservas y ver entradas sigue permitido; rol recibido entre la reserva y el pago.
-- **Seam 6, State de la página del evento:** mensaje en lugar de la acción de reservar para owner y admin, y disponibilidad visible.
+- **Seam 1, reglas puras de `ticketera-ui`:** la única matriz completa de roles. URL de inicio (cada rol solo, `admin` con otros, `event_owner` con `customer`, varios `<servicio>:admin`, solo `sales:admin`, sin roles), con la marca encendida y apagada; entradas del menú y su orden; cuándo el ícono manda `next`; URLs tomadas de la configuración. Prior art: los tests de las entradas del menú.
+- **Seam 2, API HTTP de identity y de sales con base real (testcontainers):**
+  - identity: el login sin `next` usa la URL de inicio (un caso por destino, sin repetir la matriz), con uno permitido lo respeta y con uno de otro origen o `javascript:` lo ignora; renovación y cierre de sesión. Prior art: los tests de login por formulario, renovación y logout, donde cambia el caso "sin `next` va a mi cuenta".
+  - sales: reservar e iniciar el pago con `customer`; 403 con `customer` + `event_owner` y con `customer` + `admin`, sin crear la reserva ni la orden; permitido con `customer` + `sales:admin`; consultar reservas y ver entradas sigue permitido; rol recibido entre la reserva y el pago; pago ya iniciado que termina. Prior art: los tests de la API de reservas y de compras.
+- **Seam 3, páginas de cada servicio (State y render compilado):** el logo enlaza a `/events` y están los links que quedan y no los que se quitan; `/` redirige sin pedir sesión; en identity, `/login` con y sin sesión vigente, el caso sin bucles, el `next` del registro y el link de `/cuenta`; en sales, el mensaje en lugar de la acción de reservar, con la disponibilidad visible. Prior art: los tests de encabezado de cada servicio, los de páginas de identity y los de la página del evento de sales. Se quitan los de las páginas de prueba.
 - **Verificación con Docker:** desde una copia limpia, en el navegador: login de cada usuario demo desde `/events` y desde un evento, logo y `/` en las cinco interfaces, cierre de sesión, registro desde un evento, menú por rol e intento de compra del owner y del admin.
 
 ## Out of Scope
@@ -137,6 +150,6 @@ explica.
 
 ## Further Notes
 
-- **Coordinación:** la navegación toca `eventos.py` e `inicio.py` de catalog, donde se agregan las páginas del owner, y los headers de sales. Conviene acordar el orden con jaque12 y leojm27.
+- **Coordinación:** la navegación toca la página pública y la inicial de catalog, donde se suman las páginas del owner, y los headers de sales. Conviene acordar el orden con jaque12 y leojm27.
 - **Orden:** los dos changes son independientes. En la navegación: funciones y logo en `ticketera-ui`; destinos de identity; headers y raíces de cada servicio; variables en compose y `.env.example`; README y mockups.
 - **Mockups:** se actualiza `docs/mockups/platform/menu-usuario.svg` y se agrega el estado de "no puede comprar" de la página del evento.
