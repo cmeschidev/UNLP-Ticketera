@@ -1,17 +1,21 @@
-"""2.3: repositorio SQL contra PostgreSQL real (paginación, orden y filtro de publicados)."""
+"""2.3: repositorio SQL contra PostgreSQL real (paginación, orden, propiedad y publicación)."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import delete, event, func, insert, select
+from sqlalchemy import delete, event, func, insert, select, update
 
+from catalog.domain.evento import DatosEdicionEvento, Evento
 from catalog.infrastructure.models import EventoRow, SectorRow
 from catalog.infrastructure.sql import RepositorioEventosSQL
 
 pytestmark = pytest.mark.integration
 
 FECHA_SEMILLA = date(2026, 12, 15)
+SEMILLA_PUBLICADOS = ["e-1", "e-2", "e-3", "e-4", "e-5", "e-6"]
+TOTAL_SEMILLA = len(SEMILLA_PUBLICADOS)
 
 
 @pytest.fixture
@@ -23,7 +27,7 @@ def ids(eventos):
     return [evento.id for evento in eventos]
 
 
-def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True):
+def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True, owner_id="o-int"):
     sector_id = f"s-{id_evento}"
     with engine.begin() as conn:
         conn.execute(
@@ -36,7 +40,7 @@ def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True):
                 lugar="Sala de pruebas",
                 direccion=None,
                 inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
-                owner_id="o-int",
+                owner_id=owner_id,
                 publicado=publicado,
             )
         )
@@ -57,23 +61,42 @@ def borrar_eventos(engine, eventos):
         conn.execute(delete(EventoRow).where(EventoRow.id.in_(eventos)))
 
 
+def datos_edicion(**kwargs):
+    datos = {
+        "nombre": "Evento editado",
+        "descripcion": "Descripción editada",
+        "lugar": "Sala editada",
+        "direccion": "Calle editada 123",
+        "fecha_inicio": date(2026, 12, 19),
+        "hora_inicio": time(21, 0),
+        "inicio_venta": datetime(2026, 11, 2, tzinfo=UTC),
+    }
+    datos.update(kwargs)
+    return DatosEdicionEvento(**datos)
+
+
 def test_paginacion_y_total_general(repositorio):
     primera, total = repositorio.listar_publicados(1, 2)
 
-    assert ids(primera) == ["e-1", "e-2"]
-    assert total == 3
+    assert ids(primera) == SEMILLA_PUBLICADOS[:2]
+    assert total == TOTAL_SEMILLA
 
     segunda, total = repositorio.listar_publicados(2, 2)
 
-    assert ids(segunda) == ["e-3"]
-    assert total == 3
+    assert ids(segunda) == SEMILLA_PUBLICADOS[2:4]
+    assert total == TOTAL_SEMILLA
+
+    tercera, total = repositorio.listar_publicados(3, 2)
+
+    assert ids(tercera) == SEMILLA_PUBLICADOS[4:]
+    assert total == TOTAL_SEMILLA
 
 
 def test_pagina_vacia_conserva_el_total(repositorio):
     eventos, total = repositorio.listar_publicados(4, 2)
 
     assert eventos == []
-    assert total == 3
+    assert total == TOTAL_SEMILLA
 
 
 def test_orden_por_id_cuando_la_fecha_es_la_misma(engine, repositorio):
@@ -87,7 +110,7 @@ def test_orden_por_id_cuando_la_fecha_es_la_misma(engine, repositorio):
         borrar_eventos(engine, nuevos)
 
     assert ids(eventos) == ["e-0", "e-1", "e-a"]
-    assert total == 5
+    assert total == TOTAL_SEMILLA + len(nuevos)
 
 
 def test_evento_no_publicado_no_aparece_ni_se_cuenta(engine, repositorio):
@@ -100,8 +123,8 @@ def test_evento_no_publicado_no_aparece_ni_se_cuenta(engine, repositorio):
         borrar_eventos(engine, [privado])
 
     assert privado not in ids(eventos)
-    assert ids(eventos) == ["e-1", "e-2", "e-3"]
-    assert total == 3
+    assert ids(eventos) == SEMILLA_PUBLICADOS
+    assert total == TOTAL_SEMILLA
 
 
 def test_mapea_owner_id_y_sectores_de_la_semilla(repositorio):
@@ -132,4 +155,147 @@ def test_intento_de_inyeccion_no_ejecuta_sql_ni_modifica_datos(engine, repositor
 
     assert sentencias == []
     with engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == 3
+        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == TOTAL_SEMILLA
+
+
+# ---------------------------------------------------------------------------
+# Gestión de eventos del primer PR: propiedad, UPDATE condicional y parametrización.
+# El repositorio solo aplica el filtro recibido; los roles los decide el caso de uso del PR 2.
+# ---------------------------------------------------------------------------
+
+
+def test_obtener_por_id_respeta_owner_y_alcance_global(engine, repositorio):
+    id_evento = "e-gestion-detalle"
+    owner = "o-gestion-detalle"
+    try:
+        insertar_evento(engine, id_evento, date(2026, 12, 10), publicado=False, owner_id=owner)
+
+        propio = repositorio.obtener_por_id(id_evento, owner)
+        ajeno = repositorio.obtener_por_id(id_evento, "o-otro-detalle")
+        global_ = repositorio.obtener_por_id(id_evento, None)
+    finally:
+        borrar_eventos(engine, [id_evento])
+
+    assert propio is not None and propio.owner_id == owner and propio.publicado is False
+    assert ajeno is None
+    assert global_ is not None and global_.owner_id == owner
+    assert [sector.id for sector in global_.sectores] == [f"s-{id_evento}"]
+
+
+def test_agregar_borrador_lo_hace_visible_solo_al_owner(engine, repositorio):
+    evento = Evento.crear_borrador(
+        nombre="Borrador nuevo",
+        descripcion=None,
+        lugar="Sala nueva",
+        direccion=None,
+        fecha_inicio=date(2026, 12, 18),
+        hora_inicio=time(20, 0),
+        inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+        owner_id="o-gestion-alta",
+    )
+    try:
+        repositorio.agregar(evento)
+
+        guardado = repositorio.obtener_por_id(evento.id, "o-gestion-alta")
+        ajeno = repositorio.obtener_por_id(evento.id, "o-otro-alta")
+        publicados, _ = repositorio.listar_publicados(1, 100)
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+    assert guardado is not None and guardado.id == evento.id
+    assert guardado.owner_id == "o-gestion-alta" and guardado.publicado is False
+    assert guardado.sectores == []
+    assert ajeno is None
+    assert evento.id not in ids(publicados)
+
+
+def test_listar_por_owner_incluye_borradores_y_pagina(engine, repositorio):
+    owner = "o-gestion-lista"
+    borrador = "e-gestion-borrador"
+    publicado = "e-gestion-publicado"
+    otro = "e-gestion-ajeno"
+    try:
+        insertar_evento(engine, borrador, date(2026, 12, 2), publicado=False, owner_id=owner)
+        insertar_evento(engine, publicado, date(2026, 12, 1), publicado=True, owner_id=owner)
+        insertar_evento(engine, otro, date(2026, 12, 1), publicado=True, owner_id="o-otro-lista")
+
+        primera, total = repositorio.listar_por_owner(owner, 1, 1)
+        segunda, total_segunda = repositorio.listar_por_owner(owner, 2, 1)
+        publicados, _ = repositorio.listar_publicados(1, 100)
+    finally:
+        borrar_eventos(engine, [borrador, publicado, otro])
+
+    assert ids(primera) == [publicado]
+    assert total == total_segunda == 2
+    assert ids(segunda) == [borrador]
+    assert borrador not in ids(publicados)
+    assert {publicado, otro} <= set(ids(publicados))
+
+
+def test_editar_condicional_conserva_owner_y_rechaza_publicados(engine, repositorio):
+    id_evento = "e-gestion-editar"
+    owner = "o-gestion-editar"
+    try:
+        insertar_evento(engine, id_evento, date(2026, 12, 15), publicado=False, owner_id=owner)
+
+        assert repositorio.editar(id_evento, "o-otro-editar", datos_edicion()) is False
+        assert repositorio.editar(id_evento, owner, datos_edicion()) is True
+        propio = repositorio.obtener_por_id(id_evento, owner)
+
+        # `None` representa el alcance global que el caso de uso autorizará a un admin.
+        assert repositorio.editar(id_evento, None, datos_edicion(nombre="Edición admin")) is True
+        editado_por_admin = repositorio.obtener_por_id(id_evento, None)
+
+        with engine.begin() as conn:
+            conn.execute(update(EventoRow).where(EventoRow.id == id_evento).values(publicado=True))
+        assert repositorio.editar(id_evento, None, datos_edicion()) is False
+        final = repositorio.obtener_por_id(id_evento, None)
+    finally:
+        borrar_eventos(engine, [id_evento])
+
+    assert propio.nombre == "Evento editado"
+    assert propio.direccion == "Calle editada 123"
+    assert [sector.id for sector in propio.sectores] == [f"s-{id_evento}"]
+    assert editado_por_admin.nombre == "Edición admin"
+    assert editado_por_admin.owner_id == owner and editado_por_admin.publicado is False
+    assert final.publicado is True and final.nombre == "Edición admin" and final.owner_id == owner
+
+
+def test_publicar_condicional_y_doble_publicacion_simultanea(engine):
+    id_evento = "e-gestion-publicar"
+    owner = "o-gestion-publicar"
+    repositorio = RepositorioEventosSQL(engine)
+    try:
+        insertar_evento(engine, id_evento, date(2026, 12, 17), publicado=False, owner_id=owner)
+
+        assert repositorio.publicar(id_evento, "o-otro-publicar") is False
+        assert repositorio.obtener_por_id(id_evento, None).publicado is False
+
+        def intentar_publicar(_):
+            return RepositorioEventosSQL(engine).publicar(id_evento, owner)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            resultados = list(pool.map(intentar_publicar, range(2)))
+
+        assert sorted(resultados) == [False, True]
+        assert repositorio.publicar(id_evento, None) is False
+        final = repositorio.obtener_por_id(id_evento, None)
+    finally:
+        borrar_eventos(engine, [id_evento])
+
+    assert final.publicado is True and final.owner_id == owner
+
+
+def test_gestion_con_parametros_hostiles_no_ejecuta_sql(engine, repositorio, capturador_sql):
+    id_hostil = "e-1'; DROP TABLE evento; --"
+    owner_hostil = "o-1'; --"
+
+    assert repositorio.obtener_por_id(id_hostil, owner_hostil) is None
+    propios, total = repositorio.listar_por_owner(owner_hostil, 1, 20)
+    assert propios == [] and total == 0
+    assert repositorio.editar(id_hostil, owner_hostil, datos_edicion()) is False
+    assert repositorio.publicar(id_hostil, owner_hostil) is False
+
+    assert all("DROP TABLE" not in sentencia for sentencia, _ in capturador_sql)
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == TOTAL_SEMILLA

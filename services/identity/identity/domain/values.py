@@ -17,6 +17,7 @@ ROLES_NEGOCIO = frozenset({ADMIN, EVENT_OWNER, CUSTOMER})
 if "local" in email_validator.SPECIAL_USE_DOMAIN_NAMES:
     email_validator.SPECIAL_USE_DOMAIN_NAMES.remove("local")
 
+ROL_MAX = 64
 _ROL_SERVICIO = re.compile(r"^[a-z0-9_]+:[a-z0-9_]+$")
 
 PASSWORD_MIN = 8
@@ -52,10 +53,11 @@ class Rol:
 
     @classmethod
     def crear(cls, raw: str) -> "Rol":
-        if raw in ROLES_NEGOCIO or _ROL_SERVICIO.fullmatch(raw or ""):
+        if raw in ROLES_NEGOCIO or (len(raw or "") <= ROL_MAX and _ROL_SERVICIO.fullmatch(raw or "")):
             return cls(raw)
         raise RolInvalido(
-            "El rol debe ser admin, event_owner, customer o <servicio>:<rol> (minúsculas, dígitos y guion bajo)"
+            "El rol debe ser admin, event_owner, customer o <servicio>:<rol>"
+            f" (minúsculas, dígitos y guion bajo, hasta {ROL_MAX} caracteres)"
         )
 
     def __str__(self) -> str:

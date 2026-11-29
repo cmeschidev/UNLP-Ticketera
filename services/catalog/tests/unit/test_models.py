@@ -95,6 +95,17 @@ def test_indice_compuesto_de_evento(db):
     )
 
 
+def test_indice_de_owner_para_el_listado_propio(db):
+    indices = inspect(db.engine).get_indexes("evento")
+
+    assert any(
+        indice["name"] == "ix_evento_owner_publicado_fecha_inicio_id"
+        and indice["column_names"] == ["owner_id", "publicado", "fecha_inicio", "id"]
+        and not indice["unique"]
+        for indice in indices
+    )
+
+
 def test_fk_de_sector_con_cascade(db):
     foreign_keys = inspect(db.engine).get_foreign_keys("sector")
 

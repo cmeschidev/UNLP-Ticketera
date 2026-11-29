@@ -71,6 +71,150 @@ body {
   padding: 24px;
 }
 
+/* Póster decorativo de tarjeta. Los datos reales vienen de Catalog. */
+.tk-tarjeta-imagen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  object-fit: cover;
+  border-radius: calc(var(--tk-radio) - 4px);
+  background: var(--tk-color-primario-claro);
+}
+
+.tk-tarjeta-evento {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+.tk-tarjeta-evento:hover,
+.tk-tarjeta-evento:focus-visible,
+.tk-carrusel-pista > a:focus-visible .tk-tarjeta-evento {
+  transform: translateY(-6px);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.55);
+  border-color: var(--tk-color-primario);
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tk-tarjeta-evento { transition: none; }
+  .tk-tarjeta-evento:hover,
+  .tk-tarjeta-evento:focus-visible,
+  .tk-carrusel-pista > a:focus-visible .tk-tarjeta-evento { transform: none; }
+}
+
+/* Boleto físico: silueta troquelada, muescas y separación. */
+.tk-entrada {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--tk-color-superficie);
+  background-image:
+    linear-gradient(rgb(13 17 23 / 0.84), rgb(13 17 23 / 0.84)),
+    url("/shared/brand/fondo.svg");
+  background-size: auto, 420px 315px;
+  background-repeat: no-repeat;
+  background-position: center;
+  border: 1px solid var(--tk-color-borde);
+  border-radius: 18px;
+  box-shadow: var(--tk-sombra);
+  padding: 24px 28px;
+  list-style: none;
+}
+.tk-entrada::before {
+  content: "";
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 56px;
+  border-top: 2px dashed color-mix(in srgb, var(--tk-color-primario) 45%, transparent);
+  pointer-events: none;
+}
+.tk-entrada__muesca {
+  position: absolute;
+  top: 44px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--tk-color-fondo);
+  border: 1px solid var(--tk-color-borde);
+}
+.tk-entrada__muesca--izq { left: -13px; }
+.tk-entrada__muesca--der { right: -13px; }
+.tk-entrada__encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+}
+.tk-entrada__etiqueta {
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  font-weight: 700;
+  color: var(--tk-color-primario);
+}
+.tk-entrada__cuerpo { display: grid; gap: 8px; }
+@media (max-width: 640px) {
+  .tk-entrada { background-size: auto, 300px 225px; padding: 20px 18px; border-radius: 14px; }
+  .tk-entrada::before { left: 18px; right: 18px; top: 52px; }
+  .tk-entrada__muesca { top: 40px; width: 20px; height: 20px; }
+  .tk-entrada__muesca--izq { left: -11px; }
+  .tk-entrada__muesca--der { right: -11px; }
+}
+
 .tk-link {
   color: var(--tk-color-primario);
+}
+
+/* Carrusel del catálogo: scroll nativo + arrastre mouse por JS. */
+.tk-carrusel { width: 100%; min-width: 0; }
+.tk-carrusel-pista {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  padding: 4px 2px 16px;
+  scrollbar-width: thin;
+}
+.tk-carrusel-pista > * { flex: 0 0 clamp(260px, 34vw, 420px); scroll-snap-align: start; }
+.tk-carrusel-pista:focus-visible { outline: 2px solid var(--tk-color-primario); outline-offset: 2px; }
+.tk-carrusel-boton { flex: 0 0 auto; }
+@media (max-width: 640px) { .tk-carrusel-pista > * { flex-basis: min(86vw, 340px); } }
+
+/* Menú de usuario compartido (ticketera-ui): último elemento del header de cada servicio. */
+.tk-menu-usuario-raiz {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.tk-menu-usuario-icono {
+  display: inline-flex;
+}
+
+.tk-menu-usuario {
+  min-width: 14em;
+}
+
+.tk-menu-usuario-titulo {
+  padding: 4px 12px;
+  color: var(--tk-color-texto-suave);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tk-menu-usuario-link,
+.tk-menu-usuario-boton {
+  display: block;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
 }

@@ -25,7 +25,10 @@ class EventoRow(SQLModel, table=True):
     """Evento del catálogo. `owner_id` es texto: identity es otro bounded context."""
 
     __tablename__ = "evento"
-    __table_args__ = (Index("ix_evento_publicado_fecha_inicio_id", "publicado", "fecha_inicio", "id"),)
+    __table_args__ = (
+        Index("ix_evento_publicado_fecha_inicio_id", "publicado", "fecha_inicio", "id"),
+        Index("ix_evento_owner_publicado_fecha_inicio_id", "owner_id", "publicado", "fecha_inicio", "id"),
+    )
 
     id: str = Field(primary_key=True, max_length=36)
     nombre: str = Field(max_length=200)

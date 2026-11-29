@@ -5,7 +5,6 @@ from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock
-from urllib.parse import quote
 
 import pytest
 import reflex as rx
@@ -24,13 +23,12 @@ from catalog.presentation.pages.eventos import (
     EventosState,
     _tarjeta,
     encabezado,
-    encabezado_sesion,
-    encabezado_visitante,
     eventos_page,
 )
 from catalog.settings import CatalogSettings
 from ticketera_auth import KeysUnavailable, StaticKeyProvider, TokenSource, load_config
 from ticketera_auth.testing import generate_keypair, issue_token
+from ticketera_ui import ETIQUETA_ICONO
 
 KEYPAIR = generate_keypair("k-ui-eventos")
 NOMBRE_HOSTIL = "<script>alert(1)</script>"
@@ -136,6 +134,7 @@ async def test_carga_con_eventos_y_llama_directamente_al_caso_de_uso(usar_contai
             "lugar": "Teatro Argentino",
             "precio_desde": "100.00",
             "sectores": "Platea numerada: 100.00",
+            "imagen": "/shared/eventos/concierto.svg",
         }
     ]
 
@@ -196,37 +195,26 @@ def test_cuatro_estados_visibles_en_el_render(usar_container):
     assert jsx(MENSAJE_NO_DISPONIBLE) in render  # error genérico
 
 
-def test_encabezado_visitante(usar_container):
+def test_encabezado_conserva_la_navegacion_y_termina_con_el_menu(usar_container):
     c = usar_container()
-    render = str(encabezado_visitante())
-
-    assert "Ingresar" in render and "Registrarse" in render
-    assert f"{c.auth_config.identity_ui_url}/login" in render
-    assert f"{c.auth_config.identity_ui_url}/registro" in render
-
-
-def test_encabezado_con_sesion(usar_container):
-    c = usar_container()
-    render = str(encabezado_sesion())
-
-    assert "Mi cuenta" in render and jsx("Cerrar sesión") in render
-    assert f"{c.auth_config.identity_ui_url}/cuenta" in render
-
-    logout = (
-        f"{c.auth_config.identity_public_url}/api/v1/auth/logout"
-        f"?next={quote(c.auth_config.identity_ui_url + '/login', safe='')}"
-    )
-    assert f'action:"{logout}"' in render
-    assert 'method:"post"' in render
-
-
-def test_encabezado_reutiliza_logo_y_clases(usar_container):
-    usar_container()
     render = str(encabezado())
 
-    assert "Ingresar" in render and "Mi cuenta" in render
     assert "/shared/brand/logo.svg" in render
     assert "tk-encabezado" in render and "tk-logo" in render and "tk-link" in render
+    assert f'"aria-label":"{ETIQUETA_ICONO}"' in render
+    propios = ["Inicio", "/mis-reservas", "/mis-entradas", f"{c.auth_config.identity_ui_url}/admin/usuarios"]
+    for propio in propios:
+        assert render.index(propio) < render.index("tk-menu-usuario-raiz"), propio
+
+
+def test_encabezado_sin_links_de_sesion_propios(usar_container):
+    usar_container()
+    render = str(eventos_page())
+
+    assert "Mi cuenta" not in render
+    assert render.count("Iniciar sesi") == 2  # nombre y título del ícono del menú
+    assert jsx("Cerrar sesión") not in render  # el del menú llega con el estado, al montarse
+    assert "Ingresar" not in render and "Registrarse" not in render
 
 
 async def test_valida_la_cookie_con_el_validador_del_contenedor(usar_container):

@@ -12,6 +12,7 @@ dependencies = [
     "ticketera-assets",
     "ticketera-auth",
     "ticketera-logging",
+    "ticketera-ui",
 ]
 
 [build-system]
@@ -26,6 +27,7 @@ ticketera-assets = { workspace = true }
 ticketera-auth = { workspace = true }
 ticketera-dbtools = { workspace = true }
 ticketera-logging = { workspace = true }
+ticketera-ui = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
