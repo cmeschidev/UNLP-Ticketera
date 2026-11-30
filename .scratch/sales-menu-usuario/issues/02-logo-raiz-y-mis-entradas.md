@@ -34,3 +34,6 @@ tiene entradas (y cada página las consulta para saberlo) y la `/` de sales es u
 
 - 2026-11-29: queda bloqueado hasta que `ticketera-ui` tenga `logo_inicio()`, `pagina_raiz()` y "Mis
   entradas" en el menú. Si se hace antes, el customer pierde el link a sus entradas.
+- 2026-11-29: "Mis entradas" en el menú pasa a ser también para `admin` (decisión D7 de
+  `.scratch/admin-sin-customer/`). La parte del menú está en el issue 03 de esa spec, y la de
+  `/mis-entradas` para el admin, en su issue 01.
