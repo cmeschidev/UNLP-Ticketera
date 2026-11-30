@@ -9,6 +9,7 @@ import reflex as rx
 from sales import container as container_module
 from sales.presentation.pages.entrada import EntradaState
 from sales.presentation.pages.evento import _cargar_sesion_header, encabezado, formatear_ars
+from sales.presentation.roles import puede_comprar
 from ticketera_auth import resolve_page_session
 
 
@@ -33,17 +34,16 @@ class MisEntradasState(rx.State):
     estado: str = "cargando"
     eventos: list[EventoEntradasVista] = []
     catalogo_url: str = "http://localhost:3002/events"  # se completa con CATALOG_UI_URL al cargar
+    puede_comprar: bool = False  # solo quien puede comprar ve el link al catálogo (no un admin)
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
     tiene_entradas: bool = False
-    siguiente: str = "/mis-entradas"
 
     @rx.event
     async def on_load(self):
         c = container_module.get_container()
         self.catalogo_url = f"{c.settings.catalog_ui_url}/events"
-        self.siguiente = "/mis-entradas"
         await _cargar_sesion_header(self)
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
@@ -60,6 +60,7 @@ class MisEntradasState(rx.State):
         if usuario is None:
             self.estado = "no_encontrada"
             return None
+        self.puede_comprar = puede_comprar(session.principal.roles)
         tickets = await asyncio.to_thread(c.consultar_tickets().de_usuario, usuario)
         agrupados: dict[int, EventoEntradasVista] = {}
         for ticket in tickets:
@@ -115,7 +116,7 @@ def evento_mis_entradas(e: EventoEntradasVista) -> rx.Component:
 def mis_entradas_page() -> rx.Component:
     M = MisEntradasState
     return rx.box(
-        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas, M.siguiente),
+        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas),
         rx.center(
             rx.box(
                 rx.match(
@@ -127,7 +128,7 @@ def mis_entradas_page() -> rx.Component:
                             rx.vstack(rx.foreach(M.eventos, evento_mis_entradas), width="100%"),
                             rx.el.div(
                                 rx.heading("Todavía no tenés entradas", size="5"),
-                                rx.link("Ver el catálogo de eventos", href=M.catalogo_url),
+                                rx.cond(M.puede_comprar, rx.link("Ver el catálogo de eventos", href=M.catalogo_url)),
                                 class_name="tk-tarjeta",
                             ),
                         ),

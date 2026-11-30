@@ -127,11 +127,9 @@ class CompraState(rx.State):
     roles: list[str] = []
     reservas_pendientes: int = 0
     tiene_entradas: bool = False
-    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
-        self.siguiente = str(self.router.url.path) if hasattr(self.router.url, "path") else "/"
         await _cargar_sesion_header(self)
         orden_id = compra_id_de_url(self.router.url)
         r = await consultar_compra(self.router.headers.cookie, str(self.router.url), orden_id)
@@ -274,7 +272,7 @@ def compra_contenido() -> rx.Component:
 def compra_page() -> rx.Component:
     C = CompraState
     return rx.box(
-        encabezado(C.con_sesion, C.roles, C.reservas_pendientes, C.tiene_entradas, C.siguiente),
+        encabezado(C.con_sesion, C.roles, C.reservas_pendientes, C.tiene_entradas),
         rx.center(
             rx.box(
                 rx.match(
