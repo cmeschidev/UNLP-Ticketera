@@ -761,3 +761,55 @@ permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
 - El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
 - Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
   flujo de `event_owner`.
+
+## 2026-11-29 — etapa1-sales-header-limpieza (Etapa 1)
+
+**Resumen:** el header de las seis páginas de sales (evento, reserva, compra, entrada, mis entradas
+y mis reservas) dejó de mostrar el link "Inicio", que repetía el logo, y `encabezado()` y sus States
+perdieron el parámetro y el campo `siguiente`, que ya no se usaban. Se agregó a `sales/service-base`
+el requisito "Encabezado de las páginas de sales".
+
+**Decisiones:**
+- Es la primera parte de `.scratch/sales-menu-usuario/` (issue 01), separada del issue 02
+  (`etapa1-sales-menu-usuario`: logo y raíz de `ticketera-ui` y "Mis entradas" en el menú) para no
+  esperar a platform.
+- `siguiente` se quitó de la firma en lugar de dejarlo opcional e ignorado: todas las llamadas están
+  dentro de sales. Un test revisa que ningún State de las seis páginas vuelva a tener ese campo.
+- El requisito nuevo describe el header tal como queda, con "Mis entradas" todavía en el header; el
+  issue 02 lo va a modificar.
+
+**Problemas:**
+- `uv run pytest` desde la raíz no encuentra `ticketera_ui`: los tests de sales se corren con
+  `uv run --package sales pytest`.
+- Al probar con `admin@ticketera.local` se vio que la entrada "Identity" del menú de usuario está en
+  inglés. Es de platform: quedó como issue en
+  `.scratch/menu-usuario/issues/01-etiqueta-identity-en-espanol.md`.
+- La verificación con Docker se hizo sobre la copia de trabajo y no sobre un clon limpio; alcanza
+  porque el change solo toca la interfaz de sales, sin migraciones ni contenedores nuevos.
+
+## 2026-11-30 — etapa1-sales-historial-admin (Etapa 1)
+
+**Resumen:** un usuario con `admin` ya no puede reservar ni pagar en sales, aunque también tenga
+`customer`, y sí puede ver como historial las entradas que compró antes. `GET /api/v1/tickets` acepta
+`customer` o `admin`. `POST /api/v1/reservations` y el checkout responden 403 a un admin, y en las
+páginas "Reservar" y "Pagar" muestran "Tu usuario no puede comprar entradas." El link al catálogo de
+`/mis-entradas` aparece solo para quien puede comprar. Se modificaron requisitos de `sales/tickets`,
+`sales/reservations` y `sales/checkout`.
+
+**Decisiones:**
+- Parte de la spec `.scratch/admin-sin-customer/` (issue 01): un usuario no es `admin` y `customer` a
+  la vez (D1) y el admin conserva su historial (D4).
+- Sales aplica D1 sin esperar a identity: `puede_comprar(roles)` (`customer` y sin `admin`) en
+  `presentation/roles.py`, usado por la dependencia `require_comprador` de la API y por las páginas.
+  Se decidió al probar: el admin inicial tiene `[admin, customer]` y compraba. El issue 02 (identity
+  quita `customer` al asignar `admin`) sigue haciendo falta para que los datos queden coherentes.
+- `GET /api/v1/reservations/mine` y "Mis reservas" en el header no cambian: ver las reservas propias
+  no es comprar.
+- La rama se apiló sobre `feature/sales/etapa1-sales-header-limpieza` (PR todavía abierto), para no
+  tener conflictos en `mis_entradas.py`, `reserva.py`, `evento.py` y esta bitácora.
+
+**Problemas:**
+- "Pagar" en `/reservas/{id}` no miraba los roles, solo que la reserva fuera del usuario: ahora usa
+  `puede_comprar`.
+- Como el admin ya no compra, la verificación del historial en Docker se hace con el cliente: se le
+  asigna `admin` en `/admin/usuarios` y vuelve a entrar.

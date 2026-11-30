@@ -29,6 +29,7 @@ from sales.domain.errores import (
 )
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector, es_id_catalogo
+from sales.presentation.roles import puede_comprar
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 from ticketera_ui import menu_usuario
@@ -338,15 +339,10 @@ class EventoDisponibilidadState(rx.State):
     roles: list[str] = []
     reservas_pendientes: int = 0
     tiene_entradas: bool = False
-    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
         self.mensaje, self.enviando = "", False
-        from urllib.parse import urlsplit
-
-        _p = urlsplit(str(self.router.url))
-        self.siguiente = (_p.path or "/") + (f"?{_p.query}" if _p.query else "")
         await _cargar_sesion_header(self)
         evento_id = evento_id_de_url(self.router.url)
         if evento_id is None:
@@ -383,7 +379,7 @@ async def reservar(s):
     if session.unavailable:
         s.mensaje = "No pudimos verificar tu sesión. Probá de nuevo en unos minutos."
         return
-    if "customer" not in session.principal.roles:
+    if not puede_comprar(session.principal.roles):
         s.mensaje = "Tu usuario no puede comprar entradas."
         return
     try:
@@ -433,20 +429,18 @@ def _catalogo_url() -> str:
     return container_module.get_container().settings.catalog_ui_url.rstrip("/")
 
 
-def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entradas=False, siguiente="/"):
+def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entradas=False):
     """Header global de sales. Acepta Vars de Reflex o valores estáticos.
 
-    Conserva la navegación propia de sales ("Inicio", "Mis reservas", "Mis entradas") y termina con
-    el menú de usuario compartido (`ticketera_ui`), que maneja el login, el perfil y el cierre de
-    sesión. `siguiente` se mantiene por compatibilidad: el login del menú vuelve a la página actual.
+    El logo lleva al catálogo de eventos de catalog. Para el `customer` agrega "Mis reservas" (con
+    reservas pendientes) y "Mis entradas" (con tickets), y termina con el menú de usuario compartido
+    (`ticketera_ui`), que maneja el login, el perfil y el cierre de sesión.
     """
-    del siguiente
     catalogo = _catalogo_url()
     roles = roles if roles is not None else []
     logo = rx.link(
         rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href=f"{catalogo}/events"
     )
-    inicio = rx.link("Inicio", href=f"{catalogo}/events", class_name="tk-link")
     mis_reservas = rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link")
     mis_entradas = rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link")
 
@@ -458,13 +452,12 @@ def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entrad
     ):
         es_customer = con_sesion & roles.contains("customer")
         items = [
-            inicio,
             rx.cond(es_customer & (reservas_pendientes > 0), mis_reservas),
             rx.cond(es_customer & tiene_entradas, mis_entradas),
         ]
     else:
         es_customer = con_sesion and "customer" in roles
-        items = [inicio]
+        items = []
         if es_customer and reservas_pendientes > 0:
             items.append(mis_reservas)
         if es_customer and tiene_entradas:
@@ -692,7 +685,7 @@ def contenido() -> rx.Component:
 def evento_page() -> rx.Component:
     E = EventoDisponibilidadState
     return rx.box(
-        encabezado(E.con_sesion, E.roles, E.reservas_pendientes, E.tiene_entradas, E.siguiente),
+        encabezado(E.con_sesion, E.roles, E.reservas_pendientes, E.tiene_entradas),
         rx.center(
             rx.box(
                 rx.match(
