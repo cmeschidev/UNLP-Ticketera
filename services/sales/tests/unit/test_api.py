@@ -136,6 +136,7 @@ def test_openapi_documenta_checkout_ordenes_y_tickets():
 
     mis = spec["paths"]["/api/v1/tickets"]["get"]
     assert mis["tags"] == ["tickets"] and {"200", "401", "403"} <= set(mis["responses"])
+    assert "`customer` o `admin`" in mis["description"]
     assert mis["responses"]["200"]["content"]["application/json"]["schema"]["items"]["$ref"].endswith("/TicketOut")
     assert "orden_id" in spec["components"]["schemas"]["ReservaOut"]["properties"]
 

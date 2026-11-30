@@ -392,6 +392,31 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Un código inexistente o de otro usuario responde 404 `TICKET_NOT_FOUND`, igual en los dos
     casos.
 
+    Un admin no puede reservar ni pagar, aunque también tenga `customer`. Sí ve como historial las
+    entradas que compró antes de ser admin:
+    1. Con `admin@ticketera.local` / `admin1234` (tiene `admin` y `customer`), elegir un asiento en
+       `http://localhost:3003/eventos/e-1` y presionar "Reservar": la página muestra "Tu usuario no
+       puede comprar entradas." Por API, reservar responde 403:
+
+       ```bash
+       TOKEN_ADMIN=$(curl -s -H 'Content-Type: application/json' \
+         -d '{"email":"admin@ticketera.local","password":"admin1234"}' \
+         http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -i -X POST http://localhost:8003/api/v1/reservations \
+         -H "Authorization: Bearer $TOKEN_ADMIN" -H "Idempotency-Key: 11111111-2222-4333-8444-555555555599" \
+         -H 'Content-Type: application/json' -d '{"evento_id": "e-1", "items": []}'
+       ```
+
+    2. En `/mis-entradas`, el admin sin entradas ve "Todavía no tenés entradas" sin el link al
+       catálogo.
+    3. Con `cliente@ticketera.local`, que ya compró en el paso 13: con el admin, en
+       `http://localhost:3001/admin/usuarios`, asignarle `admin` al cliente.
+    4. Con el cliente, cerrar sesión y volver a entrar, para que el token nuevo tenga `admin`.
+       `http://localhost:3003/mis-entradas` sigue mostrando sus entradas, `GET /api/v1/tickets` con
+       su token responde 200, y reservar le muestra "Tu usuario no puede comprar entradas."
+
+    `docker compose down -v` deja todo como al principio.
+
 15. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
        servicio del cliente `identity` y enviar un mail de prueba:
