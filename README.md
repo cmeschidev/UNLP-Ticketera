@@ -273,7 +273,9 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
        asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
        de 200". `http://localhost:3003/eventos/no-existe` muestra "Evento no encontrado". La reserva
-       se prueba en el paso 12.
+       se prueba en el paso 12. El header muestra el logo, que lleva a `http://localhost:3002/events`,
+       y el menú de usuario, sin un link "Inicio". Un `customer` ve además "Mis reservas" mientras
+       tiene una reserva pendiente y "Mis entradas" si ya compró.
     2. La misma disponibilidad por la API, pública y sin caché:
 
        ```bash

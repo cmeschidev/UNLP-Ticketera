@@ -114,11 +114,9 @@ class ReservaState(rx.State):
     roles: list[str] = []
     reservas_pendientes: int = 0
     tiene_entradas: bool = False
-    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
-        self.siguiente = str(self.router.url.path) if hasattr(self.router.url, "path") else "/"
         await _cargar_sesion_header(self)
         c = container_module.get_container()
         session = await resolve_page_session(
@@ -386,7 +384,7 @@ def contenido() -> rx.Component:
 def reserva_page() -> rx.Component:
     R = ReservaState
     return rx.box(
-        encabezado(R.con_sesion, R.roles, R.reservas_pendientes, R.tiene_entradas, R.siguiente),
+        encabezado(R.con_sesion, R.roles, R.reservas_pendientes, R.tiene_entradas),
         rx.center(
             rx.box(
                 rx.match(
