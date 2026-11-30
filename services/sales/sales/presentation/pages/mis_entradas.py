@@ -37,13 +37,11 @@ class MisEntradasState(rx.State):
     roles: list[str] = []
     reservas_pendientes: int = 0
     tiene_entradas: bool = False
-    siguiente: str = "/mis-entradas"
 
     @rx.event
     async def on_load(self):
         c = container_module.get_container()
         self.catalogo_url = f"{c.settings.catalog_ui_url}/events"
-        self.siguiente = "/mis-entradas"
         await _cargar_sesion_header(self)
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
@@ -115,7 +113,7 @@ def evento_mis_entradas(e: EventoEntradasVista) -> rx.Component:
 def mis_entradas_page() -> rx.Component:
     M = MisEntradasState
     return rx.box(
-        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas, M.siguiente),
+        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas),
         rx.center(
             rx.box(
                 rx.match(

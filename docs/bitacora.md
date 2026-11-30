@@ -761,3 +761,28 @@ permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
 - El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
 - Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
   flujo de `event_owner`.
+
+## 2026-11-29 — etapa1-sales-header-limpieza (Etapa 1)
+
+**Resumen:** el header de las seis páginas de sales (evento, reserva, compra, entrada, mis entradas
+y mis reservas) dejó de mostrar el link "Inicio", que repetía el logo, y `encabezado()` y sus States
+perdieron el parámetro y el campo `siguiente`, que ya no se usaban. Se agregó a `sales/service-base`
+el requisito "Encabezado de las páginas de sales".
+
+**Decisiones:**
+- Es la primera parte de `.scratch/sales-menu-usuario/` (issue 01), separada del issue 02
+  (`etapa1-sales-menu-usuario`: logo y raíz de `ticketera-ui` y "Mis entradas" en el menú) para no
+  esperar a platform.
+- `siguiente` se quitó de la firma en lugar de dejarlo opcional e ignorado: todas las llamadas están
+  dentro de sales. Un test revisa que ningún State de las seis páginas vuelva a tener ese campo.
+- El requisito nuevo describe el header tal como queda, con "Mis entradas" todavía en el header; el
+  issue 02 lo va a modificar.
+
+**Problemas:**
+- `uv run pytest` desde la raíz no encuentra `ticketera_ui`: los tests de sales se corren con
+  `uv run --package sales pytest`.
+- Al probar con `admin@ticketera.local` se vio que la entrada "Identity" del menú de usuario está en
+  inglés. Es de platform: quedó como issue en
+  `.scratch/menu-usuario/issues/01-etiqueta-identity-en-espanol.md`.
+- La verificación con Docker se hizo sobre la copia de trabajo y no sobre un clon limpio; alcanza
+  porque el change solo toca la interfaz de sales, sin migraciones ni contenedores nuevos.
