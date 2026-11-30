@@ -813,3 +813,35 @@ páginas "Reservar" y "Pagar" muestran "Tu usuario no puede comprar entradas." E
   `puede_comprar`.
 - Como el admin ya no compra, la verificación del historial en Docker se hace con el cliente: se le
   asigna `admin` en `/admin/usuarios` y vuelve a entrar.
+
+## 2026-11-25 — etapa1-platform-navegacion (Etapa 1)
+
+**Resumen:** `/events` de catalog es la entrada única a tiketeAR: el logo, la `/` de cada interfaz y el
+cierre de sesión llevan ahí, y cada persona llega al iniciar sesión a la página que corresponde a sus
+roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegacion/spec.md`.
+
+**Decisiones:**
+- D1: una sola regla de destino por rol (`url_inicio`, en `ticketera-ui`), que comparte la tabla de
+  páginas con el menú. Reemplaza a las URLs por rol configurables en identity de la spec de dashboards.
+  `admin` e `identity:admin` van a la administración de usuarios, `event_owner` a `/owner/events`,
+  `customer` a `/mis-entradas` y el resto a la entrada.
+- `/owner/events` todavía no existe: `TICKETERA_MENU_MIS_EVENTOS` está apagada por defecto y el owner va a
+  la entrada, aunque también sea cliente. La activa el change de catalog que agregue la página.
+- Los demás `<servicio>:admin` no tienen URL de inicio ni ven Pagos o Notificaciones: `/simulador` y
+  `/envios` solo aceptan `admin`, y Ventas se oculta hasta que sales tenga una página de administración.
+- D3: `/login` con sesión vigente redirige; `sesion=requerida`, que agregan `resolve_page_session` y la
+  renovación fallida, lo evita cuando una página no aceptó esa sesión, para no entrar en un ciclo.
+- D4: el logo y la `/` toman su destino del estado en ejecución, porque la interfaz se compila al
+  construir la imagen. Con el estado sin cargar usan la URL de la compilación.
+- El link a "Mis entradas" de `/cuenta`, para quien compró antes de ser admin u owner, va en la tarjeta y
+  no en el header.
+- Se quitaron las páginas de prueba de catalog, sales, payments y notifications.
+
+**Problemas:**
+- La cookie vencida en la `/` era un riesgo del diseño (el middleware podía rechazar el estado de
+  Reflex): en el navegador las cinco raíces redirigen igual. El link de respaldo queda para otros fallos.
+- Con identity detenido, una sesión vigente y las claves sin cachear, `/events` tarda unos 8 segundos en
+  mostrar el catálogo, por los reintentos del JWKS. Ya pasaba antes de este change.
+- `service/platform` no tenía las solicitudes de roles de identity: se llevó `dev` a la rama antes de
+  implementar.
+- La restricción de compra de `admin` y `event_owner` queda para `etapa1-sales-restriccion-compra`.

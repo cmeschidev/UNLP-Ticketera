@@ -12,4 +12,4 @@ cualquier editor de texto o con Inkscape) y se ve en el navegador.
 | `/admin/usuarios` | `admin`, `identity:admin` | [admin-usuarios.svg](admin-usuarios.svg) |
 | `/admin/solicitudes` | `admin`, `identity:admin` | [admin-solicitudes.svg](admin-solicitudes.svg) |
 
-La ruta `/` no tiene pantalla propia: redirige a `/cuenta`.
+La ruta `/` no tiene pantalla propia: lleva a la entrada de tiketeAR, `/events` de catalog.

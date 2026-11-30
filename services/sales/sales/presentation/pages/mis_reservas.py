@@ -77,7 +77,6 @@ class MisReservasState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
 
     @rx.event
     async def on_load(self):
@@ -89,7 +88,6 @@ class MisReservasState(rx.State):
         self.con_sesion = session.principal is not None and not session.unavailable
         self.roles = sorted(session.principal.roles) if self.con_sesion else []
         self.reservas_pendientes = 0
-        self.tiene_entradas = False
         if session.redirect_to:
             return rx.redirect(session.redirect_to)
         if session.unavailable:
@@ -218,7 +216,7 @@ def contenido() -> rx.Component:
 def mis_reservas_page() -> rx.Component:
     M = MisReservasState
     return rx.box(
-        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas),
+        encabezado(M.con_sesion, M.roles, M.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

@@ -67,7 +67,7 @@ def menu_usuario() -> rx.Component:
     """Último elemento del header de cada servicio; resuelve la sesión al montarse."""
     return rx.box(
         rx.cond(M.con_sesion, _con_sesion(), _visitante()),
-        # POST nativo a identity: su respuesta borra las cookies `HttpOnly` y lleva al login.
+        # POST nativo a identity: su respuesta borra las cookies `HttpOnly` y lleva a la entrada.
         rx.el.form(id=FORM_LOGOUT_ID, action=M.logout_action, method="post", on_submit=None, hidden=True),
         on_mount=M.cargar,
         class_name="tk-menu-usuario-raiz",

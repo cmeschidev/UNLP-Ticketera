@@ -18,6 +18,7 @@ from identity.infrastructure.sql import SqlUnitOfWork
 from identity.settings import IdentitySettings, load_settings
 from ticketera_auth import AuthConfig, JwtAuthenticator, StaticKeyProvider, TokenValidator, get_auth_config
 from ticketera_logging import AuthResult
+from ticketera_ui import MenuConfig
 
 
 class SystemClock:
@@ -33,9 +34,11 @@ class Container:
         *,
         engine: Engine | None = None,
         redis_client: redis.Redis | None = None,
+        menu_config: MenuConfig | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
+        self.menu_config = menu_config or MenuConfig.from_env(auth=self.auth_config)
         self._engine = engine
         self._redis = redis_client
 

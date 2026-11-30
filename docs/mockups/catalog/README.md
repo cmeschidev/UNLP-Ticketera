@@ -8,4 +8,4 @@ cualquier editor de texto o con Inkscape) y se ve en el navegador.
 |---|---|---|
 | `/events` | público | [events.svg](events.svg) |
 
-La ruta `/` sigue siendo la página inicial con la sesión del usuario.
+La ruta `/` no tiene pantalla propia: lleva a la entrada de tiketeAR, `/events` de catalog.

@@ -3,7 +3,7 @@
   <rect width="800" height="620" fill="#0d1117"/>
   <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
   <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
-  <text x="776" y="33" fill="#8b98ab" font-size="13" text-anchor="end">Mis entradas</text>
+  <circle cx="762" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="762" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M755 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
   <rect x="40" y="76" width="720" height="110" rx="8" fill="#161b24" stroke="#263042"/>
   <text x="64" y="108" font-size="22" fill="#e8edf4" font-weight="bold">Compra #1288</text>
   <text x="64" y="134" font-size="13" fill="#8b98ab">Recital demo tiketeAR</text>
