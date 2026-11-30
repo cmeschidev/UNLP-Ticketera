@@ -29,6 +29,7 @@ from sales.domain.errores import (
 )
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector, es_id_catalogo
+from sales.presentation.roles import puede_comprar
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 from ticketera_ui import menu_usuario
@@ -378,7 +379,7 @@ async def reservar(s):
     if session.unavailable:
         s.mensaje = "No pudimos verificar tu sesión. Probá de nuevo en unos minutos."
         return
-    if "customer" not in session.principal.roles:
+    if not puede_comprar(session.principal.roles):
         s.mensaje = "Tu usuario no puede comprar entradas."
         return
     try:

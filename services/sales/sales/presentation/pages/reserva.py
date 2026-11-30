@@ -19,6 +19,7 @@ from sales.domain.errores import ErrorDeSales, ReservaNoEncontrada
 from sales.domain.reservas import ClaveIdempotencia, Reserva
 from sales.domain.valores import EstadoReserva
 from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
+from sales.presentation.roles import puede_comprar
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -177,6 +178,10 @@ class ReservaState(rx.State):
         except (AttributeError, ValueError):
             self.enviando = False
             return rx.redirect("/")
+        if not puede_comprar(session.principal.roles):
+            self.pago_mensaje = "Tu usuario no puede comprar entradas."
+            self.enviando = False
+            return None
         try:
             pagos = await c.pagos()
             r = await asyncio.to_thread(
