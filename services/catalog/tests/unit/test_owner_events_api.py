@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from catalog.application.errors import CatalogoNoDisponible
 from catalog.container import Container
-from catalog.domain.evento import ZONA_REFERENCIA, Evento
+from catalog.domain.evento import MENSAJE_VENTA_ANTERIOR, ZONA_REFERENCIA, Evento
 from catalog.presentation.api.app import create_app
 from catalog.settings import CatalogSettings
 from ticketera_auth import StaticKeyProvider, get_auth_config, load_config
@@ -161,6 +161,24 @@ async def test_campos_internos_no_se_aceptan_por_http(campo):
 
     assert respuesta.status_code == 422
     assert repositorio.agregados == []
+
+
+@pytest.mark.parametrize("inicio_venta", ["2026-12-15T23:00:00Z", "2026-12-15T23:00:01Z"])
+@pytest.mark.parametrize(
+    "metodo,ruta",
+    [("POST", "/api/v1/owner/events"), ("PUT", f"/api/v1/owner/events/{ID_BORRADOR}")],
+)
+async def test_alta_y_edicion_rechazan_venta_igual_o_posterior(metodo, ruta, inicio_venta):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    cuerpo = {**CUERPO, "inicio_venta": inicio_venta}
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.request(metodo, ruta, json=cuerpo, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 422
+    assert respuesta.json()["campo"] == "inicio_venta"
+    assert respuesta.json()["detail"] == MENSAJE_VENTA_ANTERIOR
+    assert repositorio.agregados == [] and repositorio.escrituras == []
 
 
 async def test_listado_propio_pide_solo_los_eventos_del_sub():
@@ -368,3 +386,58 @@ async def test_503_y_500_no_filtran_secretos_en_las_rutas_nuevas():
     assert respuesta.status_code == 500
     assert respuesta.json() == {"detail": "Error interno"}
     assert "supersecreto" not in respuesta.text
+
+
+# --- Contrato de texto obligatorio y validación de contenido (tarea 8.3) -------------------
+
+
+@pytest.mark.parametrize("campo", ["descripcion", "direccion"])
+async def test_alta_exige_descripcion_y_direccion(campo):
+    repositorio = RepositorioEventosEnMemoria()
+    cuerpo = {clave: valor for clave, valor in CUERPO.items() if clave != campo}
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post("/api/v1/owner/events", json=cuerpo, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 422
+    assert repositorio.agregados == []
+
+
+@pytest.mark.parametrize(
+    "metodo,ruta", [("POST", "/api/v1/owner/events"), ("PUT", f"/api/v1/owner/events/{ID_BORRADOR}")]
+)
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("descripcion", None),
+        ("descripcion", ""),
+        ("descripcion", "a\x00b"),
+        ("descripcion", "###"),
+        ("descripcion", "x" * 1001),
+        ("direccion", None),
+        ("direccion", ""),
+        ("direccion", "\x01"),
+        ("direccion", "---"),
+        ("direccion", "x" * 301),
+    ],
+)
+async def test_alta_y_edicion_rechazan_texto_invalido(metodo, ruta, campo, valor):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.request(metodo, ruta, json={**CUERPO, campo: valor}, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 422
+    assert repositorio.agregados == [] and repositorio.escrituras == []
+
+
+async def test_alta_acepta_unicode_y_saltos_en_descripcion():
+    repositorio = RepositorioEventosEnMemoria()
+    cuerpo = {**CUERPO, "descripcion": "caf\u0065\u0301, jazz\nSegunda línea"}
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post("/api/v1/owner/events", json=cuerpo, headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 201
+    assert respuesta.json()["descripcion"] == "caf\u00e9, jazz\nSegunda línea"
+    assert repositorio.agregados[0].descripcion == "caf\u00e9, jazz\nSegunda línea"

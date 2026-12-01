@@ -761,3 +761,37 @@ permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
 - El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
 - Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
   flujo de `event_owner`.
+
+## 2026-12-01 - etapa1-catalog-gestion-eventos (Etapa 1)
+
+**Resumen:** `catalog` incorpora la gestión de eventos del organizador: API `/api/v1/owner/events`,
+páginas Reflex `/owner/events`, `/owner/events/nuevo` y `/owner/events/{id}`, alta y edición de
+borradores, consulta propia paginada, detalle con estado y publicación atómica con autorización por
+rol y propiedad. Incluye la preservación del borrador ante el vencimiento de la sesión y la
+validación de contenido de texto compartida por dominio, API e interfaz.
+
+**Decisiones:**
+- D1: el `owner_id` se deriva siempre del token; `admin` sin `event_owner` gestiona por id sin
+  cambiar el propietario y no existe listado global ni `/admin/events`.
+- D2: la publicación usa UPDATE condicional (`publicado = false`) y devuelve 409 si el evento ya
+  estaba publicado o es inválido.
+- D3: la regla temporal es estricta (`inicio_venta < inicio`) en alta, edición y publicación, en
+  `America/Argentina/Buenos_Aires`.
+- D4: `descripcion` y `direccion` pasan a ser obligatorios; la normalización y validación de texto
+  se centraliza en el dominio y se reutiliza en la API y la interfaz.
+- D5: el borrador del formulario se preserva en el backend, ligado a usuario y operación, con TTL
+  provisional de 3600 s y sin hidratarse al cliente (ADR-0001, decisión local de `catalog`; la
+  decisión transversal queda pendiente de consenso).
+- D6: `6.2` y `9.7b` quedan como verificaciones manuales diferidas por decisión de alcance, con
+  riesgo residual aceptado y respaldo en la cobertura automatizada; no se ejecutaron.
+
+**Problemas:**
+- El doble submit concurrente no es idempotente: `guardando` solo bloquea el reenvío secuencial.
+- `auth_refreshed=1` no se limpia con TTL 30 y la renovación entre pestañas falló el 30/11; ambos
+  quedan fuera de alcance.
+- Las tablas `log_entry` de `catalog`, `identity` y `sales` están vacías; queda como hallazgo sin
+  investigar en este cierre.
+- La discrepancia de hashes de los ocho eventos originales no es concluyente porque no se recuperó
+  la consulta exacta que generó el hash previo.
+- El PR #99 y la sincronización con `dev` quedan para una intervención posterior con sus propias
+  validaciones.

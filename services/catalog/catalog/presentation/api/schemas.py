@@ -6,11 +6,27 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from catalog.application.use_cases import ResultadoListado
-from catalog.domain.evento import DIRECCION_MAX, LUGAR_MAX, NOMBRE_MAX, DatosEdicionEvento, Evento
+from catalog.domain.errors import DatoInvalido
+from catalog.domain.evento import (
+    DESCRIPCION_MAX,
+    DIRECCION_MAX,
+    LUGAR_MAX,
+    NOMBRE_MAX,
+    DatosEdicionEvento,
+    Evento,
+    normalizar_texto_obligatorio,
+)
 from catalog.domain.sector import Sector
+
+_LONGITUDES_TEXTO = {
+    "nombre": NOMBRE_MAX,
+    "descripcion": DESCRIPCION_MAX,
+    "lugar": LUGAR_MAX,
+    "direccion": DIRECCION_MAX,
+}
 
 
 def _importe_como_cadena(importe: Decimal) -> str:
@@ -112,12 +128,26 @@ class EventoGestionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     nombre: str = Field(min_length=1, max_length=NOMBRE_MAX, examples=["Concierto de primavera"])
-    descripcion: str | None = Field(default=None, examples=[None])
+    descripcion: str = Field(min_length=1, max_length=DESCRIPCION_MAX, examples=["Una noche de jazz"])
     lugar: str = Field(min_length=1, max_length=LUGAR_MAX, examples=["Teatro Argentino"])
-    direccion: str | None = Field(default=None, max_length=DIRECCION_MAX, examples=["Av. Colón 1234"])
+    direccion: str = Field(min_length=1, max_length=DIRECCION_MAX, examples=["Av. Colón 1234"])
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
+
+    @field_validator("nombre", "descripcion", "lugar", "direccion")
+    @classmethod
+    def texto_obligatorio_valido(cls, valor: str, info: ValidationInfo) -> str:
+        campo = info.field_name
+        try:
+            return normalizar_texto_obligatorio(
+                valor,
+                campo,
+                _LONGITUDES_TEXTO[campo],
+                permitir_saltos=campo == "descripcion",
+            )
+        except DatoInvalido as exc:
+            raise ValueError(exc.mensaje) from exc
 
     @field_validator("inicio_venta")
     @classmethod

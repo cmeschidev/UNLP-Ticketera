@@ -1,13 +1,15 @@
 """Agregado `Evento`; su `Sector` local vive en `catalog.domain.sector`.
 
-El dominio valida la forma de los datos y las reglas de publicación con fecha y hora completas
-en `America/Argentina/Buenos_Aires`. La transición de estado (`publicar`) es independiente de su
+El dominio valida la forma de los datos y la regla temporal estricta (`inicio_venta < inicio`) en
+alta, edición y publicación, con fecha y hora completas en `America/Argentina/Buenos_Aires`.
+La transición de estado (`publicar`) es independiente de su
 persistencia: los casos de uso coordinan la secuencia validar → UPDATE condicional y deciden los
 permisos. Aquí no se decide autorización ni se abre una transacción de base.
 """
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
@@ -21,16 +23,63 @@ ZONA_REFERENCIA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 NOMBRE_MAX = 200
 LUGAR_MAX = 200
+DESCRIPCION_MAX = 1000
 DIRECCION_MAX = 300
+
+MENSAJE_VENTA_ANTERIOR = "El inicio de venta debe ser anterior a la fecha y hora del evento"
+
+
+def inicio_utc_de(fecha_inicio: date, hora_inicio: time) -> datetime:
+    """Compone el inicio en la zona de referencia y lo devuelve en UTC."""
+    hora = hora_inicio.replace(tzinfo=None, fold=0)
+    return datetime.combine(fecha_inicio, hora, tzinfo=ZONA_REFERENCIA).astimezone(UTC)
+
+
+def _validar_venta_anterior(
+    inicio_venta: datetime,
+    fecha_inicio: date,
+    hora_inicio: time,
+    error: type[DatoInvalido] | type[PublicacionInvalida],
+) -> None:
+    """Exige `inicio_venta < inicio`; se rechazan la igualdad y la venta posterior."""
+    if inicio_venta >= inicio_utc_de(fecha_inicio, hora_inicio):
+        raise error("inicio_venta", MENSAJE_VENTA_ANTERIOR)
+
+
+def normalizar_texto_obligatorio(
+    valor: str,
+    campo: str,
+    maximo: int,
+    *,
+    permitir_saltos: bool = False,
+) -> str:
+    """Normaliza y valida un texto obligatorio; la reutilizan dominio, API e interfaz.
+
+    Se normaliza en NFC y se recortan los extremos. Se rechazan NUL, caracteres de control y
+    contenido sin letras ni números. Los saltos de línea solo se admiten en la descripción.
+    No se sanitiza ni se filtra puntuación legítima: la defensa contra inyección sigue siendo SQL
+    enlazado y renderizado como texto.
+    """
+    if not isinstance(valor, str):
+        raise DatoInvalido(campo, f"El {campo} debe ser texto")
+    texto = unicodedata.normalize("NFC", valor)
+    if permitir_saltos:
+        texto = texto.replace("\r\n", "\n").replace("\r", "\n")
+    texto = texto.strip()
+    if not texto:
+        raise DatoInvalido(campo, f"El {campo} es obligatorio")
+    if len(texto) > maximo:
+        raise DatoInvalido(campo, f"El {campo} no puede superar {maximo} caracteres")
+    permitidos = {"\n"} if permitir_saltos else set()
+    if any(unicodedata.category(caracter) == "Cc" and caracter not in permitidos for caracter in texto):
+        raise DatoInvalido(campo, f"El {campo} contiene caracteres no permitidos")
+    if not any(caracter.isalnum() for caracter in texto):
+        raise DatoInvalido(campo, f"El {campo} debe incluir letras o números")
+    return texto
 
 
 def _validar_texto(valor: str, campo: str, maximo: int) -> str:
-    if not isinstance(valor, str):
-        raise DatoInvalido(campo, f"El {campo} debe ser texto")
-    texto = valor.strip()
-    if not 1 <= len(texto) <= maximo:
-        raise DatoInvalido(campo, f"El {campo} debe tener entre 1 y {maximo} caracteres")
-    return texto
+    return normalizar_texto_obligatorio(valor, campo, maximo)
 
 
 def _validar_opcional(valor: str | None, campo: str, maximo: int | None = None) -> str | None:
@@ -113,43 +162,48 @@ class Evento:
         cls,
         *,
         nombre: str,
-        descripcion: str | None,
+        descripcion: str,
         lugar: str,
-        direccion: str | None,
+        direccion: str,
         fecha_inicio: date,
         hora_inicio: time,
         inicio_venta: datetime,
         owner_id: str,
     ) -> Evento:
         """Crea un borrador completo, sin sectores y con un ID UUID4 nuevo."""
-        return cls(
+        evento = cls(
             id=str(uuid4()),
-            nombre=nombre,
-            descripcion=descripcion,
+            nombre=normalizar_texto_obligatorio(nombre, "nombre", NOMBRE_MAX),
+            descripcion=normalizar_texto_obligatorio(descripcion, "descripcion", DESCRIPCION_MAX, permitir_saltos=True),
             fecha_inicio=fecha_inicio,
             hora_inicio=hora_inicio,
-            lugar=lugar,
-            direccion=direccion,
+            lugar=normalizar_texto_obligatorio(lugar, "lugar", LUGAR_MAX),
+            direccion=normalizar_texto_obligatorio(direccion, "direccion", DIRECCION_MAX),
             inicio_venta=inicio_venta,
             owner_id=owner_id,
             publicado=False,
             sectores=[],
         )
+        _validar_venta_anterior(evento.inicio_venta, fecha_inicio, hora_inicio, DatoInvalido)
+        return evento
 
     def editar_basico(self, datos: DatosEdicionEvento) -> None:
         """Reemplaza los campos editables de un borrador, conservando su identidad."""
         if self.publicado:
             raise EventoYaPublicado()
 
-        nombre = _validar_texto(datos.nombre, "nombre", NOMBRE_MAX)
-        lugar = _validar_texto(datos.lugar, "lugar", LUGAR_MAX)
-        descripcion = _validar_opcional(datos.descripcion, "descripcion")
-        direccion = _validar_opcional(datos.direccion, "direccion", DIRECCION_MAX)
+        nombre = normalizar_texto_obligatorio(datos.nombre, "nombre", NOMBRE_MAX)
+        lugar = normalizar_texto_obligatorio(datos.lugar, "lugar", LUGAR_MAX)
+        descripcion = normalizar_texto_obligatorio(
+            datos.descripcion, "descripcion", DESCRIPCION_MAX, permitir_saltos=True
+        )
+        direccion = normalizar_texto_obligatorio(datos.direccion, "direccion", DIRECCION_MAX)
         if not isinstance(datos.fecha_inicio, date):
             raise DatoInvalido("fecha_inicio", "Debe ser una fecha")
         if not isinstance(datos.hora_inicio, time):
             raise DatoInvalido("hora_inicio", "Debe ser una hora")
         inicio_venta = _validar_inicio_venta(datos.inicio_venta)
+        _validar_venta_anterior(inicio_venta, datos.fecha_inicio, datos.hora_inicio, DatoInvalido)
 
         self.nombre = nombre
         self.lugar = lugar
@@ -172,13 +226,21 @@ class Evento:
         """Verifica las reglas de publicación antes de cualquier escritura."""
         if self.publicado:
             raise EventoYaPublicado()
-        if not self.nombre.strip():
-            raise PublicacionInvalida("nombre", "El nombre es obligatorio para publicar")
-        if not self.lugar.strip():
-            raise PublicacionInvalida("lugar", "El lugar es obligatorio para publicar")
+        textos = (
+            (self.nombre, "nombre", NOMBRE_MAX, False),
+            (self.descripcion, "descripcion", DESCRIPCION_MAX, True),
+            (self.lugar, "lugar", LUGAR_MAX, False),
+            (self.direccion, "direccion", DIRECCION_MAX, False),
+        )
+        for valor, campo, maximo, saltos in textos:
+            if valor is None:
+                continue  # filas anteriores al cambio: no se inventa contenido
+            try:
+                normalizar_texto_obligatorio(valor, campo, maximo, permitir_saltos=saltos)
+            except DatoInvalido as exc:
+                raise PublicacionInvalida(campo, exc.mensaje) from exc
 
         inicio_local = self._inicio_local()
-        inicio_utc = inicio_local.astimezone(UTC)
         referencia = ahora if ahora is not None else datetime.now(ZONA_REFERENCIA)
         if referencia.tzinfo is None or referencia.utcoffset() is None:
             referencia = referencia.replace(tzinfo=ZONA_REFERENCIA)
@@ -187,8 +249,7 @@ class Evento:
             raise PublicacionInvalida("fecha_inicio", "La fecha de inicio ya pasó")
         if inicio_local <= referencia:
             raise PublicacionInvalida("hora_inicio", "El inicio debe ser posterior al momento actual")
-        if self.inicio_venta > inicio_utc:
-            raise PublicacionInvalida("inicio_venta", "La venta no puede comenzar después del inicio")
+        _validar_venta_anterior(self.inicio_venta, self.fecha_inicio, self.hora_inicio, PublicacionInvalida)
 
     def publicar(self, *, ahora: datetime | None = None) -> None:
         """Ejecuta la transición de dominio; la persistencia la decide el caso de uso."""

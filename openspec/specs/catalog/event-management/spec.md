@@ -1,4 +1,4 @@
-# Spec Delta
+# event-management Specification
 
 ## Purpose
 
@@ -8,7 +8,7 @@ rol y propiedad. Un `admin` global puede consultar, editar y publicar cualquier 
 su propietario. No modifica el contrato público del catálogo ni introduce sectores, inventario,
 mensajes o integraciones.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Creación de un evento en borrador
 `POST /api/v1/owner/events` SHALL exigir un token válido de identity con el rol `event_owner` y
@@ -19,7 +19,7 @@ cargados. El cuerpo SHALL ser `EventoGestionIn`; un cuerpo con `owner_id`, `publ
 
 #### Scenario: Owner crea un borrador
 - **GIVEN** un access token válido con el rol `event_owner`
-- **WHEN** envía `POST /api/v1/owner/events` con nombre, lugar, fecha_inicio, hora_inicio e inicio_venta válidos
+- **WHEN** envía `POST /api/v1/owner/events` con nombre, descripción, lugar, dirección, fecha_inicio, hora_inicio e inicio_venta válidos
 - **THEN** responde 201 con `id` de 36 caracteres, `owner_id` igual al `sub` del token, `estado` `"borrador"`, `precio_desde` `null` y `sectores: []`
 
 #### Scenario: Intento de inyectar el propietario
@@ -42,8 +42,18 @@ cargados. El cuerpo SHALL ser `EventoGestionIn`; un cuerpo con `owner_id`, `publ
 - **THEN** responde 403
 
 #### Scenario: Datos obligatorios inválidos
-- **WHEN** faltan nombre, lugar, fecha_inicio, hora_inicio o inicio_venta, o tienen tipos inválidos
+- **WHEN** faltan nombre, descripción, lugar, dirección, fecha_inicio, hora_inicio o inicio_venta, o tienen tipos inválidos
 - **THEN** responde 422 y no se crea ningún evento
+
+#### Scenario: Campos de texto obligatorios del contrato
+- **GIVEN** un cuerpo con todos los campos válidos
+- **WHEN** se omite `descripcion` o `direccion`, o se envían `null` o `""`
+- **THEN** responde 422 y no se crea ni edita ningún evento
+
+#### Scenario: Venta igual o posterior al inicio al crear
+- **GIVEN** datos con `inicio_venta` igual o posterior al instante calculado de `fecha_inicio` e `hora_inicio` en `America/Argentina/Buenos_Aires`
+- **WHEN** se crea el borrador
+- **THEN** responde 422 con `campo` `inicio_venta`, el mensaje «El inicio de venta debe ser anterior a la fecha y hora del evento» y no se crea ningún evento
 
 ### Requirement: Edición de un borrador
 `PUT /api/v1/owner/events/{evento_id}` SHALL exigir `admin` o `event_owner`. El caso de uso SHALL
@@ -85,6 +95,11 @@ ser condicional por id, `publicado = false` y propiedad.
 - **GIVEN** un borrador propio
 - **WHEN** se ejecuta la edición
 - **THEN** la UPDATE usa `WHERE id = :id AND publicado = false AND (:owner_id IS NULL OR owner_id = :owner_id)` y no escribe `id`, `owner_id` ni `estado`
+
+#### Scenario: Venta igual o posterior al inicio al editar
+- **GIVEN** un borrador propio
+- **WHEN** se edita con `inicio_venta` igual o posterior al instante calculado de inicio
+- **THEN** responde 422 con `campo` `inicio_venta`, el mensaje «El inicio de venta debe ser anterior a la fecha y hora del evento» y el borrador conserva sus datos anteriores
 
 ### Requirement: Consulta de eventos propios
 `GET /api/v1/owner/events` SHALL exigir `event_owner`; un `admin` sin ese rol SHALL recibir 403.
@@ -168,7 +183,7 @@ cualquier evento, `event_owner` solo el suyo y otro owner recibe 404. SHALL vali
 - **THEN** uno responde 200 y el otro 409, y el evento queda publicado una sola vez
 
 #### Scenario: Publicación inválida
-- **GIVEN** un borrador cuya fecha de inicio ya pasó o cuya venta termina después del inicio
+- **GIVEN** un borrador cuya fecha de inicio ya pasó o cuya venta comienza en o después del inicio
 - **WHEN** se intenta publicar
 - **THEN** responde 409 con el `campo` involucrado y sigue siendo borrador
 
@@ -187,12 +202,12 @@ cualquier evento, `event_owner` solo el suyo y otro owner recibe 404. SHALL vali
 - **WHEN** se publica
 - **THEN** la UPDATE usa `WHERE id = :id AND publicado = false AND (:owner_id IS NULL OR owner_id = :owner_id)` y cambia solo `publicado`
 
-### Requirement: Validaciones de la publicación
+### Requirement: Validaciones temporales y de la publicación
 La validación SHALL combinar `fecha_inicio` y `hora_inicio` en `America/Argentina/Buenos_Aires`,
 convertir a UTC y comparar timestamps completos con `inicio_venta`. SHALL rechazar inicio no posterior
-al ahora o venta posterior; SHALL aceptar venta igual. `inicio_venta` naive SHALL responder 422 y las
-reglas de tipo, 422. Las reglas de publicación SHALL responder 409 con `campo`. No se agrega columna
-de zona horaria.
+al ahora e `inicio_venta` igual o posterior al inicio, con el mensaje «El inicio de venta debe ser
+anterior a la fecha y hora del evento». Las reglas de publicación SHALL responder 409 con `campo`;
+`inicio_venta` naive y las reglas de tipo SHALL responder 422. No se agrega columna de zona horaria.
 
 #### Scenario: Fecha anterior a hoy
 - **GIVEN** un borrador con `fecha_inicio` anterior a la fecha actual en la zona de referencia
@@ -222,7 +237,7 @@ de zona horaria.
 #### Scenario: Venta exactamente al inicio
 - **GIVEN** un borrador con `inicio_venta` igual al instante de inicio calculado
 - **WHEN** se publica
-- **THEN** responde 200
+- **THEN** responde 409 con `campo` `inicio_venta` y el mensaje «El inicio de venta debe ser anterior a la fecha y hora del evento»
 
 #### Scenario: Venta un segundo antes del inicio
 - **GIVEN** un borrador con `inicio_venta` un segundo menor que el inicio
@@ -252,6 +267,39 @@ de zona horaria.
 - **WHEN** se inspecciona el esquema del schema `catalog`
 - **THEN** no existe columna `zona_horaria`
 
+### Requirement: Validación de contenido de texto
+Los textos SHALL normalizarse en NFC y validarse con longitudes 1–200 (`nombre` y `lugar`),
+1–1000 (`descripcion`) y 1–300 (`direccion`) en dominio, API e interfaz. SHALL rechazar vacío, NUL,
+controles no permitidos y contenido sin letras ni números; SHALL permitir Unicode, puntuación y
+saltos de línea en `descripcion`. No se SHALL agregar sanitizadores: SQL parametrizado y render como
+texto siguen siendo la defensa.
+
+#### Scenario: Vacíos y solo espacios
+- **WHEN** se crea o edita con cualquiera de los cuatro campos vacío o compuesto solo por espacios
+- **THEN** responde 422 con el campo correspondiente y no se guarda
+
+#### Scenario: NUL y caracteres de control
+- **WHEN** un campo de texto contiene `\x00` u otro carácter de control no permitido
+- **THEN** responde 422 con el campo correspondiente y no se guarda
+
+#### Scenario: Contenido exclusivamente simbólico
+- **WHEN** un campo de texto contiene solo símbolos, sin letras ni números
+- **THEN** responde 422 con el campo correspondiente y no se guarda
+
+#### Scenario: Unicode y puntuación legítima
+- **GIVEN** textos acentuados con apóstrofos, comillas y signos de puntuación
+- **WHEN** se crea o edita un evento
+- **THEN** se normalizan en NFC, se conservan tal cual y se guardan sin rechazo
+
+#### Scenario: Saltos de línea en descripción
+- **GIVEN** una descripción con saltos de línea y hasta 1000 caracteres
+- **WHEN** se crea o edita el evento
+- **THEN** se guarda con los saltos de línea; los saltos en los demás campos de texto se rechazan
+
+#### Scenario: Longitudes límite
+- **WHEN** se envían textos de longitud exactamente máxima y de un carácter por encima
+- **THEN** los primeros se aceptan y los segundos responden 422 con el campo correspondiente
+
 ### Requirement: Seguridad, propiedad y errores
 Toda consulta y escritura SHALL usar parámetros enlazados. El caso de uso SHALL elegir el filtro:
 `None` solo para `admin`, `user_id` para el owner y 404 para otro owner. `None` SHALL NOT aceptarse
@@ -272,6 +320,11 @@ de servicio SHALL estar excluidos.
 - **GIVEN** un token de owner enviado en cookie y un `Origin` distinto de los permitidos
 - **WHEN** envía `POST` o `PUT`
 - **THEN** responde 403 y no se ejecuta la mutación
+
+#### Scenario: Origen del websocket de eventos de Reflex
+- **GIVEN** el backend de Reflex ejecutándose en modo producción con `deploy_url` `http://localhost:3002`
+- **WHEN** un navegador abre el websocket de eventos desde ese origen o desde un origen ajeno
+- **THEN** el primero conecta y el segundo es rechazado por la comprobación de `Origin` de Reflex, sin tocar paquetes compartidos
 
 #### Scenario: Error sin filtración
 - **GIVEN** una excepción cuyo mensaje contiene SQL, DSN, credenciales, tokens y stack traces
@@ -354,6 +407,162 @@ enlace `/admin/...`, y los datos del evento SHALL renderizarse como texto escapa
 - **GIVEN** un evento propio cuyo `nombre` contiene `<script>alert(1)</script>`
 - **WHEN** se muestra en la gestión
 - **THEN** aparece como texto escapado, sin elemento `script` inyectado
+
+### Requirement: Formulario de alta y edición de eventos
+El formulario compartido SHALL conectar `crear` en alta y `guardar` en edición, persistir el
+`owner_id` del `Principal` y no redirigir al detalle tras el alta. SHALL usar superficie oscura,
+controles claros, `noValidate`, errores por campo con `aria-invalid`/`aria-describedby`,
+revalidación dependiente y valores conservados. SHALL NOT usar `alert()` ni mostrar el UUID.
+
+#### Scenario: El alta usa crear y la edición usa guardar
+- **GIVEN** el componente renderizado de cada página de formulario
+- **WHEN** se inspecciona el handler conectado a `on_submit`
+- **THEN** el del alta es `crear` y el de la edición es `guardar`, en un mismo componente compartido
+
+#### Scenario: Alta persistida y recuperable
+- **GIVEN** un `event_owner` autenticado con UUID y un formulario completo
+- **WHEN** envía el formulario de alta y después abre "Mis eventos" y el detalle por id
+- **THEN** el evento se guardó con ese UUID como `owner_id`, aparece en su listado y se recupera por id
+
+#### Scenario: Todos los campos obligatorios y visibles
+- **GIVEN** el formulario de alta o edición
+- **WHEN** se renderiza
+- **THEN** los siete campos están marcados como obligatorios, con placeholder y ayuda, sobre contenedor oscuro e inputs claros con texto y placeholders legibles
+
+#### Scenario: Errores simultáneos y revalidación dependiente
+- **GIVEN** un formulario enviado con varios campos vacíos o inválidos, incluido un `inicio_venta` igual o posterior al inicio
+- **WHEN** se envía y después se corrige uno de los campos, incluidos fecha, hora o venta
+- **THEN** todos los errores aparecen a la vez bajo su campo con resaltado, `aria-invalid` y `aria-describedby`; los valores se conservan; el error corregido desaparece y el de venta se recalcula; no aparece ninguna burbuja nativa ni `alert()`
+
+#### Scenario: Regla temporal junto al campo
+- **GIVEN** el campo "Inicio de la venta"
+- **WHEN** se renderiza o se envía un valor igual o posterior al inicio
+- **THEN** aparece junto al campo el texto «El inicio de venta debe ser anterior a la fecha y hora del evento»
+
+#### Scenario: Sin mensajes internos en la interfaz
+- **GIVEN** el formulario o el detalle renderizado
+- **WHEN** se inspeccionan los textos visibles
+- **THEN** no aparece el UUID del propietario ni etiquetas de estados internos; el estado se expresa como Borrador o Publicado
+
+#### Scenario: Ninguna confirmación en un fallo
+- **GIVEN** un envío con errores de validación, sin permiso o con el catálogo no disponible
+- **WHEN** se procesa el envío
+- **THEN** no se muestra ninguna confirmación de guardado ni de publicación, solo el error por campo o el aviso genérico correspondiente
+
+### Requirement: Preservación del borrador ante el vencimiento de la sesión
+
+El formulario de alta y edición SHALL preservar en el backend los siete campos enviados, incluidos
+los valores de autofill, cuando la sesión vence entre la carga y el submit. El borrador SHALL ligarse
+al usuario autorizado y a la operación concreta, y SHALL restaurarse solo tras verificar autorización,
+identidad, operación y vigencia. SHALL NOT hidratarse al cliente ni ejecutar escrituras automáticas.
+
+#### Scenario: Vencimiento de la sesión entre la carga y el submit
+
+- **GIVEN** un formulario completo y una sesión que vence al enviarlo, de modo que el envío redirige a renovar
+- **WHEN** se procesa el submit
+- **THEN** no se crea ni edita ningún evento, y los siete campos enviados quedan en un borrador backend-only ligado al usuario autorizado y a la operación `nuevo` o `detalle:<evento_id>`
+
+#### Scenario: Recuperación después de renovar la sesión
+
+- **GIVEN** un borrador vigente guardado por el submit anterior y una sesión renovada del mismo usuario y la misma operación
+- **WHEN** la página vuelve a cargarse
+- **THEN** los siete campos se restauran, aparece el aviso ámbar «Recuperamos los datos de tu formulario. Revisalos y volvé a guardar.» y no se ejecuta ninguna escritura automática
+
+#### Scenario: La recuperación no depende de `auth_refreshed`
+
+- **GIVEN** un borrador vigente y una sesión renovada del mismo usuario y la misma operación
+- **WHEN** la página se carga sin el indicador `auth_refreshed=1` en la URL
+- **THEN** el borrador también se restaura y el aviso ámbar aparece
+
+#### Scenario: Valores de autofill que solo existen en `form_data`
+
+- **GIVEN** un formulario cuyos campos fueron autocompletados por el navegador sin disparar `on_change`, por lo que el estado no los refleja
+- **WHEN** el submit dispara la renovación y luego la página vuelve a cargarse con la misma identidad y operación
+- **THEN** los siete valores enviados se recuperan desde `form_data` y se restauran
+
+#### Scenario: Borrador de otro usuario
+
+- **GIVEN** un borrador guardado por un usuario y una sesión renovada con otro `user_id`
+- **WHEN** la página vuelve a cargarse
+- **THEN** el borrador se descarta sin restaurarse, no se reetiqueta al nuevo usuario y el formulario queda vacío
+
+#### Scenario: Borrador de otra operación
+
+- **GIVEN** un borrador guardado para `nuevo` o para `detalle:<evento_id>` y una página que se carga para otra operación
+- **WHEN** la página vuelve a cargarse
+- **THEN** el borrador se descarta, no se aplica sobre el otro evento y la operación actual conserva sus propios datos
+
+#### Scenario: Borrador vencido
+
+- **GIVEN** un borrador guardado hace 3600 segundos o más
+- **WHEN** la página vuelve a cargarse con la misma identidad y operación
+- **THEN** el borrador se descarta, el formulario queda vacío y no aparece el aviso ámbar
+
+#### Scenario: Edición pendiente sobre un evento publicado
+
+- **GIVEN** un borrador de edición y un evento que se publicó mientras el borrador estaba vigente
+- **WHEN** se abre el detalle del evento publicado
+- **THEN** el borrador se descarta, la vista es de solo lectura y no se restauran los campos pendientes
+
+#### Scenario: Descarte tras éxito, publicación o cancelación explícita
+
+- **GIVEN** un borrador recuperado o pendiente
+- **WHEN** el alta o la edición termina con éxito, el evento se publica, o el usuario pulsa «Descartar»
+- **THEN** el borrador y el aviso se eliminan y, en la cancelación explícita, el formulario queda vacío sin reaparecer en una carga posterior
+
+#### Scenario: El borrador no se hidrata al cliente
+
+- **GIVEN** el estado de Reflex del formulario
+- **WHEN** se serializan las variables enviadas al navegador
+- **THEN** el borrador y su vínculo de usuario/operación no forman parte de las variables hidratadas
+
+#### Scenario: Doble submit secuencial y concurrente
+
+- **GIVEN** un formulario de alta o edición
+- **WHEN** se envía dos veces de forma secuencial mientras `guardando` está activo, o dos veces de forma concurrente antes de que el flag se active
+- **THEN** el reenvío secuencial se ignora, pero el envío concurrente puede ejecutar el caso de uso más de una vez; la interfaz SHALL NOT presentar el flag como garantía de idempotencia
+
+#### Scenario: Admin autorizado recupera su edición
+
+- **GIVEN** un `admin` sin `event_owner` que editó un evento ajeno y perdió la sesión al enviar
+- **WHEN** renueva la sesión y vuelve al mismo `detalle:<evento_id>`
+- **THEN** recupera los campos enviados con el aviso ámbar y conserva el `owner_id` original sin escribir hasta que guarde de nuevo
+
+### Requirement: Recorridos, confirmación de publicación y detalle
+La interfaz SHALL ofrecer alta, edición y publicación desde Mis eventos y volver allí con los
+mensajes aprobados. El detalle publicado SHALL ser de solo lectura. La publicación SHALL usar el
+modal acordado; las confirmaciones SHALL ser one-shot en estado de Reflex, no generables por URL.
+El `admin` sin `event_owner` SHALL conservar el acceso por id y ver la confirmación en el detalle.
+
+#### Scenario: Alta y edición vuelven a Mis eventos
+- **GIVEN** un `event_owner` autenticado
+- **WHEN** guarda un borrador nuevo o guarda cambios en un borrador propio
+- **THEN** vuelve a Mis eventos y ve «Evento guardado correctamente» o «Cambios guardados correctamente»; el evento figura con su estado
+
+#### Scenario: Publicación confirmada vuelve a Mis eventos
+- **GIVEN** un borrador propio y el modal de publicación
+- **WHEN** confirma con «Publicar evento»
+- **THEN** vuelve a Mis eventos, ve «Evento publicado» y el evento figura como Publicado
+
+#### Scenario: Cancelar la publicación
+- **GIVEN** el modal abierto sobre un borrador
+- **WHEN** pulsa «Cancelar»
+- **THEN** el modal se cierra, el evento sigue en Borrador y no aparece ninguna confirmación
+
+#### Scenario: Detalle publicado de solo lectura
+- **GIVEN** un evento publicado
+- **WHEN** se abre su detalle
+- **THEN** los datos se muestran como texto, hay una acción «Volver a Mis eventos» y no hay botones Editar, Publicar ni inputs deshabilitados
+
+#### Scenario: Notificación one-shot
+- **GIVEN** una confirmación pendiente en el estado de Reflex tras una operación exitosa
+- **WHEN** carga Mis eventos y después recarga la página o abre una URL con indicadores de guardado
+- **THEN** el mensaje se muestra una sola vez, se consume al cargar y no reaparece ni se genera por la URL
+
+#### Scenario: Admin sin rol de propietario
+- **GIVEN** una sesión `admin` sin `event_owner` que edita o publica un evento por id
+- **WHEN** la operación termina con éxito
+- **THEN** ve la confirmación en el detalle de solo lectura, conserva el `owner_id` original y no es redirigido a Mis eventos
 
 ### Requirement: Límites del change
 Este change SHALL NOT crear sectores, asientos ni inventario, SHALL NOT publicar mensajes en Redis
