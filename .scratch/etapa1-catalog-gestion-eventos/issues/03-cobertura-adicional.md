@@ -1,8 +1,8 @@
 # I3 — Cobertura adicional
 
-Status: pendiente-pr2
-Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/etapa1-catalog-gestion-eventos/proposal.md)
-Spec: [`catalog/event-management`](../../../openspec/changes/etapa1-catalog-gestion-eventos/specs/catalog/event-management/spec.md)
+Status: resuelto-pr2
+Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/archive/2026-12-01-etapa1-catalog-gestion-eventos/proposal.md)
+Spec: [`catalog/event-management`](../../../openspec/specs/catalog/event-management/spec.md)
 Origen: auditoría del PR 1, commit `b61195e9ef1a8ab4301f8395501cca7b10bee364`
 Prioridad: importante
 
@@ -26,3 +26,8 @@ Los tests del PR 1 cubren propiedad, doble publicación, conservación de `owner
 ## Comments
 
 - 2026-11-23: registrado desde la auditoría del primer PR. Debe resolverse antes de habilitar el PR 2.
+- 2026-11-24: resuelto en el bloque de aplicación. Se cubren los tres escenarios sin depender de
+  los bloques de API o UI: publicación global autorizada con `owner_id=None` y `owner_id` intacto
+  (integración con caso de uso y repositorio), `inicio_venta` naive rechazado en alta y edición
+  (dominio y casos de uso), e interleaving edición/publicación con validación sobre el estado
+  persistido (fake y PostgreSQL). La cobertura HTTP de estas mismas reglas queda para 4.3.

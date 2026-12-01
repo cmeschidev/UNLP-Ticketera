@@ -169,7 +169,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    3. "Cerrar sesión" lleva al catálogo, `http://localhost:3002/events`; abrir
       `http://localhost:3001/cuenta` redirige otra vez al login.
    4. "Registrate" crea una cuenta nueva de cliente, que después puede iniciar sesión.
-   5. Adónde llega cada usuario cuando ingresa desde el catálogo: paso 18.
+   5. Adónde llega cada usuario cuando ingresa desde el catálogo: paso 20.
 
 6. Promoción de un cliente a event owner:
    1. Con el admin, en "Administrar usuarios" (`http://localhost:3001/admin/usuarios`), presionar
@@ -222,7 +222,26 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
       catálogo, usar una sesión limpia o cerrar sesión/borrar la cookie. El middleware no se
       modifica en este change.
 
-10. Token de servicio: un microservicio pide su token a identity con client credentials
+10. Gestión de eventos del organizador (`catalog`):
+    1. Entrar con `owner@ticketera.local` / `demo1234` en `http://localhost:3001` y abrir
+       `http://localhost:3002/owner/events`: se ve "Mis eventos", el listado paginado de los eventos
+       propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Las semillas demo
+       pertenecen a otros owners, así que el listado arranca vacío.
+    2. En `http://localhost:3002/owner/events/nuevo`, completar nombre, descripción, lugar, dirección,
+       fecha y hora de inicio e inicio de la venta, y guardar como borrador. Ingresa a
+       `http://localhost:3002/owner/events/<id>` con los campos ya cargados.
+    3. En el detalle, "Publicar" pide confirmación y cambia el estado a "Publicado"; desde entonces
+       el formulario queda en solo lectura. Los errores de permiso, de evento inexistente y de
+       publicación inválida se muestran como avisos, con el campo correspondiente cuando aplica. El
+       evento publicado aparece en `http://localhost:3002/events` y en la API pública.
+    4. Con `admin@ticketera.local` / `admin1234`, `/owner/events` muestra "Sin permiso" (no hay
+       panel ni listado global en `/admin/events`), pero `/owner/events/<id>` permite consultar,
+       editar y publicar un evento ajeno sin modificar su `owner_id`.
+    5. **Limitación:** los eventos creados desde esta interfaz no tienen sectores, así que
+       `precio_desde` es `null`: se pueden ver, pero no vender hasta que exista el contrato de
+       inventario. La interfaz llama directamente a los casos de uso de `catalog`, sin HTTP interno.
+
+11. Token de servicio: un microservicio pide su token a identity con client credentials
    (ver [Clientes de servicio](services/identity/README.md#clientes-de-servicio)):
 
    ```bash
@@ -233,7 +252,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    `sub` `svc:sales`, los roles `payments:client` y `catalog:reader` y `token_use` `service`. Con un secreto incorrecto
    responde 401 con `{"error":"invalid_client"}`.
 
-11. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
+12. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
     1. Con el admin logueado, abrir `http://localhost:3004/simulador`.
        En "Orden simulada" elegir como owner a `owner@ticketera.local` (la lista viene de
        identity), dejar el monto en `15000.00` y presionar "Crear orden": la orden se crea por la
@@ -260,7 +279,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Los secretos de los webhooks y del cliente de servicio son solo de desarrollo. Sin
     `PAYMENTS_SIMULADOR=true`, `/simulador` responde como página inexistente.
 
-11. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
+13. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
     (`CATALOG_SYNC_INTERVALO_SEGUNDOS`), sales lee el listado público de catalog y sincroniza sus
     eventos `e-1`, `e-2` y `e-3`. Mientras catalog no los publique, sales completa datos
     **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio, el owner
@@ -270,9 +289,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
        asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
        de 200". `http://localhost:3003/eventos/no-existe` muestra "Evento no encontrado". La reserva
-       se prueba en el paso 12. El header muestra el logo, que lleva a `http://localhost:3002/events`,
-       y el menú de usuario, sin un link "Inicio". Un `customer` ve además "Mis reservas" mientras
-       tiene una reserva pendiente y "Mis entradas" si ya compró.
+       se prueba en el paso 14.
     2. La misma disponibilidad por la API, pública y sin caché:
 
        ```bash
@@ -299,7 +316,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        ciclo periódico reintenta sin cambiar nada; `docker compose start catalog` lo vuelve a
        levantar.
 
-12. Reservas (`sales`). Una reserva aparta, todo o nada, asientos numerados y entradas generales
+14. Reservas (`sales`). Una reserva aparta, todo o nada, asientos numerados y entradas generales
     durante 10 minutos (`RESERVA_TTL_MINUTOS`), hasta 10 entradas por reserva.
     1. Ingresar en `http://localhost:3001/login` con `cliente@ticketera.local` / `demo1234` y abrir
        `http://localhost:3003/eventos/e-1`. Elegir los asientos A1 y A2 de "Platea numerada" (quedan
@@ -338,7 +355,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        "Disponible". Después, `docker compose up -d sales` (sin la variable) vuelve a la vigencia
        normal de 10 minutos.
 
-13. Compra completa (`sales` + `payments`). En la página de una reserva de
+15. Compra completa (`sales` + `payments`). En la página de una reserva de
     `cliente@ticketera.local`, presionar "Pagar": sales crea la orden con una clave
     `Idempotency-Key` K2 y redirige al checkout de payments. Elegir "Mercado Pago (simulado)" y
     aprobarlo. Payments vuelve a `/compra/{orden_id}` de sales, que muestra "Compra confirmada",
@@ -365,7 +382,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Con `RESERVA_TTL_MINUTOS=1`, iniciar un pago y no aprobarlo: al vencer el plazo la reserva
     queda `VENCIDA`, el asiento vuelve a `DISPONIBLE` y la orden vencida no ofrece "Pagar".
 
-14. Detalle de una entrada (`sales`). Después de la compra del paso 13, en
+16. Detalle de una entrada (`sales`). Después de la compra del paso 15, en
     `http://localhost:3003/mis-entradas` (o en la compra) presionar "Ver la entrada": la página
     `http://localhost:3003/entradas` muestra el evento, el lugar, el estado, el precio y el código.
     El código no aparece en la URL; abrir `/entradas` directamente vuelve a "Mis entradas", y con
@@ -406,7 +423,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     2. En `/mis-entradas`, el admin sin entradas ve "Todavía no tenés entradas" sin el link al
        catálogo.
-    3. Con `cliente@ticketera.local`, que ya compró en el paso 13: con el admin, en
+    3. Con `cliente@ticketera.local`, que ya compró en el paso 15: con el admin, en
        `http://localhost:3001/admin/usuarios`, asignarle `admin` al cliente.
     4. Con el cliente, cerrar sesión y volver a entrar, para que el token nuevo tenga `admin`.
        `http://localhost:3003/mis-entradas` sigue mostrando sus entradas, `GET /api/v1/tickets` con
@@ -414,7 +431,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     `docker compose down -v` deja todo como al principio.
 
-15. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+17. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
        servicio del cliente `identity` y enviar un mail de prueba:
 
@@ -436,7 +453,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        exponga el contacto de los usuarios (`GET /api/v1/usuarios/{id}/contacto`, en un change de
        identity), identity responde 404 y la notificación termina `fallida` con
        `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
-16. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
+18. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
     de cada servicio empieza con el logo, que lleva al catálogo, conserva sus elementos propios y
     termina con un ícono de persona:
     1. Sin sesión, en `http://localhost:3003/eventos/e-1`, el ícono lleva a la página de login de
@@ -454,7 +471,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página, y "Mis eventos", con
        `TICKETERA_MENU_MIS_EVENTOS`.
 
-17. Solicitudes de roles (`identity`). El servicio dueño de un rol pide que se apruebe; hasta que catalog
+19. Solicitudes de roles (`identity`). El servicio dueño de un rol pide que se apruebe; hasta que catalog
     tenga sus páginas, se prueba con su token de servicio:
     1. Obtener el id del cliente demo y el token de catalog, y pedir `event_owner`:
 
@@ -484,7 +501,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     4. Los eventos, sin el resumen ni el link:
        `docker compose exec redis redis-cli XRANGE identity:events:solicitud_rol - +`.
 
-18. Navegación (todas las interfaces). La entrada a tiketeAR es `http://localhost:3002/events`:
+20. Navegación (todas las interfaces). La entrada a tiketeAR es `http://localhost:3002/events`:
     1. La `/` de cada interfaz, de `http://localhost:3001` a `http://localhost:3005`, lleva a la entrada,
        con sesión o sin ella. El logo de cualquier página, también.
     2. Desde la entrada, el ícono lleva al login y cada usuario llega a su página de inicio:

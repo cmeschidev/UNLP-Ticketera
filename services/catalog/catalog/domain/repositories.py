@@ -1,15 +1,29 @@
 """Interfaces de persistencia del dominio (implementadas en `infrastructure`).
 
-El parámetro `owner_id` de las operaciones por id admite `None` para el alcance global que el
-caso de uso autorizará a un administrador en el siguiente PR. El repositorio no interpreta roles:
-solo aplica el filtro que recibe. La coordinación entre la transición del dominio y su persistencia
-también queda a cargo de ese caso de uso.
+El parámetro `owner_id` de las operaciones por id admite `None` para el alcance global. El
+repositorio no interpreta roles: solo aplica el filtro que recibe. El caso de uso calcula ese
+valor desde el `Principal` autenticado, de modo que `None` nunca provenga del request.
+
+`publicar_atomico` concentra la transición en una sola transacción con bloqueo de fila: la
+validación del agregado se ejecuta dentro del lock y la `UPDATE` condicional confirma que el
+borrador sigue siendo tal. La edición conserva `last-write-wins` y su `UPDATE` condicional.
 """
 
-from collections.abc import Sequence
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from enum import Enum
 from typing import Protocol
 
 from catalog.domain.evento import DatosEdicionEvento, Evento
+
+
+class ResultadoPublicacion(Enum):
+    """Resultado de la transición atómica de publicación."""
+
+    PUBLICADO = "publicado"
+    NO_ENCONTRADO = "no_encontrado"
+    YA_PUBLICADO = "ya_publicado"
 
 
 class RepositorioEventos(Protocol):
@@ -22,17 +36,31 @@ class RepositorioEventos(Protocol):
         ...
 
     def listar_por_owner(self, owner_id: str, page: int, size: int) -> tuple[Sequence[Evento], int]:
-        """Página de los eventos de un propietario concreto, incluidos sus borradores."""
+        """Página de eventos de un propietario concreto, incluyendo borradores."""
         ...
 
     def agregar(self, evento: Evento) -> None:
-        """Inserta un borrador nuevo; el repositorio no genera identificadores."""
+        """Inserta un borrador completo, sin sectores."""
         ...
 
     def editar(self, evento_id: str, owner_id: str | None, datos: DatosEdicionEvento) -> bool:
-        """Actualiza un borrador si la UPDATE condicional afecta una fila."""
+        """Actualiza un borrador solo si el id, el alcance y `publicado = false` coinciden."""
         ...
 
     def publicar(self, evento_id: str, owner_id: str | None) -> bool:
-        """Marca `publicado = true` si la UPDATE condicional afecta una fila."""
+        """Publica un borrador solo si el id, el alcance y `publicado = false` coinciden."""
+        ...
+
+    def publicar_atomico(
+        self,
+        evento_id: str,
+        owner_id: str | None,
+        *,
+        validar: Callable[[Evento], None],
+    ) -> ResultadoPublicacion:
+        """Bloquea la fila, ejecuta `validar` dentro del lock y publica si sigue siendo borrador.
+
+        `validar` es la regla pura del dominio (`Evento.validar_publicacion`); puede propagar
+        `PublicacionInvalida` o `EventoYaPublicado` con su `campo`.
+        """
         ...
