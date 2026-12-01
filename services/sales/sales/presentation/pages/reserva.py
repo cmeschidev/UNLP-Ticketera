@@ -19,6 +19,7 @@ from sales.domain.errores import ErrorDeSales, ReservaNoEncontrada
 from sales.domain.reservas import ClaveIdempotencia, Reserva
 from sales.domain.valores import EstadoReserva
 from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
+from sales.presentation.roles import puede_comprar
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
@@ -114,11 +115,9 @@ class ReservaState(rx.State):
     roles: list[str] = []
     reservas_pendientes: int = 0
     tiene_entradas: bool = False
-    siguiente: str = "/"
 
     @rx.event
     async def on_load(self):
-        self.siguiente = str(self.router.url.path) if hasattr(self.router.url, "path") else "/"
         await _cargar_sesion_header(self)
         c = container_module.get_container()
         session = await resolve_page_session(
@@ -179,6 +178,10 @@ class ReservaState(rx.State):
         except (AttributeError, ValueError):
             self.enviando = False
             return rx.redirect("/")
+        if not puede_comprar(session.principal.roles):
+            self.pago_mensaje = "Tu usuario no puede comprar entradas."
+            self.enviando = False
+            return None
         try:
             pagos = await c.pagos()
             r = await asyncio.to_thread(
@@ -386,7 +389,7 @@ def contenido() -> rx.Component:
 def reserva_page() -> rx.Component:
     R = ReservaState
     return rx.box(
-        encabezado(R.con_sesion, R.roles, R.reservas_pendientes, R.tiene_entradas, R.siguiente),
+        encabezado(R.con_sesion, R.roles, R.reservas_pendientes, R.tiene_entradas),
         rx.center(
             rx.box(
                 rx.match(

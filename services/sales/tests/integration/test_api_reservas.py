@@ -107,6 +107,9 @@ async def test_sin_token(client, ev):
 async def test_sin_rol_customer_y_token_de_servicio(client, ev):
     r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(roles=("event_owner",)))
     assert r.status_code == 403
+    for roles in (("admin",), ("admin", "customer")):  # un admin no compra (D1 de admin-sin-customer)
+        r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(roles=roles))
+        assert r.status_code == 403
     servicio = {
         "Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=['customer'])}",
         "Idempotency-Key": str(uuid.uuid4()),

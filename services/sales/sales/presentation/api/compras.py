@@ -1,10 +1,10 @@
 """Checkout, órdenes y tickets (change etapa1-sales-checkout, design D8):
 
 - `POST /api/v1/reservations/{reservation_id}/checkout`: crea o recupera la orden y su intento de
-  pago, idempotente por `Idempotency-Key` (K2). Dueño de la reserva con rol `customer`.
+  pago, idempotente por `Idempotency-Key` (K2). Dueño de la reserva con rol `customer` y sin `admin`.
 - `GET /api/v1/orders/{order_id}` y `GET /api/v1/orders/{order_id}/tickets`: dueño o `admin`; una
   orden ajena responde 404 igual que una inexistente. Solo leen la base de sales.
-- `GET /api/v1/tickets`: los tickets del usuario (`customer`).
+- `GET /api/v1/tickets`: los tickets del usuario (`customer` o `admin`).
 - `POST /api/v1/tickets/consulta`: el detalle de un ticket para su dueño o un `admin`, con el código en el
   cuerpo para que no quede en la URL ni en la bitácora; uno ajeno responde 404 igual que uno
   inexistente (etapa1-sales-tickets, design D3).
@@ -35,6 +35,7 @@ from sales.domain.puertos import PasarelaDePagos, TicketVista
 from sales.domain.reservas import ClaveIdempotencia
 from sales.presentation.api.reservas import NO_STORE, ReservationId, _respuesta, _usuario_invalido, usuario_de
 from sales.presentation.api.schemas import ConsultaTicketIn, ErrorOut, OrdenOut, TicketDetalleOut, TicketOut
+from sales.presentation.roles import require_comprador
 from ticketera_auth import (
     AUTH_RESPONSES,
     AuthConfigError,
@@ -141,7 +142,7 @@ def ticket_out(t: TicketVista) -> TicketOut:
     "intento de pago en payments, y devuelve la `checkout_url` a la que se redirige al cliente. Una reserva "
     "tiene una sola orden: repetir el checkout, con cualquier clave, devuelve la misma orden con 200. La misma "
     "`Idempotency-Key` (UUID) usada para otra reserva responde 409 `IDEMPOTENCY_KEY_REUSED`. Solo el dueño, "
-    "con el rol `customer`.",
+    "con el rol `customer`. Un `admin` recibe 403 aunque tenga `customer`.",
     response_model=OrdenOut,
     responses={
         200: {"model": OrdenOut, "description": "La reserva ya tenía orden: la orden existente"},
@@ -167,7 +168,7 @@ async def checkout(
     reservation_id: ReservationId,
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_roles("customer")),
+    principal: Principal = Depends(require_comprador),
     idempotency_key: str | None = Header(
         default=None, alias="Idempotency-Key", max_length=255, description="UUID por checkout"
     ),
@@ -253,11 +254,13 @@ async def tickets_de_orden(
     tags=["tickets"],
     summary="Mis entradas",
     description="Los tickets del usuario autenticado, de todas sus compras, del más reciente al más antiguo "
-    "(hasta 200). Requiere el rol `customer`.",
+    "(hasta 200). Requiere el rol `customer` o `admin`.",
     response_model=list[TicketOut],
     responses={**AUTH_RESPONSES},
 )
-async def mis_tickets(request: Request, response: Response, principal: Principal = Depends(require_roles("customer"))):
+async def mis_tickets(
+    request: Request, response: Response, principal: Principal = Depends(require_roles("customer", "admin"))
+):
     c = request.app.state.container
     usuario = usuario_de(principal)
     if usuario is None:
