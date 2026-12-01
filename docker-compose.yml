@@ -16,6 +16,8 @@ x-menu-usuario: &menu-usuario
   TICKETERA_DASHBOARD_UI_URL: ${TICKETERA_DASHBOARD_UI_URL:-http://localhost:3006}
   # Activar cuando exista el dashboard.
   TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-false}
+  # Activar cuando exista `/owner/events` de catalog.
+  TICKETERA_MENU_MIS_EVENTOS: ${TICKETERA_MENU_MIS_EVENTOS:-false}
 
 services:
   db:
@@ -93,7 +95,9 @@ services:
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
       SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader}
       SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
-      SERVICE_CLIENT_CATALOG_ROLES: ${SERVICE_CLIENT_CATALOG_ROLES:-sales:inventario}
+      SERVICE_CLIENT_CATALOG_ROLES: ${SERVICE_CLIENT_CATALOG_ROLES:-sales:inventario,identity:role_manager}
+      # Roles que catalog puede pedir (con aprobación de un administrador) y quitar a un usuario
+      SERVICE_CLIENT_CATALOG_MANAGED_ROLES: ${SERVICE_CLIENT_CATALOG_MANAGED_ROLES:-event_owner}
       SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET:-dev-simulador-secret-change-me}
       SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES:-payments:client}
       # notifications pide el contacto de los destinatarios; identity le pide envíos directos.

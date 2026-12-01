@@ -1,64 +1,103 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="620" viewBox="0 0 1000 620" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="820" viewBox="0 0 1100 820" font-family="Helvetica, Arial, sans-serif">
   <title>identity - /admin/usuarios</title>
-  <rect width="1000" height="620" fill="#f4f5f7"/>
-  <rect width="1000" height="48" fill="#1f2937"/>
-  <text x="24" y="30" fill="#ffffff" font-size="16" font-weight="bold">tiketeAR</text>
-  <text x="800" y="30" fill="#93c5fd" font-size="13" text-decoration="underline">Mi cuenta</text>
-  <rect x="900" y="12" width="80" height="26" rx="4" fill="none" stroke="#9ca3af"/>
-  <text x="940" y="30" text-anchor="middle" fill="#ffffff" font-size="12">Salir</text>
-
-  <text x="40" y="96" font-size="22" font-weight="bold" fill="#111827">Usuarios</text>
-
-  <!-- Filtros -->
-  <rect x="40" y="116" width="300" height="36" rx="4" fill="#ffffff" stroke="#9ca3af"/>
-  <text x="52" y="139" font-size="13" fill="#9ca3af">Buscar por email…</text>
-  <rect x="352" y="116" width="180" height="36" rx="4" fill="#ffffff" stroke="#9ca3af"/>
-  <text x="364" y="139" font-size="13" fill="#374151">Todos los roles  ▾</text>
-  <rect x="544" y="116" width="90" height="36" rx="4" fill="#2563eb"/>
-  <text x="589" y="139" text-anchor="middle" font-size="13" fill="#ffffff">Filtrar</text>
-
-  <!-- Tabla -->
-  <rect x="40" y="168" width="920" height="340" rx="6" fill="#ffffff" stroke="#d1d5db"/>
-  <rect x="40" y="168" width="920" height="36" rx="6" fill="#f9fafb"/>
-  <g font-size="12" font-weight="bold" fill="#374151">
-    <text x="56" y="191">Email</text><text x="260" y="191">Nombre</text><text x="400" y="191">Roles</text>
-    <text x="600" y="191">Estado</text><text x="680" y="191">Acciones</text>
-  </g>
-
-  <g font-size="12" fill="#111827">
-    <!-- fila 1 -->
-    <text x="56" y="236">admin@ticketera.local</text><text x="260" y="236">Administrador</text>
-    <text x="400" y="236">admin, customer</text><text x="600" y="236" fill="#166534">Activo</text>
-    <text x="680" y="236" fill="#9ca3af">(cuenta propia)</text>
-    <line x1="40" y1="252" x2="960" y2="252" stroke="#e5e7eb"/>
-    <!-- fila 2 -->
-    <text x="56" y="284">owner@ticketera.local</text><text x="260" y="284">Organizador Demo</text>
-    <text x="400" y="284">customer, event_owner</text><text x="600" y="284" fill="#166534">Activo</text>
-    <rect x="680" y="268" width="120" height="24" rx="4" fill="#fff" stroke="#9ca3af"/><text x="740" y="285" text-anchor="middle">Quitar event_owner</text>
-    <rect x="808" y="268" width="68" height="24" rx="4" fill="#fff" stroke="#9ca3af"/><text x="842" y="285" text-anchor="middle">+ admin</text>
-    <rect x="884" y="268" width="68" height="24" rx="4" fill="#fff" stroke="#dc2626"/><text x="918" y="285" text-anchor="middle" fill="#dc2626">Desactivar</text>
-    <line x1="40" y1="300" x2="960" y2="300" stroke="#e5e7eb"/>
-    <!-- fila 3 -->
-    <text x="56" y="332">cliente@ticketera.local</text><text x="260" y="332">Cliente Demo</text>
-    <text x="400" y="332">customer</text><text x="600" y="332" fill="#166534">Activo</text>
-    <rect x="680" y="316" width="120" height="24" rx="4" fill="#fff" stroke="#2563eb"/><text x="740" y="333" text-anchor="middle" fill="#2563eb">+ event_owner</text>
-    <rect x="808" y="316" width="68" height="24" rx="4" fill="#fff" stroke="#9ca3af"/><text x="842" y="333" text-anchor="middle">+ admin</text>
-    <rect x="884" y="316" width="68" height="24" rx="4" fill="#fff" stroke="#dc2626"/><text x="918" y="333" text-anchor="middle" fill="#dc2626">Desactivar</text>
-    <line x1="40" y1="348" x2="960" y2="348" stroke="#e5e7eb"/>
-    <!-- fila 4 -->
-    <text x="56" y="380">bob@example.com</text><text x="260" y="380">Bob</text>
-    <text x="400" y="380">customer</text><text x="600" y="380" fill="#991b1b">Inactivo</text>
-    <rect x="884" y="364" width="68" height="24" rx="4" fill="#fff" stroke="#166534"/><text x="918" y="381" text-anchor="middle" fill="#166534">Activar</text>
-  </g>
-
-  <!-- Paginación -->
-  <text x="56" y="488" font-size="12" fill="#6b7280">Mostrando 1-4 de 4</text>
-  <rect x="800" y="472" width="72" height="26" rx="4" fill="#fff" stroke="#d1d5db"/><text x="836" y="490" text-anchor="middle" font-size="12" fill="#9ca3af">Anterior</text>
-  <rect x="880" y="472" width="72" height="26" rx="4" fill="#fff" stroke="#d1d5db"/><text x="916" y="490" text-anchor="middle" font-size="12" fill="#9ca3af">Siguiente</text>
-
-  <!-- Aviso de no autorizado (variante) -->
-  <rect x="40" y="524" width="420" height="40" rx="4" fill="#fef3c7" stroke="#fcd34d"/>
-  <text x="56" y="549" font-size="12" fill="#92400e">Variante sin rol admin: "No tenés permiso para ver esta página."</text>
-
-  <text x="40" y="600" font-size="11" fill="#6b7280">Exige el rol admin (resolve_page_session con required_roles). Cada acción vuelve a revisar la sesión antes de ejecutar el caso de uso.</text>
+  <rect width="1100" height="820" fill="#0d1117"/>
+  <rect width="1100" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <circle cx="1066" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <circle cx="1066" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <path d="M1059 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <text x="30" y="96" fill="#e8edf4" font-size="22" font-weight="bold">Usuarios</text>
+  <rect x="30" y="114" width="260" height="32" rx="4" fill="#161b24" stroke="#263042"/>
+  <text x="42" y="135" fill="#9aa6b8" font-size="12" >Buscar por email…</text>
+  <rect x="302" y="114" width="150" height="32" rx="4" fill="#161b24" stroke="#263042"/>
+  <text x="314" y="135" fill="#e8edf4" font-size="12" >todos  ▾</text>
+  <rect x="464" y="114" width="80" height="32" rx="4" fill="#0d5090"/>
+  <text x="504" y="135" fill="#e8edf4" font-size="12" text-anchor="middle">Filtrar</text>
+  <text x="560" y="135" fill="#4fa8dc" font-size="13" text-decoration="underline">Solicitudes de roles</text>
+  <rect x="696" y="119" width="22" height="20" rx="4" fill="#ffb347"/>
+  <text x="707" y="134" fill="#0d1117" font-size="12" text-anchor="middle" font-weight="bold">2</text>
+  <rect x="30" y="162" width="1040" height="290" rx="6" fill="#161b24" stroke="#263042"/>
+  <text x="44" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Email</text>
+  <text x="250" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Nombre</text>
+  <text x="360" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Roles</text>
+  <text x="640" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Estado</text>
+  <text x="720" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Acciones</text>
+  <line x1="30" y1="196" x2="1070" y2="196" stroke="#263042"/>
+  <text x="44" y="222" fill="#e8edf4" font-size="12" >admin@ticketera.local</text>
+  <text x="250" y="222" fill="#e8edf4" font-size="12" >Administrador</text>
+  <rect x="360" y="207" width="49" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="222" fill="#4fa8dc" font-size="11" >admin</text>
+  <rect x="415" y="207" width="70" height="22" rx="4" fill="#12263f"/>
+  <text x="422" y="222" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="640" y="222" fill="#4cc38a" font-size="12" >Activo</text>
+  <text x="720" y="222" fill="#9aa6b8" font-size="12" >(cuenta propia)</text>
+  <line x1="30" y1="252" x2="1070" y2="252" stroke="#263042"/>
+  <text x="44" y="284" fill="#e8edf4" font-size="12" >owner@ticketera.local</text>
+  <text x="250" y="284" fill="#e8edf4" font-size="12" >Organizador</text>
+  <rect x="360" y="269" width="84" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="284" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="430" y="284" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="450" y="269" width="105" height="22" rx="4" fill="#12263f"/>
+  <text x="457" y="284" fill="#4fa8dc" font-size="11" >event_owner</text>
+  <text x="541" y="284" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="632" y="268" width="80" height="24" rx="4" fill="none" stroke="#ff6b6b"/>
+  <text x="672" y="284" fill="#ff6b6b" font-size="12" text-anchor="middle">Desactivar</text>
+  <rect x="724" y="268" width="90" height="24" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="769" y="284" fill="#4fa8dc" font-size="12" text-anchor="middle">Asignar rol</text>
+  <line x1="30" y1="314" x2="1070" y2="314" stroke="#263042"/>
+  <text x="44" y="346" fill="#e8edf4" font-size="12" >cliente@ticketera.local</text>
+  <text x="250" y="346" fill="#e8edf4" font-size="12" >Cliente</text>
+  <rect x="360" y="331" width="84" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="346" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="430" y="346" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="632" y="330" width="80" height="24" rx="4" fill="none" stroke="#ff6b6b"/>
+  <text x="672" y="346" fill="#ff6b6b" font-size="12" text-anchor="middle">Desactivar</text>
+  <rect x="724" y="330" width="90" height="24" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="769" y="346" fill="#4fa8dc" font-size="12" text-anchor="middle">Asignar rol</text>
+  <line x1="30" y1="376" x2="1070" y2="376" stroke="#263042"/>
+  <text x="44" y="408" fill="#e8edf4" font-size="12" >bob@example.com</text>
+  <text x="250" y="408" fill="#e8edf4" font-size="12" >Bob</text>
+  <rect x="360" y="393" width="84" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="408" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="430" y="408" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="450" y="393" width="147" height="22" rx="4" fill="#12263f"/>
+  <text x="457" y="408" fill="#4fa8dc" font-size="11" >catalog:moderator</text>
+  <text x="583" y="408" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="632" y="392" width="80" height="24" rx="4" fill="none" stroke="#4cc38a"/>
+  <text x="672" y="408" fill="#4cc38a" font-size="12" text-anchor="middle">Activar</text>
+  <rect x="724" y="392" width="90" height="24" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="769" y="408" fill="#4fa8dc" font-size="12" text-anchor="middle">Asignar rol</text>
+  <text x="30" y="482" fill="#9aa6b8" font-size="12" >Total: 4</text>
+  <rect x="900" y="466" width="80" height="24" rx="4" fill="none" stroke="#9aa6b8"/>
+  <text x="940" y="482" fill="#9aa6b8" font-size="12" text-anchor="middle">Anterior</text>
+  <rect x="990" y="466" width="80" height="24" rx="4" fill="none" stroke="#9aa6b8"/>
+  <text x="1030" y="482" fill="#9aa6b8" font-size="12" text-anchor="middle">Siguiente</text>
+  <text x="30" y="520" fill="#9aa6b8" font-size="12" >Cada administrador ve solo lo que puede hacer: un identity:admin ve el estado como etiqueta, y no toca cuentas de administradores ni roles *:admin.</text>
+  <text x="30" y="548" fill="#9aa6b8" font-size="12" >Popup de "Asignar rol": para toda la plataforma se elige el rol; con un servicio, se escribe su nombre.</text>
+  <rect x="120" y="560" width="400" height="240" rx="8" fill="#161b24" stroke="#4fa8dc"/>
+  <text x="144" y="592" fill="#e8edf4" font-size="18" font-weight="bold">Asignar un rol</text>
+  <text x="144" y="612" fill="#9aa6b8" font-size="12" >cliente@ticketera.local</text>
+  <text x="144" y="640" fill="#e8edf4" font-size="12" >Servicio</text>
+  <rect x="144" y="648" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="156" y="667" fill="#e8edf4" font-size="12" >Toda la plataforma  ▾</text>
+  <text x="144" y="700" fill="#e8edf4" font-size="12" >Rol</text>
+  <rect x="144" y="708" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="156" y="727" fill="#e8edf4" font-size="12" >event_owner  ▾</text>
+  <rect x="326" y="756" width="80" height="28" rx="4" fill="#263042"/>
+  <text x="366" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Cancelar</text>
+  <rect x="416" y="756" width="80" height="28" rx="4" fill="#0d5090"/>
+  <text x="456" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Asignar</text>
+  <rect x="580" y="560" width="400" height="240" rx="8" fill="#161b24" stroke="#4fa8dc"/>
+  <text x="604" y="592" fill="#e8edf4" font-size="18" font-weight="bold">Asignar un rol</text>
+  <text x="604" y="612" fill="#9aa6b8" font-size="12" >cliente@ticketera.local</text>
+  <text x="604" y="640" fill="#e8edf4" font-size="12" >Servicio</text>
+  <rect x="604" y="648" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="616" y="667" fill="#e8edf4" font-size="12" >catalog  ▾</text>
+  <text x="604" y="700" fill="#e8edf4" font-size="12" >Rol</text>
+  <rect x="604" y="708" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="616" y="727" fill="#9aa6b8" font-size="12" >por ejemplo, moderator</text>
+  <rect x="786" y="756" width="80" height="28" rx="4" fill="#263042"/>
+  <text x="826" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Cancelar</text>
+  <rect x="876" y="756" width="80" height="28" rx="4" fill="#0d5090"/>
+  <text x="916" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Asignar</text>
 </svg>

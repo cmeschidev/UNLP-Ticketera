@@ -9,8 +9,10 @@ Base común de los servicios:
 
 - `GET /health` y `GET /health/ready` (base y Redis).
 - `GET /api/v1/sesion`: el usuario del access token, validado con la clave pública de identity.
-- Página `/`: exige una sesión de identity (si no hay, redirige a renovarla o al login) y muestra el
-  usuario y sus roles, con el logo y los estilos de [`assets/`](../../assets/README.md).
+- Página `/`: lleva a la entrada de tiketeAR, `/events` de catalog, sin pedir sesión
+  ([`ticketera-ui`](../../packages/ticketera-ui/README.md)).
+- Header de todas las páginas: logo, "Mis reservas" para un cliente con reservas pendientes y el menú
+  compartido, que ofrece "Mis entradas" al cliente.
 - Schema `sales` en PostgreSQL, con la tabla `log_entry` de la bitácora; las migraciones se
   aplican al arrancar el contenedor.
 

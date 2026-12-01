@@ -43,6 +43,7 @@ class MenuConfig:
     ui_urls: Mapping[str, str]
     identity_api_url: str
     dashboard_disponible: bool = False
+    mis_eventos_disponible: bool = False
 
     def ui(self, servicio: str) -> str:
         return self.ui_urls[servicio]
@@ -59,4 +60,5 @@ class MenuConfig:
             ui_urls=urls,
             identity_api_url=auth.identity_public_url.rstrip("/"),
             dashboard_disponible=_marca(env, "TICKETERA_MENU_DASHBOARD"),
+            mis_eventos_disponible=_marca(env, "TICKETERA_MENU_MIS_EVENTOS"),
         )

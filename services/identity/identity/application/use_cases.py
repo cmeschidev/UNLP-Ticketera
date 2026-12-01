@@ -4,8 +4,8 @@ Cada caso de uso que cambia un `Usuario` registra su evento en el outbox, dentro
 unidad de trabajo, solo si la escritura condicional cambió una fila.
 """
 
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import cached_property
 from typing import Protocol
@@ -17,6 +17,7 @@ from identity.application.errors import (
     DatosInvalidos,
     LimiteExcedido,
     NoEncontrado,
+    NoPermitido,
     SesionInvalida,
 )
 from identity.application.ports import (
@@ -30,6 +31,7 @@ from identity.application.ports import (
 from identity.application.views import Pagina, SesionEmitida, UsuarioView
 from identity.domain.cliente_servicio import CLIENT_ID, CLIENT_ID_MAX, ClienteDeServicio
 from identity.domain.errors import DatoInvalido, OperacionNoPermitida
+from identity.domain.permisos import Actor, puede_administrar_rol
 from identity.domain.repositories import EmailDuplicado, FiltroUsuarios, UnitOfWork
 from identity.domain.sesion import SesionRefresh, TipoRenovacion, hash_refresh
 from identity.domain.usuario import Usuario, validar_nombre
@@ -51,6 +53,9 @@ class Dependencias:
     clock: Clock
     refresh_ttl: timedelta = timedelta(days=7)
     gracia: timedelta = timedelta(seconds=30)
+    # Roles que cada cliente de servicio puede pedir y quitar, y orígenes de los links de detalle
+    roles_administrados: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    origenes_permitidos: frozenset[str] = frozenset()
 
 
 class _CasoDeUso:
@@ -63,6 +68,19 @@ def _buscar(uow: UnitOfWork, usuario_id: str) -> Usuario:
     if usuario is None:
         raise NoEncontrado("No existe el usuario")
     return usuario
+
+
+def _buscar_bloqueado(uow: UnitOfWork, usuario_id: str) -> Usuario:
+    """Como `_buscar`, con la cuenta bloqueada: lo usan las operaciones que cambian roles o estado."""
+    usuario = uow.usuarios.por_id_bloqueado(usuario_id)
+    if usuario is None:
+        raise NoEncontrado("No existe el usuario")
+    return usuario
+
+
+def _exigir_permiso(actor: Actor, rol: Rol, usuario: Usuario) -> None:
+    if not puede_administrar_rol(actor, rol.valor, usuario.id, usuario.roles):
+        raise NoPermitido("No podés administrar ese rol en esta cuenta")
 
 
 def _rol(raw: str) -> Rol:
@@ -129,24 +147,33 @@ class ListarUsuarios(_CasoDeUso):
 
 
 class AsignarRol(_CasoDeUso):
-    def __call__(self, *, actor_id: str, usuario_id: str, rol: str) -> UsuarioView:
+    """Asigna el rol y, si había una solicitud pendiente de ese rol, la cierra como aprobada."""
+
+    def __call__(self, *, actor: Actor, usuario_id: str, rol: str) -> UsuarioView:
         rol_vo = _rol(rol)
         with self.deps.uow() as uow:
-            usuario = _buscar(uow, usuario_id)
-            evento = usuario.asignar_rol(rol_vo, por=actor_id, ahora=self.deps.clock.ahora())
+            usuario = _buscar_bloqueado(uow, usuario_id)
+            _exigir_permiso(actor, rol_vo, usuario)
+            ahora = self.deps.clock.ahora()
+            evento = usuario.asignar_rol(rol_vo, por=actor.id, ahora=ahora)
             if evento is not None and uow.usuarios.agregar_rol(usuario.id, rol_vo.valor):
                 uow.outbox.registrar(evento)
+            pendiente = uow.solicitudes.pendiente(usuario.id, rol_vo.valor)
+            if pendiente is not None:
+                uow.outbox.registrar(pendiente.aprobar(por=actor.id, ahora=ahora))
+                uow.solicitudes.guardar(pendiente)
             uow.commit()
             return UsuarioView.de(usuario)
 
 
 class RevocarRol(_CasoDeUso):
-    def __call__(self, *, actor_id: str, usuario_id: str, rol: str) -> UsuarioView:
+    def __call__(self, *, actor: Actor, usuario_id: str, rol: str) -> UsuarioView:
         rol_vo = _rol(rol)
         with self.deps.uow() as uow:
-            usuario = _buscar(uow, usuario_id)
+            usuario = _buscar_bloqueado(uow, usuario_id)
+            _exigir_permiso(actor, rol_vo, usuario)
             try:
-                evento = usuario.revocar_rol(rol_vo, por=actor_id, ahora=self.deps.clock.ahora())
+                evento = usuario.revocar_rol(rol_vo, por=actor.id, ahora=self.deps.clock.ahora())
             except OperacionNoPermitida as exc:
                 raise Conflicto(str(exc)) from None
             if evento is not None and uow.usuarios.quitar_rol(usuario.id, rol_vo.valor):
@@ -156,11 +183,12 @@ class RevocarRol(_CasoDeUso):
 
 
 class DesactivarUsuario(_CasoDeUso):
-    """Marca la cuenta inactiva y revoca todas sus sesiones en la misma transacción."""
+    """Marca la cuenta inactiva, revoca sus sesiones y rechaza sus solicitudes de roles pendientes,
+    en la misma transacción."""
 
     def __call__(self, *, actor_id: str, usuario_id: str) -> UsuarioView:
         with self.deps.uow() as uow:
-            usuario = _buscar(uow, usuario_id)
+            usuario = _buscar_bloqueado(uow, usuario_id)
             ahora = self.deps.clock.ahora()
             try:
                 evento = usuario.desactivar(por=actor_id, ahora=ahora)
@@ -169,6 +197,9 @@ class DesactivarUsuario(_CasoDeUso):
             if evento is not None and uow.usuarios.cambiar_activo(usuario.id, False):
                 uow.outbox.registrar(evento)
             uow.sesiones.revocar_de_usuario(usuario.id, ahora)
+            for solicitud in uow.solicitudes.pendientes_de(usuario.id):
+                uow.outbox.registrar(solicitud.rechazar(por=actor_id, ahora=ahora))
+                uow.solicitudes.guardar(solicitud)
             uow.commit()
             return UsuarioView.de(usuario)
 
@@ -176,7 +207,7 @@ class DesactivarUsuario(_CasoDeUso):
 class ReactivarUsuario(_CasoDeUso):
     def __call__(self, *, actor_id: str, usuario_id: str) -> UsuarioView:
         with self.deps.uow() as uow:
-            usuario = _buscar(uow, usuario_id)
+            usuario = _buscar_bloqueado(uow, usuario_id)
             evento = usuario.reactivar(por=actor_id, ahora=self.deps.clock.ahora())
             if evento is not None and uow.usuarios.cambiar_activo(usuario.id, True):
                 uow.outbox.registrar(evento)
@@ -229,7 +260,8 @@ class IniciarSesion(_CasoDeUso):
             uow.commit()
 
         log.info("login_exitoso", sesion_id=sesion.id)
-        return SesionEmitida(usuario.id, self.deps.tokens.emitir(usuario.id, usuario.roles), valor)
+        access = self.deps.tokens.emitir(usuario.id, usuario.roles)
+        return SesionEmitida(usuario.id, access, valor, frozenset(usuario.roles))
 
     def _fallo(self, clave_email: str) -> None:
         log.info("login_fallido")
@@ -261,7 +293,8 @@ class RenovarSesion(_CasoDeUso):
             log.warning("refresh_reuse_detected", sesion_id=sesion.id, afectado_id=usuario.id)
         if not renovacion.emite_access:
             raise SesionInvalida()
-        return SesionEmitida(usuario.id, self.deps.tokens.emitir(usuario.id, usuario.roles), renovacion.valor)
+        access = self.deps.tokens.emitir(usuario.id, usuario.roles)
+        return SesionEmitida(usuario.id, access, renovacion.valor, frozenset(usuario.roles))
 
 
 class CerrarSesion(_CasoDeUso):

@@ -2,8 +2,8 @@
 
 La carga usa directamente `ListarEventos` con el repositorio del contenedor: no hay una llamada
 HTTP interna a `GET /api/v1/events`. La cookie se valida con el `TokenValidator` del contenedor solo
-para decidir los links propios del encabezado ("Mis reservas", "Mis entradas", "Configuración");
-cualquier rechazo o fallo de identity los oculta, sin redirigir. El login, el perfil y el cierre de
+para decidir si el encabezado muestra "Mis reservas"; cualquier rechazo o fallo de identity lo oculta,
+sin redirigir. El login, el perfil y el cierre de
 sesión son del menú de usuario compartido (`ticketera_ui`), que resuelve la sesión por su cuenta.
 
 El listado es un carrusel: la pista tiene `overflow-x` nativo (dedo y touchpad) y un control de
@@ -22,7 +22,7 @@ from catalog.application import use_cases as uc
 from catalog.domain.evento import Evento
 from ticketera_auth import ACCESS_TOKEN_COOKIE, Principal, TokenSource
 from ticketera_auth.validation import parse_cookie_header
-from ticketera_ui import menu_usuario
+from ticketera_ui import logo_inicio, menu_usuario
 
 TITULO = "Eventos"
 MENSAJE_VACIO = "No hay eventos publicados por ahora."
@@ -149,19 +149,10 @@ class EventosState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
-
-    @rx.var
-    def es_admin(self) -> bool:
-        return "admin" in self.roles
 
     @rx.var
     def mostrar_mis_reservas(self) -> bool:
         return self.con_sesion and "customer" in self.roles and self.reservas_pendientes > 0
-
-    @rx.var
-    def mostrar_mis_entradas(self) -> bool:
-        return self.con_sesion and "customer" in self.roles and self.tiene_entradas
 
     @rx.var
     def etiqueta_mis_reservas(self) -> str:
@@ -174,7 +165,6 @@ class EventosState(rx.State):
         self.con_sesion = False
         self.roles = []
         self.reservas_pendientes = 0
-        self.tiene_entradas = False
         token = parse_cookie_header(self.router.headers.cookie).get(ACCESS_TOKEN_COOKIE)
         if token:
             try:
@@ -207,7 +197,7 @@ class EventosState(rx.State):
         return None
 
     async def _cargar_estado_customer(self) -> None:
-        """Consulta sales para Mis reservas/Mis entradas. Falla en silencio."""
+        """Consulta a sales las reservas pendientes, para "Mis reservas". Falla en silencio."""
         import httpx
 
         c = container_module.get_container()
@@ -222,15 +212,8 @@ class EventosState(rx.State):
                     self.reservas_pendientes = sum(
                         1 for x in data if x.get("estado") in {"PENDIENTE", "PROCESANDO_PAGO"}
                     )
-                t = await client.get(f"{base}/api/v1/tickets", headers=headers)
-                if t.status_code == 200:
-                    self.tiene_entradas = len(t.json()) > 0
         except Exception:  # noqa: BLE001
             return
-
-
-def _url_identity_ui() -> str:
-    return container_module.get_container().auth_config.identity_ui_url
 
 
 def _url_ventas() -> str:
@@ -238,23 +221,13 @@ def _url_ventas() -> str:
 
 
 def encabezado() -> rx.Component:
-    """Logo, navegación propia del catálogo y, al final, el menú de usuario compartido."""
-    ventas = _url_ventas()
+    """Logo con link a la entrada, "Mis reservas" y, al final, el menú de usuario compartido."""
     return rx.el.header(
-        rx.link(rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href="/events"),
+        logo_inicio(),
         rx.hstack(
-            rx.link("Inicio", href="/events", class_name="tk-link"),
             rx.cond(
                 EventosState.mostrar_mis_reservas,
-                rx.link(EventosState.etiqueta_mis_reservas, href=f"{ventas}/mis-reservas", class_name="tk-link"),
-            ),
-            rx.cond(
-                EventosState.mostrar_mis_entradas,
-                rx.link("Mis entradas", href=f"{ventas}/mis-entradas", class_name="tk-link"),
-            ),
-            rx.cond(
-                EventosState.es_admin,
-                rx.link("Configuración", href=f"{_url_identity_ui()}/admin/usuarios", class_name="tk-link"),
+                rx.link(EventosState.etiqueta_mis_reservas, href=f"{_url_ventas()}/mis-reservas", class_name="tk-link"),
             ),
             menu_usuario(),
             align="center",

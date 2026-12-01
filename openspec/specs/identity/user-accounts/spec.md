@@ -70,7 +70,7 @@ nombre, roles, activo y fecha de alta). Sin token SHALL responder 401.
 ### Requirement: Consulta de usuarios por un admin
 `GET /api/v1/users` SHALL devolver una página de cuentas, filtrable por email (parcial) y por
 rol, ordenada por fecha de alta. `GET /api/v1/users/{id}` SHALL devolver una cuenta. Ambos
-endpoints SHALL exigir el rol `admin`.
+endpoints SHALL exigir el rol `admin` o `identity:admin`.
 
 #### Scenario: Listado filtrado por rol
 - **GIVEN** existen cuentas con y sin el rol `event_owner`
@@ -85,10 +85,15 @@ endpoints SHALL exigir el rol `admin`.
 - **WHEN** un usuario con rol `customer` envía `GET /api/v1/users`
 - **THEN** se responde 403
 
+#### Scenario: Administrador de identity
+- **WHEN** un `identity:admin` envía `GET /api/v1/users`
+- **THEN** se responde 200 con el listado
+
 ### Requirement: Desactivación de usuarios
 `POST /api/v1/users/{id}/deactivate` SHALL marcar la cuenta como inactiva y revocar al momento
 todos sus refresh tokens. SHALL exigir el rol `admin` y SHALL ser idempotente. Un admin MUST NOT
-poder desactivar su propia cuenta.
+poder desactivar su propia cuenta. Las solicitudes de roles pendientes de la cuenta SHALL pasar a
+`rechazada` en la misma transacción, con ese admin como autor de la decisión.
 
 #### Scenario: Desactivar un usuario activo
 - **GIVEN** un usuario activo con una sesión abierta
@@ -103,6 +108,24 @@ poder desactivar su propia cuenta.
 #### Scenario: Admin intenta desactivarse
 - **WHEN** un admin envía `POST /api/v1/users/{id}/deactivate` con su propio id
 - **THEN** se responde 409 y su cuenta sigue activa
+
+#### Scenario: Desactivar con solicitudes pendientes
+- **GIVEN** un usuario con una solicitud pendiente de `event_owner`
+- **WHEN** un admin lo desactiva
+- **THEN** la solicitud queda `rechazada` y se publican `UsuarioDesactivado` y `SolicitudRolRechazada`
+
+#### Scenario: Reactivar después
+- **GIVEN** una solicitud rechazada al desactivar la cuenta
+- **WHEN** un admin reactiva la cuenta
+- **THEN** la solicitud sigue `rechazada`
+
+#### Scenario: Aprobación y desactivación a la vez
+- **WHEN** un admin aprueba la solicitud y otro desactiva la cuenta a la vez
+- **THEN** la solicitud queda `aprobada` o `rechazada` según cuál se confirmó primero, y nunca pendiente
+
+#### Scenario: Administrador de identity
+- **WHEN** un `identity:admin` sin `admin` desactiva o reactiva una cuenta
+- **THEN** se responde 403 y la cuenta no cambia
 
 ### Requirement: Reactivación de usuarios
 `POST /api/v1/users/{id}/activate` SHALL volver a activar una cuenta inactiva. SHALL exigir el
@@ -150,3 +173,47 @@ arrancar, de forma idempotente, que exista un usuario demo con rol `event_owner`
 #### Scenario: Datos demo desactivados
 - **WHEN** identity arranca con los datos demo desactivados
 - **THEN** no se crean los usuarios demo, pero sí el admin inicial
+
+### Requirement: Destino conservado en el registro
+Los links entre las páginas de login y de registro SHALL conservar `next`, en los dos sentidos. Al
+crear la cuenta, la página de registro SHALL llevar al login con el aviso de cuenta creada y el mismo
+`next`, codificado. `next` MUST NOT usarse como destino sin la validación del login.
+
+#### Scenario: Registro desde un evento
+- **GIVEN** un visitante que llegó al login con `next` de un evento de sales
+- **WHEN** elige "Registrate", crea la cuenta e ingresa
+- **THEN** vuelve al evento
+
+#### Scenario: Registro sin destino
+- **GIVEN** un visitante que abre `/registro` sin `next`
+- **WHEN** crea la cuenta e ingresa
+- **THEN** llega a `/mis-entradas` de sales
+
+#### Scenario: Vuelta al login sin registrarse
+- **GIVEN** un visitante en `/registro` con `next` de un evento
+- **WHEN** elige "Iniciá sesión"
+- **THEN** llega al login con el mismo `next`
+
+#### Scenario: Destino externo
+- **GIVEN** un visitante en `/registro?next=https://evil.example`
+- **WHEN** crea la cuenta e ingresa
+- **THEN** llega a `/mis-entradas` de sales y no a `evil.example`
+
+### Requirement: Acceso a las entradas desde la cuenta
+La página `/cuenta` SHALL mostrar un link a "Mis entradas" de sales a quien tiene `customer` junto con
+`admin` o `event_owner`, sin consultar a sales, y MUST NOT mostrarlo a los demás.
+
+#### Scenario: Event owner que fue cliente
+- **GIVEN** un usuario con los roles `customer` y `event_owner`
+- **WHEN** abre `/cuenta`
+- **THEN** ve el link "Mis entradas", que lleva a `/mis-entradas` de sales
+
+#### Scenario: Cliente
+- **GIVEN** un usuario con solo `customer`
+- **WHEN** abre `/cuenta`
+- **THEN** no ve el link en la página, porque lo tiene en el menú
+
+#### Scenario: Sales no disponible
+- **GIVEN** sales detenido y un usuario con `customer` y `admin`
+- **WHEN** abre `/cuenta`
+- **THEN** la página se muestra igual, con el link

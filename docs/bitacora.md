@@ -730,3 +730,124 @@ conserva su propio header. Surge de `.scratch/menu-usuario/spec.md`.
   sus propios links de sesión: se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas" y
   "Configuración" en catalog) y los links de sesión pasaron al menú. Los dos siguen leyendo la sesión
   para decidir esos links, además del menú.
+
+## 2026-11-24 — etapa1-identity-solicitudes-roles (Etapa 1)
+
+**Resumen:** el servicio dueño de un rol (catalog para `event_owner`) le pide a identity que se apruebe
+para un usuario y un administrador lo decide en `/admin/solicitudes`. El servicio también puede quitar
+los roles que tiene habilitados. `identity:admin` administra los roles comunes y `/admin/usuarios`
+permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
+
+**Decisiones:**
+- D1: `SolicitudRol` como agregado propio; una pendiente por usuario y rol con un índice único parcial.
+- D2: toda operación sobre roles, estado o solicitudes de una cuenta bloquea primero su fila
+  (`FOR NO KEY UPDATE`, que no frena los logins) y después relee la solicitud.
+- D3: una regla de permisos en el dominio para la API y las páginas. `admin` y todo `<servicio>:admin`
+  los asigna solo `admin`; si no, un `identity:admin` llegaría a otro servicio con una segunda cuenta.
+- D4: endpoints separados por tipo de token: un usuario con `identity:role_manager` no pide roles y un
+  servicio con `identity:admin` no los aprueba.
+- D5: los roles de cada servicio van en `SERVICE_CLIENT_<ID>_MANAGED_ROLES`; sumar uno es configuración.
+- D6: los eventos van a un stream propio, `identity:events:solicitud_rol`, sin resumen, link ni datos
+  personales.
+- D8: la baja por el servicio es directa, sin aprobación (decisión del usuario): solo reduce permisos y
+  el servicio es quien sabe que las condiciones dejaron de cumplirse.
+- D9: el detalle de una solicitud y la asignación de roles son popups, y el estado de cada cuenta es el
+  botón que la activa o desactiva (pedidos del usuario al probar). El nombre de un rol de servicio se
+  escribe porque ningún servicio publica los suyos.
+- Sin motivos de decisión y sin nada visible para el usuario en identity (decisiones del usuario).
+
+**Problemas:**
+- Un rol de más de 64 caracteres terminaba en un error 500 (límite de la columna): ahora responde 422.
+- El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
+- Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
+  flujo de `event_owner`.
+
+## 2026-11-29 — etapa1-sales-header-limpieza (Etapa 1)
+
+**Resumen:** el header de las seis páginas de sales (evento, reserva, compra, entrada, mis entradas
+y mis reservas) dejó de mostrar el link "Inicio", que repetía el logo, y `encabezado()` y sus States
+perdieron el parámetro y el campo `siguiente`, que ya no se usaban. Se agregó a `sales/service-base`
+el requisito "Encabezado de las páginas de sales".
+
+**Decisiones:**
+- Es la primera parte de `.scratch/sales-menu-usuario/` (issue 01), separada del issue 02
+  (`etapa1-sales-menu-usuario`: logo y raíz de `ticketera-ui` y "Mis entradas" en el menú) para no
+  esperar a platform.
+- `siguiente` se quitó de la firma en lugar de dejarlo opcional e ignorado: todas las llamadas están
+  dentro de sales. Un test revisa que ningún State de las seis páginas vuelva a tener ese campo.
+- El requisito nuevo describe el header tal como queda, con "Mis entradas" todavía en el header; el
+  issue 02 lo va a modificar.
+
+**Problemas:**
+- `uv run pytest` desde la raíz no encuentra `ticketera_ui`: los tests de sales se corren con
+  `uv run --package sales pytest`.
+- Al probar con `admin@ticketera.local` se vio que la entrada "Identity" del menú de usuario está en
+  inglés. Es de platform: quedó como issue en
+  `.scratch/menu-usuario/issues/01-etiqueta-identity-en-espanol.md`.
+- La verificación con Docker se hizo sobre la copia de trabajo y no sobre un clon limpio; alcanza
+  porque el change solo toca la interfaz de sales, sin migraciones ni contenedores nuevos.
+
+## 2026-11-30 — etapa1-sales-historial-admin (Etapa 1)
+
+**Resumen:** un usuario con `admin` ya no puede reservar ni pagar en sales, aunque también tenga
+`customer`, y sí puede ver como historial las entradas que compró antes. `GET /api/v1/tickets` acepta
+`customer` o `admin`. `POST /api/v1/reservations` y el checkout responden 403 a un admin, y en las
+páginas "Reservar" y "Pagar" muestran "Tu usuario no puede comprar entradas." El link al catálogo de
+`/mis-entradas` aparece solo para quien puede comprar. Se modificaron requisitos de `sales/tickets`,
+`sales/reservations` y `sales/checkout`.
+
+**Decisiones:**
+- Parte de la spec `.scratch/admin-sin-customer/` (issue 01): un usuario no es `admin` y `customer` a
+  la vez (D1) y el admin conserva su historial (D4).
+- Sales aplica D1 sin esperar a identity: `puede_comprar(roles)` (`customer` y sin `admin`) en
+  `presentation/roles.py`, usado por la dependencia `require_comprador` de la API y por las páginas.
+  Se decidió al probar: el admin inicial tiene `[admin, customer]` y compraba. El issue 02 (identity
+  quita `customer` al asignar `admin`) sigue haciendo falta para que los datos queden coherentes.
+- `GET /api/v1/reservations/mine` y "Mis reservas" en el header no cambian: ver las reservas propias
+  no es comprar.
+- La rama se apiló sobre `feature/sales/etapa1-sales-header-limpieza` (PR todavía abierto), para no
+  tener conflictos en `mis_entradas.py`, `reserva.py`, `evento.py` y esta bitácora.
+
+**Problemas:**
+- "Pagar" en `/reservas/{id}` no miraba los roles, solo que la reserva fuera del usuario: ahora usa
+  `puede_comprar`.
+- Como el admin ya no compra, la verificación del historial en Docker se hace con el cliente: se le
+  asigna `admin` en `/admin/usuarios` y vuelve a entrar.
+
+## 2026-11-25 — etapa1-platform-navegacion (Etapa 1)
+
+**Resumen:** `/events` de catalog es la entrada única a tiketeAR: el logo, la `/` de cada interfaz y el
+cierre de sesión llevan ahí, y cada persona llega al iniciar sesión a la página que corresponde a sus
+roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegacion/spec.md`.
+
+**Decisiones:**
+- D1: una sola regla de destino por rol (`url_inicio`, en `ticketera-ui`), que comparte la tabla de
+  páginas con el menú. Reemplaza a las URLs por rol configurables en identity de la spec de dashboards.
+  `admin` e `identity:admin` van a la administración de usuarios, `event_owner` a `/owner/events`,
+  `customer` a `/mis-entradas` y el resto a la entrada.
+- `/owner/events` todavía no existe: `TICKETERA_MENU_MIS_EVENTOS` está apagada por defecto y el owner va a
+  la entrada, aunque también sea cliente. La activa el change de catalog que agregue la página.
+- Los demás `<servicio>:admin` no tienen URL de inicio ni ven Pagos o Notificaciones: `/simulador` y
+  `/envios` solo aceptan `admin`, y Ventas se oculta hasta que sales tenga una página de administración.
+- D3: `/login` con sesión vigente redirige; `sesion=requerida`, que agregan `resolve_page_session` y la
+  renovación fallida, lo evita cuando una página no aceptó esa sesión, para no entrar en un ciclo.
+- D4: el logo y la `/` toman su destino del estado en ejecución, porque la interfaz se compila al
+  construir la imagen. Con el estado sin cargar usan la URL de la compilación.
+- El link a "Mis entradas" de `/cuenta`, para quien compró antes de ser admin u owner, va en la tarjeta y
+  no en el header.
+- Se quitaron las páginas de prueba de catalog, sales, payments y notifications.
+
+**Problemas:**
+- La cookie vencida en la `/` era un riesgo del diseño (el middleware podía rechazar el estado de
+  Reflex): en el navegador las cinco raíces redirigen igual. El link de respaldo queda para otros fallos.
+- Con identity detenido, una sesión vigente y las claves sin cachear, `/events` tarda unos 8 segundos en
+  mostrar el catálogo, por los reintentos del JWKS. Ya pasaba antes de este change.
+- `service/platform` no tenía las solicitudes de roles de identity: se llevó `dev` a la rama antes de
+  implementar.
+- La restricción de compra de `admin` y `event_owner` queda para `etapa1-sales-restriccion-compra`.
+- Al traer `dev` (30/11) entró `etapa1-sales-header-limpieza`, que dejaba "Mis entradas" en el header
+  de sales: los conflictos se resolvieron a favor de este change y su delta de `sales/service-base`
+  modifica ese requisito para sacar "Mis entradas" del header.
+- Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
+  spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
+  change.

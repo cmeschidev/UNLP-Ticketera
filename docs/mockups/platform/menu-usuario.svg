@@ -1,50 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="520" viewBox="0 0 1260 520" font-family="Helvetica, Arial, sans-serif">
-<title>platform - menú de usuario (visitante, cliente, administrador)</title>
-<rect width="1260" height="520" fill="#0d1117"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="540" viewBox="0 0 1320 540" font-family="Helvetica, Arial, sans-serif">
+<title>platform - menú de usuario (visitante, cliente, event owner, administrador)</title>
+<rect width="1320" height="540" fill="#0d1117"/>
 <g transform="translate(10,0)">
-<text x="10" y="30" fill="#9aa6b8" font-size="14" font-weight="bold">Visitante (página de un evento en sales)</text>
-<rect x="10" y="44" width="390" height="440" rx="6" fill="#0d1117" stroke="#263042"/>
-<rect x="10" y="44" width="390" height="52" fill="#161b24" stroke="#263042"/>
+<text x="10" y="30" fill="#9aa6b8" font-size="14" font-weight="bold">Visitante</text>
+<rect x="10" y="44" width="300" height="440" rx="6" fill="#0d1117" stroke="#263042"/>
+<rect x="10" y="44" width="300" height="52" fill="#161b24" stroke="#263042"/>
 <text x="26" y="77" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
-<text x="250" y="76" fill="#4fa8dc" font-size="13" text-decoration="underline">Mis entradas</text>
-<circle cx="370" cy="70" r="12" fill="none" stroke="#9aa6b8" stroke-width="2"/><circle cx="370" cy="67" r="4" fill="none" stroke="#9aa6b8" stroke-width="2"/><path d="M363 78 q7 -8 14 0" fill="none" stroke="#9aa6b8" stroke-width="2"/>
-<rect x="352" y="52" width="36" height="36" rx="6" fill="none" stroke="#4fa8dc" stroke-dasharray="3 3"/>
-<path d="M370 96 l-6 8 h12 z" fill="#161b24" stroke="#263042"/>
-<rect x="236" y="104" width="159" height="30" rx="6" fill="#161b24" stroke="#263042"/>
-<text x="315" y="124" fill="#e8edf4" font-size="13" text-anchor="middle">Iniciar sesión</text>
-<text x="26" y="180" fill="#9aa6b8" font-size="12">El ícono es un link a la página de login de identity.</text>
-<text x="26" y="200" fill="#9aa6b8" font-size="12">Después de ingresar se vuelve a esta página (next).</text>
+<circle cx="280" cy="70" r="12" fill="none" stroke="#9aa6b8" stroke-width="2"/><circle cx="280" cy="67" r="4" fill="none" stroke="#9aa6b8" stroke-width="2"/><path d="M273 78 q7 -8 14 0" fill="none" stroke="#9aa6b8" stroke-width="2"/>
+<rect x="262" y="52" width="36" height="36" rx="6" fill="none" stroke="#4fa8dc" stroke-dasharray="3 3"/>
+<path d="M280 96 l-6 8 h12 z" fill="#161b24" stroke="#263042"/>
+<rect x="146" y="104" width="159" height="30" rx="6" fill="#161b24" stroke="#263042"/>
+<text x="225" y="124" fill="#e8edf4" font-size="13" text-anchor="middle">Iniciar sesión</text>
+<text x="26" y="410" fill="#9aa6b8" font-size="11">Lleva al login de identity y después vuelve a la página.</text>
+<text x="26" y="430" fill="#9aa6b8" font-size="11">Desde /events de catalog o la / de un servicio,</text>
+<text x="26" y="450" fill="#9aa6b8" font-size="11">después de ingresar se llega a la URL de inicio.</text>
 </g>
-<g transform="translate(425,0)">
-<text x="10" y="30" fill="#9aa6b8" font-size="14" font-weight="bold">Cliente (catálogo)</text>
-<rect x="10" y="44" width="390" height="440" rx="6" fill="#0d1117" stroke="#263042"/>
-<rect x="10" y="44" width="390" height="52" fill="#161b24" stroke="#263042"/>
+<g transform="translate(335,0)">
+<text x="10" y="30" fill="#9aa6b8" font-size="14" font-weight="bold">Cliente (evento en sales)</text>
+<rect x="10" y="44" width="300" height="440" rx="6" fill="#0d1117" stroke="#263042"/>
+<rect x="10" y="44" width="300" height="52" fill="#161b24" stroke="#263042"/>
 <text x="26" y="77" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
-<circle cx="370" cy="70" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="370" cy="67" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M363 78 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
-<rect x="352" y="52" width="36" height="36" rx="6" fill="none" stroke="#4fa8dc" stroke-dasharray="3 3"/>
-<path d="M370 96 l-6 8 h12 z" fill="#161b24" stroke="#263042"/>
-<rect x="170" y="104" width="225" height="76" rx="6" fill="#161b24" stroke="#263042"/>
-<text x="186" y="134" fill="#e8edf4" font-size="13" >Perfil</text>
-<text x="186" y="162" fill="#e8edf4" font-size="13" >Cerrar sesión</text>
+<text x="160" y="75" fill="#4fa8dc" font-size="13" text-decoration="underline">Mis reservas</text>
+<circle cx="280" cy="70" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="280" cy="67" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M273 78 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+<rect x="262" y="52" width="36" height="36" rx="6" fill="none" stroke="#4fa8dc" stroke-dasharray="3 3"/>
+<path d="M280 96 l-6 8 h12 z" fill="#161b24" stroke="#263042"/>
+<rect x="85" y="104" width="220" height="124" rx="6" fill="#161b24" stroke="#263042"/>
+<text x="101" y="134" fill="#e8edf4" font-size="13">Mis entradas</text>
+<line x1="93" y1="150" x2="297" y2="150" stroke="#263042"/>
+<text x="101" y="178" fill="#e8edf4" font-size="13">Perfil</text>
+<text x="101" y="206" fill="#e8edf4" font-size="13">Cerrar sesión</text>
+<text x="26" y="410" fill="#9aa6b8" font-size="11">URL de inicio: /mis-entradas de sales.</text>
 </g>
-<g transform="translate(840,0)">
+<g transform="translate(660,0)">
+<text x="10" y="30" fill="#9aa6b8" font-size="14" font-weight="bold">Event owner (payments)</text>
+<rect x="10" y="44" width="300" height="440" rx="6" fill="#0d1117" stroke="#263042"/>
+<rect x="10" y="44" width="300" height="52" fill="#161b24" stroke="#263042"/>
+<text x="26" y="77" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+<text x="185" y="75" fill="#4fa8dc" font-size="13" text-decoration="underline">Mi saldo</text>
+<circle cx="280" cy="70" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="280" cy="67" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M273 78 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+<rect x="262" y="52" width="36" height="36" rx="6" fill="none" stroke="#4fa8dc" stroke-dasharray="3 3"/>
+<path d="M280 96 l-6 8 h12 z" fill="#161b24" stroke="#263042"/>
+<rect x="85" y="104" width="220" height="124" rx="6" fill="#161b24" stroke="#263042"/>
+<text x="101" y="134" fill="#e8edf4" font-size="13">Mis eventos</text>
+<line x1="93" y1="150" x2="297" y2="150" stroke="#263042"/>
+<text x="101" y="178" fill="#e8edf4" font-size="13">Perfil</text>
+<text x="101" y="206" fill="#e8edf4" font-size="13">Cerrar sesión</text>
+<text x="26" y="410" fill="#9aa6b8" font-size="11">URL de inicio: /owner/events de catalog.</text>
+<text x="26" y="430" fill="#9aa6b8" font-size="11">Con TICKETERA_MENU_MIS_EVENTOS apagada no está</text>
+<text x="26" y="450" fill="#9aa6b8" font-size="11">"Mis eventos" y la URL de inicio es /events.</text>
+</g>
+<g transform="translate(985,0)">
 <text x="10" y="30" fill="#9aa6b8" font-size="14" font-weight="bold">Administrador (notifications)</text>
-<rect x="10" y="44" width="390" height="440" rx="6" fill="#0d1117" stroke="#263042"/>
-<rect x="10" y="44" width="390" height="52" fill="#161b24" stroke="#263042"/>
+<rect x="10" y="44" width="300" height="440" rx="6" fill="#0d1117" stroke="#263042"/>
+<rect x="10" y="44" width="300" height="52" fill="#161b24" stroke="#263042"/>
 <text x="26" y="77" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
-<circle cx="370" cy="70" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="370" cy="67" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M363 78 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
-<rect x="352" y="52" width="36" height="36" rx="6" fill="none" stroke="#4fa8dc" stroke-dasharray="3 3"/>
-<path d="M370 96 l-6 8 h12 z" fill="#161b24" stroke="#263042"/>
-<rect x="170" y="104" width="225" height="250" rx="6" fill="#161b24" stroke="#263042"/>
-<text x="186" y="132" fill="#9aa6b8" font-size="11" font-weight="bold" letter-spacing="1">SERVICIOS</text>
-<text x="186" y="158" fill="#e8edf4" font-size="13" >Identity</text>
-<text x="186" y="184" fill="#e8edf4" font-size="13" >Catálogo</text>
-<text x="186" y="210" fill="#e8edf4" font-size="13" >Ventas</text>
-<text x="186" y="236" fill="#e8edf4" font-size="13" >Pagos</text>
-<text x="186" y="262" fill="#e8edf4" font-size="13" >Notificaciones</text>
-<line x1="178" y1="286" x2="387" y2="286" stroke="#263042"/>
-<text x="186" y="310" fill="#e8edf4" font-size="13" >Perfil</text>
-<text x="186" y="338" fill="#e8edf4" font-size="13" >Cerrar sesión</text>
+<circle cx="280" cy="70" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="280" cy="67" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M273 78 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+<rect x="262" y="52" width="36" height="36" rx="6" fill="none" stroke="#4fa8dc" stroke-dasharray="3 3"/>
+<path d="M280 96 l-6 8 h12 z" fill="#161b24" stroke="#263042"/>
+<rect x="85" y="104" width="220" height="236" rx="6" fill="#161b24" stroke="#263042"/>
+<text x="101" y="134" fill="#9aa6b8" font-size="11" font-weight="bold" letter-spacing="1">SERVICIOS</text>
+<text x="101" y="162" fill="#e8edf4" font-size="13">Identity</text>
+<text x="101" y="190" fill="#e8edf4" font-size="13">Catálogo</text>
+<text x="101" y="218" fill="#e8edf4" font-size="13">Pagos</text>
+<text x="101" y="246" fill="#e8edf4" font-size="13">Notificaciones</text>
+<line x1="93" y1="262" x2="297" y2="262" stroke="#263042"/>
+<text x="101" y="290" fill="#e8edf4" font-size="13">Perfil</text>
+<text x="101" y="318" fill="#e8edf4" font-size="13">Cerrar sesión</text>
+<text x="26" y="410" fill="#9aa6b8" font-size="11">URL de inicio: /admin/usuarios de identity.</text>
 </g>
-<text x="20" y="508" fill="#9aa6b8" font-size="12" >El header (logo y links) es de cada servicio; el ícono de persona es el menú compartido de ticketera-ui. Resaltado = con sesión.</text>
+<text x="20" y="512" fill="#9aa6b8" font-size="12">El logo lleva a la entrada, /events de catalog, desde cualquier página. "Cerrar sesión" también termina ahí.</text>
+<text x="20" y="530" fill="#9aa6b8" font-size="12">Los links del header son de cada servicio; el logo y el ícono de persona (resaltado = con sesión) son de ticketera-ui.</text>
 </svg>

@@ -5,8 +5,8 @@ import reflex as rx
 from catalog.infrastructure import models  # noqa: F401  (tablas para reflex db makemigrations)
 from catalog.presentation.api.app import create_app
 from catalog.presentation.pages.eventos import EventosState, eventos_page
-from catalog.presentation.pages.inicio import InicioState, inicio_page
 from ticketera_logging import configure_logging
+from ticketera_ui import RaizState, pagina_raiz
 
 configure_logging("catalog")
 
@@ -16,5 +16,5 @@ app = rx.App(
     head_components=[rx.el.link(rel="icon", href="/shared/brand/favicon.svg", type="image/svg+xml")],
     theme=rx.theme(appearance="dark", accent_color="blue", gray_color="slate"),
 )
-app.add_page(inicio_page, route="/", title="Catálogo de eventos | tiketeAR", on_load=InicioState.on_load)
+app.add_page(pagina_raiz, route="/", title="tiketeAR", on_load=RaizState.on_load)
 app.add_page(eventos_page, route="/events", title="Eventos | tiketeAR", on_load=EventosState.on_load)

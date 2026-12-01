@@ -18,6 +18,7 @@ from identity.infrastructure.sql import SqlUnitOfWork
 from identity.settings import IdentitySettings, load_settings
 from ticketera_auth import AuthConfig, JwtAuthenticator, StaticKeyProvider, TokenValidator, get_auth_config
 from ticketera_logging import AuthResult
+from ticketera_ui import MenuConfig
 
 
 class SystemClock:
@@ -33,9 +34,11 @@ class Container:
         *,
         engine: Engine | None = None,
         redis_client: redis.Redis | None = None,
+        menu_config: MenuConfig | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
+        self.menu_config = menu_config or MenuConfig.from_env(auth=self.auth_config)
         self._engine = engine
         self._redis = redis_client
 
@@ -74,6 +77,8 @@ class Container:
             clock=SystemClock(),
             refresh_ttl=timedelta(seconds=self.settings.refresh_token_ttl_seconds),
             gracia=timedelta(seconds=self.settings.refresh_reuse_grace_seconds),
+            roles_administrados={c.client_id: c.managed_roles for c in self.settings.service_clients},
+            origenes_permitidos=frozenset(self.auth_config.allowed_origins),
         )
 
     @cached_property

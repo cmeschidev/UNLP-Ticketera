@@ -7,11 +7,11 @@ from sales.presentation.api.app import create_app
 from sales.presentation.pages.compra import CompraState, compra_page
 from sales.presentation.pages.entrada import EntradaState, entrada_page
 from sales.presentation.pages.evento import EventoDisponibilidadState, evento_page
-from sales.presentation.pages.inicio import InicioState, inicio_page
 from sales.presentation.pages.mis_entradas import MisEntradasState, mis_entradas_page
 from sales.presentation.pages.mis_reservas import MisReservasState, mis_reservas_page
 from sales.presentation.pages.reserva import ReservaState, reserva_page
 from ticketera_logging import configure_logging
+from ticketera_ui import RaizState, pagina_raiz
 
 configure_logging("sales")
 
@@ -21,7 +21,7 @@ app = rx.App(
     head_components=[rx.el.link(rel="icon", href="/shared/brand/favicon.svg", type="image/svg+xml")],
     theme=rx.theme(appearance="dark", accent_color="blue", gray_color="slate"),
 )
-app.add_page(inicio_page, route="/", title="Ventas | tiketeAR", on_load=InicioState.on_load)
+app.add_page(pagina_raiz, route="/", title="tiketeAR", on_load=RaizState.on_load)
 app.add_page(
     evento_page,
     route="/eventos/[evento_id]",

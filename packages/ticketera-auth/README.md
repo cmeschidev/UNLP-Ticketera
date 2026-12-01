@@ -162,11 +162,12 @@ class MisEventosState(rx.State):
 | Token válido con alguno de los roles exigidos (o sin roles exigidos) | `Allow(principal)` |
 | Token válido sin ninguno de los roles exigidos | `Forbidden()`: mostrar el aviso de acceso no autorizado |
 | Sin token, vencido o inválido | `Redirect` a `<AUTH_IDENTITY_PUBLIC_URL>/api/v1/auth/refresh?next=<página>` |
-| Igual, pero la página tiene `auth_refreshed=1` | `Redirect` a `<AUTH_IDENTITY_UI_URL>/login?next=<página sin auth_refreshed>` |
+| Igual, pero la página tiene `auth_refreshed=1` | `Redirect` a `<AUTH_IDENTITY_UI_URL>/login?next=<página sin auth_refreshed>&sesion=requerida` |
 | Token, pero no hay claves de identity | `Unavailable()`: mostrar un aviso, sin redirigir |
 
 El parámetro `auth_refreshed=1`, que identity agrega al volver de una renovación, evita un bucle
-de redirecciones si el navegador no guardó la cookie nueva.
+de redirecciones si el navegador no guardó la cookie nueva. `sesion=requerida` le avisa al login que la
+página no aceptó la sesión: muestra el formulario aunque el token le parezca vigente a identity.
 
 ## Tokens de servicio
 
@@ -299,8 +300,8 @@ Identity implementa este contrato (`etapa1-identity-auth`):
 | Token de servicio | `POST /api/v1/oauth/token` (client credentials, HTTP Basic) → `{"access_token", "token_type": "Bearer", "expires_in"}` (`etapa1-identity-service-clients`) |
 | Tolerancia de reloj | 30 segundos para `exp` e `iat` |
 | JWKS | `GET /api/v1/auth/jwks` → `{"keys": [{"kty": "RSA", "kid", "use": "sig", "alg": "RS256", "n", "e"}]}`; público, sin auth |
-| Renovación | `GET /api/v1/auth/refresh?next=<url>` → 302 a `next` con `auth_refreshed=1` agregado, o 302 al login de la UI si no hay un refresh válido |
-| Login (UI) | `GET <AUTH_IDENTITY_UI_URL>/login?next=<url>` |
+| Renovación | `GET /api/v1/auth/refresh?next=<url>` → 302 a `next` con `auth_refreshed=1` agregado, o 302 al login de la UI con `sesion=requerida` si no hay un refresh válido. Sin un `next` permitido, va a la URL de inicio de los roles |
+| Login (UI) | `GET <AUTH_IDENTITY_UI_URL>/login?next=<url>`; con sesión vigente redirige, salvo con `sesion=requerida` |
 
 ## Tests de un servicio sin identity
 

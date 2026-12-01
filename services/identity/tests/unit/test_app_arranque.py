@@ -9,6 +9,7 @@ from identity.application.use_cases import (
     RevocarRol,
 )
 from identity.domain import events
+from identity.domain.permisos import Actor
 from identity.domain.values import Email
 
 ADMIN = {"email": "admin@ticketera.local", "password": "admin1234", "nombre": "Administrador"}
@@ -71,7 +72,7 @@ def test_demo_no_restaura_roles_cambiados():
     env = crear_entorno()
     AsegurarUsuariosDemo(env.deps)(activado=True)
     owner = next(u for u in env.store.usuarios.values() if u.email == Email("owner@ticketera.local"))
-    RevocarRol(env.deps)(actor_id="admin", usuario_id=owner.id, rol="event_owner")
+    RevocarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=owner.id, rol="event_owner")
 
     AsegurarUsuariosDemo(env.deps)(activado=True)
 

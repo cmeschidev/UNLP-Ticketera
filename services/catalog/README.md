@@ -17,7 +17,8 @@ El catálogo es público:
   exponen DSN, SQL ni credenciales.
 - Página `/events`: catálogo público que no llama a `resolve_page_session`. Muestra el título
   "Eventos", las etiquetas "Fecha", "Hora", "Lugar" y "Precio", una tarjeta por evento y los
-  estados de carga, sin eventos y de error. El encabezado termina con el menú de
+  estados de carga, sin eventos y de error. Es la entrada a toda la aplicación. El encabezado tiene el
+  logo, "Mis reservas" para un cliente con reservas pendientes y, al final, el menú de
   usuario compartido ([`ticketera-ui`](../../packages/ticketera-ui/README.md)); si la página llega a
   ejecutar `on_load`, una cookie vencida, inválida o un fallo de identity deja el encabezado de
   visitante, sin redirigir. El middleware global puede responder 401/503 antes de que Reflex
@@ -29,8 +30,7 @@ Base común del servicio:
 
 - `GET /health` y `GET /health/ready` (base y Redis).
 - `GET /api/v1/sesion`: el usuario del access token, validado con la clave pública de identity.
-- Página `/`: exige una sesión de identity (si no hay, redirige a renovarla o al login) y muestra el
-  usuario y sus roles, con el logo y los estilos compartidos.
+- Página `/`: lleva a `/events`, la entrada de tiketeAR, sin pedir sesión.
 - Schema `catalog` en PostgreSQL, con la tabla `log_entry` de la bitácora; las migraciones se
   aplican al arrancar el contenedor.
 

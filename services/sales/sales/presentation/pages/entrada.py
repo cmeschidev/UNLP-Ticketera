@@ -63,8 +63,6 @@ class EntradaState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
-    siguiente: str = "/entradas"
 
     @rx.event
     def abrir(self, codigo: str):
@@ -75,7 +73,6 @@ class EntradaState(rx.State):
 
     @rx.event
     async def on_load(self):
-        self.siguiente = "/entradas"
         await _cargar_sesion_header(self)
         c = container_module.get_container()
         session = await resolve_page_session(
@@ -168,7 +165,7 @@ def contenido() -> rx.Component:
 def entrada_page() -> rx.Component:
     E = EntradaState
     return rx.box(
-        encabezado(E.con_sesion, E.roles, E.reservas_pendientes, E.tiene_entradas, E.siguiente),
+        encabezado(E.con_sesion, E.roles, E.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

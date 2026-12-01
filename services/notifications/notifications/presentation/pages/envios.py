@@ -8,7 +8,7 @@ from notifications import container as container_module
 from notifications.application import casos as uc
 from notifications.domain.notificacion import EstadoNotificacion
 from notifications.domain.puertos import FiltroEnvios
-from notifications.presentation.pages.inicio import encabezado
+from notifications.presentation.pages.encabezado import encabezado
 from ticketera_auth import resolve_page_session
 
 FILTROS = ["todos", "pendiente", "enviada", "fallida"]
