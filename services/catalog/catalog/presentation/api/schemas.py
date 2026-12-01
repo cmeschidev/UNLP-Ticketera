@@ -4,12 +4,29 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from catalog.application.use_cases import ResultadoListado
-from catalog.domain.evento import Evento
+from catalog.domain.errors import DatoInvalido
+from catalog.domain.evento import (
+    DESCRIPCION_MAX,
+    DIRECCION_MAX,
+    LUGAR_MAX,
+    NOMBRE_MAX,
+    DatosEdicionEvento,
+    Evento,
+    normalizar_texto_obligatorio,
+)
 from catalog.domain.sector import Sector
+
+_LONGITUDES_TEXTO = {
+    "nombre": NOMBRE_MAX,
+    "descripcion": DESCRIPCION_MAX,
+    "lugar": LUGAR_MAX,
+    "direccion": DIRECCION_MAX,
+}
 
 
 def _importe_como_cadena(importe: Decimal) -> str:
@@ -34,6 +51,12 @@ class SesionOut(BaseModel):
 
 class ErrorOut(BaseModel):
     detail: str
+
+
+class ErrorConCampoOut(ErrorOut):
+    """Error con el campo que lo originó, para las respuestas 409 y 422 de dominio."""
+
+    campo: str | None = None
 
 
 class SectorOut(BaseModel):
@@ -93,6 +116,101 @@ class PaginaEventos(BaseModel):
     def de(cls, resultado: ResultadoListado) -> PaginaEventos:
         return cls(
             items=[EventoOut.de(evento) for evento in resultado.eventos],
+            page=resultado.page,
+            size=resultado.size,
+            total=resultado.total,
+        )
+
+
+class EventoGestionIn(BaseModel):
+    """Cuerpo de alta y edición: solo campos editables, sin identidad ni estado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str = Field(min_length=1, max_length=NOMBRE_MAX, examples=["Concierto de primavera"])
+    descripcion: str = Field(min_length=1, max_length=DESCRIPCION_MAX, examples=["Una noche de jazz"])
+    lugar: str = Field(min_length=1, max_length=LUGAR_MAX, examples=["Teatro Argentino"])
+    direccion: str = Field(min_length=1, max_length=DIRECCION_MAX, examples=["Av. Colón 1234"])
+    fecha_inicio: date = Field(examples=["2026-12-15"])
+    hora_inicio: time = Field(examples=["20:00:00"])
+    inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
+
+    @field_validator("nombre", "descripcion", "lugar", "direccion")
+    @classmethod
+    def texto_obligatorio_valido(cls, valor: str, info: ValidationInfo) -> str:
+        campo = info.field_name
+        try:
+            return normalizar_texto_obligatorio(
+                valor,
+                campo,
+                _LONGITUDES_TEXTO[campo],
+                permitir_saltos=campo == "descripcion",
+            )
+        except DatoInvalido as exc:
+            raise ValueError(exc.mensaje) from exc
+
+    @field_validator("inicio_venta")
+    @classmethod
+    def inicio_venta_con_zona(cls, valor: datetime) -> datetime:
+        """La venta sin zona horaria se rechaza en el contrato HTTP, antes del dominio."""
+        if valor.tzinfo is None or valor.utcoffset() is None:
+            raise ValueError("La venta debe incluir zona horaria")
+        return valor
+
+    def a_datos(self) -> DatosEdicionEvento:
+        return DatosEdicionEvento(
+            nombre=self.nombre,
+            descripcion=self.descripcion,
+            lugar=self.lugar,
+            direccion=self.direccion,
+            fecha_inicio=self.fecha_inicio,
+            hora_inicio=self.hora_inicio,
+            inicio_venta=self.inicio_venta,
+        )
+
+
+class EventoGestionOut(BaseModel):
+    """Contrato de gestión: el público más `descripcion`, `owner_id` y `estado` derivado."""
+
+    id: str = Field(examples=["9f1c1d0e-5a2b-4c7f-9c3a-2b6f0e1d4a77"])
+    nombre: str = Field(examples=["Concierto de primavera"])
+    descripcion: str | None = Field(default=None, examples=[None])
+    fecha_inicio: date = Field(examples=["2026-12-15"])
+    hora_inicio: time = Field(examples=["20:00:00"])
+    lugar: str = Field(examples=["Teatro Argentino"])
+    direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
+    inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
+    owner_id: str = Field(examples=["3f9a4c2e-1b5d-4e6f-8a90-1234567890ab"])
+    estado: Literal["borrador", "publicado"] = Field(examples=["borrador"])
+    precio_desde: str | None = Field(
+        description="Precio mínimo con dos decimales, o null si el evento no tiene sectores",
+        examples=[None],
+    )
+    sectores: list[SectorOut]
+
+    @classmethod
+    def de(cls, evento: Evento) -> EventoGestionOut:
+        publico = EventoOut.de(evento).model_dump()
+        return cls(
+            **publico,
+            descripcion=evento.descripcion,
+            owner_id=evento.owner_id,
+            estado="publicado" if evento.publicado else "borrador",
+        )
+
+
+class PaginaEventosPropios(BaseModel):
+    """Página de "Mis eventos": incluye borradores y publicados del propietario."""
+
+    items: list[EventoGestionOut]
+    page: int = Field(examples=[1])
+    size: int = Field(examples=[20])
+    total: int = Field(examples=[1])
+
+    @classmethod
+    def de(cls, resultado: ResultadoListado) -> PaginaEventosPropios:
+        return cls(
+            items=[EventoGestionOut.de(evento) for evento in resultado.eventos],
             page=resultado.page,
             size=resultado.size,
             total=resultado.total,

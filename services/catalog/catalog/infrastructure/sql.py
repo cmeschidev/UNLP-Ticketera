@@ -7,8 +7,8 @@ Los sectores se agrupan en memoria porque el agregado `Evento` los expone como e
 La gestión agrega lectura por id, listado por propietario e inserción, más dos UPDATE condicionales
 que solo afectan borradores. Todas las sentencias usan parámetros enlazados, incluido el filtro
 `(:owner_id IS NULL OR owner_id = :owner_id)`. El repositorio recibe ese filtro ya decidido: no
-interpreta roles. La secuencia dominio → persistencia y su coordinación transaccional quedan a cargo
-del caso de uso del siguiente PR.
+interpreta roles. `publicar_atomico` bloquea la fila, ejecuta la validación del dominio dentro de la
+misma transacción y confirma con la UPDATE condicional, cerrando la ventana entre validar y escribir.
 
 Los fallos identificables de conexión/timeout se traducen a `CatalogoNoDisponible`; cualquier otro
 error se propaga para que se trate como fallo inesperado.
@@ -16,7 +16,7 @@ error se propaga para que se trate como fallo inesperado.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from sqlalchemy import ColumnElement, Engine, String, bindparam, false, func, insert, or_, select, true, update
 from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
@@ -25,6 +25,7 @@ from sqlalchemy.sql import Select, Update
 
 from catalog.application.errors import CatalogoNoDisponible
 from catalog.domain.evento import DatosEdicionEvento, Evento
+from catalog.domain.repositories import ResultadoPublicacion
 from catalog.domain.sector import Sector
 from catalog.infrastructure.models import EventoRow, SectorRow
 
@@ -191,6 +192,34 @@ class RepositorioEventosSQL:
             raise CatalogoNoDisponible() from exc
 
         return filas == 1
+
+    def publicar_atomico(
+        self,
+        evento_id: str,
+        owner_id: str | None,
+        *,
+        validar: Callable[[Evento], None],
+    ) -> ResultadoPublicacion:
+        """Bloquea la fila, valida dentro del lock y aplica la transición condicional."""
+        try:
+            with Session(self.engine) as session, session.begin():
+                consulta = self._consulta_por_id(evento_id, owner_id).with_for_update()
+                fila = session.execute(consulta).scalars().first()
+                if fila is None:
+                    return ResultadoPublicacion.NO_ENCONTRADO
+                if fila.publicado:
+                    return ResultadoPublicacion.YA_PUBLICADO
+
+                sectores = self._sectores_por_evento(session, [fila.id])
+                validar(self._a_evento(fila, sectores.get(fila.id, ())))
+
+                resultado = session.execute(self._sentencia_publicacion(evento_id, owner_id))
+                if resultado.rowcount != 1:
+                    return ResultadoPublicacion.YA_PUBLICADO
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+        return ResultadoPublicacion.PUBLICADO
 
     @staticmethod
     def _sectores_por_evento(session: Session, evento_ids: Sequence[str]) -> dict[str, list[Sector]]:
