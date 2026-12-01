@@ -96,32 +96,6 @@ responder 503.
 - **THEN** todas se validan con una única consulta al JWKS de identity (single-flight de
   `ticketera-auth`), porque la API y las páginas comparten el mismo proveedor de claves
 
-### Requirement: Página inicial con sesión
-La página `/` SHALL exigir una sesión de identity: con un access token válido muestra el id y los
-roles del usuario; sin él redirige a renovar la sesión y, si ya se intentó, al login de identity
-(contrato de `ticketera-auth`); si no se pueden obtener las claves de identity, muestra un aviso
-sin redirigir.
-
-#### Scenario: Usuario con sesión
-- **GIVEN** la cookie `access_token` con un token válido
-- **WHEN** se abre `http://localhost:3002/`
-- **THEN** la página muestra el id del usuario y sus roles
-
-#### Scenario: Sin sesión
-- **GIVEN** no hay cookie de access token
-- **WHEN** se abre la página
-- **THEN** redirige a `/api/v1/auth/refresh` de identity con `next` igual a la URL de la página
-
-#### Scenario: Sin sesión después de renovar
-- **GIVEN** la URL tiene `auth_refreshed=1` y no hay access token
-- **WHEN** se abre la página
-- **THEN** redirige al login de identity con `next` igual a la URL sin `auth_refreshed`
-
-#### Scenario: Identity no disponible
-- **GIVEN** un token y las claves de identity no se pueden obtener
-- **WHEN** se abre la página
-- **THEN** muestra un aviso de que la sesión no se pudo validar, sin redirigir
-
 ### Requirement: Identidad visual común
 La interfaz SHALL usar los assets compartidos de `assets/`: el logo en el encabezado, el favicon
 y la hoja de estilos `ticketera.css`, servidos en `/shared/...`.

@@ -93,7 +93,7 @@ async def test_usa_la_config_del_proceso_por_defecto(monkeypatch, validator):
 async def test_renovacion_sin_token_valido_redirige_al_login(resolve):
     session = await resolve(None, page_url=f"{PAGE}?auth_refreshed=1")
 
-    assert session == Redirect(f"{LOGIN}http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos")
+    assert session == Redirect(f"{LOGIN}http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos&sesion=requerida")
 
 
 async def test_login_conserva_los_otros_parametros(resolve, keypair):
@@ -101,8 +101,20 @@ async def test_login_conserva_los_otros_parametros(resolve, keypair):
 
     session = await resolve(f"access_token={token}", page_url=f"{PAGE}?tab=1&auth_refreshed=1&orden=fecha")
 
-    assert session.redirect_to == f"{LOGIN}http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos%3Ftab%3D1%26orden%3Dfecha"
+    destino = "http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos%3Ftab%3D1%26orden%3Dfecha"
+    assert session.redirect_to == f"{LOGIN}{destino}&sesion=requerida"
     assert "auth_refreshed" not in session.redirect_to
+
+
+async def test_sesion_que_el_servicio_no_acepta_exige_ingresar(resolve, other_keypair):
+    """Un token vigente para identity que este servicio rechaza: renueva una vez y después pide el login."""
+    cookie = f"access_token={issue_token(other_keypair)}"
+
+    primero = await resolve(cookie)
+    despues = await resolve(cookie, page_url=f"{PAGE}?auth_refreshed=1")
+
+    assert primero.redirect_to.startswith(REFRESH) and "sesion=" not in primero.redirect_to
+    assert despues.redirect_to.startswith(LOGIN) and despues.redirect_to.endswith("&sesion=requerida")
 
 
 async def test_renovacion_con_token_valido_permite(resolve, keypair):

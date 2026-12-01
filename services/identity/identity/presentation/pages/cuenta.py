@@ -1,4 +1,4 @@
-"""`/cuenta` (datos, roles y logout) y `/` (redirige a `/cuenta`)."""
+"""`/cuenta`: datos, roles, acceso a las entradas y cierre de sesión."""
 
 import reflex as rx
 
@@ -13,6 +13,7 @@ from identity.presentation.pages.common import (
     revisar_sesion,
     tarjeta,
 )
+from ticketera_ui import url_mis_entradas
 
 
 class CuentaState(rx.State):
@@ -22,10 +23,16 @@ class CuentaState(rx.State):
     email: str = ""
     roles: list[str] = []
     alta: str = ""
+    mis_entradas_url: str = ""
 
     @rx.var
     def es_administrador(self) -> bool:
         return any(r in ADMINISTRADORES for r in self.roles)
+
+    @rx.var
+    def muestra_mis_entradas(self) -> bool:
+        """Compró antes de ser admin u owner: el menú ya no le ofrece sus entradas."""
+        return "customer" in self.roles and any(r in self.roles for r in ("admin", "event_owner"))
 
     @rx.event
     async def on_load(self):
@@ -40,14 +47,9 @@ class CuentaState(rx.State):
         self.no_disponible = False
         self.nombre, self.email, self.roles = cuenta.nombre, cuenta.email, list(cuenta.roles)
         self.alta = cuenta.creado_en.strftime("%d/%m/%Y")
+        self.mis_entradas_url = url_mis_entradas(contenedor().menu_config)
         self.cargada = True
         return None
-
-
-class IndexState(rx.State):
-    @rx.event
-    def on_load(self):
-        return rx.redirect("/cuenta")
 
 
 def _fila(etiqueta: str, valor: rx.Component) -> rx.Component:
@@ -67,6 +69,10 @@ def cuenta_page() -> rx.Component:
                     _fila("Email", rx.text(CuentaState.email)),
                     _fila("Roles", rx.hstack(rx.foreach(CuentaState.roles, lambda r: rx.badge(r)), wrap="wrap")),
                     _fila("Alta", rx.text(CuentaState.alta)),
+                    rx.cond(
+                        CuentaState.muestra_mis_entradas,
+                        rx.el.a("Mis entradas", href=CuentaState.mis_entradas_url, class_name="tk-link"),
+                    ),
                     boton_logout(),
                     ancho="30em",
                 ),
@@ -80,7 +86,3 @@ def cuenta_page() -> rx.Component:
             ),
         ),
     )
-
-
-def index_page() -> rx.Component:
-    return rx.center(rx.spinner(), padding_top="4em")

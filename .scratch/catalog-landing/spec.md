@@ -42,7 +42,7 @@ respaldo. La página funciona sin sesión.
 15. Como visitante, quiero que una tarjeta sin póster muestre una imagen de respaldo, para que la grilla se vea prolija.
 16. Como visitante, quiero que la landing se vea bien en el celular, para usarla desde cualquier lado.
 17. Como visitante, quiero que la landing tenga la marca y el tema oscuro de tiketeAR, para reconocer el sitio.
-18. Como visitante con sesión, quiero ver en el header los accesos a mi cuenta y a cerrar sesión, y como visitante sin sesión, los de ingresar y registrarme, como en el resto de las interfaces.
+18. Como visitante, con o sin sesión, quiero tener en el header el menú de usuario compartido, como en el resto de las interfaces.
 19. Como event owner, quiero que mi evento pueda tener una imagen horizontal para el hero y un póster para las tarjetas, para mostrarlo bien en la portada.
 20. Como integrante del equipo, quiero que las imágenes sean rutas dentro de los assets de catalog y nunca URLs externas, para que el sistema levante sin depender de servicios de terceros y sin riesgos.
 21. Como integrante del equipo, quiero que los eventos de demo traigan sus imágenes, para que la landing se vea completa apenas se levanta el sistema.
@@ -53,8 +53,8 @@ respaldo. La página funciona sin sesión.
 ## Implementation Decisions
 
 - **Referencia de diseño:** de la home de Passline se toma solo la estructura (header con buscador, hero, filas por tiempo, tarjetas póster, botón de ver más). La identidad visual es la de tiketeAR: logo, tema oscuro y estilos de `assets/`. Las capturas y la página guardada de la referencia quedan fuera del repo (su carpeta se agrega al `.gitignore`).
-- **Rutas:** `/events` es la landing pública; la raíz `/` de catalog redirige a `/events`.
-- **Header:** logo, buscador (texto y rango de fechas) y los accesos de sesión según corresponda (ingresar y registrarse, o mi cuenta y cerrar sesión), validando la cookie como ya hace la página actual.
+- **Rutas:** `/events` es la landing pública y la entrada a toda la aplicación; la raíz `/` de catalog redirige a `/events` (lo implementa `etapa1-platform-navegacion`, ver `.scratch/navegacion/spec.md`).
+- **Header:** logo con link a `/events`, buscador (texto y rango de fechas), "Mis reservas" cuando corresponda y, al final, el menú de usuario compartido de `ticketera-ui`, que resuelve la sesión. Sin accesos propios de ingreso, registro ni cuenta, y sin "Inicio", "Configuración" ni "Mis entradas".
 - **Búsqueda simple:** `GET /api/v1/events` suma filtros opcionales de texto (coincidencia sin distinguir mayúsculas en el nombre del evento o en el lugar) y de rango de fechas (desde y hasta, inclusivos), combinables entre sí y con la paginación existente. Valores inválidos (fechas mal formadas, desde posterior a hasta, texto demasiado largo) responden 422. La búsqueda avanzada (tipo, organizador, participante y orden por relevancia) queda para la Etapa III.
 - **Dos imágenes por evento:** campos opcionales para la imagen de hero (horizontal) y la de tile (póster vertical 4:5). Guardan una ruta relativa dentro de los assets de catalog; el dominio rechaza URLs, rutas absolutas y rutas que salen de esa carpeta. Mientras no exista la creación de eventos, solo los cargan la semilla de demo y las migraciones; la subida de imágenes por el owner llega con la creación de eventos. La API devuelve las dos rutas, o nulo si no están.
 - **Imágenes de respaldo:** una imagen de marca para el hero y un póster genérico para las tarjetas, en los assets compartidos, usadas cuando un evento no tiene la imagen correspondiente.
@@ -71,7 +71,7 @@ respaldo. La página funciona sin sesión.
 
 - **Qué es un buen test:** se prueba lo observable (la respuesta de la API y lo que la página muestra según los datos), no detalles internos de los componentes.
 - **Seam 1, API `GET /api/v1/events` con la base real (testcontainers):** filtros de texto y de fechas, solos y combinados con la paginación; coincidencia sin distinguir mayúsculas en nombre y lugar; rangos inclusivos; validaciones (fechas mal formadas, desde posterior a hasta, texto demasiado largo e intentos de inyección SQL dan 422); campos de imagen presentes o nulos; semilla de demo con sus imágenes y sin duplicados al reiniciar.
-- **Seam 2, State de la página `/events`** (unitarios con un reloj fijo y un caso de uso falso, como los tests actuales de la página): el hero con los próximos eventos que tienen imagen y el respaldo de marca cuando no hay ninguno; las filas "Este fin de semana" y "Esta semana" según la fecha; la búsqueda desde el header; el botón "Ver más eventos"; las imágenes de respaldo en las tarjetas; los estados vacío, sin resultados y de error; el header según haya o no sesión; el texto con `<script>` se muestra escapado.
+- **Seam 2, State de la página `/events`** (unitarios con un reloj fijo y un caso de uso falso, como los tests actuales de la página): el hero con los próximos eventos que tienen imagen y el respaldo de marca cuando no hay ninguno; las filas "Este fin de semana" y "Esta semana" según la fecha; la búsqueda desde el header; el botón "Ver más eventos"; las imágenes de respaldo en las tarjetas; los estados vacío, sin resultados y de error; el header con el menú compartido; el texto con `<script>` se muestra escapado.
 - **Seam 3, validación de la ruta de imagen en el dominio** (unitarios): acepta rutas relativas dentro de los assets de catalog y rechaza URLs, rutas absolutas y rutas con `..`.
 - **Prior art:** los tests de la página y de la API de eventos del change `etapa1-catalog-listar-eventos` y los tests de la semilla de demo.
 

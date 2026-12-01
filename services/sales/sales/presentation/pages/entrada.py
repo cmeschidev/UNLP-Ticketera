@@ -63,7 +63,6 @@ class EntradaState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
 
     @rx.event
     def abrir(self, codigo: str):
@@ -166,7 +165,7 @@ def contenido() -> rx.Component:
 def entrada_page() -> rx.Component:
     E = EntradaState
     return rx.box(
-        encabezado(E.con_sesion, E.roles, E.reservas_pendientes, E.tiene_entradas),
+        encabezado(E.con_sesion, E.roles, E.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

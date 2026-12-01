@@ -25,7 +25,7 @@ from payments.application import casos as uc
 from payments.application.errores import Conflicto, NoEncontrado
 from payments.infrastructure.consultas import leer_eventos, linea_de_tiempo, owners_de_identity
 from payments.presentation.pages.comun import aviso, formatear_ars, no_encontrado, pagina, tarjeta
-from payments.presentation.pages.inicio import encabezado
+from payments.presentation.pages.encabezado import encabezado
 from ticketera_auth import ServiceAuth, ServiceTokenUnavailable
 from ticketera_auth.validation import parse_cookie_header
 

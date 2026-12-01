@@ -11,6 +11,21 @@ demás servicios con su clave pública (`GET /api/v1/auth/jwks`). Hay dos tipos 
 | Usuario | login (`/api/v1/auth/login` o la interfaz) | id del usuario (UUID) | 15 min | sí (cookie) |
 | Servicio | `POST /api/v1/oauth/token` (client credentials) | `svc:<client_id>` | 5 min | no |
 
+## Adónde lleva cada redirección
+
+| Acción | Con un `next` permitido | Sin `next`, o no permitido |
+|---|---|---|
+| Login, o `/login` abierto con una sesión vigente | `next` | URL de inicio de los roles |
+| `GET /api/v1/auth/refresh` con sesión | `next`, con `auth_refreshed=1` | URL de inicio de los roles, con `auth_refreshed=1` |
+| `GET /api/v1/auth/refresh` sin sesión | `/login?next=...&sesion=requerida` | `/login?sesion=requerida` |
+| `POST /api/v1/auth/logout` | `next` | sin `next`, 204; no permitido, la entrada |
+
+La URL de inicio y la entrada (`/events` de catalog) son reglas de
+[`ticketera-ui`](../../packages/ticketera-ui/README.md#url-de-inicio). `/login` muestra el formulario,
+aunque haya una sesión vigente, con `sesion=requerida`, `error` o `registrado`: así una página que no
+acepta la sesión no entra en un ciclo de redirecciones. La `/` lleva a la entrada, y el login y el
+registro conservan `next` entre sí.
+
 ## Clientes de servicio
 
 Un cliente de servicio es un microservicio que llama a la API de otro, por ejemplo `sales`

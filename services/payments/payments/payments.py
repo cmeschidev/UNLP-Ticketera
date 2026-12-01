@@ -6,10 +6,10 @@ from payments.infrastructure import models  # noqa: F401  (tablas para reflex db
 from payments.presentation.api.app import create_app
 from payments.presentation.pages.checkout import CheckoutState, ResultadoState, checkout_page, resultado_page
 from payments.presentation.pages.fake_gateway import FakeGatewayState, fake_gateway_page
-from payments.presentation.pages.inicio import InicioState, inicio_page
 from payments.presentation.pages.owner import OwnerSaldoState, owner_saldo_page
 from payments.presentation.pages.simulador import SimuladorState, simulador_page
 from ticketera_logging import configure_logging
+from ticketera_ui import RaizState, pagina_raiz
 
 configure_logging("payments")
 
@@ -19,7 +19,7 @@ app = rx.App(
     head_components=[rx.el.link(rel="icon", href="/shared/brand/favicon.svg", type="image/svg+xml")],
     theme=rx.theme(appearance="dark", accent_color="blue", gray_color="slate"),
 )
-app.add_page(inicio_page, route="/", title="Pagos | tiketeAR", on_load=InicioState.on_load)
+app.add_page(pagina_raiz, route="/", title="tiketeAR", on_load=RaizState.on_load)
 app.add_page(
     fake_gateway_page,
     route="/fake-gw/[gateway]/pagar/[referencia]",

@@ -29,7 +29,7 @@ levanta completo con Docker.
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
 │   ├── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
-│   └── ticketera-ui/         # menú de usuario compartido del header de cada interfaz
+│   └── ticketera-ui/         # logo, menú de usuario y navegación compartidos por las interfaces
 ├── docker/platform-tools/    # imagen del contenedor db-init
 ├── docs/                     # requerimientos, bitácora de documentación y mockups (docs/mockups/)
 └── openspec/                 # specs y changes (flujo de trabajo en CONTRIBUTE.md)
@@ -163,19 +163,20 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    siguientes), y la lista de schemas incluye `identity` con dueño `identity`.
 
 5. Login y logout en la interfaz de identity:
-   1. Abrir `http://localhost:3001`. Sin sesión, redirige a la pantalla de login.
+   1. Abrir `http://localhost:3001/cuenta`. Sin sesión, redirige a la pantalla de login.
    2. Ingresar con `admin@ticketera.local` / `admin1234`. Se abre "Mi cuenta" con los roles
-      `admin` y `customer` y un link a "Administrar usuarios".
-   3. "Cerrar sesión" vuelve al login; abrir `http://localhost:3001/cuenta` redirige otra vez al
-      login.
+      `admin` y `customer`, un link a "Administrar usuarios" y otro a "Mis entradas".
+   3. "Cerrar sesión" lleva al catálogo, `http://localhost:3002/events`; abrir
+      `http://localhost:3001/cuenta` redirige otra vez al login.
    4. "Registrate" crea una cuenta nueva de cliente, que después puede iniciar sesión.
+   5. Adónde llega cada usuario cuando ingresa desde el catálogo: paso 20.
 
 6. Promoción de un cliente a event owner:
    1. Con el admin, en "Administrar usuarios" (`http://localhost:3001/admin/usuarios`), presionar
       "Asignar rol" en la fila de `cliente@ticketera.local`, dejar "Toda la plataforma", elegir
       `event_owner` y presionar "Asignar".
-   2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Mi cuenta" muestra los
-      roles `customer` y `event_owner`.
+   2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Perfil", en el menú, muestra
+      los roles `customer` y `event_owner`.
    3. El evento quedó publicado en Redis Streams:
 
       ```bash
@@ -192,14 +193,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    curl http://localhost:8001/api/v1/auth/jwks
    ```
 
-8. Servicios en construcción (`sales` y la página inicial de `payments`): por ahora tienen la base común
-   (healthchecks, Swagger, validación de la sesión e interfaz inicial).
-   1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3003` y
-      `http://localhost:3004`: cada página muestra el logo, el usuario y sus roles. Sin sesión,
-      redirigen al login de identity.
-   2. En el mismo navegador, abrir `http://localhost:8003/api/v1/sesion` (y `:8004`): cada
-      servicio valida la cookie de sesión con la clave pública de identity y responde
-      `{"user_id":"...","roles":["admin","customer"]}`. Sin sesión responde 401.
+8. Sesión en los demás servicios: con el admin logueado, en el mismo navegador, abrir
+   `http://localhost:8003/api/v1/sesion` (y `:8002`, `:8004` y `:8005`). Cada servicio valida la cookie
+   con la clave pública de identity y responde `{"user_id":"...","roles":["admin","customer"]}`. Sin
+   sesión responde 401.
 
 9. Catálogo público de eventos (`catalog`):
    1. Abrir `http://localhost:3002/events` en una ventana sin sesión (o en modo incógnito): se ve
@@ -214,8 +211,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
       Devuelve `{"items":[...],"page":1,"size":20,"total":3}` con los eventos ordenados por
       `fecha_inicio` e `id`. `GET /api/v1/events` es la ruta real; `/api/v1/eventos` no existe.
-   3. Con un usuario logueado en `http://localhost:3001`, recargar `/events`: el ícono se
-      resalta y abre el menú; "Cerrar sesión" vuelve al login de identity. Si la página llega
+   3. Con un usuario logueado, recargar `/events`: el ícono se
+      resalta y abre el menú; "Cerrar sesión" vuelve a `/events` como visitante. Si la página llega
       a ejecutar `on_load`, un token vencido o inválido, o identity caído, deja el encabezado de
       visitante y no hay redirect; el middleware global puede responder 401/503 antes de que Reflex
       hidrate (ver punto 4).
@@ -256,7 +253,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    responde 401 con `{"error":"invalid_client"}`.
 
 12. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
-    1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3004/simulador`.
+    1. Con el admin logueado, abrir `http://localhost:3004/simulador`.
        En "Orden simulada" elegir como owner a `owner@ticketera.local` (la lista viene de
        identity), dejar el monto en `15000.00` y presionar "Crear orden": la orden se crea por la
        API con el token de servicio de `payments-simulador`.
@@ -321,7 +318,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 14. Reservas (`sales`). Una reserva aparta, todo o nada, asientos numerados y entradas generales
     durante 10 minutos (`RESERVA_TTL_MINUTOS`), hasta 10 entradas por reserva.
-    1. Ingresar en `http://localhost:3001` con `cliente@ticketera.local` / `demo1234` y abrir
+    1. Ingresar en `http://localhost:3001/login` con `cliente@ticketera.local` / `demo1234` y abrir
        `http://localhost:3003/eventos/e-1`. Elegir los asientos A1 y A2 de "Platea numerada" (quedan
        marcados con ✓) y 2 entradas de "Campo no numerado" con "+": el resumen muestra "Total: $ 300,00 · 4
        de 10 entradas". "Reservar" crea la reserva y lleva a `/reservas/{id}`, con las entradas,
@@ -426,7 +423,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     2. En `/mis-entradas`, el admin sin entradas ve "Todavía no tenés entradas" sin el link al
        catálogo.
-    3. Con `cliente@ticketera.local`, que ya compró en el paso 13: con el admin, en
+    3. Con `cliente@ticketera.local`, que ya compró en el paso 15: con el admin, en
        `http://localhost:3001/admin/usuarios`, asignarle `admin` al cliente.
     4. Con el cliente, cerrar sesión y volver a entrar, para que el token nuevo tenga `admin`.
        `http://localhost:3003/mis-entradas` sigue mostrando sus entradas, `GET /api/v1/tickets` con
@@ -434,7 +431,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     `docker compose down -v` deja todo como al principio.
 
-15. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+17. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
        servicio del cliente `identity` y enviar un mail de prueba:
 
@@ -457,19 +454,22 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        identity), identity responde 404 y la notificación termina `fallida` con
        `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
 18. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
-    de cada servicio conserva sus elementos propios y termina con un ícono de persona:
+    de cada servicio empieza con el logo, que lleva al catálogo, conserva sus elementos propios y
+    termina con un ícono de persona:
     1. Sin sesión, en `http://localhost:3003/eventos/e-1`, el ícono lleva a la página de login de
        identity: ingresar con `cliente@ticketera.local` / `demo1234` vuelve a la misma página con el
        ícono resaltado.
-    2. Con sesión, el menú muestra "Perfil" y "Cerrar sesión". Con `admin@ticketera.local` /
-       `admin1234` aparece además "Servicios", con una entrada a Identity, Catálogo, Ventas, Pagos y
-       Notificaciones. Con `owner@ticketera.local` / `demo1234`, el header de
-       `http://localhost:3004` muestra "Mi saldo".
+    2. Con sesión, el menú muestra "Perfil" y "Cerrar sesión". Con `cliente@ticketera.local` /
+       `demo1234` aparece además "Mis entradas". Con `admin@ticketera.local` / `admin1234`,
+       "Servicios", con una entrada a Identity, Catálogo, Pagos y Notificaciones. Con
+       `owner@ticketera.local` / `demo1234`, el header de `http://localhost:3004/owner/saldo` muestra
+       "Mi saldo".
     3. El menú se abre con Enter, se recorre con el teclado y se cierra con Escape o con un click
        afuera. Con identity detenido, `http://localhost:3002/events` se muestra con el menú como
        visitante.
     4. Las URLs de cada interfaz se cambian con `TICKETERA_<SERVICIO>_UI_URL`; "Dashboard"
-       se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página.
+       se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página, y "Mis eventos", con
+       `TICKETERA_MENU_MIS_EVENTOS`.
 
 19. Solicitudes de roles (`identity`). El servicio dueño de un rol pide que se apruebe; hasta que catalog
     tenga sus páginas, se prueba con su token de servicio:
@@ -500,6 +500,17 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     4. Los eventos, sin el resumen ni el link:
        `docker compose exec redis redis-cli XRANGE identity:events:solicitud_rol - +`.
+
+20. Navegación (todas las interfaces). La entrada a tiketeAR es `http://localhost:3002/events`:
+    1. La `/` de cada interfaz, de `http://localhost:3001` a `http://localhost:3005`, lleva a la entrada,
+       con sesión o sin ella. El logo de cualquier página, también.
+    2. Desde la entrada, el ícono lleva al login y cada usuario llega a su página de inicio:
+       `admin@ticketera.local` a la administración de usuarios, `cliente@ticketera.local` a "Mis
+       entradas" y `owner@ticketera.local` de vuelta a la entrada, hasta que exista su página de
+       eventos (`TICKETERA_MENU_MIS_EVENTOS`).
+    3. Desde otra página, por ejemplo `http://localhost:3003/eventos/e-1`, después de ingresar o de
+       registrarse se vuelve a esa página.
+    4. Con sesión, `http://localhost:3001/login` lleva a la página de inicio.
 
 ### Detener y resetear
 
@@ -560,11 +571,12 @@ El logo, el favicon y los estilos comunes de todas las interfaces están en
 [`ticketera-assets`](packages/ticketera-assets/README.md) (desde su `rxconfig.py`) y las páginas
 los usan con rutas `/shared/...`. Se editan siempre en `assets/` de la raíz.
 
-### Menú de usuario
+### Navegación y menú de usuario
 
-El ícono de persona del header (login, "Servicios" para administradores, perfil y cierre de
-sesión) es el paquete [`ticketera-ui`](packages/ticketera-ui/README.md). Cada servicio
-arma su propio header y agrega `menu_usuario()` al final.
+El logo con link a la entrada, la `/` de cada interfaz, la URL de inicio por rol y el ícono de persona
+del header (login, "Servicios" para administradores, "Mis eventos" o "Mis entradas", perfil y cierre de
+sesión) son del paquete [`ticketera-ui`](packages/ticketera-ui/README.md). Cada servicio arma su propio
+header, que empieza con `logo_inicio()` y termina con `menu_usuario()`.
 
 ### Tests
 
