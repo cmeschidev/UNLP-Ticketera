@@ -3,12 +3,10 @@
 ## MODIFIED Requirements
 
 ### Requirement: Menú de usuario en el header de cada servicio
-Cada servicio con interfaz SHALL mostrar el menú de usuario compartido como último elemento de su
-header, en todas sus páginas que tienen header. Cada servicio SHALL conservar sus propios elementos
-del header (links, buscador), además del logo con link a la entrada única (`platform/navigation`), y
-MUST NOT mostrar links o botones de sesión propios ("Mi cuenta", "Cerrar sesión", "Iniciar sesión",
-"Ingresar", "Registrarse") ni links que el logo o el menú ya ofrecen ("Inicio", "Configuración", "Mis
-entradas").
+Cada servicio con interfaz SHALL mostrar el menú de usuario compartido como último elemento del
+header de todas sus páginas, y conservar sus propios elementos y el logo con link a la entrada
+(`platform/navigation`). MUST NOT mostrar links o botones de sesión propios ("Mi cuenta", "Cerrar
+sesión", "Iniciar sesión", "Ingresar", "Registrarse") ni "Inicio", "Configuración" o "Mis entradas".
 
 #### Scenario: Header de sales con sus links y el menú
 - **GIVEN** un cliente con una reserva pendiente en la página de un evento en sales
@@ -25,11 +23,10 @@ entradas").
 - **THEN** el header no muestra los links "Mi cuenta", "Ingresar" ni "Registrarse" ni el botón "Cerrar sesión" fuera del menú
 
 ### Requirement: Login desde el menú
-Sin sesión, el ícono SHALL llevar a la página de login de identity con `next` igual a la URL completa
-de la página actual, salvo en `/events` de catalog (con o sin parámetros) y en la `/` de cualquier
-servicio, donde SHALL omitir `next`. El menú MUST NOT mostrar un formulario de login propio. Desde las
-páginas de login y de registro de identity, `next` SHALL ser el que la página ya traía o, si no traía,
-omitirse. Si la página no llega a resolver la sesión, el ícono SHALL llevar al login sin `next`.
+Sin sesión, el ícono SHALL llevar al login de identity con `next` igual a la URL completa de la página,
+salvo en `/events` de catalog y en la `/` de cualquier servicio, donde lo omite. En el login y el
+registro conserva el `next` que la página traía, y si la sesión no se resolvió va al login sin `next`.
+El menú MUST NOT mostrar un formulario de login propio.
 
 #### Scenario: Login correcto vuelve a la página
 - **GIVEN** un visitante en la página de un evento en sales
@@ -57,12 +54,11 @@ omitirse. Si la página no llega a resolver la sesión, el ícono SHALL llevar a
 - **THEN** llega a la página de login de identity
 
 ### Requirement: Contenido del menú
-Con sesión, el menú SHALL contener, en este orden: la sección "Servicios" para administradores; "Mis
-eventos", para un `event_owner`, solo si `TICKETERA_MENU_MIS_EVENTOS` está activada; "Mis entradas", para
-un `customer` que no tiene `admin` ni `event_owner`; "Perfil" y "Cerrar sesión". "Mis eventos" SHALL
-llevar a `/owner/events` de catalog y "Mis entradas" a `/mis-entradas` de sales. El menú SHALL decidir sus
-entradas solo con los roles del token y la configuración, sin consultar a otros servicios, y MUST NOT
-incluir "Mis reservas" ni "Mi saldo", que siguen en el header de sus servicios.
+Con sesión, el menú SHALL contener, en este orden: "Servicios" para administradores; "Mis eventos"
+(`/owner/events` de catalog) para un `event_owner` si `TICKETERA_MENU_MIS_EVENTOS` está activada; "Mis
+entradas" (`/mis-entradas` de sales) para un `customer` sin `admin` ni `event_owner`; "Perfil" y "Cerrar
+sesión". Lo decide con los roles del token y la configuración, sin consultar otros servicios, y MUST NOT
+incluir "Mis reservas" ni "Mi saldo".
 
 #### Scenario: Cliente
 - **GIVEN** un usuario con el rol `customer`

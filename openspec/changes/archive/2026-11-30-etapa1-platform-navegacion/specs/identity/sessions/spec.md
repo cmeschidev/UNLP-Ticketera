@@ -45,11 +45,10 @@ con un indicador de error y el mismo `next`, sin setear cookies.
 
 ### Requirement: Renovación por redirección
 `GET /api/v1/auth/refresh?next=<url>` SHALL, con un refresh token válido en la cookie, rotarlo,
-emitir un access token nuevo con los roles actuales de la cuenta, setear las dos cookies y
-redirigir con 302 a `next` agregando `auth_refreshed=1`; si `next` falta o no es un destino permitido,
-SHALL redirigir a la URL de inicio de los roles actuales, también con `auth_refreshed=1`. Sin un refresh
-token válido SHALL redirigir con 302 al login de la interfaz con `sesion=requerida` y el mismo `next`,
-si es un destino permitido.
+emitir un access token nuevo con los roles actuales, setear las dos cookies y redirigir con 302 a
+`next` con `auth_refreshed=1`, o a la URL de inicio de esos roles si `next` falta o no está permitido.
+Sin un refresh token válido SHALL redirigir con 302 al login con `sesion=requerida` y el `next`
+permitido.
 
 #### Scenario: Renovación exitosa
 - **GIVEN** un refresh token válido en la cookie

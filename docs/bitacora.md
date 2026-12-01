@@ -845,3 +845,9 @@ roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegaci
 - `service/platform` no tenía las solicitudes de roles de identity: se llevó `dev` a la rama antes de
   implementar.
 - La restricción de compra de `admin` y `event_owner` queda para `etapa1-sales-restriccion-compra`.
+- Al traer `dev` (30/11) entró `etapa1-sales-header-limpieza`, que dejaba "Mis entradas" en el header
+  de sales: los conflictos se resolvieron a favor de este change y su delta de `sales/service-base`
+  modifica ese requisito para sacar "Mis entradas" del header.
+- Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
+  spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
+  change.
