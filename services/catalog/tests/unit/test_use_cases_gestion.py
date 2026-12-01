@@ -1,6 +1,6 @@
 """Casos de uso de gestión: autorización, propiedad, transiciones y propagación de errores."""
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
 import pytest
@@ -15,7 +15,7 @@ from catalog.application.use_cases import (
     PublicarEvento,
 )
 from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado, PublicacionInvalida
-from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
+from catalog.domain.evento import MENSAJE_VENTA_ANTERIOR, ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.repositories import ResultadoPublicacion
 from ticketera_auth import Principal, PrincipalKind, TokenSource
 
@@ -42,9 +42,9 @@ SERVICIO = principal("svc:catalog", ("event_owner",), kind=PrincipalKind.SERVICI
 def datos(**kwargs):
     values = {
         "nombre": "Concierto de primavera",
-        "descripcion": None,
+        "descripcion": "Una noche de jazz",
         "lugar": "Teatro Argentino",
-        "direccion": None,
+        "direccion": "Av. Colón 1234",
         "fecha_inicio": date(2026, 12, 15),
         "hora_inicio": time(20, 0),
         "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
@@ -57,11 +57,11 @@ def evento(**kwargs):
     values = {
         "id": "e-1",
         "nombre": "Concierto de primavera",
-        "descripcion": None,
+        "descripcion": "Una noche de jazz",
         "fecha_inicio": date(2026, 12, 15),
         "hora_inicio": time(20, 0),
         "lugar": "Teatro Argentino",
-        "direccion": None,
+        "direccion": "Av. Colón 1234",
         "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
         "owner_id": "o-1",
         "publicado": False,
@@ -109,6 +109,21 @@ def test_crear_evento_rechaza_inicio_venta_naive_sin_guardar():
         CrearEvento(repositorio)(OWNER, datos(inicio_venta=datetime(2026, 11, 1)))
 
     assert exc.value.campo == "inicio_venta"
+    assert repositorio.agregados == []
+
+
+@pytest.mark.parametrize(
+    "inicio_venta",
+    [INICIO, INICIO + timedelta(hours=1)],
+)
+def test_crear_evento_rechaza_venta_igual_o_posterior_al_inicio(inicio_venta):
+    repositorio = RepositorioEventosEnMemoria()
+
+    with pytest.raises(DatoInvalido) as exc:
+        CrearEvento(repositorio)(OWNER, datos(inicio_venta=inicio_venta))
+
+    assert exc.value.campo == "inicio_venta"
+    assert exc.value.mensaje == MENSAJE_VENTA_ANTERIOR
     assert repositorio.agregados == []
 
 
@@ -254,6 +269,21 @@ def test_editar_rechaza_datos_invalidos_antes_de_escribir():
 
 
 @pytest.mark.parametrize(
+    "inicio_venta",
+    [INICIO, INICIO + timedelta(hours=1)],
+)
+def test_editar_rechaza_venta_igual_o_posterior_al_inicio(inicio_venta):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    with pytest.raises(DatoInvalido) as exc:
+        EditarEvento(repositorio)(OWNER, "e-1", datos(inicio_venta=inicio_venta))
+
+    assert exc.value.campo == "inicio_venta"
+    assert exc.value.mensaje == MENSAJE_VENTA_ANTERIOR
+    assert repositorio.escrituras == []
+
+
+@pytest.mark.parametrize(
     "cambio,campo",
     [
         ({"inicio_venta": datetime(2026, 11, 1)}, "inicio_venta"),
@@ -370,8 +400,20 @@ def test_publicar_rechaza_nombre_vacio_en_borrador():
     assert repositorio.obtener_por_id("e-1", None).publicado is False
 
 
-def test_publicar_acepta_venta_exactamente_al_inicio():
+def test_publicar_rechaza_venta_exactamente_al_inicio():
     repositorio = RepositorioEventosEnMemoria([evento(inicio_venta=INICIO)])
+
+    with pytest.raises(PublicacionInvalida) as exc:
+        PublicarEvento(repositorio, reloj=lambda: AHORA)(OWNER, "e-1")
+
+    assert exc.value.campo == "inicio_venta"
+    assert exc.value.mensaje == MENSAJE_VENTA_ANTERIOR
+    assert repositorio.obtener_por_id("e-1", None).publicado is False
+
+
+def test_publicar_acepta_venta_un_segundo_antes_del_inicio():
+    venta = INICIO - timedelta(seconds=1)
+    repositorio = RepositorioEventosEnMemoria([evento(inicio_venta=venta)])
 
     assert PublicarEvento(repositorio, reloj=lambda: AHORA)(OWNER, "e-1").publicado is True
 

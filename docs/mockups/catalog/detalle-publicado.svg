@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="Helvetica, Arial, sans-serif">
+  <title>catalog - Detalle publicado de solo lectura</title>
+  <rect width="1000" height="700" fill="#0d1117"/>
+  <rect width="1000" height="52" fill="#161b24"/>
+  <text x="24" y="33" fill="#e8edf4" font-size="18" font-weight="bold">tiketeAR</text>
+  <text x="40" y="100" fill="#e8edf4" font-size="24" font-weight="bold">Campamento 123</text>
+  <rect x="820" y="72" width="140" height="30" rx="15" fill="#123b2d"/>
+  <text x="846" y="93" fill="#b8f5d6" font-size="13">Publicado</text>
+  <rect x="40" y="126" width="920" height="430" rx="12" fill="#161b24" stroke="#263042"/>
+  <g font-size="13" fill="#9aa6b8">
+    <text x="70" y="170">Descripción</text>
+    <text x="70" y="250">Lugar</text>
+    <text x="520" y="250">Dirección</text>
+    <text x="70" y="330">Fecha y hora de inicio</text>
+    <text x="520" y="330">Inicio de la venta</text>
+  </g>
+  <g font-size="15" fill="#e8edf4">
+    <text x="70" y="204">Vivi la experiencia en la naturaleza</text>
+    <text x="70" y="284">San martín</text>
+    <text x="520" y="284">cigorraga 123</text>
+    <text x="70" y="364">2026-11-28 · 20:23</text>
+    <text x="520" y="364">2026-11-27 · 23:23</text>
+  </g>
+  <text x="70" y="470" fill="#9aa6b8" font-size="12">admin@ticketera.local</text>
+  <rect x="580" y="590" width="380" height="38" rx="8" fill="none" stroke="#4fa8dc"/>
+  <text x="648" y="615" fill="#4fa8dc" font-size="14">Volver a Mis eventos</text>
+</svg>

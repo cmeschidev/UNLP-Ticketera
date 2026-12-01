@@ -1,8 +1,8 @@
 # I3 — Cobertura adicional
 
 Status: resuelto-pr2
-Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/etapa1-catalog-gestion-eventos/proposal.md)
-Spec: [`catalog/event-management`](../../../openspec/changes/etapa1-catalog-gestion-eventos/specs/catalog/event-management/spec.md)
+Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/archive/2026-12-01-etapa1-catalog-gestion-eventos/proposal.md)
+Spec: [`catalog/event-management`](../../../openspec/specs/catalog/event-management/spec.md)
 Origen: auditoría del PR 1, commit `b61195e9ef1a8ab4301f8395501cca7b10bee364`
 Prioridad: importante
 

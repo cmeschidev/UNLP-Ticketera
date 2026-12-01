@@ -9,7 +9,7 @@ import httpx
 import pytest
 from conftest import KEYPAIR
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, update
 
 from catalog.domain.evento import ZONA_REFERENCIA
 from catalog.infrastructure.models import EventoRow
@@ -313,11 +313,6 @@ async def test_publicacion_repetida_da_409_con_campo(fabrica_contenedor_api, eve
             INSTANTE_INICIO,
             "hora_inicio",
         ),
-        (
-            {**CUERPO, "fecha_inicio": "2026-11-24", "hora_inicio": "14:00:00", "inicio_venta": "2026-11-24T21:00:00Z"},
-            AHORA,
-            "inicio_venta",
-        ),
     ],
 )
 async def test_limites_temporales_con_reloj_fijo(fabrica_contenedor_api, cuerpo, ahora, campo):
@@ -336,16 +331,12 @@ async def test_limites_temporales_con_reloj_fijo(fabrica_contenedor_api, cuerpo,
     assert publicado is False
 
 
-@pytest.mark.parametrize(
-    "inicio_venta",
-    ["2026-11-24T17:00:00Z", "2026-11-24T16:59:59Z"],
-)
-async def test_venta_igual_o_anterior_al_inicio_se_publica(fabrica_contenedor_api, inicio_venta):
+async def test_venta_anterior_al_inicio_se_publica(fabrica_contenedor_api):
     cuerpo = {
         **CUERPO,
         "fecha_inicio": "2026-11-24",
         "hora_inicio": "14:00:00",
-        "inicio_venta": inicio_venta,
+        "inicio_venta": "2026-11-24T16:59:59Z",
     }
     auth = bearer(token(OWNER, ["event_owner"]))
 
@@ -356,6 +347,49 @@ async def test_venta_igual_o_anterior_al_inicio_se_publica(fabrica_contenedor_ap
     assert creado.status_code == 201
     assert respuesta.status_code == 200
     assert respuesta.json()["estado"] == "publicado"
+
+
+@pytest.mark.parametrize("inicio_venta", ["2026-11-24T17:00:00Z", "2026-11-24T18:00:00Z"])
+async def test_alta_rechaza_venta_igual_o_posterior_al_inicio(fabrica_contenedor_api, inicio_venta):
+    cuerpo = {
+        **CUERPO,
+        "fecha_inicio": "2026-11-24",
+        "hora_inicio": "14:00:00",
+        "inicio_venta": inicio_venta,
+    }
+
+    async with cliente(app_con_reloj(fabrica_contenedor_api, reloj=lambda: AHORA)) as c:
+        respuesta = await c.post("/api/v1/owner/events", json=cuerpo, headers=bearer(token(OWNER, ["event_owner"])))
+
+    assert respuesta.status_code == 422
+    assert respuesta.json()["campo"] == "inicio_venta"
+
+
+@pytest.mark.parametrize("inicio_venta", ["2026-11-24T17:00:00Z", "2026-11-24T18:00:00Z"])
+async def test_publicacion_rechaza_venta_igual_o_posterior_al_inicio(fabrica_contenedor_api, inicio_venta):
+    """La fila se corrompe a propósito: alta y edición ya impiden este valor."""
+    auth = bearer(token(OWNER, ["event_owner"]))
+    cuerpo = {
+        **CUERPO,
+        "fecha_inicio": "2026-11-24",
+        "hora_inicio": "14:00:00",
+        "inicio_venta": "2026-11-24T16:59:59Z",
+    }
+
+    async with cliente(app_con_reloj(fabrica_contenedor_api, reloj=lambda: AHORA)) as c:
+        creado = await c.post("/api/v1/owner/events", json=cuerpo, headers=auth)
+        id_evento = creado.json()["id"]
+        with fabrica_contenedor_api().engine.begin() as conn:
+            conn.execute(
+                update(EventoRow)
+                .where(EventoRow.id == id_evento)
+                .values(inicio_venta=datetime.fromisoformat(inicio_venta.replace("Z", "+00:00")))
+            )
+        respuesta = await c.post(f"/api/v1/owner/events/{id_evento}/publish", headers=auth)
+
+    assert creado.status_code == 201
+    assert respuesta.status_code == 409
+    assert respuesta.json()["campo"] == "inicio_venta"
 
 
 async def test_hora_local_inexistente_da_409(fabrica_contenedor_api, monkeypatch):

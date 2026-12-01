@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="Helvetica, Arial, sans-serif">
+  <title>catalog - Confirmación de publicación</title>
+  <rect width="1000" height="700" fill="#0d1117"/>
+  <rect width="1000" height="52" fill="#161b24"/>
+  <text x="24" y="33" fill="#e8edf4" font-size="18" font-weight="bold">tiketeAR</text>
+  <rect x="140" y="122" width="720" height="530" rx="12" fill="#161b24" stroke="#263042" opacity="0.55"/>
+  <g fill="#ffffff" stroke="#cbd5e1" opacity="0.55">
+    <rect x="168" y="206" width="664" height="38" rx="8"/>
+    <rect x="168" y="308" width="664" height="38" rx="8"/>
+  </g>
+  <rect x="0" y="52" width="1000" height="648" fill="#0d1117" opacity="0.72"/>
+  <rect x="270" y="230" width="460" height="240" rx="14" fill="#161b24" stroke="#263042"/>
+  <text x="306" y="288" fill="#e8edf4" font-size="22" font-weight="bold">¿Publicar evento?</text>
+  <text x="306" y="334" fill="#cbd5e1" font-size="15">Concierto de primavera estará disponible</text>
+  <text x="306" y="358" fill="#cbd5e1" font-size="15">en el catálogo público</text>
+  <rect x="306" y="404" width="140" height="38" rx="8" fill="none" stroke="#4fa8dc"/>
+  <text x="344" y="429" fill="#4fa8dc" font-size="14">Cancelar</text>
+  <rect x="480" y="404" width="220" height="38" rx="8" fill="#123b2d" stroke="#4cc38a"/>
+  <text x="505" y="429" fill="#b8f5d6" font-size="14" font-weight="bold">Publicar evento</text>
+</svg>

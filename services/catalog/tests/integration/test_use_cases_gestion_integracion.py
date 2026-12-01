@@ -38,9 +38,9 @@ def principal(user_id, roles):
 def datos(**kwargs):
     values = {
         "nombre": "Evento de integración",
-        "descripcion": None,
+        "descripcion": "Una noche de jazz",
         "lugar": "Sala de pruebas",
-        "direccion": None,
+        "direccion": "Av. Colón 1234",
         "fecha_inicio": date(2026, 12, 17),
         "hora_inicio": time(20, 0),
         "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),

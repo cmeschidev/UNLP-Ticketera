@@ -8,7 +8,14 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from catalog.domain.errors import DatoInvalido, EventoYaPublicado, PublicacionInvalida
-from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
+from catalog.domain.evento import (
+    DESCRIPCION_MAX,
+    MENSAJE_VENTA_ANTERIOR,
+    ZONA_REFERENCIA,
+    DatosEdicionEvento,
+    Evento,
+    normalizar_texto_obligatorio,
+)
 from catalog.domain.sector import Sector
 
 FECHA = date(2026, 12, 15)
@@ -198,9 +205,9 @@ AHORA = datetime(2026, 11, 23, 12, 0, tzinfo=ZONA_REFERENCIA)
 def datos_creacion(**kwargs):
     datos = {
         "nombre": "Concierto de primavera",
-        "descripcion": None,
+        "descripcion": "Una noche de jazz",
         "lugar": "Teatro Argentino",
-        "direccion": None,
+        "direccion": "Av. Colón 1234",
         "fecha_inicio": date(2026, 12, 15),
         "hora_inicio": time(20, 0),
         "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
@@ -294,7 +301,7 @@ def test_validar_publicacion_acepta_fecha_y_hora_futura():
         **datos_creacion(
             fecha_inicio=date(2026, 11, 23),
             hora_inicio=time(14, 0),
-            inicio_venta=datetime(2026, 11, 23, 17, tzinfo=UTC),
+            inicio_venta=datetime(2026, 11, 23, 16, tzinfo=UTC),
         )
     )
 
@@ -332,7 +339,9 @@ def test_validar_publicacion_acepta_fecha_y_hora_futura():
     ],
 )
 def test_validar_publicacion_rechaza_instante_invalido(cambios, campo):
-    e = Evento.crear_borrador(**datos_creacion(**cambios))
+    e = Evento.crear_borrador(**{**datos_creacion(**cambios), "inicio_venta": VENTA})
+    if "inicio_venta" in cambios:
+        object.__setattr__(e, "inicio_venta", cambios["inicio_venta"])
 
     with pytest.raises(PublicacionInvalida) as exc:
         e.validar_publicacion(ahora=AHORA)
@@ -344,19 +353,75 @@ def test_validar_publicacion_rechaza_instante_invalido(cambios, campo):
     "venta",
     [
         datetime(2026, 11, 23, 23, tzinfo=UTC),
-        datetime(2026, 11, 23, 22, 59, 59, tzinfo=UTC),
+        datetime(2026, 11, 23, 23, 0, 1, tzinfo=UTC),
     ],
 )
-def test_validar_publicacion_acepta_venta_en_o_antes_del_inicio(venta):
+def test_crear_borrador_rechaza_venta_igual_o_posterior_al_inicio(venta):
+    with pytest.raises(DatoInvalido) as exc:
+        Evento.crear_borrador(
+            **datos_creacion(
+                fecha_inicio=date(2026, 11, 23),
+                hora_inicio=time(20, 0),
+                inicio_venta=venta,
+            )
+        )
+
+    assert exc.value.campo == "inicio_venta"
+    assert exc.value.mensaje == MENSAJE_VENTA_ANTERIOR
+
+
+@pytest.mark.parametrize(
+    "venta",
+    [
+        datetime(2026, 11, 23, 23, tzinfo=UTC),
+        datetime(2026, 11, 23, 23, 0, 1, tzinfo=UTC),
+    ],
+)
+def test_validar_publicacion_rechaza_venta_igual_o_posterior_al_inicio(venta):
     e = Evento.crear_borrador(
         **datos_creacion(
             fecha_inicio=date(2026, 11, 23),
             hora_inicio=time(20, 0),
-            inicio_venta=venta,
+            inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+        )
+    )
+    object.__setattr__(e, "inicio_venta", venta)
+
+    with pytest.raises(PublicacionInvalida) as exc:
+        e.validar_publicacion(ahora=AHORA)
+
+    assert exc.value.campo == "inicio_venta"
+    assert exc.value.mensaje == MENSAJE_VENTA_ANTERIOR
+
+
+def test_validar_publicacion_acepta_venta_un_segundo_antes_del_inicio():
+    e = Evento.crear_borrador(
+        **datos_creacion(
+            fecha_inicio=date(2026, 11, 23),
+            hora_inicio=time(20, 0),
+            inicio_venta=datetime(2026, 11, 23, 22, 59, 59, tzinfo=UTC),
         )
     )
 
     e.validar_publicacion(ahora=AHORA)
+
+
+@pytest.mark.parametrize(
+    "venta",
+    [
+        datetime(2026, 12, 17, tzinfo=UTC),
+        datetime(2026, 12, 17, 1, tzinfo=UTC),
+    ],
+)
+def test_editar_basico_rechaza_venta_igual_o_posterior_al_inicio(venta):
+    e = evento(publicado=False)
+
+    with pytest.raises(DatoInvalido) as exc:
+        e.editar_basico(datos_edicion(inicio_venta=venta))
+
+    assert exc.value.campo == "inicio_venta"
+    assert exc.value.mensaje == MENSAJE_VENTA_ANTERIOR
+    assert e.fecha_inicio == FECHA and e.inicio_venta == VENTA
 
 
 def test_validar_publicacion_rechaza_texto_vacio():
@@ -408,3 +473,64 @@ def test_validar_publicacion_usa_primera_ocurrencia_en_hora_ambigua(monkeypatch)
     )
 
     e.validar_publicacion(ahora=datetime(2026, 10, 31, 12, tzinfo=UTC))
+
+
+# --- Validación de contenido compartida (tarea 8.4) ---------------------------------------
+
+
+def test_normalizar_texto_obligatorio_recorta_y_normaliza_nfc():
+    assert normalizar_texto_obligatorio("  Concierto de jazz  ", "nombre", 200) == "Concierto de jazz"
+    assert normalizar_texto_obligatorio("caf\u0065\u0301", "lugar", 200) == "caf\u00e9"
+
+
+@pytest.mark.parametrize(
+    "valor",
+    ["", "   ", "---", "!!!", "a\x00b", "a\x01b", "x" * 201],
+)
+def test_normalizar_texto_obligatorio_rechaza_valor_invalido(valor):
+    with pytest.raises(DatoInvalido) as exc:
+        normalizar_texto_obligatorio(valor, "nombre", 200)
+
+    assert exc.value.campo == "nombre"
+
+
+def test_normalizar_texto_obligatorio_acepta_unicode_puntuacion_y_saltos_en_descripcion():
+    texto = "Una noche, con acentos y apóstrofo's\nSegunda línea"
+
+    assert normalizar_texto_obligatorio(texto, "descripcion", DESCRIPCION_MAX, permitir_saltos=True) == texto
+
+
+def test_normalizar_texto_obligatorio_rechaza_saltos_en_otros_campos():
+    with pytest.raises(DatoInvalido) as exc:
+        normalizar_texto_obligatorio("Calle 1\nCalle 2", "direccion", 300)
+
+    assert exc.value.campo == "direccion"
+
+
+@pytest.mark.parametrize("campo", ["descripcion", "direccion"])
+def test_crear_borrador_exige_descripcion_y_direccion(campo):
+    with pytest.raises(DatoInvalido) as exc:
+        Evento.crear_borrador(**datos_creacion(**{campo: None}))
+
+    assert exc.value.campo == campo
+
+
+@pytest.mark.parametrize("campo,valor", [("descripcion", "---"), ("direccion", "\x00")])
+def test_editar_basico_valida_contenido_de_texto(campo, valor):
+    e = Evento.crear_borrador(**datos_creacion())
+
+    with pytest.raises(DatoInvalido) as exc:
+        e.editar_basico(datos_edicion(**{campo: valor}))
+
+    assert exc.value.campo == campo
+
+
+@pytest.mark.parametrize("campo,valor", [("descripcion", "\x00"), ("direccion", "###")])
+def test_validar_publicacion_valida_el_contenido_almacenado(campo, valor):
+    e = Evento.crear_borrador(**datos_creacion())
+    object.__setattr__(e, campo, valor)
+
+    with pytest.raises(PublicacionInvalida) as exc:
+        e.validar_publicacion(ahora=AHORA)
+
+    assert exc.value.campo == campo

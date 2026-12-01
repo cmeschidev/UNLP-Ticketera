@@ -190,9 +190,9 @@ def test_obtener_por_id_respeta_owner_y_alcance_global(engine, repositorio):
 def test_agregar_borrador_lo_hace_visible_solo_al_owner(engine, repositorio):
     evento = Evento.crear_borrador(
         nombre="Borrador nuevo",
-        descripcion=None,
+        descripcion="Una noche de jazz",
         lugar="Sala nueva",
-        direccion=None,
+        direccion="Av. Colón 1234",
         fecha_inicio=date(2026, 12, 18),
         hora_inicio=time(20, 0),
         inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
