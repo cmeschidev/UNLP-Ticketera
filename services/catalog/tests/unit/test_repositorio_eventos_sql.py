@@ -138,6 +138,15 @@ def test_publicacion_es_condicional_y_solo_escribe_publicado():
     assert "owner_id=" not in sentencia
 
 
+def test_publicacion_atomica_bloquea_la_fila_y_enlaza_el_alcance():
+    sentencia = compilar(RepositorioEventosSQL._consulta_por_id("e-1'; DROP TABLE evento", None).with_for_update())
+
+    assert "FOR UPDATE" in sentencia
+    assert FILTRO_OWNER in sentencia
+    assert "evento.id = %(id_1)s::VARCHAR" in sentencia
+    assert "DROP TABLE" not in sentencia
+
+
 def test_listar_por_owner_rechaza_alcance_global():
     repositorio = RepositorioEventosSQL(engine=object())
 
@@ -146,42 +155,44 @@ def test_listar_por_owner_rechaza_alcance_global():
 
 
 @pytest.mark.parametrize(
-    "metodo,args",
+    ("metodo", "args", "kwargs"),
     [
-        ("obtener_por_id", ("e-1", "o-1")),
-        ("listar_por_owner", ("o-1", 1, 20)),
-        ("agregar", (SimpleNamespace(sectores=[]),)),
-        ("editar", ("e-1", "o-1", None)),
-        ("publicar", ("e-1", "o-1")),
+        ("obtener_por_id", ("e-1", "o-1"), {}),
+        ("listar_por_owner", ("o-1", 1, 20), {}),
+        ("agregar", (SimpleNamespace(sectores=[]),), {}),
+        ("editar", ("e-1", "o-1", None), {}),
+        ("publicar", ("e-1", "o-1"), {}),
+        ("publicar_atomico", ("e-1", "o-1"), {"validar": lambda evento: None}),
     ],
 )
-def test_traduce_fallo_de_conexion_en_nuevos_metodos(monkeypatch, metodo, args):
+def test_traduce_fallo_de_conexion_en_nuevos_metodos(monkeypatch, metodo, args, kwargs):
     error = OperationalError("SELECT 1", {}, Exception("dsn://secreto"))
     monkeypatch.setattr(sql, "Session", lambda engine: SesionQueFalla(error))
     repositorio = RepositorioEventosSQL(engine=object())
 
     with pytest.raises(CatalogoNoDisponible) as exc:
-        getattr(repositorio, metodo)(*args)
+        getattr(repositorio, metodo)(*args, **kwargs)
 
     assert exc.value.__cause__ is error
 
 
 @pytest.mark.parametrize(
-    "metodo,args",
+    ("metodo", "args", "kwargs"),
     [
-        ("obtener_por_id", ("e-1", "o-1")),
-        ("listar_por_owner", ("o-1", 1, 20)),
-        ("agregar", (SimpleNamespace(sectores=[]),)),
-        ("editar", ("e-1", "o-1", None)),
-        ("publicar", ("e-1", "o-1")),
+        ("obtener_por_id", ("e-1", "o-1"), {}),
+        ("listar_por_owner", ("o-1", 1, 20), {}),
+        ("agregar", (SimpleNamespace(sectores=[]),), {}),
+        ("editar", ("e-1", "o-1", None), {}),
+        ("publicar", ("e-1", "o-1"), {}),
+        ("publicar_atomico", ("e-1", "o-1"), {"validar": lambda evento: None}),
     ],
 )
-def test_no_traduce_otros_errores_en_nuevos_metodos(monkeypatch, metodo, args):
+def test_no_traduce_otros_errores_en_nuevos_metodos(monkeypatch, metodo, args, kwargs):
     error = ValueError("fallo inesperado")
     monkeypatch.setattr(sql, "Session", lambda engine: SesionQueFalla(error))
     repositorio = RepositorioEventosSQL(engine=object())
 
     with pytest.raises(ValueError) as exc:
-        getattr(repositorio, metodo)(*args)
+        getattr(repositorio, metodo)(*args, **kwargs)
 
     assert exc.value is error

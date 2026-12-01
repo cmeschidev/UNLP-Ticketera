@@ -18,3 +18,16 @@ class CatalogoNoDisponible(ApplicationError):
 
     def __init__(self) -> None:
         super().__init__(self.MENSAJE)
+
+
+class SinPermiso(ApplicationError):
+    """403: el principal no tiene el rol que exige el caso de uso.
+
+    La autorización se repite en aplicación para que las páginas Reflex y cualquier llamada
+    interna no puedan omitir la dependencia `require_roles` de la API.
+    """
+
+    MENSAJE = "No tiene permiso para realizar esta operación"
+
+    def __init__(self) -> None:
+        super().__init__(self.MENSAJE)

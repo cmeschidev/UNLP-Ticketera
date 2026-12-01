@@ -173,13 +173,23 @@ tzinfo=ZONA_REFERENCIA)`, `inicio_utc = inicio_local.astimezone(UTC)`. `inicio_v
 Ante una hora local inexistente por cambio de horario se responde 409; ante una hora ambigua se
 usa la primera ocurrencia (`fold=0`) y se documenta.
 
+**Regla temporal estricta (alta, edición y publicación):** `inicio_venta < inicio_utc`, donde
+`inicio_utc = datetime.combine(fecha_inicio, hora_inicio.replace(tzinfo=None, fold=0),
+tzinfo=ZONA_REFERENCIA).astimezone(UTC)`. Se rechazan la igualdad y la venta posterior. El
+incumplimiento se informa con `campo = "inicio_venta"` y el mensaje exacto «El inicio de venta debe
+ser anterior a la fecha y hora del evento». La comprobación vive en el dominio y se aplica en
+`crear_borrador`, `editar_basico` y `validar_publicacion`; en alta/edición se traduce a
+`DatoInvalido` (422) y al publicar a `PublicacionInvalida` (409). La pantalla repite la regla en el
+texto de ayuda del campo, para que la restricción sea visible antes de enviar.
+
 **Reglas de publicación (409 con `campo`):**
 - `inicio_local > datetime.now(ZONA_REFERENCIA)` (estricto: igual al ahora se rechaza).
-- `inicio_venta <= inicio_utc` (estricto en el otro lado: igual al inicio se acepta).
+- `inicio_venta < inicio_utc` (estricto: igual al inicio se rechaza).
 - `nombre` y `lugar` no vacíos.
 
 **Reglas de alta/edición (422):** textos y longitudes actuales, tipos de fecha/hora/datetime,
-`inicio_venta` con zona horaria.
+`inicio_venta` con zona horaria y la regla temporal estricta. El backend conserva `descripcion` y
+`direccion` como opcionales; la obligatoriedad de todos los campos es una regla del formulario.
 
 **No se exige sectores** para publicar: hacerlo bloquearía todos los eventos nuevos mientras no
 haya integración con Sales. Es una limitación comercial explícita.
@@ -262,7 +272,64 @@ favicon, clases `tk-*` y `rx.text`/`rx.heading` para escapar datos. Se agrega
 llama a Sales ni a Payments, y `docker-compose.yml`, puertos, healthchecks y `.env.example` quedan
 intactos.
 
-### 11. Relación con otros changes
+### 11. Formulario compartido, validación, flujos y confirmaciones
+
+`_formulario` sigue siendo un único componente reutilizable y recibe el `on_submit` como parámetro:
+`crear` en `/owner/events/nuevo` y `guardar` en el detalle de un borrador en edición. El parámetro
+se propaga por `_pagina_formulario` y `_estado_formulario`. La conexión se comprueba inspeccionando
+el handler real del árbol renderizado.
+
+El `<form>` lleva `noValidate`: los atributos `required` se conservan solo como semántica y
+`aria-required`, pero la validación nativa no bloquea el envío ni produce burbujas duplicadas. El
+handler sincroniza los siete valores en el estado, valida todos a la vez y guarda un error por
+campo. Cada campo tiene `id`, `label` asociado, `aria-invalid`, `aria-describedby` que apunta a su
+ayuda o error, y una revalidación al cambiar: el error del propio campo desaparece al corregirlo y
+el de `inicio_venta` se recalcula cuando cambian la fecha, la hora o la venta. Solo se revalidan
+campos que ya tenían error, para no mostrar mensajes mientras se escribe por primera vez. Los
+inputs son controlados con `value` y `on_change` estables para evitar saltos del cursor; la
+descripción usa `textarea`.
+
+La validación de contenido se centraliza en `catalog.domain.evento.normalizar_texto_obligatorio`:
+NFC, `strip`, longitudes 200/1000/200/300, rechazo de NUL, controles no permitidos (con salto de
+línea permitido solo en descripción) y exigencia de al menos un carácter alfanumérico. El dominio la
+aplica en `crear_borrador`, `editar_basico` y `validar_publicacion`; la API la invoca desde
+`field_validator` y la interfaz desde `_validar_formulario`, sin reimplementar reglas. No se agregan
+sanitizadores: la protección sigue siendo SQL parametrizado y renderizado como texto.
+
+La superficie del formulario es oscura y los controles son claros. Los estados se definen con props
+del componente (`backgroundColor`, `color`, `borderColor`, `colorScheme: light`), sin stylesheet
+nueva ni cambios globales. El placeholder depende del color por defecto del navegador bajo
+`color-scheme: light`, legible sobre blanco. La ayudas de fecha y hora describen el control real del
+navegador y la zona de referencia sin exponer nombres técnicos de variables.
+
+Los recorridos exitosos vuelven a Mis eventos. `crear`, `guardar` y `publicar` escriben un marcador
+one-shot en `MisEventosState` —obtenido con `await self.get_state(MisEventosState)`— y devuelven
+`rx.redirect("/owner/events", replace=True)`. `MisEventosState.on_load` copia el marcador a
+`mensaje`, lo limpia y carga el listado: la URL no contiene el mensaje, no puede generarlo y una
+recarga posterior no lo repite. Ninguna rama de error escribe el marcador. Un administrador sin
+`event_owner` no se redirige al listado prohibido: ve el mensaje en el detalle de solo lectura.
+
+Los textos son «Evento guardado correctamente», «Cambios guardados correctamente» y «Evento
+publicado». El modal de publicación tiene título «¿Publicar evento?», el nombre del evento en el
+cuerpo y botones «Cancelar» y «Publicar evento»; cancelar solo cambia `confirmando`. La vista de un
+publicado es de solo lectura y no muestra el `owner_id`.
+
+### 12. Auditoría de seguridad de la interfaz
+
+La API ya está protegida por `require_roles`, filtro de propiedad decidido en el caso de uso,
+`extra="forbid"`, SQL enlazado y `Origin` verificado por `ticketera-auth` para escrituras con cookie.
+El endpoint de eventos de Reflex no usa ese middleware, pero el backend corre con
+`reflex run --env prod`: Reflex construye un `_SocketOriginCheck` con `deploy_url`
+`http://localhost:3002`, Engine.IO rechaza el handshake websocket si el `Origin` no está permitido y
+sin `Origin` también lo rechaza. Se verifica con la configuración real que `http://localhost:3002`
+conecta y `http://evil.example` no. No se modifica `ticketera-auth` ni se agrega token CSRF
+propio: la protección existente se documenta como suficiente para este change.
+
+Los envíos duplicados se siguen bloqueando con `guardando`/`publicando` en la interfaz; no se agrega
+`Idempotency-Key`. Los textos hostiles se siguen vinculando como texto y las consultas siguen
+parametrizadas; no se filtran comillas ni apóstrofos legítimos.
+
+### 13. Relación con otros changes
 
 - `etapa1-catalog-contrato-eventos` sigue activo y **solo de spec**. Este change no lo implementa,
   no lo cierra y no publica `catalog.evento.*`; cuando se implemente exigirá `fin`, `version_evento`
@@ -272,6 +339,58 @@ intactos.
   agrega campos de imagen. Si la landing se implementa antes, debe coordinar la migración.
 - `sales/inventory-sync` espera notificación HTTP, IDs `int64` y `sales-configuration`; este change
   no los provee y no modifica esa spec.
+
+### 14. Preservación del borrador ante el vencimiento de la sesión
+
+**Hechos reproducidos (30/11/2026).** Con `ACCESS_TOKEN_TTL_SECONDS=30` en Identity, un submit de
+alta a las 20:55 ART emitió el frame `crear` con los siete campos y, en el mismo segundo, un
+`GET /api/v1/auth/refresh` respondió 302 con `next=http://localhost:3002/owner/events/nuevo/`. Al
+volver a `/owner/events/nuevo/?auth_refreshed=1` el formulario estaba vacío. PostgreSQL conservó
+ocho filas y ninguna con el nombre de prueba: no hubo alta. La aritmética del token es
+`exp = iat + TTL` y la validación acepta hasta `exp + LEEWAY_SECONDS` (30), por lo que la sesión se
+acepta unos 60 s desde `iat` aunque la cookie `Max-Age=30` desaparezca antes.
+
+**Inferencias.** `crear` y `guardar` resuelven la sesión con `_principal_o_respuesta` antes de
+sincronizar `form_data`; cuando el token vence, el redirect descarta el último cuerpo enviado. Al
+volver, `on_load_nuevo` limpia el formulario. El estado de Reflex usa el state manager DISK
+(`rxconfig` sin `redis_url`), así que un borrador backend-only sobrevive la recarga de la página
+dentro de la misma sesión de Reflex. Los valores autocompletados por el navegador solo aparecen en
+`form_data` al enviar: el estado puede no reflejarlos porque no disparan `on_change`.
+
+**Decisión (alternativa A, solo `catalog`).** Sin reintentos automáticos de escrituras no
+idempotentes, sin subir el TTL de Identity y sin guardar tokens en almacenamiento del navegador:
+
+- El borrador se declara como variable backend-only con el sufijo/atributo `_backend` de Reflex
+  0.11.0. Esa marca lo excluye de `base_vars`, por lo que no se hidrata al cliente, y sí se
+  serializa en el state manager DISK. Los campos privados `_borrador`, `_usuario_autorizado` y
+  `_operacion_autorizada` se declaran así.
+- `crear` y `guardar` capturan el borrador desde `form_data` antes de `_principal_o_respuesta`. La
+  captura incluye los siete campos, con cadenas vacías para los ausentes, y sella
+  `usuario_id`, `operacion` (`nuevo` o `detalle:<evento_id>`) y `guardado_en`.
+- `on_load_nuevo` y `on_load_detalle`, ya autorizados, llaman a `_preparar_operacion`: descartan el
+  borrador si el usuario, la operación o la vigencia no coinciden **antes** de reasignar la
+  identidad y la operación de la página. Nunca se reetiquetan datos de otra sesión.
+- La restauración ocurre después de la autorización y de cargar el evento, solo si el usuario y la
+  operación coinciden y el TTL de 3600 s sigue vigente. Restaura los siete campos, limpia errores y
+  mensaje y muestra el aviso ámbar exacto:
+  «Recuperamos los datos de tu formulario. Revisalos y volvé a guardar.».
+- El borrador se descarta tras alta o edición exitosa, tras publicar, al pulsar «Descartar» y al
+  detectar expiración. En el detalle de un evento ya publicado no se restaura ninguna edición
+  pendiente: se descarta y la vista queda de solo lectura.
+- La renovación de sesión solo redirige; no ejecuta escrituras. La captura del borrador no cambia
+  las comprobaciones de autorización ni de validación existentes.
+
+**Límites y deuda explícita.** `auth_refreshed=1` no se limpia con TTL 30; un segundo vencimiento
+manda al login y queda fuera de este change. El flag `guardando` solo bloquea reenvíos secuenciales:
+dos submits concurrentes pueden pasar el chequeo antes de que se active y ejecutar el caso de uso
+dos veces. No se afirma idempotencia; se documenta y se cubre con un test que distingue ambos casos.
+La restauración no depende de `auth_refreshed=1`, solo del borrador vigente y de la identidad.
+
+**Verificación.** Tests unitarios de handlers con repositorio en memoria y reloj controlable cubren:
+vencimiento entre carga y submit sin escrituras, recuperación con y sin `auth_refreshed`, autofill
+presente solo en `form_data`, usuario distinto, operación distinta, TTL vencido, evento publicado,
+cancelación explícita, descarte tras éxito y publicación, administrador autorizado, no hidratación
+del borrador y aviso ámbar renderizado. La suite de `catalog` no requiere Docker.
 
 ## Risks / Trade-offs
 
@@ -286,6 +405,18 @@ intactos.
   otras zonas se agregará columna con justificación en otro change.
 - [Borradores completos] → no se pueden guardar a medias; evita columnas nullable y una migración
   mayor, pero obliga a cargar todos los campos en un solo formulario.
+- [Contrato de texto] → hacer `descripcion` y `direccion` obligatorias en `EventoGestionIn` rechaza
+  clientes que hoy las omiten o envían `null`; se acepta porque fue aprobado explícitamente. Las
+  respuestas siguen nullable para no romper el contrato público ni la lectura de filas antiguas.
+- [Notificación one-shot] → el marcador depende de que la sesión de Reflex se conserve durante el
+  `rx.redirect`; se cubre en tests de handler y queda sujeto a verificación manual en navegador.
+- [Borrador tras vencimiento] → depende del state manager DISK y de que la sesión de Reflex
+  sobreviva a la recarga; el TTL de 3600 s es provisional. Si el state manager cambia o la sesión
+  de Reflex se pierde, el borrador no se recupera; en ese caso el usuario vuelve a cargar los
+  datos. No se reintenta la escritura automáticamente.
+- [Doble submit concurrente] → `guardando` evita el reenvío secuencial, no el concurrente; dos
+  submits simultáneos pueden crear dos eventos. No se agrega `Idempotency-Key` ni se afirma
+  idempotencia. Se documenta como limitación para una decisión posterior.
 
 ## Migration Plan
 
