@@ -17,6 +17,7 @@ from catalog.domain.evento import (
     NOMBRE_MAX,
     DatosEdicionEvento,
     Evento,
+    TipoEvento,
     normalizar_texto_obligatorio,
 )
 from catalog.domain.sector import Sector
@@ -89,6 +90,17 @@ class EventoOut(BaseModel):
         description="Precio mínimo con dos decimales, o null si el evento no tiene sectores",
         examples=["100.00", None],
     )
+    tipo: TipoEvento | None = Field(default=None, description="Tipo del evento, o null si no tiene", examples=["jazz"])
+    imagen_hero: str | None = Field(
+        default=None,
+        description="Ruta relativa a los assets de catalog de la imagen horizontal, o null",
+        examples=[None],
+    )
+    imagen_tile: str | None = Field(
+        default=None,
+        description="Ruta relativa a los assets de catalog del póster 4:5, o null",
+        examples=["eventos/jazz-tile.jpg"],
+    )
     sectores: list[SectorOut]
 
     @classmethod
@@ -102,6 +114,9 @@ class EventoOut(BaseModel):
             direccion=evento.direccion,
             inicio_venta=evento.inicio_venta,
             precio_desde=None if evento.precio_desde is None else _importe_como_cadena(evento.precio_desde),
+            tipo=evento.tipo,
+            imagen_hero=evento.imagen_hero,
+            imagen_tile=evento.imagen_tile,
             sectores=[SectorOut.de(sector) for sector in evento.sectores],
         )
 
@@ -134,6 +149,11 @@ class EventoGestionIn(BaseModel):
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
+    tipo: TipoEvento | None = Field(
+        default=None,
+        description="Tipo del evento; opcional en el borrador y obligatorio para publicar",
+        examples=["jazz"],
+    )
 
     @field_validator("nombre", "descripcion", "lugar", "direccion")
     @classmethod
@@ -166,6 +186,7 @@ class EventoGestionIn(BaseModel):
             fecha_inicio=self.fecha_inicio,
             hora_inicio=self.hora_inicio,
             inicio_venta=self.inicio_venta,
+            tipo=self.tipo,
         )
 
 
@@ -180,6 +201,7 @@ class EventoGestionOut(BaseModel):
     lugar: str = Field(examples=["Teatro Argentino"])
     direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
+    tipo: TipoEvento | None = Field(default=None, examples=["jazz"])
     owner_id: str = Field(examples=["3f9a4c2e-1b5d-4e6f-8a90-1234567890ab"])
     estado: Literal["borrador", "publicado"] = Field(examples=["borrador"])
     precio_desde: str | None = Field(
@@ -190,7 +212,8 @@ class EventoGestionOut(BaseModel):
 
     @classmethod
     def de(cls, evento: Evento) -> EventoGestionOut:
-        publico = EventoOut.de(evento).model_dump()
+        # La gestión no expone las imágenes: solo las define la semilla en la Etapa I.
+        publico = EventoOut.de(evento).model_dump(exclude={"imagen_hero", "imagen_tile"})
         return cls(
             **publico,
             descripcion=evento.descripcion,

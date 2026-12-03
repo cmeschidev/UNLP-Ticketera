@@ -70,12 +70,15 @@ chico y `ix_evento_publicado_fecha_inicio_id` sigue sirviendo para el rango y el
 se evalúa `pg_trgm` en otro change.
 
 Una segunda migración de semilla hace dos cosas:
-- `UPDATE` de `e-1` a `e-6` con su tipo y sus rutas;
-- `INSERT ... ON CONFLICT (id) DO NOTHING` de `e-7` (electrónica, sábado 5/12), `e-8` (folk,
-  domingo 6/12) y `e-9` (danza, jueves 10/12), con sus sectores.
+- `UPDATE` de `e-1` a `e-6` con su tipo y sus rutas, y las fechas de `e-1` (del 15 al 21 de
+  diciembre) y `e-2` (del 20 al 23), para que todos los eventos demo sean posteriores al 20 de
+  diciembre de 2026;
+- `INSERT ... ON CONFLICT (id) DO NOTHING` de `e-7` (electrónica, sábado 26/12), `e-8` (folk,
+  domingo 27/12) y `e-9` (danza, miércoles 30/12), con sus sectores.
 
-Así la portada tiene los seis colores y las filas "Este fin de semana" y "Esta semana" con datos el
-día de la entrega. Los tipos de los seis demo actuales:
+Así la portada tiene los seis colores, y la semana del 21 al 27 de diciembre llena las filas "Este
+fin de semana" y "Esta semana". Antes de esa semana, las filas se omiten. Los tipos de los seis demo
+actuales:
 
 | Evento | Tipo |
 |---|---|
@@ -91,7 +94,7 @@ El downgrade borra `e-7` a `e-9` y sus sectores, y quita las columnas.
 ### Búsqueda: repositorio, caso de uso y API
 
 `RepositorioEventos.listar_publicados(page, size, filtro: FiltroEventos | None = None)`.
-`FiltroEventos` es un dataclass de aplicación con `texto`, `desde` y `hasta`. La consulta SQL arma
+`FiltroEventos` es un dataclass del puerto del dominio (`domain/repositories.py`) con `texto`, `desde` y `hasta`. La consulta SQL arma
 el `WHERE` con SQLAlchemy:
 
 - `nombre ILIKE :patron OR lugar ILIKE :patron`, con `%`, `_` y `\` escapados (`escape="\\"`), para
@@ -179,7 +182,7 @@ sequenceDiagram
 
 ### Imágenes de demo
 
-Las seis fotos del mockup se recortan una sola vez con Pillow: hero 16:9 de 1200×675 y tile 4:5 de
+Las seis fotos del mockup se recortan una sola vez con Pillow: hero 16:9 de 960×540 y tile 4:5 de
 600×750, en JPEG de calidad 82. Quedan en `services/catalog/assets/eventos/<tipo>-hero.jpg` y
 `<tipo>-tile.jpg`. El script de recorte no se versiona: se documenta el procedimiento en el README
 de esos assets, junto con el autor, la licencia y el origen de cada foto. Los nueve eventos demo
@@ -200,7 +203,7 @@ muestra los nueve eventos demo con sus fotos.
 
 ## Risks / Trade-offs
 
-- **Fechas de la semilla:** las fechas fijas envejecen, y después del 29 de diciembre de 2026 la
+- **Fechas de la semilla:** las fechas fijas envejecen, y después del 30 de diciembre de 2026 la
   landing de demo queda vacía de próximos. Se acepta: es la semilla de la entrega de la Etapa I, y
   una semilla con fechas relativas haría distintos los datos de cada arranque.
 - **Tres consultas por carga** sin búsqueda: son baratas con el índice actual y evitan traer todo

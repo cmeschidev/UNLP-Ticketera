@@ -40,8 +40,9 @@ secciones por categoría siguen en la III.
   de catalog, recortadas para hero y tile, con su autor, licencia y origen en un README. Las
   imágenes de respaldo, un hero de marca y un póster genérico, van a los assets compartidos.
 - **Semilla de demo:** los seis eventos actuales reciben tipo e imágenes, y se suman tres
-  (electrónica, folk y danza) para que la portada muestre todos los tipos, dos de ellos en la
-  semana de la entrega.
+  (electrónica, folk y danza) para que la portada muestre todos los tipos. Todos los eventos demo
+  quedan con fecha posterior al 20 de diciembre de 2026: `e-1` y `e-2`, que eran del 15 y del 20,
+  pasan al 21 y al 23.
 - **Mockup:** `docs/mockups/catalog/landing.svg` suma los estados sin resultados y sin eventos.
 
 ## Capabilities

@@ -35,6 +35,7 @@ CUERPO = {
     "fecha_inicio": "2026-12-15",
     "hora_inicio": "20:00:00",
     "inicio_venta": "2026-11-01T00:00:00Z",
+    "tipo": "concierto",
 }
 
 
@@ -88,6 +89,7 @@ def eventos_gestion(engine):
                     inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
                     owner_id=owner_id,
                     publicado=publicado,
+                    tipo="concierto",
                 )
             )
     try:

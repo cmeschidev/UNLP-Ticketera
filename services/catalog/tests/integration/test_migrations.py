@@ -1,9 +1,14 @@
 """2.1/2.2: tablas, semilla demo, idempotencia y downgrade dentro del schema `catalog`."""
 
+from datetime import date
+from pathlib import Path
+
 import pytest
 from sqlalchemy import inspect, text
 
 pytestmark = pytest.mark.integration
+
+SERVICE_DIR = Path(__file__).resolve().parents[2]
 
 
 def conteos(engine):
@@ -44,10 +49,10 @@ def test_semilla_demo(engine):
             """)
         ).all()
 
-    assert [evento[0] for evento in eventos] == ["e-1", "e-2", "e-3", "e-4", "e-5", "e-6"]
+    assert [evento[0] for evento in eventos] == [f"e-{n}" for n in range(1, 10)]
     assert all(evento[2] for evento in eventos)
     assert all(evento[3] for evento in eventos)
-    assert [sector[0] for sector in sectores] == [f"s-{n}" for n in range(1, 13)]
+    assert [sector[0] for sector in sectores] == [f"s-{n}" for n in range(1, 19)]
     assert [(sector[1], sector[2], sector[3]) for sector in sectores] == [
         ("e-1", "Platea numerada", True),
         ("e-1", "Campo no numerado", False),
@@ -61,6 +66,12 @@ def test_semilla_demo(engine):
         ("e-5", "Pullman", True),
         ("e-6", "Platea", True),
         ("e-6", "Césped", False),
+        ("e-7", "Pista", False),
+        ("e-7", "VIP", False),
+        ("e-8", "Mesas", True),
+        ("e-8", "General", False),
+        ("e-9", "Platea", True),
+        ("e-9", "Tertulia", True),
     ]
     assert all(sector[4] > 0 for sector in sectores)
 
@@ -70,11 +81,11 @@ def test_migrar_dos_veces_no_duplica_la_semilla(database_url, engine):
 
     result = run_migrations(database_url)
     assert result.returncode == 0, result.stderr
-    assert conteos(engine) == (6, 12)
+    assert conteos(engine) == (9, 18)
 
 
 def test_downgrade_de_la_semilla_y_vuelta(engine, database_url):
-    """Tres revisiones atrás borran las dos semillas demo; el upgrade las restaura."""
+    """Bajar hasta las tablas borra todas las semillas demo; el upgrade las restaura."""
     from conftest import run_migrations
 
     result = run_migrations(database_url, "downgrade", REVISION_TABLAS)
@@ -86,7 +97,7 @@ def test_downgrade_de_la_semilla_y_vuelta(engine, database_url):
     finally:
         result = run_migrations(database_url, "upgrade", "head")
         assert result.returncode == 0, result.stderr
-    assert conteos(engine) == (6, 12)
+    assert conteos(engine) == (9, 18)
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +137,7 @@ def test_migrar_dos_veces_no_duplica_indices(database_url, engine):
 
     assert nombres.count(INDICE_OWNER) == 1
     assert nombres.count(INDICE_PUBLICADOS) == 1
-    assert conteos(engine) == (6, 12)
+    assert conteos(engine) == (9, 18)
 
 
 def test_downgrade_del_indice_conserva_tablas_y_datos(engine, database_url):
@@ -149,4 +160,89 @@ def test_downgrade_del_indice_conserva_tablas_y_datos(engine, database_url):
         assert result.returncode == 0, result.stderr
 
     assert INDICE_OWNER in indices_evento(engine)
-    assert conteos(engine) == (6, 12)
+    assert conteos(engine) == (9, 18)
+
+
+# ---------------------------------------------------------------------------
+# Landing: tipo e imágenes del evento y semilla con fechas posteriores al 20/12/2026.
+# ---------------------------------------------------------------------------
+
+REVISION_ADICIONAL = "d4e8f1a2b3c4"
+REVISION_COLUMNAS_LANDING = "e5b2c8d1f7a3"
+
+
+def test_columnas_de_tipo_e_imagenes(engine):
+    columnas = {c["name"]: c for c in inspect(engine).get_columns("evento", schema="catalog")}
+
+    for nombre, largo in (("tipo", 20), ("imagen_hero", 200), ("imagen_tile", 200)):
+        assert columnas[nombre]["nullable"] is True
+        assert columnas[nombre]["type"].length == largo
+    checks = {c["name"] for c in inspect(engine).get_check_constraints("evento", schema="catalog")}
+    assert "ck_evento_tipo" in checks
+
+
+def test_el_check_rechaza_un_tipo_fuera_de_la_lista(engine):
+    from sqlalchemy.exc import IntegrityError
+
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("UPDATE catalog.evento SET tipo = 'cumbia' WHERE id = 'e-1'"))
+
+
+def test_semilla_de_la_landing(engine):
+    with engine.connect() as conn:
+        filas = conn.execute(
+            text("SELECT id, tipo, imagen_hero, imagen_tile, fecha_inicio FROM catalog.evento ORDER BY id")
+        ).all()
+
+    tipos = {fila[0]: fila[1] for fila in filas}
+    assert tipos == {
+        "e-1": "concierto",
+        "e-2": "jazz",
+        "e-3": "teatro",
+        "e-4": "concierto",
+        "e-5": "teatro",
+        "e-6": "jazz",
+        "e-7": "electronica",
+        "e-8": "folk",
+        "e-9": "danza",
+    }
+    assert set(tipos.values()) == {"concierto", "jazz", "teatro", "electronica", "folk", "danza"}
+    for evento_id, tipo, hero, tile, fecha in filas:
+        assert hero == f"eventos/{tipo}-hero.jpg" and tile == f"eventos/{tipo}-tile.jpg", evento_id
+        assert fecha > date(2026, 12, 20), evento_id
+        assert (SERVICE_DIR / "assets" / hero).is_file() and (SERVICE_DIR / "assets" / tile).is_file()
+
+
+def test_downgrade_de_la_landing_restaura_la_semilla_anterior(engine, database_url):
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", REVISION_ADICIONAL)
+    assert result.returncode == 0, result.stderr
+    try:
+        columnas = {c["name"] for c in inspect(engine).get_columns("evento", schema="catalog")}
+        assert not {"tipo", "imagen_hero", "imagen_tile"} & columnas
+        assert conteos(engine) == (6, 12)
+        with engine.connect() as conn:
+            fechas = dict(
+                conn.execute(text("SELECT id, fecha_inicio FROM catalog.evento WHERE id IN ('e-1', 'e-2')")).all()
+            )
+        assert fechas == {"e-1": date(2026, 12, 15), "e-2": date(2026, 12, 20)}
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    assert conteos(engine) == (9, 18)
+
+
+def test_columnas_sin_semilla_dejan_las_filas_en_null(engine, database_url):
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", REVISION_COLUMNAS_LANDING)
+    assert result.returncode == 0, result.stderr
+    try:
+        with engine.connect() as conn:
+            con_tipo = conn.execute(text("SELECT count(*) FROM catalog.evento WHERE tipo IS NOT NULL")).scalar()
+        assert con_tipo == 0
+        assert conteos(engine) == (6, 12)
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr

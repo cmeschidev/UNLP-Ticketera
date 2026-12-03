@@ -11,13 +11,21 @@ El catálogo es público:
 
 - `GET /api/v1/events`: lista paginada de eventos publicados, ordenada por `fecha_inicio` e `id`.
   Acepta `page` (default 1) y `size` (default 20, máximo 100) y responde
-  `{"items": [...], "page": 1, "size": 20, "total": 3}`. Cada evento incluye `nombre`,
-  `fecha_inicio`, `hora_inicio`, `lugar`, `precio_desde` y `sectores`. No exige sesión. Los fallos
+  `{"items": [...], "page": 1, "size": 20, "total": 9}`. Filtros opcionales: `q` (1 a 100
+  caracteres, busca en el nombre o el lugar sin distinguir mayúsculas; `%` y `_` son literales),
+  `desde` y `hasta` (fechas ISO, rango inclusivo sobre `fecha_inicio`); `desde` posterior a `hasta`
+  da 422 con `campo`. El total cuenta con el mismo filtro. Cada evento incluye `nombre`,
+  `fecha_inicio`, `hora_inicio`, `lugar`, `precio_desde`, `sectores`, `tipo` y las rutas
+  relativas `imagen_hero` e `imagen_tile` (o `null`). No exige sesión. Los fallos
   dan mensajes genéricos (503 si la base no está disponible, 500 ante fallos inesperados) y no
   exponen DSN, SQL ni credenciales.
-- Página `/events`: catálogo público que no llama a `resolve_page_session`. Muestra el título
-  "Eventos", las etiquetas "Fecha", "Hora", "Lugar" y "Precio", una tarjeta por evento y los
-  estados de carga, sin eventos y de error. Es la entrada a toda la aplicación. El encabezado tiene el
+- Página `/events`: la landing pública, que no llama a `resolve_page_session`. Es la entrada a toda
+  la aplicación. Tiene un buscador en el encabezado (formulario GET con `q`, `desde` y `hasta` en la
+  URL), un hero con los próximos eventos que tienen imagen (o el respaldo de marca), las filas
+  "Este fin de semana" y "Esta semana" según la fecha de Buenos Aires, y la grilla "Próximos
+  eventos" con "Ver más eventos". Cada evento es un boleto con la foto del tipo y el talón del color
+  del tipo (`colores_tipo.py` y las clases `tk-boleto--<tipo>`); sin tipo usa el color de la marca.
+  Muestra los estados de carga, sin eventos, sin resultados, búsqueda inválida y no disponible. El encabezado tiene el
   logo, "Mis reservas" para un cliente con reservas pendientes y, al final, el menú de
   usuario compartido ([`ticketera-ui`](../../packages/ticketera-ui/README.md)); si la página llega a
   ejecutar `on_load`, una cookie vencida, inválida o un fallo de identity deja el encabezado de
@@ -41,6 +49,11 @@ Gestión del organizador disponible:
   `rx.heading`); se muestran estados de carga, errores y confirmación, sin acciones duplicadas.
   El encabezado es el común (`platform/navigation`): el logo con link a la entrada y el menú de
   usuario, que ofrece "Mis eventos" con `TICKETERA_MENU_MIS_EVENTOS`.
+- El evento tiene un `tipo` (`concierto`, `jazz`, `teatro`, `electronica`, `folk` o `danza`). El
+  formulario lo pide con el selector "Tipo de evento"; un borrador puede no tenerlo, pero publicar
+  sin tipo da 409 con `campo` `tipo`. Las imágenes (`imagen_hero` 960×540 e `imagen_tile` 600×750)
+  las define por ahora solo la semilla: la API de gestión rechaza esos campos con 422. Las fotos
+  demo están en [`assets/eventos/`](assets/eventos/README.md), con su autor y licencia.
 - `/owner/events` lista borradores y publicados con su estado, pagina de 20 en 20 y ofrece
   "Nuevo evento" y el enlace al detalle. `/owner/events/nuevo` valida nombre, descripción, lugar,
   dirección, fecha y hora de inicio e inicio de la venta (con zona horaria) y navega al detalle tras
@@ -54,7 +67,8 @@ Base común del servicio:
 - `GET /api/v1/sesion`: el usuario del access token, validado con la clave pública de identity.
 - Página `/`: lleva a `/events`, la entrada de tiketeAR, sin pedir sesión.
 - Schema `catalog` en PostgreSQL, con la tabla `log_entry` de la bitácora; las migraciones se
-  aplican al arrancar el contenedor.
+  aplican al arrancar el contenedor. La semilla deja nueve eventos demo publicados (`e-1` a `e-9`,
+  uno o más de cada tipo, entre el 21 y el 30 de diciembre de 2026) con sus sectores.
 
 Mockups en [`docs/mockups/catalog/`](../../docs/mockups/catalog/README.md).
 

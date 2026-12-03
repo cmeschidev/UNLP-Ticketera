@@ -111,6 +111,9 @@ async def test_respuesta_ejemplo_del_contrato():
                 "direccion": None,
                 "inicio_venta": "2026-11-01T00:00:00Z",
                 "precio_desde": "100.00",
+                "tipo": None,
+                "imagen_hero": None,
+                "imagen_tile": None,
                 "sectores": [
                     {
                         "id": "s-1",
