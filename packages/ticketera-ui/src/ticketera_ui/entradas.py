@@ -34,7 +34,7 @@ class PaginaAdministracion:
 PAGINAS_ADMINISTRACION = (
     PaginaAdministracion(
         "identity",
-        "Identity",
+        "Usuarios",
         "/admin/usuarios",
         roles=frozenset({ADMIN, "identity:admin"}),
         inicio_de=frozenset({ADMIN, "identity:admin"}),
@@ -143,7 +143,8 @@ def entradas_menu(sesion: SesionMenu, config: MenuConfig) -> list[Seccion]:
     propias: list[Entrada] = []
     if EVENT_OWNER in roles and config.mis_eventos_disponible:
         propias.append(Entrada("Mis eventos", config.ui("catalog") + RUTA_MIS_EVENTOS))
-    if CUSTOMER in roles and not roles & {ADMIN, EVENT_OWNER}:
+    # admin y event_owner nunca tienen customer: lo garantiza identity (roles excluyentes)
+    if CUSTOMER in roles:
         propias.append(Entrada("Mis entradas", url_mis_entradas(config)))
     if propias:
         secciones.append(Seccion("propias", tuple(propias)))

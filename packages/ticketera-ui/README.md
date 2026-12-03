@@ -77,13 +77,13 @@ administración que los acepte: se agrega como una fila de `PAGINAS_ADMINISTRACI
 
 | Sección | Condición | Entrada | Destino |
 |---|---|---|---|
-| Servicios | `admin` o `identity:admin` | Identity | identity `/admin/usuarios` |
+| Servicios | `admin` o `identity:admin` | Usuarios | identity `/admin/usuarios` |
 | Servicios | `admin` o `catalog:admin` | Catálogo | catalog `/events` |
 | Servicios | `admin` | Pagos | payments `/simulador` |
 | Servicios | `admin` | Notificaciones | notifications `/envios` |
 | Servicios | (`admin` o `dashboard:admin`) y `TICKETERA_MENU_DASHBOARD` | Dashboard | dashboard `/` |
 | propias | `event_owner` y `TICKETERA_MENU_MIS_EVENTOS` | Mis eventos | catalog `/owner/events` |
-| propias | `customer` sin `admin` ni `event_owner` | Mis entradas | sales `/mis-entradas` |
+| propias | `customer` (identity no se lo deja tener a `admin` ni a `event_owner`) | Mis entradas | sales `/mis-entradas` |
 | cuenta | con sesión | Perfil | identity `/cuenta` |
 | cuenta | con sesión | Cerrar sesión | `POST` identity `/api/v1/auth/logout`, vuelve a la entrada |
 
