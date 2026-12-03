@@ -22,11 +22,12 @@ from identity.application.views import Pagina, UsuarioView
 from identity.domain.permisos import Actor
 from identity.presentation.pages.admin_solicitudes import AdminSolicitudesState, _detalle, admin_solicitudes_page
 from identity.presentation.pages.admin_usuarios import GENERAL, AdminUsuariosState, _fila, admin_usuarios_page
-from identity.presentation.pages.cuenta import CuentaState, IndexState
-from identity.presentation.pages.login import LoginState
-from identity.presentation.pages.registro import RegistroState
+from identity.presentation.pages.cuenta import CuentaState, cuenta_page
+from identity.presentation.pages.login import LoginState, login_page
+from identity.presentation.pages.registro import RegistroState, registro_page
 from ticketera_auth import KeysUnavailable, StaticKeyProvider, TokenValidator, load_config
-from ticketera_auth.testing import generate_keypair, issue_token
+from ticketera_auth.testing import generate_keypair, issue_service_token, issue_token
+from ticketera_ui import MenuConfig
 
 KEYPAIR = generate_keypair("k-ui")
 UI = "http://localhost:3001"
@@ -47,6 +48,7 @@ def vista(id="u-1", roles=("customer",), activo=True, email="ana@example.com"):
 class FakeContainer:
     def __init__(self) -> None:
         self.auth_config = load_config({})
+        self.menu_config = MenuConfig.from_env({})
         self.validator = TokenValidator(StaticKeyProvider(KEYPAIR.jwks), issuer="identity")
         self.llamadas: list[tuple[str, dict]] = []
         self.respuestas: dict[type, object] = {}
@@ -124,7 +126,114 @@ def test_login_conserva_next():
     assert computed(LoginState, "next_url", s) == "http://localhost:3002/mis-eventos"
 
 
+EVENTO = "http://localhost:3003/eventos/e-1?sector=a&nota=ñ b"
+EVENTO_CODIFICADO = "http%3A%2F%2Flocalhost%3A3003%2Feventos%2Fe-1%3Fsector%3Da%26nota%3D%C3%B1%20b"
+
+
+async def abrir_login(query="", cookie_header=""):
+    return await LoginState.on_load.fn(state(LoginState, url=f"{UI}/login{query}", cookie=cookie_header))
+
+
+@pytest.mark.parametrize(
+    ("roles", "destino"),
+    [
+        (["admin", "customer"], f"{UI}/admin/usuarios"),
+        (["identity:admin"], f"{UI}/admin/usuarios"),
+        (["customer"], "http://localhost:3003/mis-entradas"),
+        (["event_owner", "customer"], "http://localhost:3002/events"),
+        ([], "http://localhost:3002/events"),
+    ],
+)
+async def test_login_con_sesion_lleva_a_la_url_de_inicio(c, roles, destino):
+    assert redirect_url(await abrir_login(cookie_header=cookie(roles=roles))) == destino
+
+
+async def test_login_con_sesion_y_la_pagina_del_owner_disponible(c):
+    c.menu_config = MenuConfig.from_env({"TICKETERA_MENU_MIS_EVENTOS": "true"})
+
+    evento = await abrir_login(cookie_header=cookie(roles=["event_owner"]))
+
+    assert redirect_url(evento) == "http://localhost:3002/owner/events"
+
+
+async def test_login_con_sesion_respeta_un_next_permitido(c):
+    evento = await abrir_login(f"?next={EVENTO_CODIFICADO}", cookie())
+
+    assert redirect_url(evento) == EVENTO
+
+
+@pytest.mark.parametrize("destino", ["https%3A%2F%2Fevil.example", "javascript%3Aalert(1)", "%2F%2Fevil.example", ""])
+async def test_login_con_sesion_y_next_no_permitido(c, destino):
+    evento = await abrir_login(f"?next={destino}", cookie())
+
+    assert redirect_url(evento) == "http://localhost:3003/mis-entradas"
+
+
+@pytest.mark.parametrize("query", ["sesion=requerida", "error=credenciales", "error=limite", "registrado=1"])
+async def test_login_con_sesion_muestra_el_formulario(c, query):
+    for url in (f"?{query}", f"?next={EVENTO_CODIFICADO}&{query}"):
+        assert await abrir_login(url, cookie()) is None
+
+
+async def test_login_con_otro_valor_de_sesion_redirige(c):
+    assert await abrir_login("?sesion=otra", cookie()) is not None
+
+
+@pytest.mark.parametrize("caso", ["sin_cookie", "vencida", "servicio", "basura", "otra_clave"])
+async def test_login_sin_sesion_vigente_muestra_el_formulario(c, caso):
+    cookies = {
+        "sin_cookie": "theme=dark",
+        "vencida": cookie(ttl_seconds=-120),
+        "servicio": f"access_token={issue_service_token(KEYPAIR)}",
+        "basura": "access_token=no-es-un-jwt",
+        "otra_clave": f"access_token={issue_token(generate_keypair('otra'))}",
+    }
+    assert await abrir_login(f"?next={EVENTO_CODIFICADO}", cookies[caso]) is None
+
+
+@pytest.mark.parametrize(
+    ("query", "href"),
+    [("", "/registro"), (f"?error=credenciales&next={EVENTO_CODIFICADO}", f"/registro?next={EVENTO_CODIFICADO}")],
+)
+def test_login_lleva_al_registro_con_next(query, href):
+    s = state(LoginState, url=f"{UI}/login{query}")
+
+    assert computed(LoginState, "registro_href", s) == href
+    assert "login_state.registro_href" in str(login_page())
+
+
 # --- 6.1: registro -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("query", "href", "destino"),
+    [
+        ("", "/login", "/login?registrado=1"),
+        (
+            f"?next={EVENTO_CODIFICADO}",
+            f"/login?next={EVENTO_CODIFICADO}",
+            f"/login?registrado=1&next={EVENTO_CODIFICADO}",
+        ),
+    ],
+)
+async def test_registro_conserva_next(c, query, href, destino):
+    c.respuestas[uc.RegistrarCliente] = vista()
+    s = state(RegistroState, url=f"{UI}/registro{query}")
+
+    evento = await RegistroState.registrar.fn(s, {"email": "a@x.com", "nombre": "Ana", "password": "secreta123"})
+
+    assert computed(RegistroState, "login_href", s) == href
+    assert redirect_url(evento) == destino
+    assert "registro_state.login_href" in str(registro_page())
+
+
+async def test_registro_no_usa_next_como_destino(c):
+    c.respuestas[uc.RegistrarCliente] = vista()
+    s = state(RegistroState, url=f"{UI}/registro?next=https%3A%2F%2Fevil.example")
+
+    evento = await RegistroState.registrar.fn(s, {"email": "a@x.com", "nombre": "Ana", "password": "secreta123"})
+
+    assert redirect_url(evento) == "/login?registrado=1&next=https%3A%2F%2Fevil.example"  # lo valida el login
 
 
 async def test_registro_exitoso_redirige_al_login(c):
@@ -187,11 +296,36 @@ async def test_cuenta_sin_token_tras_renovar_redirige_al_login(c):
 
     evento = await CuentaState.on_load.fn(s)
 
-    assert redirect_url(evento) == f"{UI}/login?next=http%3A%2F%2Flocalhost%3A3001%2Fcuenta"
+    assert redirect_url(evento) == f"{UI}/login?next=http%3A%2F%2Flocalhost%3A3001%2Fcuenta&sesion=requerida"
 
 
-def test_index_redirige_a_cuenta():
-    assert redirect_url(IndexState.on_load.fn(state(IndexState, url=f"{UI}/"))) == "/cuenta"
+@pytest.mark.parametrize(
+    ("roles", "esperado"),
+    [
+        (("customer", "event_owner"), True),
+        (("customer", "admin"), True),
+        (("customer",), False),
+        (("customer", "identity:admin"), False),
+        (("event_owner",), False),
+        (("admin",), False),
+        ((), False),
+    ],
+)
+async def test_link_a_las_entradas_en_la_cuenta(c, roles, esperado):
+    c.respuestas[uc.ConsultarCuenta] = vista(roles=roles)
+    s = state(CuentaState, cookie=cookie(roles=roles))
+
+    await CuentaState.on_load.fn(s)
+
+    assert computed(CuentaState, "muestra_mis_entradas", s) is esperado
+    assert s.mis_entradas_url == "http://localhost:3003/mis-entradas"
+    assert c.llamadas == [("ConsultarCuenta", {"usuario_id": "u-1"})]  # sin consultar a sales
+
+
+def test_la_cuenta_cierra_sesion_hacia_la_entrada():
+    render = str(cuenta_page())
+
+    assert "menu_usuario_state.logout_action" in render and "cuenta_state.mis_entradas_url" in render
 
 
 # --- 6.3: admin ----------------------------------------------------------------------------------

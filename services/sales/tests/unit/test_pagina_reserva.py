@@ -180,3 +180,22 @@ async def test_cada_reserva_paga_con_su_propia_clave(monkeypatch):
 
     assert claves[0] == claves[1]  # reintentar la misma reserva es idempotente
     assert claves[2][0] == 8 and claves[2][1] != claves[0][1]
+
+
+@pytest.mark.parametrize("roles", [("admin",), ("admin", "customer"), ("event_owner", "customer")])
+async def test_un_admin_no_paga(monkeypatch, roles):
+    """ "Pagar" no inicia el checkout para un admin ni para un event owner, aunque tengan `customer`."""
+    llamadas = []
+
+    class Checkout:
+        def ejecutar(self, *args):
+            llamadas.append(args)
+
+    c = Container(SalesSettings(), load_config({}), key_provider=StaticKeyProvider(KEYPAIR.jwks))
+    c.iniciar_checkout = Checkout
+    monkeypatch.setattr(container_module, "get_container", lambda: c)
+    s = state(f"{UI}/reservas/7", roles=roles)
+    s.__dict__.update(reserva_id=7, clave_checkout="", clave_checkout_reserva_id=0, enviando=False, pago_mensaje="")
+
+    assert await ReservaState.pagar.fn(s) is None
+    assert s.pago_mensaje == "Tu usuario no puede comprar entradas." and s.enviando is False and llamadas == []

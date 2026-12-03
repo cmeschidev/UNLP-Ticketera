@@ -32,19 +32,37 @@ body {
 }
 
 /*
- * Fondo común de las páginas, por encima del fondo del tema de Radix: el boleto ilustrado del logo
- * repetido como papel tapiz, apagado con una capa del color de fondo para no competir con el
- * contenido. La ruta es absoluta porque Reflex incorpora esta hoja a sus estilos globales.
+ * Fondo común de las páginas, por encima del fondo del tema de Radix: la base lisa, un brillo azul
+ * suave bajo el header y una trama de boletos de contorno (el de las tarjetas de la landing) con la
+ * opacidad incluida en el SVG, para no competir con el contenido. La ruta es absoluta porque Reflex
+ * incorpora esta hoja a sus estilos globales.
  */
 .tk-pagina {
   min-height: 100vh;
   background-color: var(--tk-color-fondo);
   background-image:
-    linear-gradient(rgb(13 17 23 / 0.86), rgb(13 17 23 / 0.86)),
-    url("/shared/brand/fondo.svg");
-  background-size: auto, 560px 420px;
+    radial-gradient(ellipse 75% 360px at 50% 0, rgb(79 168 220 / 0.13), rgb(79 168 220 / 0)),
+    url("/shared/brand/fondo-boletos.svg");
+  background-size: auto, 420px 340px;
   background-repeat: no-repeat, repeat;
   background-attachment: fixed;
+}
+
+/* La landing (/events) va sin trama ni brillo: compiten con las fotos de los eventos. */
+.tk-pagina--landing {
+  background-image: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tk-pagina {
+    background-image: none;
+  }
+}
+
+@media print {
+  .tk-pagina {
+    background-image: none;
+  }
 }
 
 /* Encabezado común: logo a la izquierda, sesión a la derecha. */
@@ -56,6 +74,10 @@ body {
   padding: 10px 24px;
   background: var(--tk-color-superficie);
   border-bottom: 1px solid var(--tk-color-borde);
+}
+
+.tk-logo-link {
+  display: inline-flex;
 }
 
 .tk-logo {

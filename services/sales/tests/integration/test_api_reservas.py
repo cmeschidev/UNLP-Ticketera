@@ -107,6 +107,12 @@ async def test_sin_token(client, ev):
 async def test_sin_rol_customer_y_token_de_servicio(client, ev):
     r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(roles=("event_owner",)))
     assert r.status_code == 403
+    # ni un admin (D1 de admin-sin-customer) ni un event owner compran, aunque tengan `customer`
+    for roles in (("admin",), ("admin", "customer"), ("event_owner", "customer")):
+        r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers=headers(roles=roles))
+        assert r.status_code == 403
+        if "customer" in roles:
+            assert r.json()["detail"] == "Tu usuario no puede comprar entradas"
     servicio = {
         "Authorization": f"Bearer {issue_service_token(KEYPAIR, 'catalog', roles=['customer'])}",
         "Idempotency-Key": str(uuid.uuid4()),

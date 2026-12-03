@@ -125,6 +125,9 @@ async def test_autenticacion_y_autorizacion(client, ev, pagos, engine):
     rid = await reservar(client, ev)
     assert (await client.post(f"/api/v1/reservations/{rid}/checkout")).status_code == 401
     assert (await checkout(client, rid, roles=("event_owner",))).status_code == 403
+    assert (await checkout(client, rid, roles=("admin",))).status_code == 403  # un admin no paga (D1)
+    assert (await checkout(client, rid, roles=("admin", "customer"))).status_code == 403
+    assert (await checkout(client, rid, roles=("event_owner", "customer"))).status_code == 403  # un owner no paga
     assert (await client.post(f"/api/v1/reservations/{rid}/checkout", headers=servicio())).status_code == 403
     ajena = await checkout(client, rid, sub=U2)
     inexistente = await checkout(client, 999_999_999)
@@ -282,6 +285,18 @@ async def test_mis_tickets(client, container, ev, pagos):
     assert (await client.get("/api/v1/tickets")).status_code == 401
     assert (await client.get("/api/v1/tickets", headers=headers(roles=("event_owner",)))).status_code == 403
     assert (await client.get("/api/v1/tickets", headers=servicio())).status_code == 403
+
+
+async def test_mis_tickets_de_un_admin(client, container, ev, pagos):
+    """Un admin sin customer ve como historial lo que compró antes (D4 de admin-sin-customer)."""
+    u4 = str(uuid.uuid4())
+    await pagada(client, container, ev, pagos, sub=u4, asiento=0, campo=1)
+    await pagada(client, container, ev, pagos, sub=U2, asiento=1, campo=0)
+    r = await client.get("/api/v1/tickets", headers=headers(sub=u4, roles=("admin",)))
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert len(r.json()) == 2  # solo los suyos, no los de U2
+    sin_compras = await client.get("/api/v1/tickets", headers=headers(sub=str(uuid.uuid4()), roles=("admin",)))
+    assert (sin_compras.status_code, sin_compras.json()) == (200, [])
 
 
 async def test_reserva_informa_su_orden(client, ev, pagos):

@@ -109,7 +109,7 @@ notifications/
 ├── infrastructure/   # SQL, consumidor de Redis Streams, SMTP, identity, breakers y tareas
 ├── presentation/
 │   ├── api/          # routers FastAPI y DTOs (/health, /api/v1/sesion, /api/v1/envios)
-│   └── pages/        # página inicial y /envios (admin)
+│   └── pages/        # header y /envios (admin); la `/` lleva a la entrada de tiketeAR
 ├── container.py      # raíz de composición (perezosa)
 └── settings.py       # variables de entorno
 ```

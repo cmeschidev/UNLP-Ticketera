@@ -77,13 +77,10 @@ class MisReservasState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
-    siguiente: str = "/mis-reservas"
 
     @rx.event
     async def on_load(self):
         """Reconstruye las reservas desde sales con el `usuario_id` de la sesión."""
-        self.siguiente = "/mis-reservas"
         c = container_module.get_container()
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
@@ -91,7 +88,6 @@ class MisReservasState(rx.State):
         self.con_sesion = session.principal is not None and not session.unavailable
         self.roles = sorted(session.principal.roles) if self.con_sesion else []
         self.reservas_pendientes = 0
-        self.tiene_entradas = False
         if session.redirect_to:
             return rx.redirect(session.redirect_to)
         if session.unavailable:
@@ -220,7 +216,7 @@ def contenido() -> rx.Component:
 def mis_reservas_page() -> rx.Component:
     M = MisReservasState
     return rx.box(
-        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas, M.siguiente),
+        encabezado(M.con_sesion, M.roles, M.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

@@ -1,6 +1,6 @@
 """Reservas de entradas (design D9):
 
-- `POST /api/v1/reservations`: reserva atómica e idempotente (`Idempotency-Key`), rol `customer`.
+- `POST /api/v1/reservations`: reserva atómica e idempotente (`Idempotency-Key`), rol `customer` y sin `admin`.
 - `GET /api/v1/reservations/mine`: el reservas pendientes del usuario autenticado, leído de la base.
 - `GET /api/v1/reservations/{reservation_id}`: la reserva para su dueño o un `admin`; una ajena
   responde 404 igual que una inexistente.
@@ -30,6 +30,7 @@ from sales.domain.errores import (
 )
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado, Reserva
 from sales.presentation.api.schemas import ConflictoReservaOut, ErrorOut, ItemReservaOut, ReservaIn, ReservaOut
+from sales.presentation.roles import require_comprador
 from ticketera_auth import AUTH_RESPONSES, Principal, current_user, require_roles
 from ticketera_logging import get_logger
 
@@ -133,7 +134,7 @@ def _usuario_invalido() -> JSONResponse:
     description="Aparta, todo o nada, asientos numerados y cantidades de sectores generales de un evento por "
     "`RESERVA_TTL_MINUTOS` (10). Idempotente: la misma `Idempotency-Key` (UUID) con el mismo contenido "
     "devuelve la reserva original con 200; con otro contenido, 409 `IDEMPOTENCY_KEY_REUSED`. Requiere el "
-    "rol `customer`. Hasta 10 entradas por reserva (y por compra).",
+    "rol `customer` (un `admin` recibe 403 aunque lo tenga). Hasta 10 entradas por reserva (y por compra).",
     response_model=ReservaOut,
     responses={
         200: {"model": ReservaOut, "description": "Reintento con la misma clave: la reserva original"},
@@ -159,7 +160,7 @@ async def reservar(
     cuerpo: ReservaIn,
     request: Request,
     response: Response,
-    principal: Principal = Depends(require_roles("customer")),
+    principal: Principal = Depends(require_comprador),
     idempotency_key: str | None = Header(
         default=None, alias="Idempotency-Key", max_length=255, description="UUID por intento lógico de reserva"
     ),

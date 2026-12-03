@@ -5,9 +5,9 @@ sistema aunque cada microservicio tenga su propia app Reflex.
 
 | Archivo | Uso en las páginas |
 | --- | --- |
-| `brand/logo.svg` (vectorizado de [`docs/brand/logo-original.jpeg`](../docs/brand/logo-original.jpeg)) | `rx.image(src="/shared/brand/logo.svg", class_name="tk-logo")` |
+| `brand/logo.svg`: el logo-boleto, con la ilustración y la palabra del vectorizado de [`docs/brand/logo-original.jpeg`](../docs/brand/logo-original.jpeg) sobre el contorno de boleto de la landing | `logo_inicio()` de `ticketera-ui`, o `rx.image(src="/shared/brand/logo.svg", class_name="tk-logo")` |
 | `brand/favicon.svg` | `rx.el.link(rel="icon", href="/shared/brand/favicon.svg")` en `head_components` |
-| `brand/fondo.svg` (el boleto ilustrado del logo) | fondo de las páginas: lo aplica la clase `tk-pagina` de `ticketera.css` |
+| `brand/fondo-boletos.svg` (trama de boletos de contorno, transparente, con la opacidad incluida) | fondo de las páginas interiores: lo aplica la clase `tk-pagina` de `ticketera.css`, junto con un brillo azul bajo el header. La landing suma `tk-pagina--landing` y queda con el color liso |
 | `styles/ticketera.css` | `rx.App(stylesheets=["/shared/styles/ticketera.css"])` |
 
 ## Cómo llegan a cada servicio
