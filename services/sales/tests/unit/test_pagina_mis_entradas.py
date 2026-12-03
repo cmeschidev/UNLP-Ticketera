@@ -92,6 +92,13 @@ async def test_admin_sin_tickets_no_puede_comprar(usar):
     assert (s.estado, s.eventos, s.puede_comprar) == ("ok", [], False)
 
 
+async def test_event_owner_con_customer_no_ve_el_link_al_catalogo(usar):
+    usar()
+    s = state(["event_owner", "customer"])
+    await MisEntradasState.on_load.fn(s)
+    assert (s.estado, s.eventos, s.puede_comprar) == ("ok", [], False)
+
+
 def test_el_link_al_catalogo_depende_de_puede_comprar():
     render = json.dumps(mis_entradas_page().render(), default=str, ensure_ascii=False)
     assert "puede_comprar" in render and "Ver el cat" in render
