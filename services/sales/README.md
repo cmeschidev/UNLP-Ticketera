@@ -67,7 +67,7 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
-| `POST /api/v1/reservations` | rol `customer`, header `Idempotency-Key` (UUID) | Reserva atómica e idempotente. 201 nueva, 200 reintento con la misma clave y el mismo contenido, 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`, 401, 403, 404 `EVENT_NOT_FOUND`, 409 `SEATS_NOT_AVAILABLE` / `INSUFFICIENT_CAPACITY` / `IDEMPOTENCY_KEY_REUSED` / `EVENT_NOT_ON_SALE`, 422 `INVALID_ITEMS` / `TOO_MANY_TICKETS`, 503 `RESERVATION_BUSY` con `Retry-After` |
+| `POST /api/v1/reservations` | rol `customer` sin `admin` ni `event_owner`, header `Idempotency-Key` (UUID) | Reserva atómica e idempotente. 201 nueva, 200 reintento con la misma clave y el mismo contenido, 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`, 401, 403, 404 `EVENT_NOT_FOUND`, 409 `SEATS_NOT_AVAILABLE` / `INSUFFICIENT_CAPACITY` / `IDEMPOTENCY_KEY_REUSED` / `EVENT_NOT_ON_SALE`, 422 `INVALID_ITEMS` / `TOO_MANY_TICKETS`, 503 `RESERVATION_BUSY` con `Retry-After` |
 | `GET /api/v1/reservations/{reservation_id}` | dueño o `admin` | Estado (una `PENDIENTE` vencida se informa `VENCIDA`), ítems, total y vencimiento. Una ajena responde 404 `RESERVATION_NOT_FOUND`, igual que una inexistente |
 | Página `/reservas/[reserva_id]` | sesión; dueño o `admin` | Detalle con la cuenta regresiva; el pago llega con el change de checkout |
 
@@ -95,7 +95,7 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
-| `POST /api/v1/reservations/{reservation_id}/checkout` | rol `customer`, header `Idempotency-Key` (UUID) | Crea o recupera una sola orden y crea el intento en payments. 201 nueva, 200 repetida, 400 clave inválida, 404 reserva ajena, 409 reserva no pagable o clave reutilizada, 502 rechazo de payments, 503 payments no disponible |
+| `POST /api/v1/reservations/{reservation_id}/checkout` | rol `customer` sin `admin` ni `event_owner`, header `Idempotency-Key` (UUID) | Crea o recupera una sola orden y crea el intento en payments. 201 nueva, 200 repetida, 400 clave inválida, 404 reserva ajena, 409 reserva no pagable o clave reutilizada, 502 rechazo de payments, 503 payments no disponible |
 | `GET /api/v1/orders/{order_id}` | dueño o `admin` | Consulta el estado de la orden sin llamar a payments |
 | `GET /api/v1/orders/{order_id}/tickets` | dueño o `admin` | Lista los tickets emitidos por una orden |
 | `GET /api/v1/tickets` | rol `customer` | Lista las entradas del usuario, más recientes primero |

@@ -182,9 +182,9 @@ async def test_cada_reserva_paga_con_su_propia_clave(monkeypatch):
     assert claves[2][0] == 8 and claves[2][1] != claves[0][1]
 
 
-@pytest.mark.parametrize("roles", [("admin",), ("admin", "customer")])
+@pytest.mark.parametrize("roles", [("admin",), ("admin", "customer"), ("event_owner", "customer")])
 async def test_un_admin_no_paga(monkeypatch, roles):
-    """D1 de admin-sin-customer: "Pagar" no inicia el checkout para un admin, aunque tenga `customer`."""
+    """ "Pagar" no inicia el checkout para un admin ni para un event owner, aunque tengan `customer`."""
     llamadas = []
 
     class Checkout:

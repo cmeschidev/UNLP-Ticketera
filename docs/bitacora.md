@@ -851,3 +851,24 @@ roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegaci
 - Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
   spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
   change.
+
+## 2026-12-02 — etapa1-sales-restriccion-compra (Etapa 1)
+
+**Resumen:** el organizador tampoco compra. Sales deja reservar y pagar solo a quien tiene
+`customer` y no tiene `admin` ni `event_owner`. `POST /api/v1/reservations` y el checkout responden
+403 a un owner, "Reservar" y "Pagar" le muestran "Tu usuario no puede comprar entradas." y
+`/mis-entradas` no le ofrece el link al catálogo. Sigue viendo sus entradas y sus reservas. Se
+modificaron requisitos de `sales/reservations`, `sales/checkout` y `sales/tickets`.
+
+**Decisiones:**
+- Cierra lo pendiente de `.scratch/navegacion/spec.md` (owner y admin no compran), que
+  `etapa1-sales-historial-admin` había resuelto solo para el admin.
+- Un solo punto: `puede_comprar` suma `event_owner` a los roles que excluyen, y la API y las páginas
+  cambian juntas. Los roles siguen siendo acumulables: identity no le quita `customer` al owner.
+- El 403 dice "Tu usuario no puede comprar entradas", como las páginas, y el log pasa a
+  `auth_no_compra` con los roles que lo impiden.
+- Los `<servicio>:admin` sí compran.
+
+**Problemas:**
+- El aviso en la página de solicitud del rol de owner queda para `etapa1-catalog-solicitud-event-owner`.
+
