@@ -116,7 +116,7 @@ explica.
 
 ### Restricción de compra (sales)
 
-- **Quién no compra:** un usuario con `admin` o `event_owner`, aunque tenga `customer`. Los roles se siguen acumulando y la semilla no cambia. Los `<servicio>:admin` con `customer` compran.
+- **Quién no compra:** un usuario con `admin` o `event_owner`, aunque tenga `customer`. Los `<servicio>:admin` con `customer` compran. (2026-12-03: los roles dejan de acumularse: `admin` y `event_owner` nunca tienen `customer`, y la semilla cambia. Ver la revisión de decisiones en `.scratch/admin-sin-customer/spec.md`.)
 - **API:** crear una reserva e iniciar el pago responden 403 con un mensaje que explica el motivo. Consultar las reservas propias y ver las entradas propias sigue permitido.
 - **Rol recibido con una compra en curso:** si la reserva no inició el pago, el inicio se rechaza y la reserva vence sola. Un pago ya iniciado sigue su curso.
 - **Página del evento:** muestra la disponibilidad y, en lugar de la acción de reservar, "Las cuentas de organizador o administrador no pueden comprar entradas".
