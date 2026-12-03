@@ -185,13 +185,6 @@ def test_etiquetas_y_tarjetas_usan_componentes_de_texto(usar_container):
     assert "tk-tarjeta" in render
 
 
-def test_la_landing_va_sin_fondo_de_trama(usar_container):
-    usar_container()
-    render = str(eventos_page())
-
-    assert 'className:"tk-pagina tk-pagina--landing"' in render
-
-
 def test_cuatro_estados_visibles_en_el_render(usar_container):
     usar_container()
     render = str(eventos_page())

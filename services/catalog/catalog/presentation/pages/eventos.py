@@ -358,5 +358,5 @@ def eventos_page() -> rx.Component:
             padding="2em 1em",
         ),
         rx.el.script(CARRUSEL_SCRIPT),
-        class_name="tk-pagina tk-pagina--landing",
+        class_name="tk-pagina",
     )
