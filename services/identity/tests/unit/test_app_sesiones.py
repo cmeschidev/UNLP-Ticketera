@@ -67,14 +67,14 @@ def test_la_renovacion_lleva_los_roles_actuales(env):
     sesion = login(env)
     AsignarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=sesion.usuario_id, rol="event_owner")
 
-    assert RenovarSesion(env.deps)(sesion.refresh).roles == frozenset({"customer", "event_owner"})
+    assert RenovarSesion(env.deps)(sesion.refresh).roles == frozenset({"event_owner"})
 
 
 def test_token_con_los_roles_de_la_cuenta(env):
     usuario_id = next(iter(env.store.usuarios))
     AsignarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario_id, rol="event_owner")
 
-    assert login(env).access.token == f"access:{usuario_id}:customer,event_owner"
+    assert login(env).access.token == f"access:{usuario_id}:event_owner"
 
 
 # --- Error de login indistinguible -----------------------------------------------------------

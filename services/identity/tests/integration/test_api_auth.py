@@ -129,7 +129,7 @@ async def test_token_con_los_roles_de_la_cuenta(client):
     response = await login(client, email="owner@ticketera.local", password="demo1234")
 
     claims = jwt.decode(response.json()["access_token"], options={"verify_signature": False})
-    assert claims["roles"] == ["customer", "event_owner"] and claims["iss"] == "identity"
+    assert claims["roles"] == ["event_owner"] and claims["iss"] == "identity"
     assert claims["exp"] - claims["iat"] == 900 and claims["sub"] and claims["jti"]
 
 

@@ -118,6 +118,17 @@ async def test_anonimo_en_endpoints_de_admin(client):
 # --- Roles ---------------------------------------------------------------------------------------
 
 
+async def test_customer_no_se_asigna_a_un_owner(client, admin):
+    """Roles excluyentes: asignar `customer` a una cuenta con `event_owner` responde 409."""
+    owner_id = await id_de(client, admin, "owner@")
+
+    r = await client.put(f"/api/v1/users/{owner_id}/roles/customer", headers=admin)
+
+    assert r.status_code == 409 and "no puede tener customer" in r.text
+    usuario = await client.get(f"/api/v1/users/{owner_id}", headers=admin)
+    assert usuario.json()["roles"] == ["event_owner"]
+
+
 async def test_promover_a_event_owner(client, admin, db):
     usuario_id = await id_de(client, admin, "cliente@")
     antes = len(eventos(db, "RolAsignado"))
@@ -126,7 +137,7 @@ async def test_promover_a_event_owner(client, admin, db):
         f"/api/v1/users/{usuario_id}/roles/event_owner", headers={**admin, "X-Request-ID": "rid-promo"}
     )
 
-    assert response.status_code == 200 and response.json()["roles"] == ["customer", "event_owner"]
+    assert response.status_code == 200 and response.json()["roles"] == ["event_owner"]
     [evento] = eventos(db, "RolAsignado")[antes:]
     assert evento["version"] == 1 and evento["request_id"] == "rid-promo"
     assert evento["data"] == {"user_id": usuario_id, "rol": "event_owner", "asignado_por": sub(admin)}
@@ -278,8 +289,7 @@ async def test_cliente_promovido_renueva_y_tiene_el_rol(client, admin):
     )
     assert renovado.status_code == 302
     access = renovado.cookies.get("access_token")
-    assert jwt.decode(access, options={"verify_signature": False})["roles"] == ["customer", "event_owner"]
+    assert jwt.decode(access, options={"verify_signature": False})["roles"] == ["event_owner"]
     assert (await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {access}"})).json()["roles"] == [
-        "customer",
         "event_owner",
     ]

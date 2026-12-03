@@ -334,12 +334,12 @@ async def test_quitar_un_rol(client, catalog, admin, ana, db, con_solicitud):
     r = await quitar(client, catalog, ana)
 
     assert r.status_code == 200 and r.json() == {"user_id": ana, "rol": "event_owner", "revocado": True}
-    assert await roles(client, admin, ana) == ["customer"]
-    [evento] = eventos(db, "RolRevocado")
+    assert await roles(client, admin, ana) == ["customer"]  # vuelve a ser cliente
+    [evento] = [e for e in eventos(db, "RolRevocado") if e["data"]["rol"] == "event_owner"]
     assert evento["data"] == {"user_id": ana, "rol": "event_owner", "revocado_por": "svc:catalog"}
     repetida = await quitar(client, catalog, ana)
     assert repetida.status_code == 200 and repetida.json()["revocado"] is False
-    assert len(eventos(db, "RolRevocado")) == 1
+    assert len([e for e in eventos(db, "RolRevocado") if e["data"]["rol"] == "event_owner"]) == 1
     if con_solicitud:
         assert await estado(client, admin, sid) == "aprobada"
         await pedida(client, catalog, ana)  # se puede volver a pedir
@@ -384,7 +384,7 @@ async def test_la_sesion_renovada_refleja_la_aprobacion_y_la_baja(client, catalo
     await quitar(client, catalog, ana)
     sin_rol, _ = await roles_al_renovar(client, refresh)
 
-    assert con_rol == ["customer", "event_owner"] and sin_rol == ["customer"]
+    assert con_rol == ["event_owner"] and sin_rol == ["customer"]
 
 
 # --- Administración ------------------------------------------------------------------------------
@@ -444,7 +444,7 @@ async def test_aprobar(client, catalog, admin, ana, db):
     r = await decidir(client, admin, sid)
 
     assert r.status_code == 200 and r.json()["estado"] == "aprobada" and r.json()["decidida_por"] == sub(admin)
-    assert await roles(client, admin, ana) == ["customer", "event_owner"]
+    assert await roles(client, admin, ana) == ["event_owner"]
     [aprobada] = eventos(db, "SolicitudRolAprobada")
     assert aprobada["data"]["decidida_por"] == sub(admin) and aprobada["data"]["referencia"] == "tramite-7"
     [asignado] = [e for e in eventos(db, "RolAsignado") if e["data"]["user_id"] == ana]
@@ -773,6 +773,11 @@ async def test_creacion_y_desactivacion(client, catalog, admin, db):
         assert pendientes.json()["total"] == 0  # nunca queda una pendiente de una cuenta inactiva
 
 
+def de_rol(db, user_id, tipo, rol):
+    """Eventos de un tipo y un rol: la exclusión de roles suma eventos de `customer`."""
+    return [e for e in eventos(db, tipo) if e["data"]["user_id"] == user_id and e["data"]["rol"] == rol]
+
+
 async def test_dos_bajas(client, catalog, admin, db):
     for uid in await cuentas(client):
         await client.put(f"/api/v1/users/{uid}/roles/event_owner", headers=admin)
@@ -781,7 +786,7 @@ async def test_dos_bajas(client, catalog, admin, db):
 
         assert [x.status_code for x in r] == [200, 200]
         assert sorted(x.json()["revocado"] for x in r) == [False, True]
-        assert len(de(db, uid, "RolRevocado")) == 1
+        assert len(de_rol(db, uid, "RolRevocado", "event_owner")) == 1
 
 
 async def test_baja_y_aprobacion(client, catalog, admin, db):
@@ -794,7 +799,7 @@ async def test_baja_y_aprobacion(client, catalog, admin, db):
         assert await estado(client, admin, sid) == "aprobada"
         # Si la baja se confirmó después quitó el rol; si se confirmó antes no tenía qué quitar.
         assert ("event_owner" in await roles(client, admin, uid)) is (not baja.json()["revocado"])
-        assert len(de(db, uid, "RolRevocado")) == baja.json()["revocado"]
+        assert len(de_rol(db, uid, "RolRevocado", "event_owner")) == baja.json()["revocado"]
 
 
 async def test_baja_y_asignacion_directa(client, catalog, admin, db):
@@ -805,4 +810,4 @@ async def test_baja_y_asignacion_directa(client, catalog, admin, db):
 
         assert baja.status_code == asignar.status_code == 200
         assert ("event_owner" in await roles(client, admin, uid)) is (not baja.json()["revocado"])
-        assert len(de(db, uid, "RolAsignado")) == 1
+        assert len(de_rol(db, uid, "RolAsignado", "event_owner")) == 1

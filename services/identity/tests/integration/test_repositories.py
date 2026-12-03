@@ -130,10 +130,10 @@ def test_dos_asignaciones_concurrentes_un_solo_evento(deps, db):
     with ThreadPoolExecutor(2) as pool:
         resultados = list(pool.map(asignar, range(2)))
 
-    assert all(r.roles == ["customer", "event_owner"] for r in resultados)
-    assert outbox_types(db).count("RolAsignado") == 1
+    assert all(r.roles == ["event_owner"] for r in resultados)
+    assert outbox_types(db).count("RolAsignado") == 1 and outbox_types(db).count("RolRevocado") == 1
     with SqlUnitOfWork(db) as uow:
-        assert uow.usuarios.por_id(usuario.id).roles == {"customer", "event_owner"}
+        assert uow.usuarios.por_id(usuario.id).roles == {"event_owner"}
 
 
 def test_transaccion_fallida_no_deja_eventos(deps, db):

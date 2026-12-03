@@ -136,9 +136,9 @@ momento y sin aprobación, y responder 200 indicando si hubo un cambio. SHALL ex
 cuenta está activa.
 
 #### Scenario: Quitar event owner
-- **GIVEN** un usuario con `customer` y `event_owner`, y catalog habilitado para `event_owner`
+- **GIVEN** un usuario con solo `event_owner`, y catalog habilitado para `event_owner`
 - **WHEN** catalog quita `event_owner` con su token de servicio
-- **THEN** se responde 200 con `revocado` verdadero, el usuario conserva `customer` y se publica `RolRevocado` con `revocado_por` igual a `svc:catalog`
+- **THEN** se responde 200 con `revocado` verdadero, el usuario recupera `customer` y se publica `RolRevocado` con `revocado_por` igual a `svc:catalog`
 
 #### Scenario: Rol asignado directamente por un admin
 - **GIVEN** un usuario con `event_owner` asignado sin solicitud
@@ -231,12 +231,13 @@ con el email y el nombre del usuario, el servicio y quién decidió y cuándo;
 ### Requirement: Aprobación
 `POST /api/v1/admin/role-requests/{id}/approve` SHALL pasar la solicitud a `aprobada`, agregar el rol al
 usuario y registrar los eventos en una sola transacción, y responder 200. SHALL exigir un token de
-usuario con `admin` o `identity:admin` y que el actor pueda asignar ese rol a esa cuenta.
+usuario con `admin` o `identity:admin` y que el actor pueda asignar ese rol a esa cuenta. Aprobar `admin`
+o `event_owner` SHALL quitar `customer` en la misma transacción.
 
 #### Scenario: Aprobar
 - **GIVEN** una solicitud pendiente de `event_owner`
 - **WHEN** un admin la aprueba
-- **THEN** se responde 200 con estado `aprobada` y quién decidió, el usuario tiene el rol, y se publican `SolicitudRolAprobada` y `RolAsignado`
+- **THEN** se responde 200 con estado `aprobada` y quién decidió, el usuario tiene el rol y ya no tiene `customer`, y se publican `SolicitudRolAprobada`, `RolAsignado` y `RolRevocado` de `customer`
 
 #### Scenario: Rol visible al renovar la sesión
 - **GIVEN** un usuario con sesión abierta cuya solicitud se aprobó
