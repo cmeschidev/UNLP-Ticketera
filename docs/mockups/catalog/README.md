@@ -22,7 +22,11 @@ La ruta `/` no tiene pantalla propia: lleva a la entrada de tiketeAR, `/events` 
 `formidable` (`elevate`): cada tarjeta es un boleto cuyo talón muestra solo los datos, sobre el color de su
 tipo de evento, y suma atajos de fecha al buscador. La landing no lleva el fondo con la ilustración de la marca. Incluye los estados de carga, búsqueda sin resultados, sin eventos y error, y los campos que el
 evento necesita (`imagen_hero`, `imagen_tile`, `imagen_credito`, `imagen_descripcion` y `tipo`) con la
-sección Fotos del formulario del owner. Las fotos están en [`fotos/`](fotos/README.md), con su autor
+sección Fotos del formulario del owner. El change `etapa1-catalog-landing` implementa `tipo`,
+`imagen_hero` e `imagen_tile`, con las imágenes cargadas solo por la semilla; el crédito, la
+descripción y la sección Fotos quedan para cuando llegue la subida de imágenes. La página muestra el
+estado sin resultados con el texto buscado y la sugerencia de esta propuesta, y el de carga con un
+spinner en lugar del esqueleto. Las fotos están en [`fotos/`](fotos/README.md), con su autor
 y licencia. El SVG lleva incrustadas una vez cada foto y el logo (`assets/brand/logo.svg`), así que se ve
 completo en cualquier visor.
 

@@ -894,3 +894,27 @@ modificaron requisitos de `sales/reservations`, `sales/checkout` y `sales/ticket
 **Problemas:**
 - El aviso en la página de solicitud del rol de owner queda para `etapa1-catalog-solicitud-event-owner`.
 
+## 2026-12-03 — etapa1-catalog-landing (Etapa 1)
+
+**Resumen:** `/events` pasa de un listado plano a la landing de tiketeAR: buscador en el header,
+hero con fotos, filas "Este fin de semana" y "Esta semana" y grilla "Próximos eventos" de boletos con
+el color de su tipo. El evento suma `tipo` (seis valores, obligatorio para publicar), `imagen_hero` e
+`imagen_tile`. `GET /api/v1/events` acepta `q`, `desde` y `hasta`. La semilla tiene nueve eventos,
+uno o más por tipo, todos entre el 21 y el 30 de diciembre de 2026. Se modificaron requisitos de
+`catalog/event-catalog` y `catalog/event-management`.
+
+**Decisiones:**
+- La búsqueda es un formulario GET: los filtros quedan en la URL, se pueden compartir y la página
+  los lee en `on_load`. En SQL, `ILIKE` con `%` y `_` escapados y parámetros enlazados.
+- `FiltroEventos` vive en el puerto del dominio, junto a `listar_publicados`.
+- Las imágenes las define la semilla: la API de gestión rechaza `imagen_*` con 422. Las seis fotos del
+  mockup (Wikimedia Commons) se recortaron con Pillow a 960×540 y 600×750 (las originales tienen 960
+  px de ancho, así que el hero no se agranda). Los eventos del mismo tipo comparten foto.
+- Los colores del talón cumplen 10:1 con el texto principal y 7:1 con el secundario; un test compara
+  `colores_tipo.py` con la hoja de estilos.
+- "Hoy" sale de un reloj del contenedor en la zona de Buenos Aires, reemplazable en los tests.
+
+**Problemas:**
+- Los tests de integración que insertaban eventos sin tipo dejaron de poder publicarlos: se les
+  agregó `tipo`.
+- "teatro" también encuentra "Anfiteatro del Lago": la búsqueda es por subcadena, como pide la spec.
