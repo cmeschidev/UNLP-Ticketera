@@ -127,6 +127,7 @@ async def test_autenticacion_y_autorizacion(client, ev, pagos, engine):
     assert (await checkout(client, rid, roles=("event_owner",))).status_code == 403
     assert (await checkout(client, rid, roles=("admin",))).status_code == 403  # un admin no paga (D1)
     assert (await checkout(client, rid, roles=("admin", "customer"))).status_code == 403
+    assert (await checkout(client, rid, roles=("event_owner", "customer"))).status_code == 403  # un owner no paga
     assert (await client.post(f"/api/v1/reservations/{rid}/checkout", headers=servicio())).status_code == 403
     ajena = await checkout(client, rid, sub=U2)
     inexistente = await checkout(client, 999_999_999)

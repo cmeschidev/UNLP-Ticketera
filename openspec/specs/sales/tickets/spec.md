@@ -126,7 +126,7 @@ La página `/mis-entradas` SHALL exigir sesión y mostrar los tickets del usuari
 evento, con el sector, la fila y el número (o "General"), el estado y el código, cada uno con un
 acceso a su detalle en `/entradas`. Sin tickets SHALL mostrar "Todavía no tenés entradas", con un
 link al catálogo de eventos de catalog solo si el usuario puede comprar: tiene el rol `customer` y
-no tiene `admin`.
+no tiene `admin` ni `event_owner`.
 
 #### Scenario: Cliente con tickets
 - **GIVEN** un `customer` con 4 tickets de un evento
@@ -149,6 +149,11 @@ no tiene `admin`.
 
 #### Scenario: Admin sin tickets
 - **GIVEN** un usuario con el rol `admin`, tenga o no `customer`, que nunca compró
+- **WHEN** abre la página
+- **THEN** ve "Todavía no tenés entradas", sin el link al catálogo
+
+#### Scenario: Event owner sin tickets
+- **GIVEN** un usuario con `event_owner` y `customer` que nunca compró
 - **WHEN** abre la página
 - **THEN** ve "Todavía no tenés entradas", sin el link al catálogo
 

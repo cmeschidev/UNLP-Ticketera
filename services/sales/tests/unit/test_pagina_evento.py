@@ -366,9 +366,9 @@ async def test_sin_rol_customer(usar):
     assert s.mensaje == "Tu usuario no puede comprar entradas." and falso.llamadas == []
 
 
-@pytest.mark.parametrize("roles", [("admin",), ("admin", "customer")])
+@pytest.mark.parametrize("roles", [("admin",), ("admin", "customer"), ("event_owner", "customer")])
 async def test_un_admin_no_reserva(usar, roles):
-    """D1 de admin-sin-customer: un admin no compra, aunque su token todavía traiga `customer`."""
+    """Ni un admin (D1 de admin-sin-customer) ni un event owner compran, aunque tengan `customer`."""
     falso = ReservarFalso()
     usar(inventario(), reservar=falso)
     s = await cargar(f"{UI}/eventos/101", cookie(roles=roles))

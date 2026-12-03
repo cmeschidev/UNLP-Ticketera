@@ -9,8 +9,8 @@ el inventario.
 ## Requirements
 
 ### Requirement: Crear una reserva
-`POST /api/v1/reservations` SHALL exigir un usuario con el rol `customer` y sin el rol
-`admin`, y recibir el `evento_id` y sus ítems: asientos numerados (sector y asiento) y cantidades
+`POST /api/v1/reservations` SHALL exigir un usuario con el rol `customer` y sin los roles
+`admin` ni `event_owner`, y recibir el `evento_id` y sus ítems: asientos numerados (sector y asiento) y cantidades
 de sectores generales.
 Si todo está disponible SHALL responder 201 con la reserva en estado `PENDIENTE`, sus ítems con
 el precio unitario vigente, el total y `vence_en`.
@@ -38,6 +38,11 @@ el precio unitario vigente, el total y `vence_en`.
 
 #### Scenario: Un admin no reserva
 - **GIVEN** un usuario con el rol `admin`, tenga o no `customer`
+- **WHEN** intenta reservar
+- **THEN** responde 403 y no se reserva nada
+
+#### Scenario: Un event owner no reserva
+- **GIVEN** un usuario con el rol `event_owner`, tenga o no `customer`
 - **WHEN** intenta reservar
 - **THEN** responde 403 y no se reserva nada
 
@@ -370,7 +375,7 @@ Con sesión de `customer`, la página `/eventos/{evento_id}` SHALL permitir eleg
 `DISPONIBLE` y cantidades de sectores generales y reservarlos; al lograrlo SHALL ir a
 `/reservas/{reserva_id}`. Sin sesión, reservar SHALL llevar al login y volver al evento. Un
 rechazo SHALL mostrarse sin perder el resto de la selección. A un usuario sin `customer`, o con
-`admin`, reservar SHALL mostrarle "Tu usuario no puede comprar entradas." sin reservar nada.
+`admin` o `event_owner`, reservar SHALL mostrarle "Tu usuario no puede comprar entradas." sin reservar nada.
 
 #### Scenario: Reserva exitosa
 - **GIVEN** un `customer` con sesión en la página de un evento a la venta
@@ -396,11 +401,16 @@ rechazo SHALL mostrarse sin perder el resto de la selección. A un usuario sin `
 - **WHEN** elige A1 y presiona "Reservar"
 - **THEN** la página muestra "Tu usuario no puede comprar entradas." y no se crea ninguna reserva
 
+#### Scenario: Un event owner no reserva desde la página
+- **GIVEN** un usuario con `event_owner` y `customer` en la página de un evento a la venta
+- **WHEN** elige A1 y presiona "Reservar"
+- **THEN** la página muestra "Tu usuario no puede comprar entradas." y no se crea ninguna reserva
+
 ### Requirement: Página de la reserva
 La página `/reservas/{reserva_id}` SHALL exigir sesión y mostrar a su dueño (o a un `admin`) el
 evento, los ítems con su precio, el total, el estado y el tiempo restante hasta `vence_en`. Para
 una reserva `PENDIENTE` vigente SHALL ofrecer "Pagar", que inicia el checkout y lleva al checkout
-de payments. A otro usuario SHALL mostrarle "Reserva no encontrada". Si quien presiona "Pagar" tiene `admin`, SHALL
+de payments. A otro usuario SHALL mostrarle "Reserva no encontrada". Si quien presiona "Pagar" tiene `admin` o `event_owner`, SHALL
 mostrar "Tu usuario no puede comprar entradas." sin iniciar el checkout.
 
 #### Scenario: Reserva vigente
@@ -413,6 +423,11 @@ mostrar "Tu usuario no puede comprar entradas." sin iniciar el checkout.
 
 #### Scenario: Un admin no paga desde la página
 - **GIVEN** el dueño de una reserva `PENDIENTE` vigente que ahora tiene `admin`, con o sin `customer`
+- **WHEN** presiona "Pagar"
+- **THEN** la página muestra "Tu usuario no puede comprar entradas." y no se crea ninguna orden
+
+#### Scenario: Un event owner no paga desde la página
+- **GIVEN** el dueño de una reserva `PENDIENTE` vigente que ahora tiene `event_owner`, con o sin `customer`
 - **WHEN** presiona "Pagar"
 - **THEN** la página muestra "Tu usuario no puede comprar entradas." y no se crea ninguna orden
 

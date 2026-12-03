@@ -429,6 +429,9 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     4. Con el cliente, cerrar sesión y volver a entrar, para que el token nuevo tenga `admin`.
        `http://localhost:3003/mis-entradas` sigue mostrando sus entradas, `GET /api/v1/tickets` con
        su token responde 200, y reservar le muestra "Tu usuario no puede comprar entradas."
+    5. El organizador tampoco compra: con `owner@ticketera.local` / `demo1234`, que tiene `event_owner`
+       y `customer`, reservar en `http://localhost:3003/eventos/e-1` muestra "Tu usuario no puede
+       comprar entradas." y no crea nada; por la API, `POST /api/v1/reservations` con su token responde 403.
 
     `docker compose down -v` deja todo como al principio.
 
