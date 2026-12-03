@@ -31,7 +31,7 @@ from catalog.domain.evento import (
     normalizar_texto_obligatorio,
 )
 from ticketera_auth import Principal, resolve_page_session
-from ticketera_ui import menu_usuario
+from ticketera_ui import logo_inicio, menu_usuario
 
 TITULO_MIS_EVENTOS = "Mis eventos"
 TITULO_NUEVO = "Nuevo evento"
@@ -700,28 +700,13 @@ class FormularioEventoState(rx.State):
         return None
 
 
-def encabezado(es_owner: rx.Var, es_admin: rx.Var, es_customer: rx.Var) -> rx.Component:
-    """Logo, navegación propia del catálogo y, al final, el menú de usuario compartido."""
-    c = container_module.get_container()
-    ventas = c.settings.sales_ui_url.rstrip("/")
-    return rx.el.header(
-        rx.link(rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href="/events"),
-        rx.hstack(
-            rx.link("Inicio", href="/events", class_name="tk-link"),
-            rx.cond(es_owner, rx.link("Mis eventos", href="/owner/events", class_name="tk-link")),
-            rx.cond(es_customer, rx.link("Mis reservas", href=f"{ventas}/mis-reservas", class_name="tk-link")),
-            rx.cond(es_customer, rx.link("Mis entradas", href=f"{ventas}/mis-entradas", class_name="tk-link")),
-            rx.cond(
-                es_admin,
-                rx.link("Configuración", href=f"{c.auth_config.identity_ui_url}/admin/usuarios", class_name="tk-link"),
-            ),
-            menu_usuario(),
-            align="center",
-            spacing="4",
-            wrap="wrap",
-        ),
-        class_name="tk-encabezado",
-    )
+def encabezado() -> rx.Component:
+    """Logo con link a la entrada y, al final, el menú de usuario compartido.
+
+    "Mis eventos", "Mis entradas" y la administración se ofrecen desde el menú (`platform/user-menu`),
+    y el logo reemplaza a "Inicio" (`platform/navigation`).
+    """
+    return rx.el.header(logo_inicio(), menu_usuario(), class_name="tk-encabezado")
 
 
 def _fila(evento: rx.Var) -> rx.Component:
@@ -804,7 +789,7 @@ def _estado_listado() -> rx.Component:
 
 def mis_eventos_page() -> rx.Component:
     return rx.box(
-        encabezado(MisEventosState.es_owner, MisEventosState.es_admin, MisEventosState.es_customer),
+        encabezado(),
         rx.center(
             rx.vstack(
                 rx.heading(TITULO_MIS_EVENTOS, size="7"),
@@ -1131,7 +1116,7 @@ def _estado_formulario(on_submit) -> rx.Component:
 
 def _pagina_formulario(titulo: str, on_submit) -> rx.Component:
     return rx.box(
-        encabezado(FormularioEventoState.es_owner, FormularioEventoState.es_admin, FormularioEventoState.es_customer),
+        encabezado(),
         rx.center(
             rx.vstack(
                 rx.heading(titulo, size="7"),

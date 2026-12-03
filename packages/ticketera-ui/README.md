@@ -100,7 +100,7 @@ Las secciones vacías no se muestran. Ventas no aparece hasta que sales tenga un
 | `TICKETERA_NOTIFICATIONS_UI_URL` | `http://localhost:3005` |
 | `TICKETERA_DASHBOARD_UI_URL` | `http://localhost:3006` |
 | `TICKETERA_MENU_DASHBOARD` | `false` (habilitar cuando exista el dashboard) |
-| `TICKETERA_MENU_MIS_EVENTOS` | `false` (habilitar cuando exista `/owner/events` de catalog) |
+| `TICKETERA_MENU_MIS_EVENTOS` | `false`; el compose la prende, porque `/owner/events` de catalog ya existe |
 
 Las URLs se leen en ejecución: cambiarlas no exige recompilar la interfaz. Los valores al compilar solo
 se usan si el estado de la página no llega a cargar.
