@@ -19,4 +19,5 @@ con la landing de catalog ([../catalog/landing.svg](../catalog/landing.svg)):
   enderezada es el póster, una perforación con muescas la separa y "tiketeAR" es el talón. Usa los mismos
   trazos del logo actual (`assets/brand/logo.svg`), recortados, y la misma proporción 1340 × 370.
 
-Ninguna de las dos reemplaza todavía a `assets/brand/`: se adoptan en un change de platform.
+Las dos se adoptaron con el change `etapa1-platform-fondo-logo`: `assets/brand/logo.svg` es el logo-boleto y
+`assets/brand/fondo-boletos.svg` la trama que aplica `.tk-pagina`.

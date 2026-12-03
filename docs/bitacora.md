@@ -851,3 +851,26 @@ roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegaci
 - Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
   spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
   change.
+
+## 2026-12-02 — etapa1-platform-fondo-logo (Etapa 1)
+
+**Resumen:** las páginas interiores dejan la ilustración del logo como papel tapiz y pasan a la base
+lisa con una trama de boletos de contorno (`assets/brand/fondo-boletos.svg`) y un brillo azul bajo el
+header. La landing (`/events`) queda con el color liso (`tk-pagina--landing`). El logo pasa a ser el
+logo-boleto: un solo boleto con el contorno de las tarjetas de la landing, con la ilustración
+enderezada como póster y "tiketeAR" como talón. Se modificaron dos requisitos de
+`platform/shared-assets`. Surge de los mockups `docs/mockups/platform/fondo.svg` y
+`docs/mockups/catalog/landing.svg`, hechos con el skill `formidable`.
+
+**Decisiones:**
+- La trama lleva la opacidad en el SVG (trazo al 6 %), así que no hace falta la capa de color que
+  apagaba la ilustración. Queda en 1,13:1 contra la base y no afecta el contraste del texto.
+- Con `prefers-reduced-transparency: reduce` y al imprimir, solo la base lisa.
+- El logo reutiliza los trazos del original: lo define una vez en `<defs>` y lo usa dos veces
+  recortado, con la ilustración girada +12°. Conserva la proporción 1340 × 370, así que el header no
+  cambia de tamaño.
+- Se quitó `assets/brand/fondo.svg`.
+
+**Problemas:**
+- Al enderezar la ilustración, sus bordes quedan rectos sobre las figuras en los costados del póster.
+
