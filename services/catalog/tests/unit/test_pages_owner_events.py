@@ -374,36 +374,33 @@ def test_la_ruta_nueva_no_se_toma_como_id(url):
 # --- Encabezado y navegación ----------------------------------------------------------------
 
 
-def test_encabezado_mantiene_navegacion_y_termina_con_el_menu(usar_container):
-    c = usar_container()
-    render = str(
-        encabezado(
-            rx.Var.create(True),
-            rx.Var.create(True),
-            rx.Var.create(True),
-        )
-    )
+def test_encabezado_con_logo_a_la_entrada_y_el_menu(usar_container):
+    usar_container()
+    render = str(encabezado())
 
     assert "/shared/brand/logo.svg" in render and "tk-encabezado" in render
+    assert "menu_usuario_state.entrada_url" in render
     assert f'"aria-label":"{ETIQUETA_ICONO}"' in render
-    propios = [
+    assert render.index("tk-logo") < render.index("tk-menu-usuario-raiz")
+
+
+def test_encabezado_sin_links_que_ofrecen_el_logo_o_el_menu(usar_container):
+    c = usar_container()
+    render = str(encabezado())
+
+    for quitado in (
         "Inicio",
         "Mis eventos",
         "/mis-reservas",
         "/mis-entradas",
+        jsx("Configuración"),
         f"{c.auth_config.identity_ui_url}/admin/usuarios",
-    ]
-    for propio in propios:
-        assert render.index(propio) < render.index("tk-menu-usuario-raiz"), propio
+    ):
+        assert quitado not in render, quitado
 
 
-def test_encabezado_y_estado_ocultan_mis_eventos_para_quien_no_es_owner(usar_container):
+def test_estado_calcula_los_roles(usar_container):
     usar_container()
-    render = str(encabezado(rx.Var.create(True), rx.Var.create(False), rx.Var.create(True)))
-
-    assert "Mis eventos" in render
-    assert "/mis-reservas" in render and "/mis-entradas" in render
-
     s = estado_listado(cookie_header=cookie(roles=("admin", "customer")))
     s.roles = ["admin", "customer"]
     assert MisEventosState.computed_vars["es_owner"]._fget(s) is False

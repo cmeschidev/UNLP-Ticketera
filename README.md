@@ -224,7 +224,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 10. Gestión de eventos del organizador (`catalog`):
     1. Entrar con `owner@ticketera.local` / `demo1234` en `http://localhost:3001` y abrir
-       `http://localhost:3002/owner/events`: se ve "Mis eventos", el listado paginado de los eventos
+       `http://localhost:3002/owner/events` (también desde "Mis eventos" del menú de usuario): se ve
+       "Mis eventos", el listado paginado de los eventos
        propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Las semillas demo
        pertenecen a otros owners, así que el listado arranca vacío.
     2. En `http://localhost:3002/owner/events/nuevo`, completar nombre, descripción, lugar, dirección,
@@ -471,8 +472,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        afuera. Con identity detenido, `http://localhost:3002/events` se muestra con el menú como
        visitante.
     4. Las URLs de cada interfaz se cambian con `TICKETERA_<SERVICIO>_UI_URL`; "Dashboard"
-       se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página, y "Mis eventos", con
-       `TICKETERA_MENU_MIS_EVENTOS`.
+       se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página. "Mis eventos" depende de
+       `TICKETERA_MENU_MIS_EVENTOS`, prendida en el compose.
 
 19. Solicitudes de roles (`identity`). El servicio dueño de un rol pide que se apruebe; hasta que catalog
     tenga sus páginas, se prueba con su token de servicio:
@@ -509,8 +510,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        con sesión o sin ella. El logo de cualquier página, también.
     2. Desde la entrada, el ícono lleva al login y cada usuario llega a su página de inicio:
        `admin@ticketera.local` a la administración de usuarios, `cliente@ticketera.local` a "Mis
-       entradas" y `owner@ticketera.local` de vuelta a la entrada, hasta que exista su página de
-       eventos (`TICKETERA_MENU_MIS_EVENTOS`).
+       entradas" y `owner@ticketera.local` a "Mis eventos" (`/owner/events`). Con
+       `TICKETERA_MENU_MIS_EVENTOS=false`, el owner vuelve a la entrada y no ve "Mis eventos" en el menú.
     3. Desde otra página, por ejemplo `http://localhost:3003/eventos/e-1`, después de ingresar o de
        registrarse se vuelve a esa página.
     4. Con sesión, `http://localhost:3001/login` lleva a la página de inicio.
