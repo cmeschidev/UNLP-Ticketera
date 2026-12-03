@@ -2,8 +2,9 @@
 
 Status: ready-for-agent
 
-Etapa: sin definir. Entra seguro en la Etapa II y se evalúa adelantarlo a la Etapa I. Alcance
-adicional: no figura en `docs/requerimientos.pdf`. Surge de una entrevista con `/grill-me` del
+Etapa II, alcance adicional: no figura en `docs/requerimientos.pdf`. Se había adelantado a la Etapa I
+(`etapa1-notifications-service`, ya en `dev`) y el 2026-12-02 se pasó a la Etapa II: el servicio queda como
+está y sus integraciones (contacto en identity, envío directo y eventos de sales) son de la Etapa II. Surge de una entrevista con `/grill-me` del
 2026-11-22 y lo necesita la spec `.scratch/entradas-de-cortesia/spec.md`.
 
 ## Problem Statement
@@ -83,6 +84,7 @@ Cada envío queda registrado, y un mail que falla se reintenta sin trabar al res
 
 ## Further Notes
 
-- La etapa queda abierta: si entra en la Etapa I, es un servicio nuevo que se suma antes del tag `etapa-1`.
+- Etapa II. El servicio base ya existe en `dev` por `etapa1-notifications-service`; lo que falta (endpoint de
+  contacto y llamada de identity, eventos de sales y nuevas reglas) se propone con changes `etapa2-`.
 - Cambia el diseño de la spec de cortesías, que ya está actualizada: identity no manda mails por su cuenta, sino que se los pide a notificaciones.
 - La implementación se divide en dos changes: identity (endpoint `user_id` → email y la llamada a notificaciones) y el servicio de notificaciones (incluye el servidor de mail simulado en el compose).

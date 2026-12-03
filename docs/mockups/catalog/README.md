@@ -14,8 +14,17 @@ cualquier editor de texto o con Inkscape) y se ve en el navegador.
 | `/owner/events/<id>` publicado | `event_owner` o `admin` | [detalle-publicado.svg](detalle-publicado.svg) |
 | Confirmaciones one-shot | `event_owner` | [notificaciones.svg](notificaciones.svg) |
 | `/events` | público | [events.svg](events.svg) |
+| `/events`, propuesta de landing (escritorio, celular y estados) | público | [landing.svg](landing.svg) |
 
 La ruta `/` no tiene pantalla propia: lleva a la entrada de tiketeAR, `/events` de catalog.
+
+`landing.svg` es la propuesta para la landing de `.scratch/catalog-landing/spec.md`, hecha con el skill
+`formidable` (`elevate`): cada tarjeta es un boleto cuyo talón muestra solo los datos, sobre el color de su
+tipo de evento, y suma atajos de fecha al buscador. La landing no lleva el fondo con la ilustración de la marca. Incluye los estados de carga, búsqueda sin resultados, sin eventos y error, y los campos que el
+evento necesita (`imagen_hero`, `imagen_tile`, `imagen_credito`, `imagen_descripcion` y `tipo`) con la
+sección Fotos del formulario del owner. Las fotos están en [`fotos/`](fotos/README.md), con su autor
+y licencia. El SVG lleva incrustadas una vez cada foto y el logo (`assets/brand/logo.svg`), así que se ve
+completo en cualquier visor.
 
 La referencia visual usa el
 tema oscuro de TiketeAR: contenedores `#161b24` sobre `#0d1117`, texto claro y controles de entrada

@@ -38,7 +38,7 @@ respaldo. La página funciona sin sesión.
 11. Como visitante, quiero una fila con los eventos de esta semana, para planificar los próximos días.
 12. Como visitante, quiero una grilla con los próximos eventos ordenados por fecha, para recorrer toda la oferta.
 13. Como visitante, quiero un botón "Ver más eventos" al final de la grilla, para cargar más sin perder lo que ya vi.
-14. Como visitante, quiero que cada tarjeta muestre el póster del evento, el lugar, el nombre, la fecha bien visible, la hora y el precio desde, para decidir sin abrir el evento.
+14. Como visitante, quiero que cada tarjeta muestre el póster del evento, el lugar, el nombre, la fecha bien visible, la hora, el precio desde y el tipo de evento, para decidir sin abrir el evento.
 15. Como visitante, quiero que una tarjeta sin póster muestre una imagen de respaldo, para que la grilla se vea prolija.
 16. Como visitante, quiero que la landing se vea bien en el celular, para usarla desde cualquier lado.
 17. Como visitante, quiero que la landing tenga la marca y el tema oscuro de tiketeAR, para reconocer el sitio.
@@ -48,7 +48,9 @@ respaldo. La página funciona sin sesión.
 21. Como integrante del equipo, quiero que los eventos de demo traigan sus imágenes, para que la landing se vea completa apenas se levanta el sistema.
 22. Como integrante del equipo, quiero que las imágenes usadas sean de bancos con licencia libre y queden registradas con su origen, para no usar material con derechos de terceros.
 23. Como integrante del equipo, quiero un mockup de la landing antes de implementarla, para acordar el diseño y cumplir el entregable de mockups.
-24. Como cliente de la API, quiero filtrar `GET /api/v1/events` por texto y por rango de fechas y recibir las rutas de las imágenes, para construir otras interfaces sobre el mismo catálogo.
+24. Como cliente de la API, quiero filtrar `GET /api/v1/events` por texto y por rango de fechas y recibir las rutas de las imágenes y el tipo de evento, para construir otras interfaces sobre el mismo catálogo.
+25. Como visitante, quiero reconocer de un vistazo el tipo de cada evento por el color y la etiqueta de su talón, para encontrar rápido lo que me interesa.
+26. Como event owner, quiero elegir el tipo de mi evento al crearlo o editarlo, para que se muestre con su color en la portada.
 
 ## Implementation Decisions
 
@@ -61,23 +63,24 @@ respaldo. La página funciona sin sesión.
 - **Origen de las imágenes:** las de demo y las de respaldo se descargan de bancos con licencia libre (Unsplash o Pexels) y se guardan en el repo, con su origen, autor y licencia anotados en un README de los assets. No se enlazan imágenes externas.
 - **Hero:** un carrusel con los próximos eventos publicados que tienen imagen de hero (hasta una cantidad acotada, por ejemplo cinco), cada uno con su nombre, su fecha y un acceso al evento. Si ninguno tiene imagen de hero, el hero muestra la imagen de marca.
 - **Secciones:** "Este fin de semana" (sábado y domingo de la semana en curso, o el próximo si ya pasó) y "Esta semana" (desde hoy hasta el domingo), calculadas a partir de la fecha de cada evento y omitidas si no tienen eventos; después, la grilla de próximos eventos ordenados por fecha con el botón "Ver más eventos", que pide la página siguiente de la API. Con una búsqueda activa, la landing muestra solo los resultados en la grilla.
-- **Tarjeta:** póster 4:5 (o el de respaldo), lugar en tamaño chico, nombre, bloque grande con el día y el mes y año, la hora y el precio desde. Sin indicador de agotado mientras sales no informe disponibilidad.
-- **Categorías:** las secciones por categoría de la referencia quedan para la Etapa III, junto con la búsqueda por tipo.
-- **Contrato de catalog:** la consulta de eventos suma los filtros y los campos de imagen; se actualiza la spec de la API y, si corresponde, el contrato `catalog/event-contract`.
+- **Tarjeta:** un boleto. Arriba, el póster 4:5 (o el de respaldo); una línea perforada con muescas lo separa del talón, donde la foto no entra. El talón muestra solo los datos: lugar en tamaño chico, nombre, bloque grande con el día y el mes y año, la hora, el precio desde y una etiqueta con el tipo de evento, sobre el color de ese tipo. Sin indicador de agotado mientras sales no informe disponibilidad. Ver `docs/mockups/catalog/landing.svg`.
+- **Tipo de evento:** campo nuevo del evento, de una lista fija: concierto, jazz, teatro, electrónica, folk y danza. Cada tipo tiene un color de talón, tomado de los tonos de las fotos de ese tipo, con el texto principal en 10:1 o más y el secundario en 7:1 o más. Es obligatorio para publicar: el formulario de gestión de eventos del owner suma el selector y la publicación rechaza un evento sin tipo. Los eventos que ya existen quedan sin tipo y su talón usa el color de la marca, sin etiqueta, hasta que el owner lo elija. La semilla de demo define el tipo de cada evento. Adelanta parte de las categorías: las secciones por categoría y la búsqueda por tipo siguen en la Etapa III.
+- **Fondo:** la landing no lleva la ilustración de boletos de la marca que tienen de fondo las demás páginas, porque compite con las fotos.
+- **Contrato de catalog:** la consulta de eventos suma los filtros, los campos de imagen y el tipo; se actualiza la spec de la API y, si corresponde, el contrato `catalog/event-contract`.
 - **Mockup:** antes de implementar se crea el mockup de la landing en `docs/mockups/catalog/` (con eventos, sin resultados de búsqueda y sin eventos), con el hero, las secciones y las tarjetas.
 - **Responsive:** la grilla y las filas se adaptan al ancho (filas desplazables en pantallas chicas).
 
 ## Testing Decisions
 
 - **Qué es un buen test:** se prueba lo observable (la respuesta de la API y lo que la página muestra según los datos), no detalles internos de los componentes.
-- **Seam 1, API `GET /api/v1/events` con la base real (testcontainers):** filtros de texto y de fechas, solos y combinados con la paginación; coincidencia sin distinguir mayúsculas en nombre y lugar; rangos inclusivos; validaciones (fechas mal formadas, desde posterior a hasta, texto demasiado largo e intentos de inyección SQL dan 422); campos de imagen presentes o nulos; semilla de demo con sus imágenes y sin duplicados al reiniciar.
-- **Seam 2, State de la página `/events`** (unitarios con un reloj fijo y un caso de uso falso, como los tests actuales de la página): el hero con los próximos eventos que tienen imagen y el respaldo de marca cuando no hay ninguno; las filas "Este fin de semana" y "Esta semana" según la fecha; la búsqueda desde el header; el botón "Ver más eventos"; las imágenes de respaldo en las tarjetas; los estados vacío, sin resultados y de error; el header con el menú compartido; el texto con `<script>` se muestra escapado.
-- **Seam 3, validación de la ruta de imagen en el dominio** (unitarios): acepta rutas relativas dentro de los assets de catalog y rechaza URLs, rutas absolutas y rutas con `..`.
+- **Seam 1, API `GET /api/v1/events` con la base real (testcontainers):** filtros de texto y de fechas, solos y combinados con la paginación; coincidencia sin distinguir mayúsculas en nombre y lugar; rangos inclusivos; validaciones (fechas mal formadas, desde posterior a hasta, texto demasiado largo e intentos de inyección SQL dan 422); campos de imagen presentes o nulos; tipo presente, o nulo en un evento anterior al campo; semilla de demo con sus imágenes y tipos y sin duplicados al reiniciar.
+- **Seam 2, State de la página `/events`** (unitarios con un reloj fijo y un caso de uso falso, como los tests actuales de la página): el hero con los próximos eventos que tienen imagen y el respaldo de marca cuando no hay ninguno; las filas "Este fin de semana" y "Esta semana" según la fecha; la búsqueda desde el header; el botón "Ver más eventos"; las imágenes de respaldo en las tarjetas; el color y la etiqueta del talón según el tipo, y el color de la marca sin etiqueta cuando falta; los estados vacío, sin resultados y de error; el header con el menú compartido; el texto con `<script>` se muestra escapado.
+- **Seam 3, validación en el dominio** (unitarios): la ruta de imagen acepta rutas relativas dentro de los assets de catalog y rechaza URLs, rutas absolutas y rutas con `..`; el tipo acepta solo los valores de la lista, y publicar un evento sin tipo falla.
 - **Prior art:** los tests de la página y de la API de eventos del change `etapa1-catalog-listar-eventos` y los tests de la semilla de demo.
 
 ## Out of Scope
 
-- Búsqueda avanzada (tipo, organizador, participante, relevancia) y secciones por categoría: Etapa III.
+- Búsqueda avanzada (por tipo, organizador, participante, relevancia) y secciones por categoría: Etapa III. El campo tipo sí entra ahora, para el color del talón.
 - Eventos destacados elegidos a mano o banners promocionales.
 - La página de detalle del evento y la compra.
 - Subida de imágenes por el owner y su procesamiento (recorte, tamaños): llega con la creación de eventos.
