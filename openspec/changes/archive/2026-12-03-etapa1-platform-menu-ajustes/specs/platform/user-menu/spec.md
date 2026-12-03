@@ -35,12 +35,11 @@ incluir "Mis reservas" ni "Mi saldo".
 - **THEN** ve "Servicios" con Usuarios, "Mis entradas", "Perfil" y "Cerrar sesión"
 
 ### Requirement: Sección Servicios para administradores
-Con sesión, un usuario con el rol `admin` SHALL ver una sección "Servicios" con una entrada por
-microservicio con página de destino. Un usuario con uno o más roles `<servicio>:admin` sin `admin` SHALL
-ver solo las entradas de esos servicios cuya página acepta su rol: Usuarios (la administración
-de identity) para `identity:admin` y Catálogo para `catalog:admin`. Todas las etiquetas SHALL estar en
-español. Un usuario sin entradas MUST NOT ver la sección. La sección MUST NOT
-incluir Ventas mientras sales no tenga una página de administración, ni herramientas como Mailpit.
+Con sesión, un usuario con `admin` SHALL ver una sección "Servicios" con una entrada por
+microservicio con página de destino. Con roles `<servicio>:admin` sin `admin` SHALL ver solo las
+entradas cuya página acepta su rol: Usuarios (identity) para `identity:admin` y Catálogo para
+`catalog:admin`. Las etiquetas SHALL estar en español. Sin entradas MUST NOT ver la sección, que
+MUST NOT incluir Ventas mientras sales no tenga página de administración, ni Mailpit.
 
 #### Scenario: Administrador
 - **GIVEN** un usuario con el rol `admin`
