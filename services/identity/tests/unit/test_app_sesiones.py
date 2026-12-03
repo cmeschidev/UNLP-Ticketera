@@ -54,6 +54,22 @@ def test_login_con_email_normalizado(env):
     assert sesion.refresh and len(env.store.sesiones) == 1
 
 
+def test_la_sesion_emitida_lleva_los_roles_sin_exponer_tokens(env):
+    sesion = login(env)
+    renovada = RenovarSesion(env.deps)(sesion.refresh)
+
+    for emitida in (sesion, renovada):
+        assert emitida.roles == frozenset({"customer"})
+        assert emitida.access.token not in repr(emitida) and str(emitida.refresh) not in repr(emitida)
+
+
+def test_la_renovacion_lleva_los_roles_actuales(env):
+    sesion = login(env)
+    AsignarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=sesion.usuario_id, rol="event_owner")
+
+    assert RenovarSesion(env.deps)(sesion.refresh).roles == frozenset({"customer", "event_owner"})
+
+
 def test_token_con_los_roles_de_la_cuenta(env):
     usuario_id = next(iter(env.store.usuarios))
     AsignarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario_id, rol="event_owner")

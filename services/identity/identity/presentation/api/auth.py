@@ -50,7 +50,13 @@ def login(body: LoginIn, request: Request, response: Response) -> TokenOut:
     summary="Iniciar sesión desde el formulario de la interfaz",
     status_code=status.HTTP_303_SEE_OTHER,
     response_class=RedirectResponse,
-    responses={303: {"description": "Redirige a `next` con las cookies, o al login con `error`"}, **E403},
+    responses={
+        303: {
+            "description": "Con las cookies, a `next` si es un destino permitido o a la URL de inicio de los roles; "
+            "si falla, al login con `error`"
+        },
+        **E403,
+    },
 )
 def login_form(
     request: Request,
@@ -67,7 +73,7 @@ def login_form(
         return RedirectResponse(web.login_url(c, error="credenciales", next=siguiente or ""), status.HTTP_303_SEE_OTHER)
     except LimiteExcedido:
         return RedirectResponse(web.login_url(c, error="limite", next=siguiente or ""), status.HTTP_303_SEE_OTHER)
-    response = RedirectResponse(siguiente or web.cuenta_url(c), status.HTTP_303_SEE_OTHER)
+    response = RedirectResponse(web.destino_de_sesion(siguiente, sesion.roles, c), status.HTTP_303_SEE_OTHER)
     web.set_session_cookies(response, sesion, c)
     return response
 
@@ -77,17 +83,22 @@ def login_form(
     summary="Renovar la sesión por redirección",
     status_code=status.HTTP_302_FOUND,
     response_class=RedirectResponse,
-    responses={302: {"description": "A `next` con `auth_refreshed=1`, o al login de la interfaz"}},
+    responses={
+        302: {
+            "description": "Con `auth_refreshed=1`, a `next` si es un destino permitido o a la URL de inicio de los "
+            "roles; sin un refresh token válido, al login de la interfaz con `sesion=requerida`"
+        }
+    },
 )
 def refresh_redirect(request: Request, next: str | None = None) -> RedirectResponse:
     c = _c(request)
-    destino = web.destino(next, c)
     try:
         sesion = c.caso(uc.RenovarSesion)(request.cookies.get(web.REFRESH_COOKIE))
     except SesionInvalida:
-        response = RedirectResponse(web.login_url(c, next=destino), status.HTTP_302_FOUND)
+        response = RedirectResponse(web.login_requerido_url(next, c), status.HTTP_302_FOUND)
         web.clear_cookie(response, web.REFRESH_COOKIE, c)
         return response
+    destino = web.destino_de_sesion(next, sesion.roles, c)
     response = RedirectResponse(web.con_auth_refreshed(destino), status.HTTP_302_FOUND)
     web.set_session_cookies(response, sesion, c)
     return response
@@ -111,14 +122,14 @@ def refresh_api(request: Request, response: Response) -> TokenOut | JSONResponse
     summary="Cerrar sesión",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    responses={303: {"description": "Con `next`: redirige al destino validado"}, **E403},
+    responses={303: {"description": "Con `next`: redirige al destino si es permitido o, si no, a la entrada"}, **E403},
 )
 def logout(request: Request, next: str | None = None) -> Response:
     c = _c(request)
     web.verificar_origen(request, c)
     c.caso(uc.CerrarSesion)(request.cookies.get(web.REFRESH_COOKIE))
     if next:
-        response: Response = RedirectResponse(web.destino(next, c), status.HTTP_303_SEE_OTHER)
+        response: Response = RedirectResponse(web.destino_sin_sesion(next, c), status.HTTP_303_SEE_OTHER)
     else:
         response = Response(status_code=status.HTTP_204_NO_CONTENT)
     web.clear_cookie(response, web.ACCESS_COOKIE, c)

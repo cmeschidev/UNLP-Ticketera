@@ -15,7 +15,9 @@ cualquier editor de texto o con Inkscape) y se ve en el navegador.
 | Confirmaciones one-shot | `event_owner` | [notificaciones.svg](notificaciones.svg) |
 | `/events` | público | [events.svg](events.svg) |
 
-La ruta `/` sigue siendo la página inicial con la sesión del usuario. La referencia visual usa el
+La ruta `/` no tiene pantalla propia: lleva a la entrada de tiketeAR, `/events` de catalog.
+
+La referencia visual usa el
 tema oscuro de TiketeAR: contenedores `#161b24` sobre `#0d1117`, texto claro y controles de entrada
 blancos con texto `#111827` y placeholders grises legibles. Los tres recorridos vuelven a Mis
 eventos; el detalle de un publicado es de solo lectura y no muestra el UUID del propietario.

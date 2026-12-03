@@ -260,7 +260,8 @@ class IniciarSesion(_CasoDeUso):
             uow.commit()
 
         log.info("login_exitoso", sesion_id=sesion.id)
-        return SesionEmitida(usuario.id, self.deps.tokens.emitir(usuario.id, usuario.roles), valor)
+        access = self.deps.tokens.emitir(usuario.id, usuario.roles)
+        return SesionEmitida(usuario.id, access, valor, frozenset(usuario.roles))
 
     def _fallo(self, clave_email: str) -> None:
         log.info("login_fallido")
@@ -292,7 +293,8 @@ class RenovarSesion(_CasoDeUso):
             log.warning("refresh_reuse_detected", sesion_id=sesion.id, afectado_id=usuario.id)
         if not renovacion.emite_access:
             raise SesionInvalida()
-        return SesionEmitida(usuario.id, self.deps.tokens.emitir(usuario.id, usuario.roles), renovacion.valor)
+        access = self.deps.tokens.emitir(usuario.id, usuario.roles)
+        return SesionEmitida(usuario.id, access, renovacion.valor, frozenset(usuario.roles))
 
 
 class CerrarSesion(_CasoDeUso):

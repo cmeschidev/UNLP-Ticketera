@@ -17,7 +17,7 @@ from payments.application import casos as uc
 from payments.application.errores import Conflicto, MedioNoDisponible, NoEncontrado, SinPermiso
 from payments.domain.pago import EstadoCobro, EstadoIntento, IntentoDePago
 from payments.presentation.pages.comun import aviso, formatear_ars, pagina, segmentos, sesion, tarjeta
-from payments.presentation.pages.inicio import encabezado
+from payments.presentation.pages.encabezado import encabezado
 
 SEGUIMIENTO_INTERVALO = 2.0
 SEGUIMIENTO_MAXIMO = 60  # 2 minutos

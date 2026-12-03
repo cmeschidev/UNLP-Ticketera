@@ -15,6 +15,7 @@ def test_barra_termina_con_el_menu():
     render = str(barra())
 
     assert "/shared/brand/logo.svg" in render and "tk-encabezado" in render
+    assert "menu_usuario_state.entrada_url" in render
     assert f'"aria-label":"{ETIQUETA_ICONO}"' in render
     assert render.index("tk-logo") < render.index("tk-menu-usuario-raiz")
 

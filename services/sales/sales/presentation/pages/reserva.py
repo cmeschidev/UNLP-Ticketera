@@ -114,7 +114,6 @@ class ReservaState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
 
     @rx.event
     async def on_load(self):
@@ -389,7 +388,7 @@ def contenido() -> rx.Component:
 def reserva_page() -> rx.Component:
     R = ReservaState
     return rx.box(
-        encabezado(R.con_sesion, R.roles, R.reservas_pendientes, R.tiene_entradas),
+        encabezado(R.con_sesion, R.roles, R.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

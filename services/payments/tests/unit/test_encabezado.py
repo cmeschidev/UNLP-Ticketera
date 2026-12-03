@@ -1,6 +1,6 @@
 """Header de payments: logo, "Mi saldo" para el owner y, al final, el menú de usuario compartido."""
 
-from payments.presentation.pages.inicio import encabezado
+from payments.presentation.pages.encabezado import encabezado
 from ticketera_ui import ETIQUETA_ICONO
 
 
@@ -8,6 +8,7 @@ def test_header_con_logo_y_menu():
     render = str(encabezado())
 
     assert "/shared/brand/logo.svg" in render and "tk-encabezado" in render
+    assert "menu_usuario_state.entrada_url" in render
     assert f'"aria-label":"{ETIQUETA_ICONO}"' in render
     assert render.index("tk-logo") < render.index("tk-menu-usuario-raiz")
 

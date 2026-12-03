@@ -126,7 +126,6 @@ class CompraState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
 
     @rx.event
     async def on_load(self):
@@ -148,7 +147,6 @@ class CompraState(rx.State):
         self.evento = vista.evento_nombre or f"Evento {vista.orden.evento_id}"
         self.monto = formatear_ars(vista.orden.monto_total.valor)
         aplicar_estado(self, vista)
-        self.tiene_entradas = self.tiene_entradas or vista.orden.estado.value == "PAGADA"
         self.estado = "ok"
         if vista.orden.pendiente:
             return CompraState.consultar_periodicamente
@@ -272,7 +270,7 @@ def compra_contenido() -> rx.Component:
 def compra_page() -> rx.Component:
     C = CompraState
     return rx.box(
-        encabezado(C.con_sesion, C.roles, C.reservas_pendientes, C.tiene_entradas),
+        encabezado(C.con_sesion, C.roles, C.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

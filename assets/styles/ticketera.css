@@ -58,6 +58,10 @@ body {
   border-bottom: 1px solid var(--tk-color-borde);
 }
 
+.tk-logo-link {
+  display: inline-flex;
+}
+
 .tk-logo {
   height: 44px;
   width: auto;

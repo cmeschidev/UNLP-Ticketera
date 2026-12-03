@@ -4,8 +4,8 @@ Status: ready-for-agent
 
 Etapa I, alcance adicional (no figura en `docs/requerimientos.pdf`). Surge de entrevistas con
 `/grill-me` del 2026-11-22 (dashboard central) y del 2026-11-23 (métricas por servicio, mini
-dashboards con un rol de administrador por servicio, dashboard del owner y destino por rol al iniciar
-sesión).
+dashboards con un rol de administrador por servicio y dashboard del owner). El destino por rol al
+iniciar sesión que definía esta spec lo reemplaza `.scratch/navegacion/spec.md` (2026-11-25).
 
 ## Problem Statement
 
@@ -29,8 +29,7 @@ Las métricas de cada servicio se definen una sola vez con esa interfaz común y
 tableros: cada servicio tiene su propio mini dashboard para su administrador (un rol por servicio,
 como `sales:admin`, que el `admin` general tiene implícitamente), el event owner tiene en catalog un
 dashboard con las métricas de sus eventos (entradas vendidas y dinero), y el dashboard central del
-administrador las reúne todas. Al iniciar sesión, cada persona va directamente al tablero que le
-corresponde según su rol.
+administrador las reúne todas. A los tableros se entra por un link; no son el destino del login.
 
 ## User Stories
 
@@ -64,9 +63,9 @@ corresponde según su rol.
 28. Como administrador general, quiero asignarle a una persona el rol de administración de un solo servicio, para darle acceso acotado a lo que le toca.
 29. Como event owner, quiero un dashboard en catalog con las métricas de cada uno de mis eventos (entradas vendidas por estado, dinero retenido, disponible y liquidado), para saber cómo me va.
 30. Como event owner, quiero ver solo mis eventos y mi dinero, nunca los de otros owners, para que mi información sea privada.
-31. Como persona con rol de administración o de owner, quiero llegar directamente a mi dashboard al iniciar sesión, para ver mis estadísticas sin navegar.
-32. Como persona con varios roles, quiero que el destino al iniciar sesión siga una prioridad clara, para saber siempre a dónde voy a llegar.
-33. Como persona que inició sesión desde una página que la pedía, quiero volver a esa página y no a un dashboard, para no perder lo que estaba haciendo.
+31. Como persona con rol de administración o de owner, quiero un link a mi dashboard (en "Servicios" del menú de usuario o en las páginas de mi rol), para ver mis estadísticas cuando las necesito.
+32. *(Reemplazada por `.scratch/navegacion/spec.md`: prioridad de roles de la URL de inicio.)*
+33. *(Reemplazada por `.scratch/navegacion/spec.md`: vuelta a la página que pidió la sesión.)*
 34. Como equipo, quiero que cada servicio calcule sus métricas una sola vez y que su mini dashboard, el endpoint para el dashboard central y las métricas por owner usen ese mismo cálculo, para no duplicar lógica ni mostrar números distintos.
 
 ## Implementation Decisions
@@ -78,11 +77,11 @@ corresponde según su rol.
 - **Contrato genérico:** un modelo compartido en `packages/` (solo el formato, sin lógica de dominio) que todos los servicios devuelven: nombre del servicio, versión, salud, dependencias (nombre, tipo y estado: base, Redis, gateway, SMTP, ...) y una lista de indicadores. Un indicador es un número (clave, etiqueta, valor, unidad, opcionalmente una nota como "sin datos todavía") o una tabla (clave, etiqueta, columnas y filas). Incluye el momento en que se calculó.
 - **Métricas definidas una sola vez por servicio:** cada servicio calcula sus indicadores con el contrato genérico en un caso de uso propio, y ese mismo cálculo alimenta su mini dashboard (la página llama al caso de uso, sin llamarse por HTTP a sí misma), el endpoint para el dashboard central y, donde corresponde, las métricas por owner.
 - **Endpoint en cada servicio:** una ruta común en todos (por ejemplo `GET /api/v1/estadisticas`). Lo pueden leer el token de servicio del dashboard, con un rol de lectura de estadísticas por servicio (por ejemplo `<servicio>:stats_reader`, con guion bajo porque identity no admite guiones en los roles), y los usuarios con `admin` o `<servicio>:admin`. El dashboard es un cliente de servicio de identity con esos roles. La ruta y el nombre del rol se confirman al proponer los changes.
-- **Un rol de administración por servicio:** `identity:admin`, `catalog:admin`, `sales:admin`, `payments:admin` y `notifications:admin`, con la convención `<servicio>:<rol>` que identity ya admite para los usuarios. Los asigna el `admin` desde identity, como cualquier rol.
+- **Un rol de administración por servicio:** `identity:admin`, `catalog:admin`, `sales:admin`, `payments:admin` y `notifications:admin`, con la convención `<servicio>:<rol>` que identity ya admite para los usuarios. Los asigna solo el `admin` desde identity (un `identity:admin` no puede asignar ningún `<servicio>:admin`).
 - **El admin general los tiene todos sin asignarlos:** cada servicio autoriza su mini dashboard y su endpoint de métricas a quien tenga `admin` o `<servicio>:admin`; así no hace falta asignarle al admin los cinco roles ni actualizarlo cuando se suma un servicio.
 - **Mini dashboard en cada servicio:** una página en la interfaz de cada servicio (por ejemplo `/admin`), para `admin` y `<servicio>:admin`, con la salud del servicio, sus dependencias y sus métricas, con el mismo formato visual que el dashboard central.
 - **Dashboard del owner en catalog:** una página de catalog para `event_owner` con las métricas de cada uno de sus eventos. Catalog pide a sales las entradas vendidas por evento y por estado, y a payments el dinero retenido, disponible y liquidado por evento, en los dos casos con el token del propio owner; cada servicio filtra por el `sub` del token, así un owner solo ve lo suyo. Sales suma un endpoint de métricas por owner (conoce el owner de cada evento por la sincronización del inventario) y payments amplía lo que ya expone en `GET /api/v1/owners/me/saldo` con el detalle por evento. Si alguno no responde, su parte se muestra como no disponible.
-- **Destino al iniciar sesión:** si el login no trae un `next` explícito, identity redirige según los roles, con esta prioridad: `admin` → dashboard central; `<servicio>:admin` → el mini dashboard de ese servicio (con varios, el primero según un orden fijo y documentado); `event_owner` → dashboard del owner en catalog; `customer` → la landing de eventos de catalog. Las URLs de cada destino se configuran en identity. Con `next`, se respeta ese destino como hasta ahora.
+- **Destino al iniciar sesión:** lo define `.scratch/navegacion/spec.md` y no incluye los tableros. Cada tablero se alcanza por un link: el central y los mini dashboards, desde "Servicios" del menú de usuario; el del owner, desde sus páginas en catalog.
 - **Indicadores iniciales:**
   - identity: usuarios por rol (`admin`, `event_owner`, `customer`), incluidos los provisionales cuando existan.
   - catalog: cantidad de eventos vigentes y tabla con los próximos 10 eventos (nombre, fecha y capacidad total).
@@ -95,7 +94,7 @@ corresponde según su rol.
 - **Caché:** el dashboard guarda la última respuesta de cada servicio por un tiempo corto (del orden del intervalo de refresco), para que varios administradores con la página abierta no multipliquen las consultas. El botón de refrescar fuerza una consulta nueva. El lugar (Redis o memoria) se decide al proponer el change.
 - **Acceso:** la página y la API del dashboard central son solo para `admin`.
 - **Sin historia:** solo el estado actual; las series en el tiempo quedan para más adelante.
-- **Changes:** uno para el contrato compartido y el dashboard central; uno por servicio (identity, catalog, sales, payments, notifications) para sus métricas, su endpoint y su mini dashboard; uno en identity para los roles de administración por servicio y el destino por rol al iniciar sesión; uno en sales y otro en payments para las métricas por owner; y uno en catalog para el dashboard del owner.
+- **Changes:** uno para el contrato compartido y el dashboard central; uno por servicio (identity, catalog, sales, payments, notifications) para sus métricas, su endpoint y su mini dashboard; uno en identity para los roles de administración por servicio; uno en sales y otro en payments para las métricas por owner; y uno en catalog para el dashboard del owner.
 
 ## Testing Decisions
 
@@ -105,7 +104,7 @@ corresponde según su rol.
 - **Mini dashboard de cada servicio:** tests del State de la página con el caso de uso de métricas: muestra lo mismo que el endpoint, acepta `admin` y `<servicio>:admin`, rechaza otros roles con "sin permiso" y un administrador de otro servicio no entra.
 - **Métricas por owner (sales y payments):** en su API con base real: un owner recibe solo sus eventos y su dinero, otro owner no ve los ajenos, un usuario sin `event_owner` es rechazado.
 - **Dashboard del owner en catalog:** tests del State con sales y payments reemplazados por fakes HTTP: arma la tabla por evento, manda el token del owner, muestra como no disponible la parte de un servicio caído.
-- **Destino al iniciar sesión (identity):** tests de la API de login: cada combinación de roles va al destino según la prioridad, el `next` explícito se respeta y las URLs salen de la configuración.
+- **Acceso por link:** el menú muestra cada tablero solo a quien corresponde y solo si existe.
 - **Contrato compartido:** tests unitarios del modelo (validación de números y tablas, campos obligatorios, rechazo de formatos inválidos).
 - **Prior art:** los tests de integración de payments y notifications (app servida, fakes HTTP de otros servicios, tokens de servicio de prueba con los helpers de `ticketera-auth`) y los tests de salud de cada servicio.
 
@@ -116,10 +115,10 @@ corresponde según su rol.
 - Acceso de owners o clientes al dashboard central (los owners tienen su propio dashboard en catalog; los clientes no tienen dashboard).
 - Consultas directas a PostgreSQL o Redis desde el dashboard (salvo Mailpit, que no pertenece a un servicio).
 - Métricas de rendimiento (latencias, tasas de error por endpoint) y la bitácora HTTP en el panel.
-- Permisos de escritura asociados a los roles `<servicio>:admin` (por ahora solo dan acceso a ver el mini dashboard y las métricas del servicio).
+- Permisos de escritura asociados a los roles `<servicio>:admin` (por ahora solo dan acceso a ver el mini dashboard y las métricas del servicio). La excepción es `identity:admin`, que asigna roles comunes y decide solicitudes de roles según `.scratch/solicitudes-de-roles/spec.md`.
 
 ## Further Notes
 
 - Alcance adicional de la Etapa I: los changes tienen que declararlo así.
-- Orden sugerido: el contrato compartido primero; después los roles de administración por servicio en identity; luego las métricas, el endpoint y el mini dashboard de cada servicio (sales ya tiene la venta de entradas, así que sus métricas tienen datos reales); después las métricas por owner en sales y payments y el dashboard del owner en catalog; el destino por rol al iniciar sesión cuando existan los tableros; y el dashboard central, que puede empezar en paralelo con fakes.
+- Orden sugerido: el contrato compartido primero; después los roles de administración por servicio en identity; luego las métricas, el endpoint y el mini dashboard de cada servicio (sales ya tiene la venta de entradas, así que sus métricas tienen datos reales); después las métricas por owner en sales y payments y el dashboard del owner en catalog; los links a cada tablero cuando exista; y el dashboard central, que puede empezar en paralelo con fakes.
 - El dashboard necesita un cliente de servicio propio en identity con los roles de lectura de estadísticas de cada servicio.

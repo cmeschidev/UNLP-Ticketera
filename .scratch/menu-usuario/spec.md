@@ -3,7 +3,12 @@
 Status: ready-for-agent
 
 Etapa I (mejora transversal de la interfaz). Surge de una entrevista con `/grill-me` del
-2026-11-23. Change sugerido: `etapa1-platform-menu-usuario`.
+2026-11-23. Change: `etapa1-platform-menu-usuario`, archivado el 2026-11-24.
+
+**Modificada por `.scratch/navegacion/spec.md` (2026-11-25):** el menú suma "Mis eventos" y "Mis
+entradas"; el ícono de login no manda `next` desde `/events` ni desde las raíces; el cierre de sesión
+lleva a `/events`; en "Servicios", Catálogo lleva a `/events` y Ventas se oculta; y el logo pasa a ser
+un componente de `ticketera-ui`. Donde difieran, vale la de navegación.
 
 ## Problem Statement
 
@@ -71,7 +76,7 @@ igual en todos los servicios.
 - **"Mi saldo":** va en el header de payments, solo para `event_owner`, con los roles que ya resolvió el menú.
 - **Sesión en páginas públicas:** el estado de sesión del paquete lee la cookie de acceso y la valida con el JWKS de identity, como ya hace catalog en su listado público. Si no hay cookie, si el token es inválido o si identity no responde, el menú se muestra como visitante, sin redirigir y sin romper la página. Las páginas que exigen sesión siguen usando `resolve_page_session` como hoy.
 - **URLs de cada interfaz:** una variable por servicio, `TICKETERA_<SERVICIO>_UI_URL` (identity, catalog, sales, payments, notifications, dashboard), con valor por defecto `http://localhost:300N` según el número de orden del servicio. Compose se las pasa a todos los servicios con interfaz. Las variables que ya existen para la URL de identity se mantienen.
-- **Destino después del login:** el login desde el menú siempre trae `next`, así que vuelve a la página actual. La redirección al tablero según el rol que define la spec del dashboard aplica solo al login sin `next` (la página `/login` de identity entrada directamente).
+- **Destino después del login:** lo define `.scratch/navegacion/spec.md`. La primera versión mandaba siempre `next` y volvía a la página actual.
 - **Comportamiento del desplegable:** abre con click o con Enter o Espacio sobre el ícono, se recorre con Tab, se cierra con Escape o con un click afuera, y el foco vuelve al ícono al cerrarse. Se usa el menú desplegable de Reflex (Radix), que ya resuelve estos comportamientos.
 - **Mockup:** `docs/mockups/platform/` con el menú en sus tres estados dentro del header de un servicio de ejemplo: visitante con el ícono que lleva al login, cliente con su menú y administrador con la sección "Servicios".
 
@@ -95,6 +100,6 @@ igual en todos los servicios.
 
 ## Further Notes
 
-- Se relaciona con la spec del dashboard (`.scratch/dashboard-de-estado/spec.md`), que define los roles `<servicio>:admin` y el destino por rol al iniciar sesión, y con la spec de la landing de catalog (`.scratch/catalog-landing/spec.md`), cuyo buscador en el header queda en manos de catalog, junto al menú.
+- Se relaciona con la spec del dashboard (`.scratch/dashboard-de-estado/spec.md`), que define los roles `<servicio>:admin`, con la de navegación (`.scratch/navegacion/spec.md`), que define el destino al iniciar sesión, y con la spec de la landing de catalog (`.scratch/catalog-landing/spec.md`), cuyo buscador en el header queda en manos de catalog, junto al menú.
 - El change toca varios servicios (identity por el claim, `ticketera-auth`, el paquete nuevo y el header de cada servicio), así que va por `feature/platform`.
 - Orden sugerido: paquete `ticketera-ui` con la lógica del menú y el componente; incorporación del menú en el header de cada servicio; variables de URLs en compose y `.env.example`; mockup y README.
