@@ -36,4 +36,4 @@
 ## 7. Verificación
 
 - [x] 7.1 ruff, `openspec validate --strict` y tests de catalog (unitarios e integración); tests de sales que leen el catálogo
-- [ ] 7.2 Desde una copia limpia y solo con Docker, `docker compose up --build`; en el navegador, `/events` muestra el hero con fotos, las filas y la grilla de boletos con los colores de cada tipo; buscar "jazz" y un rango de fechas filtra; "Ver más eventos" carga más; el owner no puede publicar un borrador sin tipo; sales sigue listando y vendiendo los eventos
+- [x] 7.2 Desde una copia limpia y solo con Docker, `docker compose up --build`; en el navegador, `/events` muestra el hero con fotos, las filas y la grilla de boletos con los colores de cada tipo; buscar "jazz" y un rango de fechas filtra; "Ver más eventos" carga más; el owner no puede publicar un borrador sin tipo; sales sigue listando y vendiendo los eventos
