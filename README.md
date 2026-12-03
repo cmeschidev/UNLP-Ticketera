@@ -465,7 +465,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        ícono resaltado.
     2. Con sesión, el menú muestra "Perfil" y "Cerrar sesión". Con `cliente@ticketera.local` /
        `demo1234` aparece además "Mis entradas". Con `admin@ticketera.local` / `admin1234`,
-       "Servicios", con una entrada a Identity, Catálogo, Pagos y Notificaciones. Con
+       "Servicios", con las entradas Usuarios, Catálogo, Pagos y Notificaciones, sin "Mis entradas". Con
        `owner@ticketera.local` / `demo1234`, el header de `http://localhost:3004/owner/saldo` muestra
        "Mi saldo".
     3. El menú se abre con Enter, se recorre con el teclado y se cierra con Escape o con un click

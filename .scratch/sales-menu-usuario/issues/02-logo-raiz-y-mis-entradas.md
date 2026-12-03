@@ -1,6 +1,6 @@
 # 02 — Logo compartido, raíz de sales y "Mis entradas" en el menú
 
-Status: needs-triage
+Status: done
 Spec: [`sales-menu-usuario`](../spec.md)
 Change OpenSpec sugerido: `etapa1-sales-menu-usuario`
 Depende de: tareas 1 y 2 de `etapa1-platform-navegacion` en `dev` (`logo_inicio()`, `pagina_raiz()`
@@ -31,6 +31,10 @@ tiene entradas (y cada página las consulta para saberlo) y la `/` de sales es u
 - `uv run pytest services/sales/tests/unit`, `uv run ruff check` y `uv run ruff format --check` pasan.
 
 ## Comments
+
+- 2026-12-03: el logo, la raíz y "Mis entradas" en el menú los implementó
+  `etapa1-platform-navegacion`. "Mis entradas" para el admin se descartó: el menú la muestra solo a
+  `customer` (`etapa1-platform-menu-ajustes`).
 
 - 2026-11-29: queda bloqueado hasta que `ticketera-ui` tenga `logo_inicio()`, `pagina_raiz()` y "Mis
   entradas" en el menú. Si se hace antes, el customer pierde el link a sus entradas.

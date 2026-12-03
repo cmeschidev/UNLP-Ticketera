@@ -79,6 +79,19 @@ Confirmadas con el usuario el 2026-11-29:
   no entradas. Sale del header de sales. Un admin sin entradas ve en `/mis-entradas` un mensaje sin
   el link para comprar.
 
+Revisadas con el usuario el 2026-12-03 (grill-me):
+
+- **D1 a D3 se extienden a `event_owner`:** `admin` y `event_owner` nunca tienen `customer`. Asignar o
+  aprobar cualquiera de los dos quita `customer`; revocar el último de los dos lo devuelve; asignar
+  `customer` a mano a esas cuentas se rechaza. Los `<servicio>:admin` no cuentan. Reemplaza a **D5**:
+  `event_owner` deja de ser independiente de `customer`.
+- **D7 cambia:** "Mis entradas" va en el menú solo para `customer`. El admin y el owner no la ven.
+- **D4 queda sin diseño:** el historial de quien pasa a admin u owner no se resuelve, porque no hay
+  datos en producción. Sales conserva la consulta de entradas del admin que ya implementó.
+- **Datos:** la semilla deja al admin solo con `admin` y al owner solo con `event_owner`, y una
+  migración de identity normaliza las bases existentes.
+- Lo implementan `etapa1-identity-roles-excluyentes` y `etapa1-platform-menu-ajustes`.
+
 ## Assumptions
 
 Propuestas por defecto, todavía sin confirmar:
