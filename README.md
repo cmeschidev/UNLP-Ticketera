@@ -106,8 +106,8 @@ Solo para uso local (se cambian con las variables de `.env.example`):
 
 | Rol | Email | Contraseña |
 |---|---|---|
-| `admin` (y `customer`) | `admin@ticketera.local` | `admin1234` |
-| `event_owner` (y `customer`) | `owner@ticketera.local` | `demo1234` |
+| `admin` | `admin@ticketera.local` | `admin1234` |
+| `event_owner` | `owner@ticketera.local` | `demo1234` |
 | `customer` | `cliente@ticketera.local` | `demo1234` |
 
 Clientes de servicio (los microservicios que se llaman entre sí), también solo para uso local:
@@ -165,7 +165,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 5. Login y logout en la interfaz de identity:
    1. Abrir `http://localhost:3001/cuenta`. Sin sesión, redirige a la pantalla de login.
    2. Ingresar con `admin@ticketera.local` / `admin1234`. Se abre "Mi cuenta" con los roles
-      `admin` y `customer`, un link a "Administrar usuarios" y otro a "Mis entradas".
+      `admin` y un link a "Administrar usuarios". Los roles de negocio son excluyentes: el admin y el
+      owner no tienen `customer`, y las compras se prueban con `cliente@ticketera.local`.
    3. "Cerrar sesión" lleva al catálogo, `http://localhost:3002/events`; abrir
       `http://localhost:3001/cuenta` redirige otra vez al login.
    4. "Registrate" crea una cuenta nueva de cliente, que después puede iniciar sesión.
@@ -176,7 +177,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
       "Asignar rol" en la fila de `cliente@ticketera.local`, dejar "Toda la plataforma", elegir
       `event_owner` y presionar "Asignar".
    2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Perfil", en el menú, muestra
-      los roles `customer` y `event_owner`.
+      el rol `event_owner`: al recibirlo dejó de tener `customer`. Si después se le revoca, vuelve a ser
+      cliente.
    3. El evento quedó publicado en Redis Streams:
 
       ```bash
@@ -195,7 +197,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 8. Sesión en los demás servicios: con el admin logueado, en el mismo navegador, abrir
    `http://localhost:8003/api/v1/sesion` (y `:8002`, `:8004` y `:8005`). Cada servicio valida la cookie
-   con la clave pública de identity y responde `{"user_id":"...","roles":["admin","customer"]}`. Sin
+   con la clave pública de identity y responde `{"user_id":"...","roles":["admin"]}`. Sin
    sesión responde 401.
 
 9. Catálogo público de eventos (`catalog`):
@@ -407,9 +409,9 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Un código inexistente o de otro usuario responde 404 `TICKET_NOT_FOUND`, igual en los dos
     casos.
 
-    Un admin no puede reservar ni pagar, aunque también tenga `customer`. Sí ve como historial las
-    entradas que compró antes de ser admin:
-    1. Con `admin@ticketera.local` / `admin1234` (tiene `admin` y `customer`), elegir un asiento en
+    Un admin no puede reservar ni pagar: no tiene `customer`. Sí ve como historial las entradas que
+    compró antes de ser admin:
+    1. Con `admin@ticketera.local` / `admin1234`, elegir un asiento en
        `http://localhost:3003/eventos/e-1` y presionar "Reservar": la página muestra "Tu usuario no
        puede comprar entradas." Por API, reservar responde 403:
 
@@ -425,10 +427,13 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     2. En `/mis-entradas`, el admin sin entradas ve "Todavía no tenés entradas" sin el link al
        catálogo.
     3. Con `cliente@ticketera.local`, que ya compró en el paso 15: con el admin, en
-       `http://localhost:3001/admin/usuarios`, asignarle `admin` al cliente.
+       `http://localhost:3001/admin/usuarios`, asignarle `admin` al cliente: deja de tener `customer`.
     4. Con el cliente, cerrar sesión y volver a entrar, para que el token nuevo tenga `admin`.
        `http://localhost:3003/mis-entradas` sigue mostrando sus entradas, `GET /api/v1/tickets` con
        su token responde 200, y reservar le muestra "Tu usuario no puede comprar entradas."
+    5. El organizador tampoco compra: con `owner@ticketera.local` / `demo1234`, que tiene `event_owner`
+       y `customer`, reservar en `http://localhost:3003/eventos/e-1` muestra "Tu usuario no puede
+       comprar entradas." y no crea nada; por la API, `POST /api/v1/reservations` con su token responde 403.
 
     `docker compose down -v` deja todo como al principio.
 
@@ -462,7 +467,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        ícono resaltado.
     2. Con sesión, el menú muestra "Perfil" y "Cerrar sesión". Con `cliente@ticketera.local` /
        `demo1234` aparece además "Mis entradas". Con `admin@ticketera.local` / `admin1234`,
-       "Servicios", con una entrada a Identity, Catálogo, Pagos y Notificaciones. Con
+       "Servicios", con las entradas Usuarios, Catálogo, Pagos y Notificaciones, sin "Mis entradas". Con
        `owner@ticketera.local` / `demo1234`, el header de `http://localhost:3004/owner/saldo` muestra
        "Mi saldo".
     3. El menú se abre con Enter, se recorre con el teclado y se cierra con Escape o con un click

@@ -851,3 +851,66 @@ roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegaci
 - Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
   spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
   change.
+
+## 2026-12-02 — etapa1-platform-fondo-logo (Etapa 1)
+
+**Resumen:** las páginas interiores dejan la ilustración del logo como papel tapiz y pasan a la base
+lisa con una trama de boletos de contorno (`assets/brand/fondo-boletos.svg`) y un brillo azul bajo el
+header. La landing (`/events`) queda con el color liso (`tk-pagina--landing`). El logo pasa a ser el
+logo-boleto: un solo boleto con el contorno de las tarjetas de la landing, con la ilustración
+enderezada como póster y "tiketeAR" como talón. Se modificaron dos requisitos de
+`platform/shared-assets`. Surge de los mockups `docs/mockups/platform/fondo.svg` y
+`docs/mockups/catalog/landing.svg`, hechos con el skill `formidable`.
+
+**Decisiones:**
+- La trama lleva la opacidad en el SVG (trazo al 6 %), así que no hace falta la capa de color que
+  apagaba la ilustración. Queda en 1,13:1 contra la base y no afecta el contraste del texto.
+- Con `prefers-reduced-transparency: reduce` y al imprimir, solo la base lisa.
+- El logo reutiliza los trazos del original: lo define una vez en `<defs>` y lo usa dos veces
+  recortado, con la ilustración girada +12°. Conserva la proporción 1340 × 370, así que el header no
+  cambia de tamaño.
+- Se quitó `assets/brand/fondo.svg`.
+
+**Problemas:**
+- Al enderezar la ilustración, sus bordes quedan rectos sobre las figuras en los costados del póster.
+
+## 2026-12-03 — etapa1-identity-roles-excluyentes (Etapa 1)
+
+**Resumen:** los roles de negocio pasan a ser excluyentes: `admin` y `event_owner` nunca tienen
+`customer`. Identity quita `customer` al asignar o aprobar cualquiera de los dos, lo devuelve al
+revocar el último (por un admin o por la baja de un servicio) y responde 409 si se intenta asignar
+`customer` a esas cuentas. Una migración normalizó las cuentas existentes, la semilla deja al admin y
+al owner de demo sin `customer` y `/cuenta` perdió el link "Mis entradas". Se modificaron requisitos de
+`identity/role-management`, `identity/role-requests` y `identity/user-accounts`.
+
+**Decisiones:**
+- Surge del grill-me del 2026-12-03, que extendió al owner la D1 de `.scratch/admin-sin-customer/`.
+- La regla vive en el agregado `Usuario`: `asignar_rol` y `revocar_rol` devuelven la lista de cambios,
+  con el `customer` implícito, y `aplicar_cambios_de_roles` los persiste. Así la aplican igual los
+  cuatro caminos (asignar, revocar, aprobar y baja por servicio).
+- El `customer` implícito se publica como `RolRevocado` o `RolAsignado` con el mismo actor.
+- La migración `c4e1a7d2f905` no publica eventos y no tiene vuelta atrás (no hay producción).
+- Los `<servicio>:admin` siguen pudiendo convivir con `customer`.
+
+**Problemas:**
+- Unos 30 tests suponían roles acumulables y un solo evento por cambio; se ajustaron y los que cuentan
+  eventos filtran por rol.
+- La suite de integración de identity tarda unos 11 minutos: se corrieron primero solo los archivos
+  afectados.
+## 2026-12-03 — etapa1-platform-menu-ajustes (Etapa 1)
+
+**Resumen:** en el menú de usuario de `ticketera-ui`, la entrada "Identity" de la sección Servicios
+pasa a "Usuarios" y "Mis entradas" se muestra a quien tiene `customer`, sin mirar otros roles. Se
+modificaron cuatro requisitos de `platform/user-menu`. Surge del grill-me del 2026-12-03 (issue
+`menu-usuario/01` y revisión de `.scratch/admin-sin-customer/`).
+
+**Decisiones:**
+- "Usuarios" y no "Identidad": nombra lo que el admin hace en `/admin/usuarios`.
+- La regla de "Mis entradas" queda en `customer` porque `admin` y `event_owner` ya no lo tienen
+  (`etapa1-identity-roles-excluyentes`); el menú no repite la exclusión.
+- Los tests dejan de usar combinaciones de `event_owner` o `admin` con `customer`, que ya no pueden darse.
+
+**Problemas:**
+- En el worktree, los tests corrían contra el paquete instalado del repo principal: se corren con
+  `PYTHONPATH` apuntando al `src` del worktree.
+

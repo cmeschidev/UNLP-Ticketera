@@ -106,7 +106,6 @@ def test_visitante_no_tiene_secciones():
     "roles",
     [
         ("event_owner",),
-        ("event_owner", "customer"),
         ("notifications:send",),
         ("sales:admin", "payments:admin", "notifications:admin"),
         (),
@@ -126,7 +125,7 @@ def test_cliente_ve_mis_entradas():
     assert destino(s, "Mis entradas") == MIS_ENTRADAS
 
 
-@pytest.mark.parametrize("roles", [("event_owner",), ("event_owner", "customer")])
+@pytest.mark.parametrize("roles", [("event_owner",), ("event_owner", "sales:admin")])
 def test_owner_ve_mis_eventos_si_la_pagina_esta_disponible(roles):
     s = menu(*roles, config=CON_MIS_EVENTOS)
 
@@ -135,20 +134,26 @@ def test_owner_ve_mis_eventos_si_la_pagina_esta_disponible(roles):
 
 
 def test_admin_con_otros_roles():
-    s = menu("admin", "event_owner", "customer", config=CON_MIS_EVENTOS)
+    s = menu("admin", "event_owner", config=CON_MIS_EVENTOS)
 
     assert [x.nombre for x in s] == ["servicios", "propias", "cuenta"]
     assert etiquetas(s, "propias") == ["Mis eventos"] and etiquetas(s, "cuenta") == ["Perfil", "Cerrar sesión"]
 
 
-def test_admin_que_es_cliente_no_ve_mis_entradas():
-    assert "Mis entradas" not in etiquetas(menu("admin", "customer"))
+@pytest.mark.parametrize("roles", [("admin",), ("event_owner",), ("admin", "event_owner")])
+def test_sin_customer_no_ve_mis_entradas(roles):
+    assert "Mis entradas" not in etiquetas(menu(*roles, config=CON_MIS_EVENTOS))
+
+
+def test_mis_entradas_depende_solo_de_customer():
+    """La exclusión de roles la garantiza identity: el menú no la repite."""
+    assert "Mis entradas" in etiquetas(menu("customer", "catalog:admin"))
 
 
 def test_administrador_de_un_servicio_que_es_cliente():
     s = menu("identity:admin", "customer")
 
-    assert etiquetas(s) == ["Identity", "Mis entradas", "Perfil", "Cerrar sesión"]
+    assert etiquetas(s) == ["Usuarios", "Mis entradas", "Perfil", "Cerrar sesión"]
 
 
 @pytest.mark.parametrize("roles", [("admin",), ("customer",), ("event_owner", "customer"), ("sales:admin", "customer")])
@@ -162,7 +167,7 @@ def test_admin_ve_los_servicios_sin_ventas_ni_mailpit():
 
     assert servicios.titulo == "Servicios"
     assert [(e.etiqueta, e.href) for e in servicios.entradas] == [
-        ("Identity", ADMINISTRACION),
+        ("Usuarios", ADMINISTRACION),
         ("Catálogo", ENTRADA),
         ("Pagos", "http://localhost:3004/simulador"),
         ("Notificaciones", "http://localhost:3005/envios"),
@@ -180,10 +185,10 @@ def test_admin_con_dashboard_disponible():
 @pytest.mark.parametrize(
     ("roles", "esperadas"),
     [
-        (("identity:admin",), ["Identity"]),
+        (("identity:admin",), ["Usuarios"]),
         (("catalog:admin",), ["Catálogo"]),
-        (("payments:admin", "identity:admin"), ["Identity"]),
-        (("catalog:admin", "identity:admin"), ["Identity", "Catálogo"]),
+        (("payments:admin", "identity:admin"), ["Usuarios"]),
+        (("catalog:admin", "identity:admin"), ["Usuarios", "Catálogo"]),
         (("sales:admin",), []),
         (("payments:admin",), []),
         (("notifications:admin",), []),

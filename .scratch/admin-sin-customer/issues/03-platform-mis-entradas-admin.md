@@ -1,6 +1,6 @@
 # 03 — Platform: "Mis entradas" en el menú también para el admin
 
-Status: needs-triage
+Status: wontfix
 Spec: [`admin-sin-customer`](../spec.md)
 Change OpenSpec sugerido: sumarlo a `etapa1-platform-navegacion` si todavía no se archivó, o un change
 chico propio (`feature/platform/...`, desde `service/platform`).
@@ -31,3 +31,6 @@ solo conoce los roles del token, así que no tiene que consultar a sales.
 - `uv run pytest packages/ticketera-ui/tests` y `openspec validate --specs --strict` pasan.
 
 ## Comments
+
+- 2026-12-03: descartado. "Mis entradas" va en el menú solo para `customer`; con roles excluyentes,
+  el admin ya no tiene `customer`. Ver la revisión de las decisiones en la spec.
