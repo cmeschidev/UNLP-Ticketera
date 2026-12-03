@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 700" width="1600" height="700" preserveAspectRatio="xMidYMid slice">
+<title>tiketeAR: imagen de marca del hero</title>
+<defs>
+  <radialGradient id="brillo" cx="0.72" cy="0.3" r="0.75">
+    <stop offset="0" stop-color="#0d5090"/>
+    <stop offset="0.55" stop-color="#12263f"/>
+    <stop offset="1" stop-color="#0d1117"/>
+  </radialGradient>
+  <g id="boleto">
+    <path d="M18,0 H162 Q180,0 180,18 V170 A14,14 0 0 0 180,198 V252 Q180,270 162,270 H18 Q0,270 0,252 V198 A14,14 0 0 0 0,170 V18 Q0,0 18,0 Z"/>
+    <line x1="10" y1="184" x2="170" y2="184" stroke-dasharray="3 9" stroke-linecap="round"/>
+  </g>
+</defs>
+<rect width="1600" height="700" fill="url(#brillo)"/>
+<g fill="none" stroke="#4fa8dc" stroke-width="3">
+  <use href="#boleto" transform="translate(980 120) rotate(-12)" stroke-opacity="0.55"/>
+  <use href="#boleto" transform="translate(1180 210) rotate(8)" stroke-opacity="0.35"/>
+  <use href="#boleto" transform="translate(1360 90) rotate(-4)" stroke-opacity="0.2"/>
+</g>
+<g fill="none" stroke="#e8edf4" stroke-width="2" stroke-opacity="0.08">
+  <use href="#boleto" transform="translate(120 420) rotate(10) scale(0.6)"/>
+  <use href="#boleto" transform="translate(620 60) rotate(-16) scale(0.5)"/>
+</g>
+</svg>

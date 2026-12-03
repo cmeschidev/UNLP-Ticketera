@@ -14,21 +14,23 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from catalog.application.alcance_owner import (
     alcance_para_gestion,
     owner_id_para_alta,
     owner_id_para_listado,
 )
+from catalog.application.errors import FiltroInvalido
 from catalog.domain.errors import EventoNoEncontrado, EventoYaPublicado
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
-from catalog.domain.repositories import RepositorioEventos, ResultadoPublicacion
+from catalog.domain.repositories import FiltroEventos, RepositorioEventos, ResultadoPublicacion
 from ticketera_auth import Principal
 
 PAGINA_POR_DEFECTO = 1
 TAMANIO_POR_DEFECTO = 20
 TAMANIO_MAXIMO_PAGINA = 100
+TEXTO_BUSQUEDA_MAX = 100
 
 
 @dataclass(frozen=True)
@@ -58,11 +60,24 @@ def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
         fecha_inicio=evento.fecha_inicio,
         hora_inicio=evento.hora_inicio,
         inicio_venta=evento.inicio_venta,
+        tipo=evento.tipo,
     )
 
 
+def filtro_de_busqueda(texto: str | None, desde: date | None, hasta: date | None) -> FiltroEventos | None:
+    """Valida la búsqueda del listado público; `None` si no hay nada que filtrar."""
+    texto = texto.strip() if isinstance(texto, str) else None
+    if texto and len(texto) > TEXTO_BUSQUEDA_MAX:
+        raise FiltroInvalido("q", f"La búsqueda no puede superar {TEXTO_BUSQUEDA_MAX} caracteres")
+    if desde is not None and hasta is not None and desde > hasta:
+        raise FiltroInvalido("desde", "La fecha desde no puede ser posterior a la fecha hasta")
+    if not texto and desde is None and hasta is None:
+        return None
+    return FiltroEventos(texto=texto or None, desde=desde, hasta=hasta)
+
+
 class ListarEventos:
-    """Devuelve una página de eventos publicados y el total de publicados."""
+    """Devuelve una página de eventos publicados que cumplen la búsqueda, y su total."""
 
     def __init__(self, repositorio: RepositorioEventos) -> None:
         self.repositorio = repositorio
@@ -72,9 +87,16 @@ class ListarEventos:
         *,
         page: int = PAGINA_POR_DEFECTO,
         size: int = TAMANIO_POR_DEFECTO,
+        texto: str | None = None,
+        desde: date | None = None,
+        hasta: date | None = None,
     ) -> ResultadoListado:
         page, size = _normalizar_paginacion(page, size)
-        eventos, total = self.repositorio.listar_publicados(page, size)
+        filtro = filtro_de_busqueda(texto, desde, hasta)
+        if filtro is None:
+            eventos, total = self.repositorio.listar_publicados(page, size)
+        else:
+            eventos, total = self.repositorio.listar_publicados(page, size, filtro)
         return ResultadoListado(eventos=eventos, page=page, size=size, total=total)
 
 
@@ -94,6 +116,7 @@ class CrearEvento:
             hora_inicio=datos.hora_inicio,
             inicio_venta=datos.inicio_venta,
             owner_id=owner_id_para_alta(principal),
+            tipo=datos.tipo,
         )
         self.repositorio.agregar(evento)
         return evento

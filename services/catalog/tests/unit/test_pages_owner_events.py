@@ -56,6 +56,7 @@ FORMULARIO = {
     "fecha_inicio": "2027-12-15",
     "hora_inicio": "20:00",
     "inicio_venta": "2027-11-01T12:30",
+    "tipo": "concierto",
 }
 AVISO_RECUPERACION = "Recuperamos los datos de tu formulario. Revisalos y volvé a guardar."
 
@@ -116,6 +117,7 @@ def estado_formulario(url=f"{UI}/owner/events/nuevo", cookie_header="", listado=
         fecha_inicio="",
         hora_inicio="",
         inicio_venta="",
+        tipo="",
         owner_id="",
         publicado=False,
         errores={},
@@ -188,6 +190,7 @@ def evento(evento_id="e-1", owner_id="u-1", publicado=False, nombre="Concierto d
         owner_id=owner_id,
         publicado=publicado,
         sectores=[],
+        tipo="concierto",
     )
 
 
@@ -703,6 +706,7 @@ async def test_publicar_rechaza_fecha_pasada_y_muestra_error_por_campo(usar_cont
         inicio_venta=datetime(2019, 1, 1, tzinfo=UTC),
         owner_id="u-1",
         publicado=False,
+        tipo="concierto",
     )
     usar_container(RepositorioEventosEnMemoria([vencido]))
     s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
@@ -1161,7 +1165,7 @@ def campos_de(s) -> dict[str, str]:
     return {campo: getattr(s, campo) for campo in FORMULARIO}
 
 
-async def test_envio_con_sesion_vencida_conserva_los_siete_campos_sin_escribir(usar_container, reloj):
+async def test_envio_con_sesion_vencida_conserva_los_ocho_campos_sin_escribir(usar_container, reloj):
     repositorio = RepositorioEventosEnMemoria()
     usar_container(repositorio)
     s = estado_formulario(cookie_header=cookie())
@@ -1398,3 +1402,82 @@ def test_formulario_muestra_el_aviso_ambar_de_recuperacion(usar_container):
     assert "aviso_borrador" in render
     assert "amber" in render
     assert jsx("Descartar") in render
+
+
+# ---------------------------------------------------------------------------
+# Tipo de evento (change etapa1-catalog-landing)
+# ---------------------------------------------------------------------------
+
+
+def test_selector_de_tipo_con_las_seis_opciones_en_espanol(usar_container):
+    usar_container()
+    render = str(nuevo_evento_page())
+
+    assert "Tipo de evento *" in render and 'name:"tipo"' in render
+    for etiqueta in ("Concierto", "Jazz", "Teatro", jsx("Electrónica"), "Folk", "Danza"):
+        assert etiqueta in render, etiqueta
+    for valor in ("concierto", "jazz", "teatro", "electronica", "folk", "danza"):
+        assert f'value:"{valor}"' in render
+    assert 'id:"evento-tipo"' in render and "aria-describedby" in render
+
+
+@pytest.mark.parametrize(
+    ("valor", "mensaje"), [("", "Elegí el tipo del evento"), ("cumbia", "El tipo de evento no es válido")]
+)
+async def test_alta_sin_tipo_o_con_uno_invalido_no_guarda(usar_container, valor, mensaje):
+    repositorio = RepositorioEventosEnMemoria()
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+
+    assert await FormularioEventoState.crear.fn(s, dict(FORMULARIO, tipo=valor)) is None
+
+    assert s.errores["tipo"] == mensaje
+    assert repositorio.agregados == []
+    assert s.nombre == FORMULARIO["nombre"]  # los demás valores se conservan
+
+
+async def test_alta_guarda_el_tipo_elegido(usar_container):
+    repositorio = RepositorioEventosEnMemoria()
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+    await FormularioEventoState.on_load_nuevo.fn(s)
+
+    await FormularioEventoState.crear.fn(s, dict(FORMULARIO, tipo="folk"))
+
+    assert repositorio.agregados[0].tipo == "folk"
+
+
+async def test_detalle_carga_el_tipo_y_su_etiqueta(usar_container):
+    usar_container(RepositorioEventosEnMemoria([evento()]))
+    s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
+
+    await FormularioEventoState.on_load_detalle.fn(s)
+
+    assert s.tipo == "concierto"
+    assert FormularioEventoState.computed_vars["etiqueta_tipo"]._fget(s) == "Concierto"
+
+
+async def test_revalidar_tipo_quita_el_error(usar_container):
+    usar_container()
+    s = estado_formulario(cookie_header=cookie())
+    for campo, valor in FORMULARIO.items():
+        setattr(s, campo, valor)
+    s.errores = {"tipo": "Elegí el tipo del evento"}
+
+    FormularioEventoState.revalidar_campo.fn(s, "tipo", "danza")
+
+    assert "tipo" not in s.errores and s.tipo == "danza"
+
+
+async def test_publicar_borrador_sin_tipo_muestra_el_mensaje_junto_al_tipo(usar_container):
+    sin_tipo = evento()
+    sin_tipo.tipo = None
+    usar_container(RepositorioEventosEnMemoria([sin_tipo]))
+    s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
+    s.evento_id = "e-1"
+
+    assert await FormularioEventoState.publicar.fn(s) is None
+
+    assert s.publicado is False
+    assert s.errores["tipo"] == "Elegí el tipo del evento antes de publicarlo"
+    assert s.notificaciones.notificacion == ""

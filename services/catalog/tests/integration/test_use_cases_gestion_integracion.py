@@ -44,6 +44,7 @@ def datos(**kwargs):
         "fecha_inicio": date(2026, 12, 17),
         "hora_inicio": time(20, 0),
         "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
+        "tipo": "concierto",
     }
     values.update(kwargs)
     return DatosEdicionEvento(**values)
@@ -63,6 +64,7 @@ def insertar_evento(engine, evento_id, owner_id):
                 inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
                 owner_id=owner_id,
                 publicado=False,
+                tipo="concierto",
             )
         )
 

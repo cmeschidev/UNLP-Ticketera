@@ -16,12 +16,12 @@ import catalog.container as container_module
 import ticketera_auth
 from catalog.application.errors import CatalogoNoDisponible
 from catalog.container import Container
-from catalog.domain.evento import Evento
+from catalog.domain.evento import ZONA_REFERENCIA, Evento
 from catalog.domain.sector import Sector
 from catalog.presentation.pages.eventos import (
     MENSAJE_NO_DISPONIBLE,
     EventosState,
-    _tarjeta,
+    boleto,
     encabezado,
     eventos_page,
 )
@@ -31,6 +31,7 @@ from ticketera_auth.testing import generate_keypair, issue_token
 from ticketera_ui import ETIQUETA_ICONO
 
 KEYPAIR = generate_keypair("k-ui-eventos")
+HOY = datetime(2026, 12, 3, 12, 0, tzinfo=ZONA_REFERENCIA)  # jueves
 NOMBRE_HOSTIL = "<script>alert(1)</script>"
 
 
@@ -82,18 +83,33 @@ def usar_container(monkeypatch):
         )
         if repositorio is not None:
             c.__dict__["repositorio_eventos"] = repositorio
+        c.__dict__["reloj"] = lambda: HOY
         monkeypatch.setattr(container_module, "get_container", lambda: c)
         return c
 
     return _usar
 
 
-def state(cookie=""):
-    s = SimpleNamespace(estado="cargando", eventos=[], total=0, con_sesion=False, roles=[], reservas_pendientes=0)
-    s.router = SimpleNamespace(
-        headers=SimpleNamespace(cookie=cookie),
-        url=ReflexURL("http://localhost:3002/events"),
+def state(cookie="", url="http://localhost:3002/events"):
+    s = SimpleNamespace(
+        estado="cargando",
+        mensaje_busqueda="",
+        q="",
+        desde="",
+        hasta="",
+        con_busqueda=False,
+        hero=[],
+        fin_de_semana=[],
+        semana=[],
+        eventos=[],
+        total=0,
+        pagina=1,
+        cargando_mas=False,
+        con_sesion=False,
+        roles=[],
+        reservas_pendientes=0,
     )
+    s.router = SimpleNamespace(headers=SimpleNamespace(cookie=cookie), url=ReflexURL(url))
     return s
 
 
@@ -124,17 +140,25 @@ async def test_carga_con_eventos_y_llama_directamente_al_caso_de_uso(usar_contai
 
     assert s.estado == "ok"
     assert s.total == 1
-    assert repositorio.llamadas == [(1, 20)]
+    # próximos, fin de semana y semana: las tres con el caso de uso, sin HTTP interno
+    assert repositorio.llamadas == [(1, 20), (1, 20), (1, 20)]
     assert s.eventos == [
         {
             "id": "e-1",
             "nombre": "Concierto de primavera",
-            "fecha_inicio": "2026-12-15",
-            "hora_inicio": "20:00:00",
             "lugar": "Teatro Argentino",
-            "precio_desde": "100.00",
-            "sectores": "Platea numerada: 100.00",
-            "imagen": "/shared/eventos/concierto.svg",
+            "fecha_inicio": "2026-12-15",
+            "dia": "15",
+            "mes_anio": "DIC 2026",
+            "fecha_larga": "mar 15 dic · 20:00",
+            "hora": "20:00",
+            "precio": "Desde $ 100",
+            "clase_tipo": "tk-boleto--marca",
+            "etiqueta_tipo": "",
+            "poster": "/shared/eventos/poster-respaldo.svg",
+            "hero": "/shared/eventos/hero-respaldo.svg",
+            "con_hero": False,
+            "url": "http://localhost:3003/eventos/e-1",
         }
     ]
 
@@ -177,12 +201,13 @@ def test_etiquetas_y_tarjetas_usan_componentes_de_texto(usar_container):
     usar_container()
     render = str(eventos_page())
 
-    for texto in ("Eventos", "Fecha", "Hora", "Lugar", "Precio"):
-        assert texto in render
+    for texto in ("Eventos", "Este fin de semana", "Esta semana", "Buscar", jsx("Ver más eventos")):
+        assert texto in render, texto
+    assert jsx("Próximos eventos") in render
     assert "RadixThemesText" in render
     assert "RadixThemesHeading" in render
     assert "tk-pagina" in render
-    assert "tk-tarjeta" in render
+    assert "tk-boleto" in render
 
 
 def test_la_landing_va_sin_fondo_de_trama(usar_container):
@@ -197,9 +222,10 @@ def test_cuatro_estados_visibles_en_el_render(usar_container):
     render = str(eventos_page())
 
     assert "RadixThemesSpinner" in render  # cargando
-    assert "tk-tarjeta" in render  # con eventos
+    assert "tk-boleto" in render  # con eventos
     assert "No hay eventos publicados" in render  # vacío
     assert jsx(MENSAJE_NO_DISPONIBLE) in render  # error genérico
+    assert jsx("Probá con menos palabras o sin las fechas.") in render  # sin resultados
 
 
 def test_encabezado_con_logo_mis_reservas_y_menu(usar_container):
@@ -351,7 +377,7 @@ async def test_xss_se_vincula_como_texto_y_no_como_html(usar_container):
     await EventosState.on_load.fn(s)
     assert s.eventos[0]["nombre"] == NOMBRE_HOSTIL
 
-    tarjeta = _tarjeta(rx.Var.create(s.eventos[0]))
+    tarjeta = boleto(rx.Var.create(s.eventos[0]))
     consumidores = [
         nodo
         for nodo in componentes(tarjeta)

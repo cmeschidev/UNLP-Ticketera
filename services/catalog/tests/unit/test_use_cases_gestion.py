@@ -66,6 +66,7 @@ def evento(**kwargs):
         "owner_id": "o-1",
         "publicado": False,
         "sectores": [],
+        "tipo": "concierto",
     }
     values.update(kwargs)
     return Evento(**values)

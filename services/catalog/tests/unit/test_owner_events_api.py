@@ -53,6 +53,7 @@ def evento(**kwargs):
         "owner_id": OWNER,
         "publicado": False,
         "sectores": [],
+        "tipo": "concierto",
     }
     datos.update(kwargs)
     return Evento(**datos)
@@ -137,6 +138,7 @@ async def test_respuesta_ejemplo_del_contrato():
         "lugar",
         "direccion",
         "inicio_venta",
+        "tipo",
         "owner_id",
         "estado",
         "precio_desde",
@@ -304,6 +306,7 @@ async def test_publicacion_invalida_da_409_con_campo(cambios, campo):
                 inicio_venta=datetime.fromisoformat(datos["inicio_venta"].replace("Z", "+00:00")),
                 owner_id=OWNER,
                 publicado=False,
+                tipo="concierto",
             )
         ]
     )
