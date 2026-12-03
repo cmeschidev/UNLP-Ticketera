@@ -16,6 +16,8 @@ x-menu-usuario: &menu-usuario
   TICKETERA_DASHBOARD_UI_URL: ${TICKETERA_DASHBOARD_UI_URL:-http://localhost:3006}
   # Activar cuando exista el dashboard.
   TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-false}
+  # Activar cuando exista `/owner/events` de catalog.
+  TICKETERA_MENU_MIS_EVENTOS: ${TICKETERA_MENU_MIS_EVENTOS:-true}
 
 services:
   db:

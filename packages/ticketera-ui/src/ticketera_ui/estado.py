@@ -2,7 +2,7 @@
 
 El componente dispara `MenuUsuarioState.cargar` al montarse, así que ningún servicio tiene que
 tocar sus `on_load`. Al navegador solo llegan si hay sesión, los roles, las URLs
-de login y logout y las entradas ya calculadas: nunca el token ni el valor de la cookie.
+de la entrada, login y logout y las entradas ya calculadas: nunca el token ni el valor de la cookie.
 """
 
 from functools import lru_cache
@@ -20,7 +20,7 @@ from ticketera_auth import (
 from ticketera_auth.validation import parse_cookie_header
 from ticketera_logging import get_logger
 from ticketera_ui.config import MenuConfig
-from ticketera_ui.entradas import SesionMenu, entradas_menu, url_login, url_logout
+from ticketera_ui.entradas import SesionMenu, entradas_menu, url_entrada, url_login, url_logout
 
 log = get_logger("ticketera_ui.menu")
 
@@ -71,9 +71,11 @@ async def resolver_sesion(cookie_header: str | None, validador: TokenValidator) 
 class MenuUsuarioState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
-    # Por defecto, el login sin `next`: el ícono sirve aunque `cargar` no llegue a correr.
+    # Por defecto, las URLs de la configuración al compilar: el logo, el ícono (login sin `next`) y el
+    # cierre de sesión sirven aunque `cargar` no llegue a correr.
+    entrada_url: str = url_entrada(MenuConfig.from_env())
     login_url: str = url_login(MenuConfig.from_env())
-    logout_action: str = ""
+    logout_action: str = url_logout(MenuConfig.from_env())
     items: list[dict[str, str]] = []
 
     @rx.event
@@ -82,6 +84,15 @@ class MenuUsuarioState(rx.State):
         sesion = await resolver_sesion(self.router.headers.cookie, obtener_validador())
         self.con_sesion = sesion.con_sesion
         self.roles = sorted(sesion.roles)
+        self.entrada_url = url_entrada(config)
         self.login_url = url_login(config, str(self.router.url))
         self.logout_action = url_logout(config)
         self.items = items_menu(sesion, config)
+
+
+class RaizState(rx.State):
+    """`/` de cada interfaz: lleva a la entrada sin mirar la sesión ni consultar a identity."""
+
+    @rx.event
+    def on_load(self):
+        return rx.redirect(url_entrada(obtener_config()))

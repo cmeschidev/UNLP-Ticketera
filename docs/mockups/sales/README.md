@@ -12,7 +12,8 @@ editor de texto o con Inkscape) y se ve en el navegador.
 | `/mis-entradas` | sesión con rol `customer` | [mis-entradas.svg](mis-entradas.svg) |
 | `/entradas` | dueño de la entrada o `admin` (la entrada se elige en "Mis entradas" o en la compra; el código no va en la URL) | [entrada.svg](entrada.svg) |
 
-La ruta `/` sigue siendo la página inicial con la sesión del usuario.
+La ruta `/` no tiene pantalla propia: lleva a la entrada de tiketeAR, `/events` de catalog. El
+logo lleva a la entrada y el ícono de persona es el [menú de usuario](../platform/menu-usuario.svg).
 
 - `evento-disponibilidad.svg`: la disponibilidad del evento (estados de los asientos y cupo general).
 - `evento-seleccion.svg`: la misma página con un evento a la venta: asientos seleccionados, cantidad

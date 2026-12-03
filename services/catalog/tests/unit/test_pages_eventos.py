@@ -89,7 +89,7 @@ def usar_container(monkeypatch):
 
 
 def state(cookie=""):
-    s = SimpleNamespace(estado="cargando", eventos=[], total=0, con_sesion=False)
+    s = SimpleNamespace(estado="cargando", eventos=[], total=0, con_sesion=False, roles=[], reservas_pendientes=0)
     s.router = SimpleNamespace(
         headers=SimpleNamespace(cookie=cookie),
         url=ReflexURL("http://localhost:3002/events"),
@@ -185,6 +185,13 @@ def test_etiquetas_y_tarjetas_usan_componentes_de_texto(usar_container):
     assert "tk-tarjeta" in render
 
 
+def test_la_landing_va_sin_fondo_de_trama(usar_container):
+    usar_container()
+    render = str(eventos_page())
+
+    assert 'className:"tk-pagina tk-pagina--landing"' in render
+
+
 def test_cuatro_estados_visibles_en_el_render(usar_container):
     usar_container()
     render = str(eventos_page())
@@ -195,16 +202,79 @@ def test_cuatro_estados_visibles_en_el_render(usar_container):
     assert jsx(MENSAJE_NO_DISPONIBLE) in render  # error genérico
 
 
-def test_encabezado_conserva_la_navegacion_y_termina_con_el_menu(usar_container):
-    c = usar_container()
+def test_encabezado_con_logo_mis_reservas_y_menu(usar_container):
+    usar_container()
     render = str(encabezado())
 
-    assert "/shared/brand/logo.svg" in render
-    assert "tk-encabezado" in render and "tk-logo" in render and "tk-link" in render
+    assert "/shared/brand/logo.svg" in render and "menu_usuario_state.entrada_url" in render
+    assert "tk-encabezado" in render and "tk-logo" in render
     assert f'"aria-label":"{ETIQUETA_ICONO}"' in render
-    propios = ["Inicio", "/mis-reservas", "/mis-entradas", f"{c.auth_config.identity_ui_url}/admin/usuarios"]
-    for propio in propios:
-        assert render.index(propio) < render.index("tk-menu-usuario-raiz"), propio
+    assert render.index("tk-logo") < render.index("/mis-reservas") < render.index("tk-menu-usuario-raiz")
+    for quitado in ("Inicio", "Mis entradas", "/mis-entradas", jsx("Configuración"), "/admin/usuarios"):
+        assert quitado not in render, quitado
+
+
+class SalesFalso:
+    """Reemplaza a `httpx.AsyncClient`: registra las rutas pedidas a sales."""
+
+    def __init__(self, reservas=(), error=None):
+        self.reservas, self.error, self.rutas = list(reservas), error, []
+
+    def __call__(self, **_):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return None
+
+    async def get(self, url, **_):
+        self.rutas.append(url.split("/api/v1/", 1)[1])
+        if self.error:
+            raise self.error
+        return SimpleNamespace(status_code=200, json=lambda: [{"estado": e} for e in self.reservas])
+
+
+async def abrir(monkeypatch, sales, roles=("customer",), con_cookie=True):
+    import httpx
+
+    monkeypatch.setattr(httpx, "AsyncClient", sales)
+    cookie = f"access_token={issue_token(KEYPAIR, sub='u-1', roles=list(roles))}" if con_cookie else ""
+    s = state(cookie=cookie)
+    await EventosState.on_load.fn(s)
+    return s, EventosState.computed_vars["mostrar_mis_reservas"]._fget(s)
+
+
+@pytest.mark.parametrize(
+    ("reservas", "visible"),
+    [(["PENDIENTE", "CONFIRMADA"], True), (["PROCESANDO_PAGO"], True), (["CONFIRMADA"], False), ([], False)],
+)
+async def test_mis_reservas_de_un_cliente_sin_consultar_las_entradas(usar_container, monkeypatch, reservas, visible):
+    usar_container(RepositorioEventosEnMemoria([evento()]))
+    sales = SalesFalso(reservas)
+
+    _, mostrar = await abrir(monkeypatch, sales)
+
+    assert mostrar is visible and sales.rutas == ["reservations/mine"]
+
+
+async def test_sales_no_disponible_muestra_el_catalogo_sin_mis_reservas(usar_container, monkeypatch):
+    usar_container(RepositorioEventosEnMemoria([evento()]))
+
+    s, mostrar = await abrir(monkeypatch, SalesFalso(error=RuntimeError("sales caído")))
+
+    assert s.estado == "ok" and s.con_sesion and mostrar is False
+
+
+@pytest.mark.parametrize(("roles", "con_cookie"), [(("admin",), True), (("event_owner",), True), ((), False)])
+async def test_sin_rol_de_cliente_no_se_consulta_a_sales(usar_container, monkeypatch, roles, con_cookie):
+    usar_container(RepositorioEventosEnMemoria([evento()]))
+    sales = SalesFalso(["PENDIENTE"])
+
+    _, mostrar = await abrir(monkeypatch, sales, roles, con_cookie)
+
+    assert mostrar is False and sales.rutas == []
 
 
 def test_encabezado_sin_links_de_sesion_propios(usar_container):
@@ -263,7 +333,6 @@ async def test_no_llama_a_resolve_page_session_ni_redirige(usar_container, monke
     usar_container()
     spy = Mock(side_effect=AssertionError("resolve_page_session no debe llamarse"))
     monkeypatch.setattr(ticketera_auth, "resolve_page_session", spy)
-    monkeypatch.setattr("catalog.presentation.pages.inicio.resolve_page_session", spy)
     s = state()
 
     assert await EventosState.on_load.fn(s) is None

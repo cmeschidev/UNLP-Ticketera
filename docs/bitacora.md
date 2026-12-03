@@ -813,3 +813,84 @@ páginas "Reservar" y "Pagar" muestran "Tu usuario no puede comprar entradas." E
   `puede_comprar`.
 - Como el admin ya no compra, la verificación del historial en Docker se hace con el cliente: se le
   asigna `admin` en `/admin/usuarios` y vuelve a entrar.
+
+## 2026-11-25 — etapa1-platform-navegacion (Etapa 1)
+
+**Resumen:** `/events` de catalog es la entrada única a tiketeAR: el logo, la `/` de cada interfaz y el
+cierre de sesión llevan ahí, y cada persona llega al iniciar sesión a la página que corresponde a sus
+roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegacion/spec.md`.
+
+**Decisiones:**
+- D1: una sola regla de destino por rol (`url_inicio`, en `ticketera-ui`), que comparte la tabla de
+  páginas con el menú. Reemplaza a las URLs por rol configurables en identity de la spec de dashboards.
+  `admin` e `identity:admin` van a la administración de usuarios, `event_owner` a `/owner/events`,
+  `customer` a `/mis-entradas` y el resto a la entrada.
+- `/owner/events` todavía no existe: `TICKETERA_MENU_MIS_EVENTOS` está apagada por defecto y el owner va a
+  la entrada, aunque también sea cliente. La activa el change de catalog que agregue la página.
+- Los demás `<servicio>:admin` no tienen URL de inicio ni ven Pagos o Notificaciones: `/simulador` y
+  `/envios` solo aceptan `admin`, y Ventas se oculta hasta que sales tenga una página de administración.
+- D3: `/login` con sesión vigente redirige; `sesion=requerida`, que agregan `resolve_page_session` y la
+  renovación fallida, lo evita cuando una página no aceptó esa sesión, para no entrar en un ciclo.
+- D4: el logo y la `/` toman su destino del estado en ejecución, porque la interfaz se compila al
+  construir la imagen. Con el estado sin cargar usan la URL de la compilación.
+- El link a "Mis entradas" de `/cuenta`, para quien compró antes de ser admin u owner, va en la tarjeta y
+  no en el header.
+- Se quitaron las páginas de prueba de catalog, sales, payments y notifications.
+
+**Problemas:**
+- La cookie vencida en la `/` era un riesgo del diseño (el middleware podía rechazar el estado de
+  Reflex): en el navegador las cinco raíces redirigen igual. El link de respaldo queda para otros fallos.
+- Con identity detenido, una sesión vigente y las claves sin cachear, `/events` tarda unos 8 segundos en
+  mostrar el catálogo, por los reintentos del JWKS. Ya pasaba antes de este change.
+- `service/platform` no tenía las solicitudes de roles de identity: se llevó `dev` a la rama antes de
+  implementar.
+- La restricción de compra de `admin` y `event_owner` queda para `etapa1-sales-restriccion-compra`.
+- Al traer `dev` (30/11) entró `etapa1-sales-header-limpieza`, que dejaba "Mis entradas" en el header
+  de sales: los conflictos se resolvieron a favor de este change y su delta de `sales/service-base`
+  modifica ese requisito para sacar "Mis entradas" del header.
+- Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
+  spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
+  change.
+
+## 2026-12-02 — etapa1-platform-fondo-logo (Etapa 1)
+
+**Resumen:** las páginas interiores dejan la ilustración del logo como papel tapiz y pasan a la base
+lisa con una trama de boletos de contorno (`assets/brand/fondo-boletos.svg`) y un brillo azul bajo el
+header. La landing (`/events`) queda con el color liso (`tk-pagina--landing`). El logo pasa a ser el
+logo-boleto: un solo boleto con el contorno de las tarjetas de la landing, con la ilustración
+enderezada como póster y "tiketeAR" como talón. Se modificaron dos requisitos de
+`platform/shared-assets`. Surge de los mockups `docs/mockups/platform/fondo.svg` y
+`docs/mockups/catalog/landing.svg`, hechos con el skill `formidable`.
+
+**Decisiones:**
+- La trama lleva la opacidad en el SVG (trazo al 6 %), así que no hace falta la capa de color que
+  apagaba la ilustración. Queda en 1,13:1 contra la base y no afecta el contraste del texto.
+- Con `prefers-reduced-transparency: reduce` y al imprimir, solo la base lisa.
+- El logo reutiliza los trazos del original: lo define una vez en `<defs>` y lo usa dos veces
+  recortado, con la ilustración girada +12°. Conserva la proporción 1340 × 370, así que el header no
+  cambia de tamaño.
+- Se quitó `assets/brand/fondo.svg`.
+
+**Problemas:**
+- Al enderezar la ilustración, sus bordes quedan rectos sobre las figuras en los costados del póster.
+
+## 2026-12-02 — etapa1-sales-restriccion-compra (Etapa 1)
+
+**Resumen:** el organizador tampoco compra. Sales deja reservar y pagar solo a quien tiene
+`customer` y no tiene `admin` ni `event_owner`. `POST /api/v1/reservations` y el checkout responden
+403 a un owner, "Reservar" y "Pagar" le muestran "Tu usuario no puede comprar entradas." y
+`/mis-entradas` no le ofrece el link al catálogo. Sigue viendo sus entradas y sus reservas. Se
+modificaron requisitos de `sales/reservations`, `sales/checkout` y `sales/tickets`.
+
+**Decisiones:**
+- Cierra lo pendiente de `.scratch/navegacion/spec.md` (owner y admin no compran), que
+  `etapa1-sales-historial-admin` había resuelto solo para el admin.
+- Un solo punto: `puede_comprar` suma `event_owner` a los roles que excluyen, y la API y las páginas
+  cambian juntas. Los roles siguen siendo acumulables: identity no le quita `customer` al owner.
+- El 403 dice "Tu usuario no puede comprar entradas", como las páginas, y el log pasa a
+  `auth_no_compra` con los roles que lo impiden.
+- Los `<servicio>:admin` sí compran.
+
+**Problemas:**
+- El aviso en la página de solicitud del rol de owner queda para `etapa1-catalog-solicitud-event-owner`.
+

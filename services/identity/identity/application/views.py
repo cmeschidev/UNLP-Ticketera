@@ -44,6 +44,7 @@ class SesionEmitida:
     usuario_id: str
     access: AccessToken
     refresh: str | None
+    roles: frozenset[str]
 
     def __repr__(self) -> str:
         return f"SesionEmitida(usuario_id={self.usuario_id!r}, rota_refresh={self.refresh is not None})"

@@ -9,10 +9,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from catalog.application.errors import CatalogoNoDisponible
+from catalog.application.errors import CatalogoNoDisponible, SinPermiso
 from catalog.container import Container, get_container
-from catalog.presentation.api import events, health, sesion
-from catalog.presentation.api.schemas import ErrorOut
+from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado, PublicacionInvalida
+from catalog.presentation.api import events, health, owner_events, sesion
+from catalog.presentation.api.schemas import ErrorConCampoOut, ErrorOut
 from ticketera_logging import REQUEST_ID_HEADER, RequestLogMiddleware, get_logger, outgoing_headers
 from ticketera_logging.context import is_valid_request_id, new_request_id
 
@@ -39,6 +40,7 @@ def _respuesta_error(
     codigo: int,
     evento: str,
     tipo_error: str,
+    campo: str | None = None,
 ) -> JSONResponse:
     identificador = _request_id(request)
     log.error(
@@ -47,14 +49,72 @@ def _respuesta_error(
         status_code=codigo,
         request_id=identificador,
     )
+    cuerpo = (
+        ErrorConCampoOut(detail=detalle, campo=campo).model_dump()
+        if campo is not None
+        else ErrorOut(detail=detalle).model_dump()
+    )
     return JSONResponse(
-        ErrorOut(detail=detalle).model_dump(),
+        cuerpo,
         status_code=codigo,
         headers={REQUEST_ID_HEADER: identificador},
     )
 
 
 def _error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(SinPermiso)
+    async def sin_permiso(request: Request, exc: SinPermiso) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=SinPermiso.MENSAJE,
+            codigo=status.HTTP_403_FORBIDDEN,
+            evento="sin_permiso",
+            tipo_error=type(exc).__name__,
+        )
+
+    @app.exception_handler(EventoNoEncontrado)
+    async def evento_no_encontrado(request: Request, exc: EventoNoEncontrado) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=EventoNoEncontrado.MENSAJE,
+            codigo=status.HTTP_404_NOT_FOUND,
+            evento="evento_no_encontrado",
+            tipo_error=type(exc).__name__,
+        )
+
+    @app.exception_handler(EventoYaPublicado)
+    async def evento_ya_publicado(request: Request, exc: EventoYaPublicado) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=EventoYaPublicado.MENSAJE,
+            codigo=status.HTTP_409_CONFLICT,
+            evento="evento_ya_publicado",
+            tipo_error=type(exc).__name__,
+            campo="publicado",
+        )
+
+    @app.exception_handler(PublicacionInvalida)
+    async def publicacion_invalida(request: Request, exc: PublicacionInvalida) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=exc.mensaje,
+            codigo=status.HTTP_409_CONFLICT,
+            evento="publicacion_invalida",
+            tipo_error=type(exc).__name__,
+            campo=exc.campo,
+        )
+
+    @app.exception_handler(DatoInvalido)
+    async def dato_invalido(request: Request, exc: DatoInvalido) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=exc.mensaje,
+            codigo=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            evento="dato_invalido",
+            tipo_error=type(exc).__name__,
+            campo=exc.campo,
+        )
+
     @app.exception_handler(CatalogoNoDisponible)
     async def catalogo_no_disponible(request: Request, exc: CatalogoNoDisponible) -> JSONResponse:
         return _respuesta_error(
@@ -94,6 +154,7 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(health.router)
     app.include_router(sesion.router)
     app.include_router(events.router)
+    app.include_router(owner_events.router)
     _error_handlers(app)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app

@@ -10,7 +10,7 @@ estado de la compra.
 
 ### Requirement: Iniciar el pago de una reserva
 `POST /api/v1/reservations/{reservation_id}/checkout` SHALL exigir el rol `customer`, que el
-usuario no tenga el rol `admin` y que sea el dueño de la reserva. Para una reserva `PENDIENTE`
+usuario no tenga el rol `admin` ni el rol `event_owner` y que sea el dueño de la reserva. Para una reserva `PENDIENTE`
 vigente SHALL crear su orden en `PENDIENTE` por el total de la reserva en `ARS`, pasar la reserva a
 `PROCESANDO_PAGO`, crear el intento de pago en payments y responder 201 con la orden y su
 `checkout_url`.
@@ -37,6 +37,11 @@ vigente SHALL crear su orden en `PENDIENTE` por el total de la reserva en `ARS`,
 
 #### Scenario: Un admin no paga
 - **WHEN** se llama al checkout con un token de un usuario con `admin`, tenga o no `customer`
+- **THEN** responde 403 y la reserva no cambia
+
+#### Scenario: Un event owner no paga
+- **GIVEN** una reserva `PENDIENTE` vigente de un usuario que ahora tiene `event_owner`, con o sin `customer`
+- **WHEN** ese usuario llama al checkout
 - **THEN** responde 403 y la reserva no cambia
 
 #### Scenario: Reserva de otro usuario

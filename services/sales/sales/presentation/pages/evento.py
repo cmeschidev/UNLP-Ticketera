@@ -32,7 +32,7 @@ from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector, es_id_c
 from sales.presentation.roles import puede_comprar
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
-from ticketera_ui import menu_usuario
+from ticketera_ui import logo_inicio, menu_usuario
 
 log = get_logger("sales.pages.evento")
 
@@ -281,7 +281,7 @@ async def cargar_disponibilidad(s, evento_id: str, *, conservar: bool = False) -
 
 
 async def _cargar_sesion_header(s) -> None:
-    """Carga sesión y contadores para header. Falla en silencio."""
+    """Carga la sesión y las reservas pendientes para el header. Falla en silencio."""
     import uuid as _uuid
 
     c = container_module.get_container()
@@ -290,12 +290,11 @@ async def _cargar_sesion_header(s) -> None:
             s.router.headers.cookie, str(s.router.url), config=c.auth_config, validator=c.validator
         )
     except Exception:  # noqa: BLE001
-        s.con_sesion, s.roles, s.reservas_pendientes, s.tiene_entradas = False, [], 0, False
+        s.con_sesion, s.roles, s.reservas_pendientes = False, [], 0
         return
     s.con_sesion = session.principal is not None and not session.unavailable
     s.roles = sorted(session.principal.roles) if s.con_sesion else []
     s.reservas_pendientes = 0
-    s.tiene_entradas = False
     if not s.con_sesion or "customer" not in s.roles:
         return
     try:
@@ -305,11 +304,6 @@ async def _cargar_sesion_header(s) -> None:
     try:
         vistas = await asyncio.to_thread(c.listar_reservas_del_usuario().ejecutar, uid)
         s.reservas_pendientes = sum(1 for v in vistas if v.estado_efectivo in {"PENDIENTE", "PROCESANDO_PAGO"})
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        tickets = await asyncio.to_thread(c.consultar_tickets().de_usuario, uid)
-        s.tiene_entradas = len(tickets) > 0
     except Exception:  # noqa: BLE001
         pass
 
@@ -338,7 +332,6 @@ class EventoDisponibilidadState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
 
     @rx.event
     async def on_load(self):
@@ -425,45 +418,23 @@ async def reservar(s):
 # --- componentes -------------------------------------------------------------------------------
 
 
-def _catalogo_url() -> str:
-    return container_module.get_container().settings.catalog_ui_url.rstrip("/")
-
-
-def encabezado(con_sesion=False, roles=None, reservas_pendientes=0, tiene_entradas=False):
+def encabezado(con_sesion=False, roles=None, reservas_pendientes=0):
     """Header global de sales. Acepta Vars de Reflex o valores estáticos.
 
-    El logo lleva al catálogo de eventos de catalog. Para el `customer` agrega "Mis reservas" (con
-    reservas pendientes) y "Mis entradas" (con tickets), y termina con el menú de usuario compartido
-    (`ticketera_ui`), que maneja el login, el perfil y el cierre de sesión.
+    Logo con link a la entrada, "Mis reservas" para un cliente con reservas pendientes y, al final, el
+    menú de usuario compartido (`ticketera_ui`), que ofrece "Mis entradas", el login y el perfil.
     """
-    catalogo = _catalogo_url()
     roles = roles if roles is not None else []
-    logo = rx.link(
-        rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"), href=f"{catalogo}/events"
-    )
     mis_reservas = rx.link("Mis reservas", href="/mis-reservas", class_name="tk-link")
-    mis_entradas = rx.link("Mis entradas", href="/mis-entradas", class_name="tk-link")
 
-    if (
-        not isinstance(con_sesion, bool)
-        or not isinstance(roles, list)
-        or not isinstance(reservas_pendientes, int)
-        or not isinstance(tiene_entradas, bool)
-    ):
+    if not isinstance(con_sesion, bool) or not isinstance(roles, list) or not isinstance(reservas_pendientes, int):
         es_customer = con_sesion & roles.contains("customer")
-        items = [
-            rx.cond(es_customer & (reservas_pendientes > 0), mis_reservas),
-            rx.cond(es_customer & tiene_entradas, mis_entradas),
-        ]
+        items = [rx.cond(es_customer & (reservas_pendientes > 0), mis_reservas)]
     else:
         es_customer = con_sesion and "customer" in roles
-        items = []
-        if es_customer and reservas_pendientes > 0:
-            items.append(mis_reservas)
-        if es_customer and tiene_entradas:
-            items.append(mis_entradas)
+        items = [mis_reservas] if es_customer and reservas_pendientes > 0 else []
     return rx.el.header(
-        logo,
+        logo_inicio(),
         rx.hstack(*items, menu_usuario(), align="center", spacing="4", wrap="wrap"),
         class_name="tk-encabezado",
     )
@@ -685,7 +656,7 @@ def contenido() -> rx.Component:
 def evento_page() -> rx.Component:
     E = EventoDisponibilidadState
     return rx.box(
-        encabezado(E.con_sesion, E.roles, E.reservas_pendientes, E.tiene_entradas),
+        encabezado(E.con_sesion, E.roles, E.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

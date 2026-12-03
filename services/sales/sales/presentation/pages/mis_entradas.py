@@ -38,7 +38,6 @@ class MisEntradasState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
-    tiene_entradas: bool = False
 
     @rx.event
     async def on_load(self):
@@ -79,7 +78,6 @@ class MisEntradasState(rx.State):
                 )
             )
         self.eventos = list(agrupados.values())
-        self.tiene_entradas = len(tickets) > 0
         self.estado = "ok"
         return None
 
@@ -116,7 +114,7 @@ def evento_mis_entradas(e: EventoEntradasVista) -> rx.Component:
 def mis_entradas_page() -> rx.Component:
     M = MisEntradasState
     return rx.box(
-        encabezado(M.con_sesion, M.roles, M.reservas_pendientes, M.tiene_entradas),
+        encabezado(M.con_sesion, M.roles, M.reservas_pendientes),
         rx.center(
             rx.box(
                 rx.match(

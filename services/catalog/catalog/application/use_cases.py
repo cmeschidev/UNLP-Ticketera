@@ -1,23 +1,30 @@
-"""Casos de uso de catalog: orquestan el dominio a través de los puertos.
+"""Casos de uso de `catalog`: orquestan el dominio a través de los puertos.
 
-`ListarEventos` normaliza `page` y `size` como protección adicional para llamadas internas
-(por ejemplo, desde la página Reflex). La futura API `GET /api/v1/events` hará validación
-estricta con FastAPI (`Query(ge=1, le=100)` → 422 para parámetros fuera de rango) en la
-tarea 3.1; esta normalización no la reemplaza ni se implementa todavía la API aquí.
+La autorización se repite aquí, además de en la API y en las páginas: cualquier llamada interna
+(tareas o componentes Reflex) pasa por el `Principal` autenticado. El
+alcance `None` solo se construye desde un `admin` verificado; el propietario nunca proviene del
+request. Las excepciones de dominio y `CatalogoNoDisponible` se propagan sin envolver para que la
+presentación elija el código HTTP.
 
-El repositorio aplica el filtro de publicados, el orden por `fecha_inicio` e `id`, la
-paginación y el `total` general, según el puerto `RepositorioEventos`. El caso de uso no los
-rehace: filtrar u ordenar después de paginar rompería el orden entre páginas y el `total`.
-`CatalogoNoDisponible` (y cualquier otra excepción) se propaga sin envolvimiento.
+`page` y `size` se normalizan como protección para llamadas internas; la API hará validación
+estricta con FastAPI en su bloque.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
-from catalog.domain.evento import Evento
-from catalog.domain.repositories import RepositorioEventos
+from catalog.application.alcance_owner import (
+    alcance_para_gestion,
+    owner_id_para_alta,
+    owner_id_para_listado,
+)
+from catalog.domain.errors import EventoNoEncontrado, EventoYaPublicado
+from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
+from catalog.domain.repositories import RepositorioEventos, ResultadoPublicacion
+from ticketera_auth import Principal
 
 PAGINA_POR_DEFECTO = 1
 TAMANIO_POR_DEFECTO = 20
@@ -28,14 +35,30 @@ TAMANIO_MAXIMO_PAGINA = 100
 class ResultadoListado:
     """Página de entidades del dominio con la paginación ya normalizada.
 
-    No es un DTO ni una vista intermedia: la presentación construirá `PaginaEventos`
-    directamente desde estos `Evento` cuando se implemente la tarea 3.1.
+    No es un DTO: la presentación construirá su esquema directamente desde estos `Evento`.
     """
 
     eventos: Sequence[Evento]
     page: int
     size: int
     total: int
+
+
+def _normalizar_paginacion(page: int, size: int) -> tuple[int, int]:
+    return max(1, page), min(max(1, size), TAMANIO_MAXIMO_PAGINA)
+
+
+def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
+    """Copia los campos ya validados y normalizados por el agregado, no los del request."""
+    return DatosEdicionEvento(
+        nombre=evento.nombre,
+        descripcion=evento.descripcion,
+        lugar=evento.lugar,
+        direccion=evento.direccion,
+        fecha_inicio=evento.fecha_inicio,
+        hora_inicio=evento.hora_inicio,
+        inicio_venta=evento.inicio_venta,
+    )
 
 
 class ListarEventos:
@@ -50,7 +73,117 @@ class ListarEventos:
         page: int = PAGINA_POR_DEFECTO,
         size: int = TAMANIO_POR_DEFECTO,
     ) -> ResultadoListado:
-        page = max(1, page)
-        size = min(max(1, size), TAMANIO_MAXIMO_PAGINA)
+        page, size = _normalizar_paginacion(page, size)
         eventos, total = self.repositorio.listar_publicados(page, size)
         return ResultadoListado(eventos=eventos, page=page, size=size, total=total)
+
+
+class CrearEvento:
+    """Crea un borrador completo propiedad del `event_owner` autenticado."""
+
+    def __init__(self, repositorio: RepositorioEventos) -> None:
+        self.repositorio = repositorio
+
+    def __call__(self, principal: Principal, datos: DatosEdicionEvento) -> Evento:
+        evento = Evento.crear_borrador(
+            nombre=datos.nombre,
+            descripcion=datos.descripcion,
+            lugar=datos.lugar,
+            direccion=datos.direccion,
+            fecha_inicio=datos.fecha_inicio,
+            hora_inicio=datos.hora_inicio,
+            inicio_venta=datos.inicio_venta,
+            owner_id=owner_id_para_alta(principal),
+        )
+        self.repositorio.agregar(evento)
+        return evento
+
+
+class ListarEventosPropios:
+    """Devuelve borradores y publicados de un único `event_owner`, nunca un listado global."""
+
+    def __init__(self, repositorio: RepositorioEventos) -> None:
+        self.repositorio = repositorio
+
+    def __call__(
+        self,
+        principal: Principal,
+        *,
+        page: int = PAGINA_POR_DEFECTO,
+        size: int = TAMANIO_POR_DEFECTO,
+    ) -> ResultadoListado:
+        owner_id = owner_id_para_listado(principal)
+        page, size = _normalizar_paginacion(page, size)
+        eventos, total = self.repositorio.listar_por_owner(owner_id, page, size)
+        return ResultadoListado(eventos=eventos, page=page, size=size, total=total)
+
+
+class ObtenerEvento:
+    """Detalle de un evento visible para el principal: propio, o cualquiera si es `admin`."""
+
+    def __init__(self, repositorio: RepositorioEventos) -> None:
+        self.repositorio = repositorio
+
+    def __call__(self, principal: Principal, evento_id: str) -> Evento:
+        evento = self.repositorio.obtener_por_id(evento_id, alcance_para_gestion(principal))
+        if evento is None:
+            raise EventoNoEncontrado()
+        return evento
+
+
+class EditarEvento:
+    """Edita solo borradores, sin tocar `id`, `owner_id` ni estado."""
+
+    def __init__(self, repositorio: RepositorioEventos) -> None:
+        self.repositorio = repositorio
+
+    def __call__(self, principal: Principal, evento_id: str, datos: DatosEdicionEvento) -> Evento:
+        alcance = alcance_para_gestion(principal)
+        evento = self.repositorio.obtener_por_id(evento_id, alcance)
+        if evento is None:
+            raise EventoNoEncontrado()
+
+        # El agregado valida y normaliza primero; la UPDATE recibe esos valores, no los crudos.
+        evento.editar_basico(datos)
+        if not self.repositorio.editar(evento_id, alcance, _datos_guardados(evento)):
+            raise EventoYaPublicado()
+
+        guardado = self.repositorio.obtener_por_id(evento_id, alcance)
+        if guardado is None:
+            raise EventoNoEncontrado()
+        return guardado
+
+
+class PublicarEvento:
+    """Publica un borrador con validación y escritura en la misma transacción.
+
+    El repositorio bloquea la fila, ejecuta `validar` dentro del lock y confirma con una UPDATE
+    condicional. El reloj se inyecta para hacer deterministas las pruebas de límites horarios.
+    """
+
+    def __init__(
+        self,
+        repositorio: RepositorioEventos,
+        *,
+        reloj: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.repositorio = repositorio
+        self.reloj = reloj or (lambda: datetime.now(ZONA_REFERENCIA))
+
+    def __call__(self, principal: Principal, evento_id: str) -> Evento:
+        alcance = alcance_para_gestion(principal)
+        ahora = self.reloj()
+
+        def validar(evento: Evento) -> None:
+            evento.validar_publicacion(ahora=ahora)
+
+        resultado = self.repositorio.publicar_atomico(evento_id, alcance, validar=validar)
+        if resultado is ResultadoPublicacion.NO_ENCONTRADO:
+            raise EventoNoEncontrado()
+        if resultado is ResultadoPublicacion.YA_PUBLICADO:
+            raise EventoYaPublicado()
+
+        publicado = self.repositorio.obtener_por_id(evento_id, alcance)
+        if publicado is None:
+            raise EventoNoEncontrado()
+        return publicado

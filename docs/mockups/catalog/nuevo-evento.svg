@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="Helvetica, Arial, sans-serif">
+  <title>catalog - Nuevo evento</title>
+  <rect width="1000" height="700" fill="#0d1117"/>
+  <rect width="1000" height="52" fill="#161b24"/>
+  <text x="24" y="33" fill="#e8edf4" font-size="18" font-weight="bold">tiketeAR</text>
+  <text x="430" y="33" fill="#4fa8dc" font-size="13">Inicio · Mis eventos · Cuenta</text>
+  <text x="40" y="100" fill="#e8edf4" font-size="24" font-weight="bold">Nuevo evento</text>
+  <rect x="140" y="122" width="720" height="530" rx="12" fill="#161b24" stroke="#263042"/>
+  <text x="168" y="156" fill="#cbd5e1" font-size="12">Los campos marcados con * son obligatorios.</text>
+  <g font-size="13" fill="#e8edf4">
+    <text x="168" y="198">Nombre del evento *</text>
+    <text x="168" y="300">Descripción *</text>
+    <text x="168" y="410">Lugar *</text>
+    <text x="168" y="474">Dirección *</text>
+    <text x="168" y="538">Fecha y hora de inicio *</text>
+    <text x="168" y="602">Inicio de la venta *</text>
+  </g>
+  <g fill="#ffffff" stroke="#cbd5e1">
+    <rect x="168" y="206" width="664" height="38" rx="8"/>
+    <rect x="168" y="308" width="664" height="62" rx="8"/>
+    <rect x="168" y="418" width="308" height="38" rx="8"/>
+    <rect x="524" y="418" width="308" height="38" rx="8"/>
+    <rect x="168" y="546" width="308" height="38" rx="8"/>
+    <rect x="524" y="546" width="308" height="38" rx="8"/>
+  </g>
+  <g font-size="12" fill="#64748b">
+    <text x="180" y="231">Ej.: Concierto de primavera</text>
+    <text x="180" y="333">Ej.: Una noche de jazz en el teatro</text>
+    <text x="180" y="443">Ej.: Teatro Argentino</text>
+    <text x="536" y="443">Ej.: Av. Colón 1234, La Plata</text>
+    <text x="180" y="571">Seleccioná fecha y hora</text>
+    <text x="536" y="571">Debe ser anterior al inicio</text>
+  </g>
+  <rect x="620" y="620" width="212" height="34" rx="8" fill="#0d5090"/>
+  <text x="646" y="643" fill="#ffffff" font-size="13" font-weight="bold">Guardar borrador</text>
+  <rect x="450" y="620" width="140" height="34" rx="8" fill="none" stroke="#4fa8dc"/>
+  <text x="480" y="643" fill="#4fa8dc" font-size="13">Cancelar</text>
+</svg>

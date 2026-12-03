@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="Helvetica, Arial, sans-serif">
+  <title>catalog - Formulario con errores por campo</title>
+  <rect width="1000" height="700" fill="#0d1117"/>
+  <rect width="1000" height="52" fill="#161b24"/>
+  <text x="24" y="33" fill="#e8edf4" font-size="18" font-weight="bold">tiketeAR</text>
+  <text x="40" y="100" fill="#e8edf4" font-size="24" font-weight="bold">Nuevo evento</text>
+  <rect x="140" y="122" width="720" height="530" rx="12" fill="#161b24" stroke="#263042"/>
+  <text x="168" y="156" fill="#cbd5e1" font-size="12">Los campos marcados con * son obligatorios.</text>
+  <g font-size="13" fill="#e8edf4">
+    <text x="168" y="198">Nombre del evento *</text>
+    <text x="168" y="300">Descripción *</text>
+    <text x="168" y="402">Lugar *</text>
+    <text x="168" y="504">Dirección *</text>
+    <text x="168" y="606">Inicio de la venta *</text>
+  </g>
+  <g fill="#ffffff" stroke="#ff6b6b">
+    <rect x="168" y="206" width="664" height="38" rx="8"/>
+    <rect x="168" y="308" width="664" height="38" rx="8"/>
+    <rect x="168" y="410" width="308" height="38" rx="8"/>
+    <rect x="524" y="410" width="308" height="38" rx="8"/>
+    <rect x="168" y="512" width="664" height="38" rx="8"/>
+  </g>
+  <g font-size="12" fill="#ff9b9b">
+    <text x="168" y="264">El nombre del evento no puede estar vacío</text>
+    <text x="168" y="366">La descripción no puede estar vacía</text>
+    <text x="168" y="468">El lugar no puede estar vacío</text>
+    <text x="524" y="468">La dirección no puede estar vacía</text>
+    <text x="168" y="570">El inicio de venta debe ser anterior a la fecha y hora del evento</text>
+  </g>
+  <rect x="620" y="620" width="212" height="34" rx="8" fill="#0d5090"/>
+  <text x="646" y="643" fill="#ffffff" font-size="13" font-weight="bold">Guardar borrador</text>
+</svg>

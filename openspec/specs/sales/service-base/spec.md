@@ -139,32 +139,6 @@ responder 503.
 - **THEN** todas se validan con una única consulta al JWKS de identity (single-flight de
   `ticketera-auth`), porque la API y las páginas comparten el mismo proveedor de claves
 
-### Requirement: Página inicial con sesión
-La página `/` SHALL exigir una sesión de identity: con un access token válido muestra el id y los
-roles del usuario; sin él redirige a renovar la sesión y, si ya se intentó, al login de identity
-(contrato de `ticketera-auth`); si no se pueden obtener las claves de identity, muestra un aviso
-sin redirigir.
-
-#### Scenario: Usuario con sesión
-- **GIVEN** la cookie `access_token` con un token válido
-- **WHEN** se abre `http://localhost:3003/`
-- **THEN** la página muestra el id del usuario y sus roles
-
-#### Scenario: Sin sesión
-- **GIVEN** no hay cookie de access token
-- **WHEN** se abre la página
-- **THEN** redirige a `/api/v1/auth/refresh` de identity con `next` igual a la URL de la página
-
-#### Scenario: Sin sesión después de renovar
-- **GIVEN** la URL tiene `auth_refreshed=1` y no hay access token
-- **WHEN** se abre la página
-- **THEN** redirige al login de identity con `next` igual a la URL sin `auth_refreshed`
-
-#### Scenario: Identity no disponible
-- **GIVEN** un token y las claves de identity no se pueden obtener
-- **WHEN** se abre la página
-- **THEN** muestra un aviso de que la sesión no se pudo validar, sin redirigir
-
 ### Requirement: Identidad visual común
 La interfaz SHALL usar los assets compartidos de `assets/`: el logo en el encabezado, el favicon
 y la hoja de estilos `ticketera.css`, servidos en `/shared/...`.
@@ -177,9 +151,9 @@ y la hoja de estilos `ticketera.css`, servidos en `/shared/...`.
 
 ### Requirement: Encabezado de las páginas de sales
 Las páginas de evento, reserva, compra, entrada, mis entradas y mis reservas SHALL mostrar el mismo
-encabezado: el logo, que lleva a `/events` de catalog; "Mis reservas", solo para un `customer` con
-reservas pendientes o en proceso de pago; "Mis entradas", solo para un `customer` con tickets; y el menú de usuario como
-último elemento. El encabezado MUST NOT mostrar un link "Inicio", porque repite lo que hace el logo.
+encabezado: el logo con link a `/events` de catalog; "Mis reservas", solo para un `customer` con
+reservas pendientes o en proceso de pago; y el menú de usuario al final, que ofrece "Mis entradas". El
+encabezado MUST NOT mostrar "Inicio" ni "Mis entradas", y no consulta los tickets del usuario.
 
 #### Scenario: Visitante sin sesión
 - **GIVEN** un visitante sin sesión
@@ -195,11 +169,11 @@ reservas pendientes o en proceso de pago; "Mis entradas", solo para un `customer
 #### Scenario: Cliente con reservas pendientes y entradas
 - **GIVEN** un `customer` con una reserva pendiente y tickets comprados
 - **WHEN** abre una página de sales con encabezado
-- **THEN** el encabezado muestra, en este orden, el logo, "Mis reservas", "Mis entradas" y el menú
-  de usuario, sin "Inicio"
+- **THEN** el encabezado muestra, en este orden, el logo, "Mis reservas" y el menú de usuario, sin
+  "Inicio" ni "Mis entradas"
 
 #### Scenario: Cliente sin reservas ni entradas
-- **GIVEN** un `customer` sin reservas pendientes ni tickets
+- **GIVEN** un `customer` sin reservas pendientes
 - **WHEN** abre una página de sales con encabezado
 - **THEN** el encabezado muestra solo el logo y el menú de usuario
 

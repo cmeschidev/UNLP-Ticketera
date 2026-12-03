@@ -10,11 +10,14 @@ from sqlalchemy import func, select, text
 
 from identity.infrastructure.models import RefreshTokenRow, SesionRefreshRow
 from ticketera_auth import JwtAuthenticator, Principal, StaticKeyProvider, TokenValidator, load_config
+from ticketera_ui import MenuConfig
 
 pytestmark = pytest.mark.integration
 
 UI = "http://localhost:3001"
 NEXT = "http://localhost:3002/mis-eventos"
+ENTRADA = "http://localhost:3002/events"
+MIS_ENTRADAS = "http://localhost:3003/mis-entradas"
 
 
 def cookies_de(response) -> dict[str, str]:
@@ -203,7 +206,14 @@ async def test_sin_refresh_token(client):
     response = await client.get("/api/v1/auth/refresh", params={"next": "http://localhost:3002/x"})
 
     assert response.status_code == 302
-    assert response.headers["location"] == f"{UI}/login?next=http%3A%2F%2Flocalhost%3A3002%2Fx"
+    assert response.headers["location"] == f"{UI}/login?next=http%3A%2F%2Flocalhost%3A3002%2Fx&sesion=requerida"
+
+
+@pytest.mark.parametrize("params", [{}, {"next": "https://evil.example"}, {"next": "javascript:alert(1)"}])
+async def test_sin_refresh_token_ni_destino_permitido(client, params):
+    response = await client.get("/api/v1/auth/refresh", params=params)
+
+    assert response.status_code == 302 and response.headers["location"] == f"{UI}/login?sesion=requerida"
 
 
 @pytest.mark.parametrize("caso", ["revocado", "vencido", "inactivo"])
@@ -226,19 +236,39 @@ async def test_refresh_invalido_redirige_y_borra_la_cookie(client, db, caso):
 
     response = await client.get("/api/v1/auth/refresh", params={"next": NEXT})
 
-    assert response.status_code == 302 and response.headers["location"].startswith(f"{UI}/login?next=")
+    assert response.status_code == 302
+    assert response.headers["location"] == (
+        f"{UI}/login?next=http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos&sesion=requerida"
+    )
     cookies = cookies_de(response)
     assert set(cookies) == {"refresh_token"} and "max-age=0" in attrs(cookies["refresh_token"])
 
 
-@pytest.mark.parametrize("destino", ["https://evil.example/robar", "javascript:alert(1)", "//evil.example", "/cuenta"])
-async def test_destino_no_permitido_va_a_mi_cuenta(client, destino):
+@pytest.mark.parametrize(
+    "destino", ["https://evil.example/robar", "javascript:alert(1)", "//evil.example", "/cuenta", None]
+)
+async def test_renovacion_sin_destino_permitido_va_a_la_url_de_inicio(client, destino):
     await registrar(client)
     await login(client)
 
-    response = await client.get("/api/v1/auth/refresh", params={"next": destino})
+    response = await client.get("/api/v1/auth/refresh", params={"next": destino} if destino else {})
 
-    assert response.headers["location"] == f"{UI}/cuenta?auth_refreshed=1"
+    assert response.status_code == 302 and response.headers["location"] == f"{MIS_ENTRADAS}?auth_refreshed=1"
+    assert {"access_token", "refresh_token"} <= set(cookies_de(response))
+
+
+async def test_renovacion_usa_los_roles_actuales_para_el_destino(client, db):
+    await registrar(client)
+    await login(client)
+    with db.begin() as conn:
+        conn.execute(
+            text("INSERT INTO usuario_rol (usuario_id, rol) SELECT id, 'admin' FROM usuario WHERE email = :e"),
+            {"e": "ana@example.com"},
+        )
+
+    response = await client.get("/api/v1/auth/refresh")
+
+    assert response.headers["location"] == f"{UI}/admin/usuarios?auth_refreshed=1"
 
 
 async def test_renovacion_por_api(client):
@@ -328,9 +358,27 @@ async def test_logout_desde_la_interfaz(client):
     await registrar(client)
     await login(client)
 
-    response = await client.post("/api/v1/auth/logout", params={"next": f"{UI}/login"}, headers={"Origin": UI})
+    response = await client.post("/api/v1/auth/logout", params={"next": ENTRADA}, headers={"Origin": UI})
+    repetido = await client.post("/api/v1/auth/logout", params={"next": ENTRADA}, headers={"Origin": UI})
 
+    for r in (response, repetido):
+        assert r.status_code == 303 and r.headers["location"] == ENTRADA
+        assert {"access_token", "refresh_token"} <= set(cookies_de(r))
+
+
+async def test_logout_vuelve_a_otro_destino_permitido(client):
+    response = await client.post("/api/v1/auth/logout", params={"next": f"{UI}/login"})
     assert response.status_code == 303 and response.headers["location"] == f"{UI}/login"
+
+
+@pytest.mark.parametrize("destino", ["https://evil.example", "javascript:alert(1)", "/cuenta"])
+async def test_logout_con_un_destino_no_permitido_va_a_la_entrada(client, destino):
+    await registrar(client)
+    await login(client)
+
+    response = await client.post("/api/v1/auth/logout", params={"next": destino})
+
+    assert response.status_code == 303 and response.headers["location"] == ENTRADA
     assert {"access_token", "refresh_token"} <= set(cookies_de(response))
 
 
@@ -415,10 +463,67 @@ async def test_login_form_fallido(client):
     assert "set-cookie" not in response.headers
 
 
-async def test_login_form_sin_next_va_a_mi_cuenta(client):
+def ingresar(client, email="ana@example.com", password="secreta123", **datos):
+    return client.post("/api/v1/auth/login/form", data={"email": email, "password": password, **datos})
+
+
+@pytest.mark.parametrize(
+    ("email", "password", "destino"),
+    [
+        ("admin@ticketera.local", "admin1234", f"{UI}/admin/usuarios"),
+        ("cliente@ticketera.local", "demo1234", MIS_ENTRADAS),
+        ("owner@ticketera.local", "demo1234", ENTRADA),
+    ],
+)
+async def test_login_form_sin_next_va_a_la_url_de_inicio(client, email, password, destino):
+    respuestas = [await ingresar(client, email, password) for _ in range(2)]  # enviado dos veces
+
+    for r in respuestas:
+        assert r.status_code == 303 and r.headers["location"] == destino
+    assert len({cookies_de(r)["refresh_token"] for r in respuestas}) == 2
+
+
+async def test_login_form_de_un_owner_con_su_pagina_disponible(make_container, make_client):
+    container = make_container()
+    container.menu_config = MenuConfig.from_env({"TICKETERA_MENU_MIS_EVENTOS": "true"})
+    container.bootstrap()
+    async with make_client(container) as client:
+        response = await ingresar(client, "owner@ticketera.local", "demo1234")
+
+    assert response.headers["location"] == "http://localhost:3002/owner/events"
+
+
+async def test_login_form_de_una_cuenta_sin_destino_propio(client, db):
     await registrar(client)
-    response = await client.post("/api/v1/auth/login/form", data={"email": "ana@example.com", "password": "secreta123"})
-    assert response.headers["location"] == f"{UI}/cuenta"
+    with db.begin() as conn:
+        conn.execute(
+            text("DELETE FROM usuario_rol WHERE usuario_id = (SELECT id FROM usuario WHERE email = 'ana@example.com')")
+        )
+
+    assert (await ingresar(client)).headers["location"] == ENTRADA
+
+
+async def test_login_form_con_urls_configuradas(make_container, make_client):
+    """La URL de inicio sale de la configuración propia: no pasa por los orígenes permitidos."""
+    container = make_container()
+    container.menu_config = MenuConfig.from_env({"TICKETERA_SALES_UI_URL": "https://ventas.ejemplo.test"})
+    container.bootstrap()
+    async with make_client(container) as client:
+        await registrar(client)
+        propia = await ingresar(client)
+        ajena = await ingresar(client, next="https://ventas.ejemplo.test/eventos/e-1")
+
+    for r in (propia, ajena):
+        assert r.headers["location"] == "https://ventas.ejemplo.test/mis-entradas"
+
+
+@pytest.mark.parametrize("destino", ["https://evil.example/robar", "javascript:alert(1)", "//evil.example"])
+async def test_login_form_con_un_destino_no_permitido(client, destino):
+    await registrar(client)
+
+    response = await ingresar(client, next=destino)
+
+    assert response.status_code == 303 and response.headers["location"] == MIS_ENTRADAS
 
 
 async def test_login_form_por_limite(client):
