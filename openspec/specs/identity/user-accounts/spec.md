@@ -143,14 +143,14 @@ sesión de nuevo.
 
 ### Requirement: Admin inicial
 Al arrancar, identity SHALL asegurar que existe una cuenta con el email y la contraseña de las
-variables del admin inicial, con los roles `admin` y `customer`. Si la cuenta ya existe, SHALL
-asegurar que tenga el rol `admin`, sin cambiar su contraseña. Las variables SHALL tener valores
+variables del admin inicial, con el rol `admin`. Si la cuenta ya existe, SHALL asegurar que tenga
+el rol `admin` y no tenga `customer`, sin cambiar su contraseña. Las variables SHALL tener valores
 por defecto para uso local.
 
 #### Scenario: Primer arranque
 - **GIVEN** una base vacía
 - **WHEN** identity arranca sin variables definidas
-- **THEN** existe una cuenta activa con el email de admin por defecto y rol `admin`, y con esas credenciales se puede iniciar sesión
+- **THEN** existe una cuenta activa con el email de admin por defecto y solo el rol `admin`, y con esas credenciales se puede iniciar sesión
 
 #### Scenario: Arranques siguientes
 - **GIVEN** el admin inicial ya existe y cambió de contraseña
@@ -163,8 +163,8 @@ por defecto para uso local.
 
 ### Requirement: Usuarios demo
 Cuando los datos demo están activados (lo están por defecto), identity SHALL asegurar al
-arrancar, de forma idempotente, que exista un usuario demo con rol `event_owner` (además de
-`customer`) y otro con rol `customer`, con credenciales documentadas en el README.
+arrancar, de forma idempotente, que exista un usuario demo con solo el rol `event_owner` y
+otro con solo el rol `customer`, con credenciales documentadas en el README.
 
 #### Scenario: Arranque con datos demo
 - **WHEN** identity arranca con los datos demo activados
@@ -198,22 +198,3 @@ crear la cuenta, la página de registro SHALL llevar al login con el aviso de cu
 - **GIVEN** un visitante en `/registro?next=https://evil.example`
 - **WHEN** crea la cuenta e ingresa
 - **THEN** llega a `/mis-entradas` de sales y no a `evil.example`
-
-### Requirement: Acceso a las entradas desde la cuenta
-La página `/cuenta` SHALL mostrar un link a "Mis entradas" de sales a quien tiene `customer` junto con
-`admin` o `event_owner`, sin consultar a sales, y MUST NOT mostrarlo a los demás.
-
-#### Scenario: Event owner que fue cliente
-- **GIVEN** un usuario con los roles `customer` y `event_owner`
-- **WHEN** abre `/cuenta`
-- **THEN** ve el link "Mis entradas", que lleva a `/mis-entradas` de sales
-
-#### Scenario: Cliente
-- **GIVEN** un usuario con solo `customer`
-- **WHEN** abre `/cuenta`
-- **THEN** no ve el link en la página, porque lo tiene en el menú
-
-#### Scenario: Sales no disponible
-- **GIVEN** sales detenido y un usuario con `customer` y `admin`
-- **WHEN** abre `/cuenta`
-- **THEN** la página se muestra igual, con el link

@@ -52,8 +52,13 @@ def ver(usuario_id: str, request: Request, _: Principal = Depends(administrador)
 @router.put(
     "/{usuario_id}/roles/{rol}",
     summary="Asignar un rol",
+    description=(
+        "Agrega el rol a la cuenta. Asignar `admin` o `event_owner` le quita `customer` en la misma operación"
+        " (roles de negocio excluyentes). Asignar `customer` a una cuenta con `admin` o `event_owner` responde"
+        " 409. Los roles `<servicio>:<permiso>` no cuentan para esa regla."
+    ),
     response_model=UsuarioOut,
-    responses={**AUTH_RESPONSES, **E403_ROL, **E404},
+    responses={**AUTH_RESPONSES, **E403_ROL, **E404, **E409},
 )
 def asignar_rol(usuario_id: str, rol: str, request: Request, actor: Principal = Depends(administrador)) -> UsuarioOut:
     return UsuarioOut.de(_c(request).caso(uc.AsignarRol)(actor=_actor(actor), usuario_id=usuario_id, rol=rol))
@@ -62,6 +67,10 @@ def asignar_rol(usuario_id: str, rol: str, request: Request, actor: Principal = 
 @router.delete(
     "/{usuario_id}/roles/{rol}",
     summary="Revocar un rol",
+    description=(
+        "Quita el rol. Si era el último de `admin` y `event_owner`, la cuenta vuelve a tener `customer`."
+        " Un admin no puede quitarse su propio `admin` (409)."
+    ),
     response_model=UsuarioOut,
     responses={**AUTH_RESPONSES, **E403_ROL, **E404, **E409},
 )

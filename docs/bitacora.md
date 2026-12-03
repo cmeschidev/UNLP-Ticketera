@@ -874,23 +874,27 @@ enderezada como póster y "tiketeAR" como talón. Se modificaron dos requisitos 
 **Problemas:**
 - Al enderezar la ilustración, sus bordes quedan rectos sobre las figuras en los costados del póster.
 
-## 2026-12-02 — etapa1-sales-restriccion-compra (Etapa 1)
+## 2026-12-03 — etapa1-identity-roles-excluyentes (Etapa 1)
 
-**Resumen:** el organizador tampoco compra. Sales deja reservar y pagar solo a quien tiene
-`customer` y no tiene `admin` ni `event_owner`. `POST /api/v1/reservations` y el checkout responden
-403 a un owner, "Reservar" y "Pagar" le muestran "Tu usuario no puede comprar entradas." y
-`/mis-entradas` no le ofrece el link al catálogo. Sigue viendo sus entradas y sus reservas. Se
-modificaron requisitos de `sales/reservations`, `sales/checkout` y `sales/tickets`.
+**Resumen:** los roles de negocio pasan a ser excluyentes: `admin` y `event_owner` nunca tienen
+`customer`. Identity quita `customer` al asignar o aprobar cualquiera de los dos, lo devuelve al
+revocar el último (por un admin o por la baja de un servicio) y responde 409 si se intenta asignar
+`customer` a esas cuentas. Una migración normalizó las cuentas existentes, la semilla deja al admin y
+al owner de demo sin `customer` y `/cuenta` perdió el link "Mis entradas". Se modificaron requisitos de
+`identity/role-management`, `identity/role-requests` y `identity/user-accounts`.
 
 **Decisiones:**
-- Cierra lo pendiente de `.scratch/navegacion/spec.md` (owner y admin no compran), que
-  `etapa1-sales-historial-admin` había resuelto solo para el admin.
-- Un solo punto: `puede_comprar` suma `event_owner` a los roles que excluyen, y la API y las páginas
-  cambian juntas. Los roles siguen siendo acumulables: identity no le quita `customer` al owner.
-- El 403 dice "Tu usuario no puede comprar entradas", como las páginas, y el log pasa a
-  `auth_no_compra` con los roles que lo impiden.
-- Los `<servicio>:admin` sí compran.
+- Surge del grill-me del 2026-12-03, que extendió al owner la D1 de `.scratch/admin-sin-customer/`.
+- La regla vive en el agregado `Usuario`: `asignar_rol` y `revocar_rol` devuelven la lista de cambios,
+  con el `customer` implícito, y `aplicar_cambios_de_roles` los persiste. Así la aplican igual los
+  cuatro caminos (asignar, revocar, aprobar y baja por servicio).
+- El `customer` implícito se publica como `RolRevocado` o `RolAsignado` con el mismo actor.
+- La migración `c4e1a7d2f905` no publica eventos y no tiene vuelta atrás (no hay producción).
+- Los `<servicio>:admin` siguen pudiendo convivir con `customer`.
 
 **Problemas:**
-- El aviso en la página de solicitud del rol de owner queda para `etapa1-catalog-solicitud-event-owner`.
+- Unos 30 tests suponían roles acumulables y un solo evento por cambio; se ajustaron y los que cuentan
+  eventos filtran por rol.
+- La suite de integración de identity tarda unos 11 minutos: se corrieron primero solo los archivos
+  afectados.
 

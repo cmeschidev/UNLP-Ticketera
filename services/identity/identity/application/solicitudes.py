@@ -15,6 +15,7 @@ from identity.application.errors import (
     NoPermitido,
     SolicitudYaDecidida,
 )
+from identity.application.roles import aplicar_cambios_de_roles
 from identity.application.use_cases import TAMANIO_MAXIMO_PAGINA, _buscar_bloqueado, _CasoDeUso, _rol
 from identity.domain.errors import DatoInvalido
 from identity.domain.permisos import Actor, puede_administrar_rol
@@ -232,10 +233,8 @@ class QuitarRolPorServicio(_CasoDeServicio):
         rol_vo = self._rol_administrado(servicio, rol)
         with self.deps.uow() as uow:
             usuario = _buscar_bloqueado(uow, usuario_id)
-            evento = usuario.revocar_rol(rol_vo, por=actor_id, ahora=self.deps.clock.ahora())
-            revocado = evento is not None and uow.usuarios.quitar_rol(usuario.id, rol_vo.valor)
-            if revocado:
-                uow.outbox.registrar(evento)
+            cambios = usuario.revocar_rol(rol_vo, por=actor_id, ahora=self.deps.clock.ahora())
+            revocado = aplicar_cambios_de_roles(uow, usuario.id, cambios)
             uow.commit()
         if revocado:
             log.info("rol_quitado_por_servicio", afectado_id=usuario_id, rol=rol_vo.valor, servicio=servicio)
@@ -280,9 +279,8 @@ class AprobarSolicitud(_DecidirSolicitud):
         evento = solicitud.aprobar(por=actor.id, ahora=ahora)
         uow.solicitudes.guardar(solicitud)
         uow.outbox.registrar(evento)
-        asignado = usuario.asignar_rol(Rol.crear(solicitud.rol), por=actor.id, ahora=ahora)
-        if asignado is not None and uow.usuarios.agregar_rol(usuario.id, solicitud.rol):
-            uow.outbox.registrar(asignado)
+        cambios = usuario.asignar_rol(Rol.crear(solicitud.rol), por=actor.id, ahora=ahora)
+        aplicar_cambios_de_roles(uow, usuario.id, cambios)
 
 
 class RechazarSolicitud(_DecidirSolicitud):
