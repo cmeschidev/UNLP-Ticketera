@@ -121,10 +121,11 @@ def test_el_evento_llega_al_stream_con_el_contrato(db, redis_client, registrado)
     bind_contextvars(request_id="rid-777")
     AsignarRol(make_deps(db, None))(actor=Actor.de("admin-1", {"admin"}), usuario_id=registrado.id, rol="event_owner")
 
-    assert OutboxRelay(db, redis_client).publicar_pendientes() == 2
+    # UsuarioRegistrado, RolAsignado de event_owner y RolRevocado de customer
+    assert OutboxRelay(db, redis_client).publicar_pendientes() == 3
 
     mensajes = redis_client.xrange(STREAM_USUARIO)
-    assert [m[1]["event_type"] for m in mensajes] == ["UsuarioRegistrado", "RolAsignado"]
+    assert [m[1]["event_type"] for m in mensajes] == ["UsuarioRegistrado", "RolAsignado", "RolRevocado"]
     rol = mensajes[1][1]
     assert set(rol) == {"event_id", "event_type", "version", "occurred_at", "request_id", "data"}
     assert rol["version"] == "1" and rol["request_id"] == "rid-777"
