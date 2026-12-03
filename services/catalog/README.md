@@ -39,6 +39,8 @@ Gestión del organizador disponible:
   a los casos de uso del contenedor con `asyncio.to_thread`: no hacen HTTP interno a la API de
   `catalog` y no llaman a Sales ni a Payments. Los datos se renderizan como texto (`rx.text` y
   `rx.heading`); se muestran estados de carga, errores y confirmación, sin acciones duplicadas.
+  El encabezado es el común (`platform/navigation`): el logo con link a la entrada y el menú de
+  usuario, que ofrece "Mis eventos" con `TICKETERA_MENU_MIS_EVENTOS`.
 - `/owner/events` lista borradores y publicados con su estado, pagina de 20 en 20 y ofrece
   "Nuevo evento" y el enlace al detalle. `/owner/events/nuevo` valida nombre, descripción, lugar,
   dirección, fecha y hora de inicio e inicio de la venta (con zona horaria) y navega al detalle tras
