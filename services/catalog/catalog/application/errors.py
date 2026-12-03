@@ -31,3 +31,12 @@ class SinPermiso(ApplicationError):
 
     def __init__(self) -> None:
         super().__init__(self.MENSAJE)
+
+
+class FiltroInvalido(ApplicationError):
+    """422: la búsqueda del listado público no es válida. `campo` indica el parámetro."""
+
+    def __init__(self, campo: str, mensaje: str) -> None:
+        super().__init__(mensaje)
+        self.campo = campo
+        self.mensaje = mensaje

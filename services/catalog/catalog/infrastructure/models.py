@@ -28,6 +28,10 @@ class EventoRow(SQLModel, table=True):
     __table_args__ = (
         Index("ix_evento_publicado_fecha_inicio_id", "publicado", "fecha_inicio", "id"),
         Index("ix_evento_owner_publicado_fecha_inicio_id", "owner_id", "publicado", "fecha_inicio", "id"),
+        CheckConstraint(
+            "tipo IS NULL OR tipo IN ('concierto', 'jazz', 'teatro', 'electronica', 'folk', 'danza')",
+            name="ck_evento_tipo",
+        ),
     )
 
     id: str = Field(primary_key=True, max_length=36)
@@ -40,6 +44,10 @@ class EventoRow(SQLModel, table=True):
     inicio_venta: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     owner_id: str = Field(max_length=64)
     publicado: bool = Field(nullable=False)
+    # Opcionales: los eventos anteriores al tipo y a las imágenes quedan en NULL.
+    tipo: str | None = Field(default=None, max_length=20)
+    imagen_hero: str | None = Field(default=None, max_length=200)
+    imagen_tile: str | None = Field(default=None, max_length=200)
 
 
 class SectorRow(SQLModel, table=True):

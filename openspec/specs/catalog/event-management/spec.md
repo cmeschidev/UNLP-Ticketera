@@ -163,12 +163,12 @@ La respuesta SHALL ser 200 con `EventoGestionOut`, incluido `estado` y `owner_id
 
 ### Requirement: Publicación de un evento
 `POST /api/v1/owner/events/{evento_id}/publish` SHALL exigir `admin` o `event_owner`; `admin` publica
-cualquier evento, `event_owner` solo el suyo y otro owner recibe 404. SHALL validar, cambiar
-`publicado` a `true` con UPDATE condicional y no modificar `owner_id`. Responde 200 con `estado`
-`publicado`; 409 si ya publicado o inválido, con `campo`.
+cualquier evento, `event_owner` solo el suyo y otro owner recibe 404. SHALL validar, incluido que el
+evento tenga `tipo`, cambiar `publicado` a `true` con UPDATE condicional y no modificar `owner_id`.
+Responde 200 con `estado` `publicado`; 409 si ya publicado o inválido, con `campo`.
 
 #### Scenario: Publicación válida
-- **GIVEN** un borrador propio con fechas válidas
+- **GIVEN** un borrador propio con fechas válidas y tipo
 - **WHEN** se publica
 - **THEN** responde 200 con `estado` `"publicado"`, y el evento aparece en `GET /api/v1/events` y en la página `/events` sin otros cambios
 
@@ -186,6 +186,11 @@ cualquier evento, `event_owner` solo el suyo y otro owner recibe 404. SHALL vali
 - **GIVEN** un borrador cuya fecha de inicio ya pasó o cuya venta comienza en o después del inicio
 - **WHEN** se intenta publicar
 - **THEN** responde 409 con el `campo` involucrado y sigue siendo borrador
+
+#### Scenario: Publicación sin tipo
+- **GIVEN** un borrador con fechas válidas y sin `tipo`
+- **WHEN** se intenta publicar
+- **THEN** responde 409 con `campo` `tipo` y el mensaje «Elegí el tipo del evento antes de publicarlo», y sigue siendo borrador
 
 #### Scenario: Publicación ajena sin ser admin
 - **GIVEN** un borrador de otro owner y un token con rol `event_owner` sin `admin`
@@ -355,12 +360,12 @@ inesperado, 500.
 
 #### Scenario: OpenAPI
 - **WHEN** se consulta `/openapi.json`
-- **THEN** documenta las cinco rutas de gestión con el tag `owner-events` y sus respuestas de error
+- **THEN** documenta las cinco rutas de gestión con el tag `owner-events`, sus respuestas de error y los valores posibles de `tipo`
 
 #### Scenario: Forma de la respuesta
 - **GIVEN** un evento propio
 - **WHEN** se consulta su detalle
-- **THEN** el cuerpo incluye `id`, `nombre`, `descripcion`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `owner_id`, `estado`, `precio_desde` y `sectores`
+- **THEN** el cuerpo incluye `id`, `nombre`, `descripcion`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `tipo`, `owner_id`, `estado`, `precio_desde` y `sectores`
 
 #### Scenario: Base no disponible
 - **GIVEN** PostgreSQL no responde de forma identificable
@@ -410,9 +415,10 @@ enlace `/admin/...`, y los datos del evento SHALL renderizarse como texto escapa
 
 ### Requirement: Formulario de alta y edición de eventos
 El formulario compartido SHALL conectar `crear` en alta y `guardar` en edición, persistir el
-`owner_id` del `Principal` y no redirigir al detalle tras el alta. SHALL usar superficie oscura,
-controles claros, `noValidate`, errores por campo con `aria-invalid`/`aria-describedby`,
-revalidación dependiente y valores conservados. SHALL NOT usar `alert()` ni mostrar el UUID.
+`owner_id` del `Principal` y no redirigir al detalle tras el alta. SHALL incluir el selector de tipo
+y usar superficie oscura, controles claros, `noValidate`, errores por campo con
+`aria-invalid`/`aria-describedby`, revalidación dependiente y valores conservados. SHALL NOT usar
+`alert()` ni mostrar el UUID.
 
 #### Scenario: El alta usa crear y la edición usa guardar
 - **GIVEN** el componente renderizado de cada página de formulario
@@ -422,16 +428,16 @@ revalidación dependiente y valores conservados. SHALL NOT usar `alert()` ni mos
 #### Scenario: Alta persistida y recuperable
 - **GIVEN** un `event_owner` autenticado con UUID y un formulario completo
 - **WHEN** envía el formulario de alta y después abre "Mis eventos" y el detalle por id
-- **THEN** el evento se guardó con ese UUID como `owner_id`, aparece en su listado y se recupera por id
+- **THEN** el evento se guardó con ese UUID como `owner_id` y con el tipo elegido, aparece en su listado y se recupera por id
 
 #### Scenario: Todos los campos obligatorios y visibles
 - **GIVEN** el formulario de alta o edición
 - **WHEN** se renderiza
-- **THEN** los siete campos están marcados como obligatorios, con placeholder y ayuda, sobre contenedor oscuro e inputs claros con texto y placeholders legibles
+- **THEN** los ocho campos, incluido "Tipo de evento" con sus seis opciones en español, están marcados como obligatorios, con ayuda, sobre contenedor oscuro e inputs claros con texto legible
 
 #### Scenario: Errores simultáneos y revalidación dependiente
-- **GIVEN** un formulario enviado con varios campos vacíos o inválidos, incluido un `inicio_venta` igual o posterior al inicio
-- **WHEN** se envía y después se corrige uno de los campos, incluidos fecha, hora o venta
+- **GIVEN** un formulario enviado con varios campos vacíos o inválidos, incluido un `inicio_venta` igual o posterior al inicio y sin tipo
+- **WHEN** se envía y después se corrige uno de los campos, incluidos fecha, hora, venta o tipo
 - **THEN** todos los errores aparecen a la vez bajo su campo con resaltado, `aria-invalid` y `aria-describedby`; los valores se conservan; el error corregido desaparece y el de venta se recalcula; no aparece ninguna burbuja nativa ni `alert()`
 
 #### Scenario: Regla temporal junto al campo
@@ -442,12 +448,17 @@ revalidación dependiente y valores conservados. SHALL NOT usar `alert()` ni mos
 #### Scenario: Sin mensajes internos en la interfaz
 - **GIVEN** el formulario o el detalle renderizado
 - **WHEN** se inspeccionan los textos visibles
-- **THEN** no aparece el UUID del propietario ni etiquetas de estados internos; el estado se expresa como Borrador o Publicado
+- **THEN** no aparece el UUID del propietario ni etiquetas de estados internos; el estado se expresa como Borrador o Publicado y el tipo con su nombre en español
 
 #### Scenario: Ninguna confirmación en un fallo
 - **GIVEN** un envío con errores de validación, sin permiso o con el catálogo no disponible
 - **WHEN** se procesa el envío
 - **THEN** no se muestra ninguna confirmación de guardado ni de publicación, solo el error por campo o el aviso genérico correspondiente
+
+#### Scenario: Borrador anterior sin tipo
+- **GIVEN** un borrador creado antes de este change, sin tipo
+- **WHEN** el owner intenta publicarlo desde el detalle
+- **THEN** ve junto a "Tipo de evento" el mensaje «Elegí el tipo del evento antes de publicarlo» y el evento sigue en borrador
 
 ### Requirement: Preservación del borrador ante el vencimiento de la sesión
 
@@ -565,9 +576,9 @@ El `admin` sin `event_owner` SHALL conservar el acceso por id y ver la confirmac
 - **THEN** ve la confirmación en el detalle de solo lectura, conserva el `owner_id` original y no es redirigido a Mis eventos
 
 ### Requirement: Límites del change
-Este change SHALL NOT crear sectores, asientos ni inventario, SHALL NOT publicar mensajes en Redis
-Streams ni escribir en outbox, SHALL NOT llamar a Sales ni a Payments, y SHALL NOT agregar campos
-de imagen al contrato de `catalog`.
+La gestión de eventos SHALL NOT crear sectores, asientos ni inventario, SHALL NOT publicar mensajes
+en Redis Streams ni escribir en outbox, SHALL NOT llamar a Sales ni a Payments, y SHALL NOT cargar ni
+editar las imágenes del evento, que en la Etapa I solo define la semilla de demo.
 
 #### Scenario: Sin sectores ni imágenes
 - **GIVEN** un evento creado por un owner
@@ -583,3 +594,36 @@ de imagen al contrato de `catalog`.
 - **GIVEN** un owner crea, edita y publica un evento
 - **WHEN** se observan las comunicaciones de `catalog`
 - **THEN** no hay llamadas HTTP a Sales ni a Payments
+
+### Requirement: Tipo del evento en la gestión
+`EventoGestionIn` SHALL aceptar `tipo` opcional, con un valor de la lista fija concierto, jazz,
+teatro, electrónica, folk o danza, o `null`, en el alta y en la edición de un borrador.
+`EventoGestionOut` SHALL devolver `tipo`. Un valor fuera de la lista SHALL responder 422 sin
+guardar. Los campos de imagen SHALL NOT aceptarse en el cuerpo.
+
+#### Scenario: Alta con tipo
+- **GIVEN** un token de `event_owner`
+- **WHEN** crea un borrador con `tipo` `teatro`
+- **THEN** responde 201 con `tipo` `"teatro"`, y el detalle lo devuelve igual
+
+#### Scenario: Edición del tipo
+- **GIVEN** un borrador propio sin tipo
+- **WHEN** lo edita con `tipo` `folk`
+- **THEN** responde 200 con `tipo` `"folk"`
+
+#### Scenario: Tipo inválido
+- **WHEN** se crea o edita un borrador con `tipo` `cumbia`
+- **THEN** responde 422 con el detalle de `tipo` y no se guarda ningún cambio
+
+#### Scenario: Alta sin tipo
+- **WHEN** se crea un borrador sin `tipo` o con `tipo` `null`
+- **THEN** responde 201 con `tipo` `null`
+
+#### Scenario: Intento de cargar imágenes
+- **WHEN** el cuerpo de alta o edición incluye `imagen_hero` o `imagen_tile`
+- **THEN** responde 422 y no se crea ni edita ningún evento
+
+#### Scenario: Edición repetida
+- **GIVEN** un borrador propio
+- **WHEN** se envía dos veces la misma edición con `tipo` `danza`
+- **THEN** las dos responden 200 y el borrador queda con `tipo` `"danza"`

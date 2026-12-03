@@ -201,24 +201,36 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    sesión responde 401.
 
 9. Catálogo público de eventos (`catalog`):
-   1. Abrir `http://localhost:3002/events` en una ventana sin sesión (o en modo incógnito): se ve
-      "Eventos", las etiquetas "Fecha", "Hora", "Lugar" y "Precio", las tres tarjetas demo y el
-      ícono de persona que lleva al login (o "No hay eventos publicados por ahora." si la tabla
-      está vacía). No debe redirigir al login.
-   2. La API pública responde sin cookie:
+   1. Abrir `http://localhost:3002/events` en una ventana sin sesión (o en modo incógnito). Es la
+      landing de tiketeAR: el buscador en el encabezado, el hero con las fotos de los próximos
+      eventos, las filas "Este fin de semana" y "Esta semana" (solo si tienen eventos) y la grilla
+      "Próximos eventos" con los boletos de los nueve eventos demo, todos posteriores al 20/12/2026.
+      Cada boleto lleva la foto de su tipo y el talón con el color del tipo (concierto, jazz,
+      teatro, electrónica, folk o danza). El ícono de persona lleva al login; si la tabla está
+      vacía se ve "No hay eventos publicados por ahora.". No debe redirigir al login.
+   2. Buscar "jazz" en el encabezado: la URL pasa a `/events?q=jazz` y la grilla "Resultados de la
+      búsqueda" muestra "Festival de jazz" y "Jazz bajo las estrellas". Con las fechas 26/12 a 27/12
+      aparecen solo los eventos de esos días. Una búsqueda sin coincidencias muestra "No encontramos eventos
+      para “...”." y el link "Ver todos los eventos"; una fecha desde posterior a la hasta muestra el
+      aviso del rango inválido. "Ver más eventos" carga la página siguiente de la grilla.
+   3. La API pública responde sin cookie:
 
       ```bash
       curl -s "http://localhost:8002/api/v1/events?page=1&size=20"
+      curl -s "http://localhost:8002/api/v1/events?q=teatro&desde=2026-12-21&hasta=2026-12-31"
       ```
 
-      Devuelve `{"items":[...],"page":1,"size":20,"total":3}` con los eventos ordenados por
-      `fecha_inicio` e `id`. `GET /api/v1/events` es la ruta real; `/api/v1/eventos` no existe.
-   3. Con un usuario logueado, recargar `/events`: el ícono se
+      Devuelve `{"items":[...],"page":1,"size":20,"total":9}` con los eventos ordenados por
+      `fecha_inicio` e `id`; cada uno trae `tipo`, `imagen_hero` e `imagen_tile`. `q` busca en el
+      nombre y el lugar sin distinguir mayúsculas, y `desde`/`hasta` filtran por fecha de inicio
+      (inclusive); `desde` posterior a `hasta` responde 422. `GET /api/v1/events` es la ruta real;
+      `/api/v1/eventos` no existe.
+   4. Con un usuario logueado, recargar `/events`: el ícono se
       resalta y abre el menú; "Cerrar sesión" vuelve a `/events` como visitante. Si la página llega
       a ejecutar `on_load`, un token vencido o inválido, o identity caído, deja el encabezado de
       visitante y no hay redirect; el middleware global puede responder 401/503 antes de que Reflex
-      hidrate (ver punto 4).
-   4. **Riesgo conocido (decisión 8 del design):** si queda una cookie vencida en el navegador, el
+      hidrate (ver punto 5).
+   5. **Riesgo conocido (decisión 8 del design):** si queda una cookie vencida en el navegador, el
       middleware global de logging/autenticación rechaza las peticiones de estado de Reflex con
       401/503 antes de que cargue la página; `/events` puede no hidratarse. Para verificar el
       catálogo, usar una sesión limpia o cerrar sesión/borrar la cookie. El middleware no se
@@ -230,8 +242,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        "Mis eventos", el listado paginado de los eventos
        propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Las semillas demo
        pertenecen a otros owners, así que el listado arranca vacío.
-    2. En `http://localhost:3002/owner/events/nuevo`, completar nombre, descripción, lugar, dirección,
-       fecha y hora de inicio e inicio de la venta, y guardar como borrador. Ingresa a
+    2. En `http://localhost:3002/owner/events/nuevo`, completar nombre, descripción, tipo de evento,
+       lugar, dirección, fecha y hora de inicio e inicio de la venta, y guardar como borrador. El
+       tipo se puede dejar vacío en el borrador, pero publicar sin tipo muestra "Elegí el tipo del
+       evento antes de publicarlo". Ingresa a
        `http://localhost:3002/owner/events/<id>` con los campos ya cargados.
     3. En el detalle, "Publicar" pide confirmación y cambia el estado a "Publicado"; desde entonces
        el formulario queda en solo lectura. Los errores de permiso, de evento inexistente y de

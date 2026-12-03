@@ -10,18 +10,19 @@ fallos de la base, y qué garantías mínimas de seguridad ofrece.
 
 ### Requirement: Evento publicado en el catálogo
 El catálogo SHALL mostrar solo eventos publicados, con nombre, fecha y hora de inicio, lugar,
-inicio de venta y los sectores con su tipo y precio. Los eventos demo SHALL estar disponibles desde
-el primer arranque con identificadores estables y SHALL NOT duplicarse al reiniciar.
+inicio de venta, tipo, imágenes y los sectores con su tipo y precio. Los eventos demo SHALL estar
+disponibles desde el primer arranque con identificadores estables, tipo e imágenes, y SHALL NOT
+duplicarse al reiniciar.
 
 #### Scenario: Eventos demo disponibles
 - **GIVEN** un sistema recién levantado, sin datos previos en el schema `catalog`
 - **WHEN** se consulta el catálogo
-- **THEN** se muestran los eventos demo publicados con su fecha, hora, lugar y los precios de sus sectores
+- **THEN** se muestran los nueve eventos demo publicados con su fecha, hora, lugar, tipo, imágenes y los precios de sus sectores, con al menos uno de cada tipo
 
 #### Scenario: Reinicio del sistema
 - **GIVEN** el sistema ya se levantó una vez
 - **WHEN** se reinicia el contenedor `catalog`
-- **THEN** los eventos demo siguen teniendo los mismos ids y no aparecen duplicados
+- **THEN** los eventos demo siguen teniendo los mismos ids, tipos e imágenes, y no aparecen duplicados
 
 #### Scenario: Evento no publicado
 - **GIVEN** un evento en el schema `catalog` con `publicado = false`
@@ -30,15 +31,15 @@ el primer arranque con identificadores estables y SHALL NOT duplicarse al reinic
 
 ### Requirement: Consulta pública y contrato
 `GET /api/v1/events` SHALL responder 200 con los eventos publicados sin exigir autenticación
-(tag `events`). SHALL aceptar `page` (entero >= 1, default 1) y `size` (entero 1..100, default 20).
-La respuesta SHALL ser `PaginaEventos` (`items`, `page`, `size`, `total`), con elementos `EventoOut`
-(`id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `precio_desde`,
-`sectores`) y `SectorOut` (`id`, `nombre`, `es_numerado`, `capacidad`, `precio`).
+(tag `events`). SHALL aceptar `page` (entero >= 1, default 1), `size` (entero 1..100, default 20) y
+los filtros de búsqueda. La respuesta SHALL ser `PaginaEventos` (`items`, `page`, `size`, `total`),
+con `EventoOut` (`id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`,
+`precio_desde`, `tipo`, `imagen_hero`, `imagen_tile`, `sectores`) y `SectorOut`.
 
 #### Scenario: Listado con token
 - **GIVEN** un access token válido de identity para cualquier rol
 - **WHEN** se consulta `GET /api/v1/events?page=1&size=2`
-- **THEN** responde 200 con hasta dos eventos, `total` con la cantidad de publicados y los campos `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `precio_desde` y `sectores`
+- **THEN** responde 200 con hasta dos eventos, `total` con la cantidad de publicados y los campos `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `precio_desde`, `tipo`, `imagen_hero`, `imagen_tile` y `sectores`
 
 #### Scenario: Listado anónimo
 - **GIVEN** un cliente sin cookie ni header de autenticación
@@ -46,9 +47,9 @@ La respuesta SHALL ser `PaginaEventos` (`items`, `page`, `size`, `total`), con e
 - **THEN** responde 200 con el mismo contenido que un usuario autenticado
 
 #### Scenario: Ejemplo de respuesta
-- **GIVEN** un evento publicado con un sector numerado
+- **GIVEN** un evento publicado de tipo `jazz` con un sector numerado y sin imagen de hero
 - **WHEN** se consulta `GET /api/v1/events?page=1&size=20`
-- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00"}]}], "page": 1, "size": 20, "total": 1}`, con todos los nombres de campo alineados con `UsuarioOut`/`PaginaUsuarios`
+- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "tipo": "jazz", "imagen_hero": null, "imagen_tile": "eventos/jazz-tile.jpg", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00"}]}], "page": 1, "size": 20, "total": 1}`
 
 #### Scenario: Consultas simultáneas
 - **GIVEN** el catálogo con eventos publicados
@@ -59,6 +60,11 @@ La respuesta SHALL ser `PaginaEventos` (`items`, `page`, `size`, `total`), con e
 - **GIVEN** una respuesta 200 de `GET /api/v1/events?page=1&size=20`
 - **WHEN** se repite exactamente la misma consulta
 - **THEN** se obtiene el mismo `items`, `page`, `size` y `total`, sin efectos secundarios
+
+#### Scenario: Evento anterior a los campos nuevos
+- **GIVEN** un evento publicado antes de este change, sin tipo ni imágenes
+- **WHEN** se consulta `GET /api/v1/events`
+- **THEN** aparece con `tipo`, `imagen_hero` e `imagen_tile` en `null` y el resto de sus campos sin cambios
 
 ### Requirement: Validación y errores de API
 `GET /api/v1/events` SHALL responder 422 con parámetros fuera de rango, 503 ante indisponibilidad
@@ -148,26 +154,26 @@ en la capa de presentación. Las respuestas de error SHALL exponer solo un mensa
 - **THEN** el cuerpo contiene solo el mensaje genérico y no expone ninguno de esos valores; la bitácora registra el tipo de error y el `request_id`, nunca la credencial
 
 ### Requirement: Página pública del catálogo
-La página `/events` SHALL mostrar los eventos publicados sin exigir sesión ni redirigir a identity,
-con el título "Eventos", etiquetas visibles en español ("Fecha", "Hora", "Lugar", "Precio"), una
-tarjeta por evento, un estado vacío y un aviso cuando la consulta falla. SHALL usar el logo, el
-favicon y los estilos compartidos. El idioma de estos textos SHALL NOT alterar la ruta `/events`,
-los campos JSON ni los identificadores técnicos.
+La página `/events` SHALL ser la landing pública del catálogo: sin exigir sesión ni redirigir a
+identity, con el título "Eventos", las secciones de la landing, textos visibles en español, un estado
+vacío y un aviso cuando la consulta falla. SHALL usar el logo, el favicon y los estilos compartidos,
+sin la ilustración de fondo de las demás páginas. El idioma de los textos SHALL NOT alterar la ruta
+`/events`, los campos JSON ni los identificadores técnicos.
 
 #### Scenario: Cliente sin sesión
 - **GIVEN** un navegador sin cookie `access_token`
 - **WHEN** se abre `http://localhost:3002/events`
-- **THEN** la página muestra el catálogo con el encabezado de visitante y no redirige a identity
+- **THEN** la página muestra la landing con el encabezado de visitante y no redirige a identity
 
 #### Scenario: Etiquetas visibles en español
 - **GIVEN** la página `/events` con eventos publicados
 - **WHEN** se abre la página
-- **THEN** se muestran el título "Eventos" y las etiquetas "Fecha", "Hora", "Lugar" y "Precio", sin cambiar la ruta ni los campos del contrato
+- **THEN** se muestran el título "Eventos" (visible o para lectores de pantalla), "Este fin de semana", "Esta semana", "Próximos eventos", "Ver más eventos" y "Buscar", sin cambiar la ruta ni los campos del contrato
 
 #### Scenario: Sin eventos publicados
-- **GIVEN** no hay eventos publicados
+- **GIVEN** no hay próximos eventos publicados
 - **WHEN** se abre la página
-- **THEN** se muestra un estado vacío, sin tarjetas ni error
+- **THEN** se muestra el hero de marca y un estado vacío, sin tarjetas ni error
 
 #### Scenario: Fallo al consultar
 - **GIVEN** la consulta al catálogo falla
@@ -176,14 +182,14 @@ los campos JSON ni los identificadores técnicos.
 
 #### Scenario: Assets compartidos
 - **WHEN** se abre la página `/events`
-- **THEN** se cargan el logo y la hoja de estilos de `/shared/...`
+- **THEN** se cargan el logo, la hoja de estilos y las imágenes de respaldo de `/shared/...`, y la página no tiene la ilustración de boletos de fondo
 
 ### Requirement: Encabezado y representación segura
-El encabezado de `/events` SHALL tener el logo con link a la entrada única (`platform/navigation`), "Mis
-reservas" para un `customer` con reservas pendientes y, al final, el menú de usuario compartido
-(`platform/user-menu`). MUST NOT mostrar links ni botones de sesión propios, "Inicio", "Configuración"
-ni "Mis entradas", ni consultar las entradas del usuario a sales. Los datos del evento SHALL renderizarse
-como texto escapado, sin interpretar HTML ni scripts.
+El encabezado de `/events` SHALL tener el logo con link a la entrada única (`platform/navigation`), el
+buscador (texto, desde y hasta), "Mis reservas" para un `customer` con reservas pendientes y, al
+final, el menú de usuario compartido (`platform/user-menu`). MUST NOT mostrar links de sesión
+propios, "Inicio", "Configuración" ni "Mis entradas", ni consultar entradas a sales. Los datos del
+evento SHALL renderizarse como texto escapado.
 
 #### Scenario: Encabezado con sesión válida
 - **GIVEN** un navegador con un access token válido
@@ -198,7 +204,7 @@ como texto escapado, sin interpretar HTML ni scripts.
 #### Scenario: Encabezado de un visitante
 - **GIVEN** un navegador sin sesión
 - **WHEN** se abre la página
-- **THEN** el encabezado muestra el ícono que lleva al login, sin "Ingresar" ni "Registrarse" propios
+- **THEN** el encabezado muestra el buscador y el ícono que lleva al login, sin "Ingresar" ni "Registrarse" propios
 
 #### Scenario: Sales no disponible
 - **GIVEN** sales detenido y un `customer` con sesión
@@ -208,4 +214,175 @@ como texto escapado, sin interpretar HTML ni scripts.
 #### Scenario: Contenido hostil en un evento
 - **GIVEN** un evento publicado cuyo `nombre` contiene `<script>alert(1)</script>`
 - **WHEN** se abre la página
-- **THEN** el texto aparece escapado como contenido visible, no hay elemento `script` inyectado y no se ejecuta código
+- **THEN** el texto aparece escapado como contenido visible, en la tarjeta y en el hero, no hay elemento `script` inyectado y no se ejecuta código
+
+#### Scenario: Buscar desde el encabezado
+- **GIVEN** la landing abierta
+- **WHEN** se escribe "jazz" en el buscador, se elige un rango de fechas y se envía
+- **THEN** la página pasa a `/events?q=jazz&desde=...&hasta=...` y muestra los resultados; la URL se puede compartir y recargar
+
+#### Scenario: Texto hostil en la búsqueda
+- **GIVEN** `/events?q=<script>alert(1)</script>`
+- **WHEN** se abre la página
+- **THEN** el texto aparece escapado en el buscador y en el mensaje sin resultados, y no se ejecuta código
+
+### Requirement: Búsqueda de eventos por texto y fechas
+`GET /api/v1/events` SHALL aceptar los filtros opcionales `q` (texto de 1 a 100 caracteres que
+coincide, sin distinguir mayúsculas, con el nombre o el lugar), `desde` y `hasta` (fechas ISO
+inclusivas sobre `fecha_inicio`), combinables entre sí y con `page` y `size`. `total` SHALL contar
+los publicados que cumplen los filtros. Un texto vacío o de más de 100 caracteres, una fecha mal
+formada o `desde` posterior a `hasta` SHALL responder 422.
+
+#### Scenario: Texto en el nombre o en el lugar
+- **GIVEN** un evento publicado "Jazz bajo las estrellas" y otro en el "Teatro Coliseo"
+- **WHEN** se consulta `GET /api/v1/events?q=JAZZ` y después `?q=coliseo`
+- **THEN** la primera respuesta incluye el evento de jazz, la segunda el del Teatro Coliseo, y `total` cuenta solo los que coinciden
+
+#### Scenario: Rango de fechas inclusivo
+- **GIVEN** eventos publicados el 5, el 6 y el 10 de diciembre
+- **WHEN** se consulta `?desde=2026-12-05&hasta=2026-12-06`
+- **THEN** responde 200 con los eventos del 5 y del 6, ordenados por fecha e id
+
+#### Scenario: Filtros combinados con la paginación
+- **GIVEN** tres eventos publicados de jazz desde el 1 de diciembre
+- **WHEN** se consulta `?q=jazz&desde=2026-12-01&page=2&size=2`
+- **THEN** responde 200 con el tercero y `total: 3`
+
+#### Scenario: Sin resultados
+- **WHEN** se consulta con un `q` que no coincide con ningún evento publicado
+- **THEN** responde 200 con `items: []` y `total: 0`
+
+#### Scenario: Filtros inválidos
+- **WHEN** se consulta con `q=` vacío, un `q` de 101 caracteres, `desde=2026-13-01` o `desde=2026-12-10&hasta=2026-12-05`
+- **THEN** responde 422 con el detalle del parámetro y no se ejecuta la consulta
+
+#### Scenario: Texto con caracteres de SQL
+- **GIVEN** eventos publicados
+- **WHEN** se consulta con `q=' OR 1=1 --` o con `q=%`
+- **THEN** responde 200 tratando el texto como literal, sin devolver eventos que no lo contienen, y la tabla `evento` queda intacta
+
+#### Scenario: Búsqueda repetida
+- **GIVEN** una respuesta 200 a una búsqueda con `q`, `desde` y `hasta`
+- **WHEN** se repite la misma consulta, o llegan varias iguales al mismo tiempo
+- **THEN** todas responden lo mismo y no se modifica ningún dato
+
+#### Scenario: Evento no publicado que coincide
+- **GIVEN** un borrador cuyo nombre coincide con `q`
+- **WHEN** se busca ese texto
+- **THEN** el borrador no aparece ni se cuenta en `total`
+
+### Requirement: Tipo e imágenes del evento
+Un evento SHALL poder tener un `tipo` de la lista fija concierto, jazz, teatro, electrónica, folk o
+danza, o ninguno, y dos rutas de imagen opcionales: `imagen_hero`, horizontal, e `imagen_tile`,
+póster 4:5. Cada ruta SHALL ser relativa a los assets de catalog, y el dominio SHALL rechazar URLs,
+rutas absolutas y rutas con `..`. La interfaz SHALL usar imágenes de respaldo de los assets
+compartidos cuando falta una imagen, y SHALL NOT cargar imágenes externas.
+
+#### Scenario: Ruta válida
+- **WHEN** un evento se construye con `imagen_tile` igual a `eventos/jazz-tile.jpg`
+- **THEN** se acepta y la API devuelve esa ruta
+
+#### Scenario: Ruta inválida
+- **WHEN** un evento se construye con `https://ejemplo.com/a.jpg`, `/etc/passwd` o `eventos/../secreto.jpg` como ruta de imagen
+- **THEN** el dominio lo rechaza con `DatoInvalido` sobre el campo de la imagen
+
+#### Scenario: Tipo fuera de la lista
+- **WHEN** un evento se construye con `tipo` igual a `cumbia`
+- **THEN** el dominio lo rechaza con `DatoInvalido` sobre `tipo`
+
+#### Scenario: Evento sin imágenes
+- **GIVEN** un evento publicado sin `imagen_hero` ni `imagen_tile`
+- **WHEN** se abre `/events`
+- **THEN** su tarjeta muestra el póster genérico de los assets compartidos y el evento no entra en el hero
+
+#### Scenario: Imágenes de demo con licencia registrada
+- **WHEN** se revisan las imágenes de los eventos demo en los assets de catalog
+- **THEN** cada una figura en el README de esos assets con su autor, licencia (dominio público o CC BY) y origen
+
+### Requirement: Secciones de la landing
+`/events` SHALL mostrar, sin búsqueda activa, un hero con hasta cinco próximos eventos publicados
+que tienen `imagen_hero`, con nombre, fecha y acceso al evento, o la imagen de marca si no hay
+ninguno; "Este fin de semana" (sábado y domingo de la semana en curso, o los próximos) y "Esta
+semana" (de hoy al domingo), omitidas si están vacías; y "Próximos eventos" desde hoy, por fecha, con
+"Ver más eventos" mientras queden páginas.
+
+#### Scenario: Hero con imágenes
+- **GIVEN** siete próximos eventos publicados, seis con `imagen_hero`
+- **WHEN** se abre `/events`
+- **THEN** el hero muestra los cinco primeros por fecha que tienen imagen, cada uno con su nombre, su fecha y un link al evento en sales
+
+#### Scenario: Hero sin imágenes
+- **GIVEN** ningún próximo evento tiene `imagen_hero`
+- **WHEN** se abre `/events`
+- **THEN** el hero muestra la imagen de marca, sin eventos
+
+#### Scenario: Filas por fecha
+- **GIVEN** un reloj fijo el jueves 3 de diciembre de 2026 y eventos el sábado 5 y el jueves 10
+- **WHEN** se abre `/events`
+- **THEN** "Este fin de semana" y "Esta semana" muestran el del 5, y el del 10 aparece solo en "Próximos eventos"
+
+#### Scenario: Domingo
+- **GIVEN** un reloj fijo un domingo
+- **WHEN** se abre `/events`
+- **THEN** "Este fin de semana" es ese domingo y "Esta semana" es solo ese día
+
+#### Scenario: Fila vacía
+- **GIVEN** ningún evento publicado este fin de semana
+- **WHEN** se abre `/events`
+- **THEN** no aparece la fila "Este fin de semana"
+
+#### Scenario: Eventos pasados
+- **GIVEN** un evento publicado con fecha anterior a hoy
+- **WHEN** se abre `/events` sin búsqueda
+- **THEN** no aparece en el hero, en las filas ni en "Próximos eventos"
+
+#### Scenario: Ver más eventos
+- **GIVEN** más próximos eventos que el tamaño de página
+- **WHEN** se presiona "Ver más eventos"
+- **THEN** se agregan los de la página siguiente debajo de los ya mostrados, y el botón desaparece al llegar al último
+
+#### Scenario: Búsqueda activa
+- **GIVEN** `/events?q=jazz`
+- **WHEN** se abre la página
+- **THEN** se muestran solo los resultados en la grilla, sin hero ni filas, con el texto buscado en el buscador
+
+#### Scenario: Búsqueda sin resultados
+- **GIVEN** una búsqueda sin coincidencias
+- **WHEN** se abre la página
+- **THEN** se muestra un mensaje de que no hay eventos que coincidan con la búsqueda y un link para ver todos
+
+#### Scenario: Búsqueda inválida
+- **GIVEN** `/events?desde=2026-12-10&hasta=2026-12-05`
+- **WHEN** se abre la página
+- **THEN** se muestra un aviso de que el rango de fechas no es válido, sin error de servidor
+
+### Requirement: Tarjeta de evento con el color de su tipo
+Cada evento SHALL mostrarse como un boleto: el póster 4:5 arriba y, tras una línea perforada, un
+talón sin foto con el lugar, el nombre, el día y el mes y año destacados, la hora, el precio desde y
+la etiqueta del tipo, sobre el color de ese tipo. Sin tipo, el talón SHALL usar el color de la marca
+sin etiqueta. Cada color SHALL tener contraste de 10:1 o más con el texto principal y 7:1 con el
+secundario. La tarjeta SHALL ser un link al evento en sales.
+
+#### Scenario: Talón por tipo
+- **GIVEN** un evento publicado de tipo `jazz`
+- **WHEN** se muestra su tarjeta
+- **THEN** el talón usa el color de jazz y muestra la etiqueta "Jazz" con el lugar, el nombre, la fecha, la hora y el precio desde
+
+#### Scenario: Evento sin tipo
+- **GIVEN** un evento publicado sin `tipo`
+- **WHEN** se muestra su tarjeta
+- **THEN** el talón usa el color de la marca y no muestra etiqueta de tipo
+
+#### Scenario: Evento sin sectores
+- **GIVEN** un evento publicado sin sectores
+- **WHEN** se muestra su tarjeta
+- **THEN** el talón muestra "Sin precio" en lugar del precio desde
+
+#### Scenario: Acceso con teclado
+- **WHEN** se recorre la página con Tab
+- **THEN** cada tarjeta recibe el foco con un indicador visible y Enter abre el evento en sales
+
+#### Scenario: Pantalla chica
+- **GIVEN** un ancho de 360 px
+- **WHEN** se abre `/events`
+- **THEN** las filas se desplazan en horizontal, la grilla pasa a una o dos columnas y no hay desplazamiento horizontal de la página

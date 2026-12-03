@@ -19,6 +19,9 @@ EVENTO_COLUMNS = {
     "inicio_venta",
     "owner_id",
     "publicado",
+    "tipo",
+    "imagen_hero",
+    "imagen_tile",
 }
 
 SECTOR_COLUMNS = {"id", "evento_id", "nombre", "es_numerado", "capacidad", "precio"}

@@ -44,6 +44,11 @@ class Container:
         return RepositorioEventosSQL(self.engine)
 
     @cached_property
+    def reloj(self) -> Callable[[], datetime]:
+        """Hora actual en la zona de referencia para la landing; los tests la reemplazan por una fija."""
+        return lambda: datetime.now(ZONA_REFERENCIA)
+
+    @cached_property
     def reloj_publicacion(self) -> Callable[[], datetime]:
         """Reloj de la validación temporal; los tests pueden reemplazarlo por uno fijo."""
         return lambda: datetime.now(ZONA_REFERENCIA)
