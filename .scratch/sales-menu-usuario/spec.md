@@ -1,6 +1,6 @@
 # Spec: header de sales con el formato del menú de usuario
 
-Status: needs-triage
+Status: done
 
 Etapa I (mejora de la interfaz de sales). Dos changes sugeridos, cada uno en su
 `feature/sales/<change>` que sale de `service/sales`: `etapa1-sales-header-limpieza` (issue 01, ya) y
@@ -105,3 +105,7 @@ El header de sales queda como el del resto de los servicios:
   "Mis entradas" del header antes de que exista en el menú y el cliente se queda sin ese link.
 - Issues: [`01`](issues/01-limpieza-del-header.md) (se puede hacer ya) y
   [`02`](issues/02-logo-raiz-y-mis-entradas.md) (espera a platform).
+
+## Comments
+
+- 2026-12-03: estado `done`; sus dos issues, la limpieza del header (`etapa1-sales-header-limpieza`) y el logo y "Mis entradas", están hechos.
