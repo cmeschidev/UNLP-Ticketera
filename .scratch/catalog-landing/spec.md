@@ -1,6 +1,6 @@
 # Spec: landing de eventos de catalog
 
-Status: ready-for-agent
+Status: done
 
 Etapa I (mejora de la interfaz pública de catalog). Surge de una entrevista con `/grill-me` del
 2026-11-23. Se implementa después de que se archive `etapa1-catalog-listar-eventos`, en coordinación
@@ -100,3 +100,4 @@ respaldo. La página funciona sin sesión.
   publicar, `imagen_hero` e `imagen_tile` cargadas solo por la semilla, búsqueda por texto y fechas
   en la API y en el header, hero, filas por fecha y grilla de boletos. Quedan para más adelante la
   subida de imágenes por el owner, `imagen_credito` e `imagen_descripcion`.
+- 2026-12-03: estado `done`; el change se archivó y llegó a `dev` (#118, #119).

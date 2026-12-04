@@ -1,6 +1,6 @@
 # Spec: integración de sales con los eventos de catalog
 
-Status: ready-for-agent
+Status: blocked
 
 Etapa I. Surge de la revisión de sales contra catalog del 2026-11-23 (ver `docs/sales/modelo-de-datos.md`,
 puntos abiertos 1 a 3).
@@ -70,3 +70,8 @@ venta.
 
 - La landing de catalog y el indicador de agotado (dependen de esta integración, pero son de catalog).
 - Métricas y dashboard de sales (spec `dashboard-de-estado`).
+
+## Comments
+
+- 2026-12-03: estado `blocked`. Las etapas 1 y 2 están hechas (`etapa1-sales-ids-catalog` y `etapa1-sales-eventos-catalog`, archivados). La etapa 3, `etapa1-sales-contrato-catalog`, espera que catalog publique los datos que hoy sales completa de forma provisoria (fin del evento, asientos, owner), que dependen del contrato de eventos de catalog.
+- 2026-12-03: el contrato de eventos pasó a la Etapa II como `etapa2-catalog-contrato-eventos`, así que la etapa 3 de esta spec también queda para la Etapa II. En la Etapa I sales sigue con la sincronización periódica y los datos provisorios. Los issues 03, 04, 07 y 08 quedan listos para esa etapa.

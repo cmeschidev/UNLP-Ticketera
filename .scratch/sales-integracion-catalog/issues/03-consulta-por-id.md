@@ -1,6 +1,6 @@
 # Consulta de un evento por id
 
-Status: needs-triage
+Status: ready-for-agent
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
@@ -17,3 +17,5 @@ Sincronizar un solo evento cuando cambia, sin recorrer el listado completo.
 Recorre todas las páginas de `GET /api/v1/events` en cada sincronización.
 
 ## Comments
+- 2026-12-03: triage. Es parte de `etapa1-catalog-contrato-eventos`, que sigue sin decidir (implementar en la Etapa I o pasar a la II).
+- 2026-12-03: estado `ready-for-agent` para la Etapa II: el contrato se pasó a la Etapa II y se renombró a `etapa2-catalog-contrato-eventos`, que cubre la consulta por id.

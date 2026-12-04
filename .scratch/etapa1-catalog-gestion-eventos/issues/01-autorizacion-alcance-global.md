@@ -1,6 +1,6 @@
 # I1 — Autorización del alcance global
 
-Status: resuelto-pr2
+Status: done
 Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/archive/2026-12-01-etapa1-catalog-gestion-eventos/proposal.md)
 Spec: [`catalog/event-management`](../../../openspec/specs/catalog/event-management/spec.md)
 Origen: auditoría del PR 1, commit `b61195e9ef1a8ab4301f8395501cca7b10bee364`
@@ -33,3 +33,4 @@ Prioridad: importante
   insuficientes y tokens de servicio sin consultar la base. Tests unitarios y de integración
   cubren admin global, owner, owner ajeno (404), admin sin `event_owner` en listado (403) y
   que ningún parámetro externo produce alcance global. No depende de los bloques de API o UI.
+- 2026-12-03: estado normalizado de `resuelto-pr2` a `done`.

@@ -1,6 +1,6 @@
 # 01 — Etiqueta "Identity" en español en la sección Servicios
 
-Status: ready-for-agent
+Status: done
 Spec: [`menu-usuario`](../spec.md)
 Change OpenSpec sugerido: `etapa1-platform-etiquetas-menu` (o sumarlo a `etapa1-platform-navegacion`
 si todavía no se archivó)
@@ -37,3 +37,4 @@ líneas 121 y 141), en `packages/ticketera-ui/tests/unit/test_entradas.py` y en
 ## Comments
 
 - 2026-12-03: se eligió "Usuarios". Lo implementa `etapa1-platform-menu-ajustes`.
+- 2026-12-03: estado `done`; `etapa1-platform-menu-ajustes` cambió la etiqueta a "Usuarios" (#114).

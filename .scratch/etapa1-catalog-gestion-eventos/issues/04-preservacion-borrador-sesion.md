@@ -1,6 +1,6 @@
 # I4 — Preservación del borrador ante el vencimiento de la sesión
 
-Status: cerrado-verificacion-manual-diferida
+Status: ready-for-human
 Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/archive/2026-12-01-etapa1-catalog-gestion-eventos/proposal.md)
 Spec: [`catalog/event-management`](../../../openspec/specs/catalog/event-management/spec.md)
 Origen: reproducción controlada del 2026-11-30 con Identity en `ACCESS_TOKEN_TTL_SECONDS=30`
@@ -139,3 +139,4 @@ completa: 425 passed).
   validaciones de OpenSpec válidas. `9.7b` y `6.2` quedan **diferidas por decisión de alcance, no
   ejecutadas**, con el riesgo residual aceptado y respaldo en la cobertura automatizada. No se
   realizaron más pruebas manuales. Change archivado; ADR-0001 y `pruebas.md` actualizados.
+- 2026-12-03: estado normalizado de `cerrado-verificacion-manual-diferida` a `ready-for-human`. La implementación y los tests están; falta repetir a mano la prueba con `ACCESS_TOKEN_TTL_SECONDS=30` y confirmar que el formulario recupera el borrador.
