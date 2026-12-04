@@ -938,3 +938,21 @@ uno o más por tipo, todos entre el 21 y el 30 de diciembre de 2026. Se modifica
 - Los tests de integración que insertaban eventos sin tipo dejaron de poder publicarlos: se les
   agregó `tipo`.
 - "teatro" también encuentra "Anfiteatro del Lago": la búsqueda es por subcadena, como pide la spec.
+
+## 2026-12-03 — El contrato de eventos de catalog pasa a la Etapa II
+
+**Resumen:** `etapa1-catalog-contrato-eventos` (eventos de dominio publicado, reprogramado y
+cancelado en el stream `catalog.evento`, con outbox, y la consulta de un evento por id) se renombra
+a `etapa2-catalog-contrato-eventos` y queda para la Etapa II. Sigue como propuesta, sin tareas.
+
+**Decisiones:**
+- La Etapa I cierra con la sincronización periódica de sales desde `GET /api/v1/events` y los datos
+  que sales completa de forma provisoria (fin del evento = inicio + 3 h, owner provisorio).
+- El contrato llega en la Etapa II junto con el servicio de notificaciones, que también reacciona a
+  eventos de dominio.
+- Los pedidos de sales que dependen del contrato (consulta por id, fin del evento, estados y aviso de
+  cambios) quedan listos para la Etapa II en `.scratch/sales-integracion-catalog/`.
+
+**Problemas:**
+- Mientras tanto, payments sigue recibiendo el fin del evento y el owner solo en el snapshot que
+  manda sales: una reprogramación o una cancelación se corrige a mano.
