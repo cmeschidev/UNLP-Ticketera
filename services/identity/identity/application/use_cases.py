@@ -28,13 +28,14 @@ from identity.application.ports import (
     RateLimiter,
     TokenIssuer,
 )
+from identity.application.roles import aplicar_cambios_de_roles
 from identity.application.views import Pagina, SesionEmitida, UsuarioView
 from identity.domain.cliente_servicio import CLIENT_ID, CLIENT_ID_MAX, ClienteDeServicio
 from identity.domain.errors import DatoInvalido, OperacionNoPermitida
 from identity.domain.permisos import Actor, puede_administrar_rol
 from identity.domain.repositories import EmailDuplicado, FiltroUsuarios, UnitOfWork
 from identity.domain.sesion import SesionRefresh, TipoRenovacion, hash_refresh
-from identity.domain.usuario import Usuario, validar_nombre
+from identity.domain.usuario import ROLES_EXCLUYENTES, Usuario, validar_nombre
 from identity.domain.values import ADMIN, CUSTOMER, EVENT_OWNER, Email, Rol, validar_password
 from ticketera_logging import get_logger
 
@@ -155,9 +156,11 @@ class AsignarRol(_CasoDeUso):
             usuario = _buscar_bloqueado(uow, usuario_id)
             _exigir_permiso(actor, rol_vo, usuario)
             ahora = self.deps.clock.ahora()
-            evento = usuario.asignar_rol(rol_vo, por=actor.id, ahora=ahora)
-            if evento is not None and uow.usuarios.agregar_rol(usuario.id, rol_vo.valor):
-                uow.outbox.registrar(evento)
+            try:
+                cambios = usuario.asignar_rol(rol_vo, por=actor.id, ahora=ahora)
+            except OperacionNoPermitida as exc:
+                raise Conflicto(str(exc)) from None
+            aplicar_cambios_de_roles(uow, usuario.id, cambios)
             pendiente = uow.solicitudes.pendiente(usuario.id, rol_vo.valor)
             if pendiente is not None:
                 uow.outbox.registrar(pendiente.aprobar(por=actor.id, ahora=ahora))
@@ -173,11 +176,10 @@ class RevocarRol(_CasoDeUso):
             usuario = _buscar_bloqueado(uow, usuario_id)
             _exigir_permiso(actor, rol_vo, usuario)
             try:
-                evento = usuario.revocar_rol(rol_vo, por=actor.id, ahora=self.deps.clock.ahora())
+                cambios = usuario.revocar_rol(rol_vo, por=actor.id, ahora=self.deps.clock.ahora())
             except OperacionNoPermitida as exc:
                 raise Conflicto(str(exc)) from None
-            if evento is not None and uow.usuarios.quitar_rol(usuario.id, rol_vo.valor):
-                uow.outbox.registrar(evento)
+            aplicar_cambios_de_roles(uow, usuario.id, cambios)
             uow.commit()
             return UsuarioView.de(usuario)
 
@@ -334,25 +336,25 @@ class _AsegurarUsuario(_CasoDeUso):
                     return True
                 existente = uow.usuarios.por_email(email_vo)  # otra réplica la creó a la vez
             if forzar_rol and existente is not None:
-                evento = existente.asignar_rol(Rol.crear(forzar_rol), por=SISTEMA, ahora=ahora)
-                if evento is not None and uow.usuarios.agregar_rol(existente.id, forzar_rol):
-                    uow.outbox.registrar(evento)
+                cambios = existente.asignar_rol(Rol.crear(forzar_rol), por=SISTEMA, ahora=ahora)
+                if forzar_rol in ROLES_EXCLUYENTES and CUSTOMER in existente.roles:
+                    # una cuenta creada antes de los roles excluyentes: le falta quitar `customer`
+                    cambios += existente.revocar_rol(Rol.crear(CUSTOMER), por=SISTEMA, ahora=ahora)
+                aplicar_cambios_de_roles(uow, existente.id, cambios)
             uow.commit()
             return False
 
 
 class AsegurarAdminInicial(_AsegurarUsuario):
     def __call__(self, *, email: str, password: str, nombre: str) -> bool:
-        creado = self._asegurar(
-            email=email, password=password, nombre=nombre, roles=(ADMIN, CUSTOMER), forzar_rol=ADMIN
-        )
+        creado = self._asegurar(email=email, password=password, nombre=nombre, roles=(ADMIN,), forzar_rol=ADMIN)
         log.info("admin_inicial_asegurado", creado=creado)
         return creado
 
 
 DEMO_PASSWORD = "demo1234"
 USUARIOS_DEMO = (
-    ("owner@ticketera.local", "Organizador Demo", (CUSTOMER, EVENT_OWNER)),
+    ("owner@ticketera.local", "Organizador Demo", (EVENT_OWNER,)),
     ("cliente@ticketera.local", "Cliente Demo", (CUSTOMER,)),
 )
 

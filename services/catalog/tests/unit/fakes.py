@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Sequence
 from copy import deepcopy
 
 from catalog.domain.evento import DatosEdicionEvento, Evento
-from catalog.domain.repositories import ResultadoPublicacion
+from catalog.domain.repositories import FiltroEventos, ResultadoPublicacion
 
 
 class RepositorioEventosEnMemoria:
@@ -26,6 +26,7 @@ class RepositorioEventosEnMemoria:
         self._eventos = [deepcopy(evento) for evento in eventos]
         self.error = error
         self.llamadas: list[tuple[int, int]] = []
+        self.filtros: list[FiltroEventos | None] = []
         self.llamadas_owner: list[tuple[str, int, int]] = []
         self.lecturas: list[tuple[str, str | None]] = []
         self.escrituras: list[tuple[str, str | None]] = []
@@ -50,10 +51,13 @@ class RepositorioEventosEnMemoria:
             None,
         )
 
-    def listar_publicados(self, page: int, size: int) -> tuple[Sequence[Evento], int]:
+    def listar_publicados(
+        self, page: int, size: int, filtro: FiltroEventos | None = None
+    ) -> tuple[Sequence[Evento], int]:
         self.llamadas.append((page, size))
+        self.filtros.append(filtro)
         self._comprobar_error()
-        publicados = [evento for evento in self._eventos if evento.esta_publicado()]
+        publicados = [evento for evento in self._eventos if evento.esta_publicado() and _cumple(evento, filtro)]
         ordenados = sorted(publicados, key=lambda evento: (evento.fecha_inicio, evento.id))
         inicio = (page - 1) * size
         return tuple(deepcopy(ordenados[inicio : inicio + size])), len(publicados)
@@ -127,3 +131,16 @@ class RepositorioEventosEnMemoria:
         validar(deepcopy(evento))
         evento.publicado = True
         return ResultadoPublicacion.PUBLICADO
+
+
+def _cumple(evento: Evento, filtro: FiltroEventos | None) -> bool:
+    """Mismo criterio que la consulta SQL: texto literal en nombre o lugar y rango inclusivo."""
+    if filtro is None:
+        return True
+    if filtro.texto:
+        texto = filtro.texto.casefold()
+        if texto not in evento.nombre.casefold() and texto not in evento.lugar.casefold():
+            return False
+    if filtro.desde is not None and evento.fecha_inicio < filtro.desde:
+        return False
+    return not (filtro.hasta is not None and evento.fecha_inicio > filtro.hasta)

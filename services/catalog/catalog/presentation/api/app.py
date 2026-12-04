@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from catalog.application.errors import CatalogoNoDisponible, SinPermiso
+from catalog.application.errors import CatalogoNoDisponible, FiltroInvalido, SinPermiso
 from catalog.container import Container, get_container
 from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado, PublicacionInvalida
 from catalog.presentation.api import events, health, owner_events, sesion
@@ -111,6 +111,17 @@ def _error_handlers(app: FastAPI) -> None:
             detalle=exc.mensaje,
             codigo=status.HTTP_422_UNPROCESSABLE_ENTITY,
             evento="dato_invalido",
+            tipo_error=type(exc).__name__,
+            campo=exc.campo,
+        )
+
+    @app.exception_handler(FiltroInvalido)
+    async def filtro_invalido(request: Request, exc: FiltroInvalido) -> JSONResponse:
+        return _respuesta_error(
+            request,
+            detalle=exc.mensaje,
+            codigo=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            evento="filtro_invalido",
             tipo_error=type(exc).__name__,
             campo=exc.campo,
         )

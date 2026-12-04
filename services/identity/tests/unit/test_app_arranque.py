@@ -24,7 +24,7 @@ def test_primer_arranque_crea_el_admin():
 
     assert AsegurarAdminInicial(env.deps)(**ADMIN) is True
 
-    assert roles_de(env, "admin@ticketera.local") == {"admin", "customer"}
+    assert roles_de(env, "admin@ticketera.local") == {"admin"}
     sesion = IniciarSesion(env.deps)(email="admin@ticketera.local", password="admin1234", ip="1.1.1.1")
     assert "admin" in sesion.access.token
     assert [e.event_type for e in env.eventos()] == [events.USUARIO_REGISTRADO]
@@ -51,9 +51,23 @@ def test_arranque_agrega_admin_si_falta():
 
     AsegurarAdminInicial(env.deps)(**ADMIN)
 
-    assert roles_de(env, "admin@ticketera.local") == {"admin", "customer"}
+    assert roles_de(env, "admin@ticketera.local") == {"admin"}
     [evento] = env.eventos(events.ROL_ASIGNADO)
     assert evento.data == {"user_id": usuario.id, "rol": "admin", "asignado_por": "sistema"}
+
+
+def test_arranque_le_quita_customer_a_un_admin_anterior():
+    """Una cuenta de admin creada antes de los roles excluyentes queda sin `customer`."""
+    env = crear_entorno()
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+    [usuario] = env.store.usuarios.values()
+    env.store.usuarios[usuario.id].roles.add("customer")
+
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+
+    assert roles_de(env, "admin@ticketera.local") == {"admin"}
+    [evento] = env.eventos(events.ROL_REVOCADO)
+    assert evento.data == {"user_id": usuario.id, "rol": "customer", "revocado_por": "sistema"}
 
 
 def test_usuarios_demo():
@@ -62,7 +76,7 @@ def test_usuarios_demo():
     assert AsegurarUsuariosDemo(env.deps)(activado=True) == 2
     assert AsegurarUsuariosDemo(env.deps)(activado=True) == 0
 
-    assert roles_de(env, "owner@ticketera.local") == {"customer", "event_owner"}
+    assert roles_de(env, "owner@ticketera.local") == {"event_owner"}
     assert roles_de(env, "cliente@ticketera.local") == {"customer"}
     for email in ("owner@ticketera.local", "cliente@ticketera.local"):
         assert IniciarSesion(env.deps)(email=email, password="demo1234", ip="1.1.1.1").refresh

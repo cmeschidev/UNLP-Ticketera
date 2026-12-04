@@ -17,9 +17,10 @@ from catalog.infrastructure.sql import RepositorioEventosSQL
 
 pytestmark = pytest.mark.integration
 
-FECHA_SEMILLA = date(2026, 12, 15)
+FECHA_SEMILLA = date(2026, 12, 21)  # e-1 después de la semilla de la landing
 AHORA_PUBLICACION = datetime(2026, 12, 1, 12, 0, tzinfo=ZONA_REFERENCIA)
-SEMILLA_PUBLICADOS = ["e-1", "e-2", "e-3", "e-4", "e-5", "e-6"]
+# Orden por fecha e id tras la semilla de la landing (todas posteriores al 20/12/2026).
+SEMILLA_PUBLICADOS = ["e-1", "e-3", "e-2", "e-7", "e-4", "e-8", "e-5", "e-6", "e-9"]
 TOTAL_SEMILLA = len(SEMILLA_PUBLICADOS)
 
 
@@ -47,6 +48,7 @@ def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True, owner_id
                 inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
                 owner_id=owner_id,
                 publicado=publicado,
+                tipo="concierto",
             )
         )
         conn.execute(
@@ -75,6 +77,7 @@ def datos_edicion(**kwargs):
         "fecha_inicio": date(2026, 12, 19),
         "hora_inicio": time(21, 0),
         "inicio_venta": datetime(2026, 11, 2, tzinfo=UTC),
+        "tipo": "concierto",
     }
     datos.update(kwargs)
     return DatosEdicionEvento(**datos)
@@ -93,12 +96,12 @@ def test_paginacion_y_total_general(repositorio):
 
     tercera, total = repositorio.listar_publicados(3, 2)
 
-    assert ids(tercera) == SEMILLA_PUBLICADOS[4:]
+    assert ids(tercera) == SEMILLA_PUBLICADOS[4:6]
     assert total == TOTAL_SEMILLA
 
 
 def test_pagina_vacia_conserva_el_total(repositorio):
-    eventos, total = repositorio.listar_publicados(4, 2)
+    eventos, total = repositorio.listar_publicados(6, 2)
 
     assert eventos == []
     assert total == TOTAL_SEMILLA
@@ -418,3 +421,92 @@ def test_publicacion_atomica_bloquea_edicion_concurrente(engine, repositorio):
         borrar_eventos(engine, [id_evento])
 
     assert final.publicado is True and final.nombre == f"Evento {id_evento}"
+
+
+# ---------------------------------------------------------------------------
+# Landing: búsqueda por texto y fechas, y campos de tipo e imágenes.
+# ---------------------------------------------------------------------------
+
+
+def test_filtro_por_texto_en_nombre_o_lugar_sin_mayusculas(repositorio):
+    from catalog.domain.repositories import FiltroEventos
+
+    por_nombre, total = repositorio.listar_publicados(1, 20, FiltroEventos(texto="JAZZ"))
+    por_lugar, _ = repositorio.listar_publicados(1, 20, FiltroEventos(texto="coliseo"))
+
+    assert ids(por_nombre) == ["e-2", "e-6"] and total == 2
+    assert ids(por_lugar) == ["e-5"]
+
+
+def test_filtro_por_rango_inclusivo_y_paginacion(repositorio):
+    from catalog.domain.repositories import FiltroEventos
+
+    rango, total = repositorio.listar_publicados(
+        1, 20, FiltroEventos(desde=date(2026, 12, 26), hasta=date(2026, 12, 27))
+    )
+    pagina, total_pagina = repositorio.listar_publicados(2, 1, FiltroEventos(texto="teatro", desde=date(2026, 12, 21)))
+
+    assert ids(rango) == ["e-7", "e-4", "e-8"] and total == 3
+    # "teatro": nombre "Obra de teatro" (e-3) y lugares "Teatro Argentino" (e-1, e-9), "Teatro Coliseo" (e-5)
+    # y "Anfiteatro del Lago" (e-6): la búsqueda es por subcadena
+    assert ids(pagina) == ["e-3"] and total_pagina == 5
+
+
+@pytest.mark.parametrize("texto", ["%", "_", "' OR 1=1 --", "\\", "e-1'); DELETE FROM evento; --"])
+def test_filtro_trata_el_texto_como_literal(engine, repositorio, capturador_sql, texto):
+    from catalog.domain.repositories import FiltroEventos
+
+    eventos, total = repositorio.listar_publicados(1, 20, FiltroEventos(texto=texto))
+
+    assert eventos == [] and total == 0
+    if len(texto) > 2:  # "%" y "_" aparecen en cualquier sentencia (placeholders y nombres de columna)
+        assert all(texto not in sentencia for sentencia, _ in capturador_sql)
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(EventoRow)).scalar_one() == TOTAL_SEMILLA
+
+
+def test_filtro_no_incluye_borradores(engine, repositorio):
+    from catalog.domain.repositories import FiltroEventos
+
+    try:
+        insertar_evento(engine, "e-borrador-jazz", date(2026, 12, 24), publicado=False)
+        with engine.begin() as conn:
+            conn.execute(update(EventoRow).where(EventoRow.id == "e-borrador-jazz").values(nombre="Jazz secreto"))
+        eventos, total = repositorio.listar_publicados(1, 20, FiltroEventos(texto="secreto"))
+    finally:
+        borrar_eventos(engine, ["e-borrador-jazz"])
+
+    assert eventos == [] and total == 0
+
+
+def test_mapea_tipo_e_imagenes(repositorio):
+    from catalog.domain.evento import TipoEvento
+
+    eventos, _ = repositorio.listar_publicados(1, 1)
+
+    assert eventos[0].tipo is TipoEvento.CONCIERTO
+    assert eventos[0].imagen_hero == "eventos/concierto-hero.jpg"
+    assert eventos[0].imagen_tile == "eventos/concierto-tile.jpg"
+
+
+def test_agregar_y_editar_guardan_el_tipo(engine, repositorio):
+    borrador = Evento.crear_borrador(
+        nombre="Peña",
+        descripcion="Folklore",
+        lugar="Club",
+        direccion="Calle 1",
+        fecha_inicio=date(2026, 12, 27),
+        hora_inicio=time(18, 0),
+        inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+        owner_id="o-tipo",
+        tipo="folk",
+    )
+    try:
+        repositorio.agregar(borrador)
+        guardado = repositorio.obtener_por_id(borrador.id, None)
+        assert guardado.tipo.value == "folk" and guardado.imagen_tile is None
+
+        assert repositorio.editar(borrador.id, "o-tipo", datos_edicion(tipo="danza"))
+        assert repositorio.obtener_por_id(borrador.id, None).tipo.value == "danza"
+    finally:
+        borrar_eventos(engine, [borrador.id])

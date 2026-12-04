@@ -874,6 +874,29 @@ enderezada como póster y "tiketeAR" como talón. Se modificaron dos requisitos 
 **Problemas:**
 - Al enderezar la ilustración, sus bordes quedan rectos sobre las figuras en los costados del póster.
 
+## 2026-12-03 — etapa1-identity-roles-excluyentes (Etapa 1)
+
+**Resumen:** los roles de negocio pasan a ser excluyentes: `admin` y `event_owner` nunca tienen
+`customer`. Identity quita `customer` al asignar o aprobar cualquiera de los dos, lo devuelve al
+revocar el último (por un admin o por la baja de un servicio) y responde 409 si se intenta asignar
+`customer` a esas cuentas. Una migración normalizó las cuentas existentes, la semilla deja al admin y
+al owner de demo sin `customer` y `/cuenta` perdió el link "Mis entradas". Se modificaron requisitos de
+`identity/role-management`, `identity/role-requests` y `identity/user-accounts`.
+
+**Decisiones:**
+- Surge del grill-me del 2026-12-03, que extendió al owner la D1 de `.scratch/admin-sin-customer/`.
+- La regla vive en el agregado `Usuario`: `asignar_rol` y `revocar_rol` devuelven la lista de cambios,
+  con el `customer` implícito, y `aplicar_cambios_de_roles` los persiste. Así la aplican igual los
+  cuatro caminos (asignar, revocar, aprobar y baja por servicio).
+- El `customer` implícito se publica como `RolRevocado` o `RolAsignado` con el mismo actor.
+- La migración `c4e1a7d2f905` no publica eventos y no tiene vuelta atrás (no hay producción).
+- Los `<servicio>:admin` siguen pudiendo convivir con `customer`.
+
+**Problemas:**
+- Unos 30 tests suponían roles acumulables y un solo evento por cambio; se ajustaron y los que cuentan
+  eventos filtran por rol.
+- La suite de integración de identity tarda unos 11 minutos: se corrieron primero solo los archivos
+  afectados.
 ## 2026-12-03 — etapa1-platform-menu-ajustes (Etapa 1)
 
 **Resumen:** en el menú de usuario de `ticketera-ui`, la entrada "Identity" de la sección Servicios
@@ -891,3 +914,45 @@ modificaron cuatro requisitos de `platform/user-menu`. Surge del grill-me del 20
 - En el worktree, los tests corrían contra el paquete instalado del repo principal: se corren con
   `PYTHONPATH` apuntando al `src` del worktree.
 
+## 2026-12-03 — etapa1-catalog-landing (Etapa 1)
+
+**Resumen:** `/events` pasa de un listado plano a la landing de tiketeAR: buscador en el header,
+hero con fotos, filas "Este fin de semana" y "Esta semana" y grilla "Próximos eventos" de boletos con
+el color de su tipo. El evento suma `tipo` (seis valores, obligatorio para publicar), `imagen_hero` e
+`imagen_tile`. `GET /api/v1/events` acepta `q`, `desde` y `hasta`. La semilla tiene nueve eventos,
+uno o más por tipo, todos entre el 21 y el 30 de diciembre de 2026. Se modificaron requisitos de
+`catalog/event-catalog` y `catalog/event-management`.
+
+**Decisiones:**
+- La búsqueda es un formulario GET: los filtros quedan en la URL, se pueden compartir y la página
+  los lee en `on_load`. En SQL, `ILIKE` con `%` y `_` escapados y parámetros enlazados.
+- `FiltroEventos` vive en el puerto del dominio, junto a `listar_publicados`.
+- Las imágenes las define la semilla: la API de gestión rechaza `imagen_*` con 422. Las seis fotos del
+  mockup (Wikimedia Commons) se recortaron con Pillow a 960×540 y 600×750 (las originales tienen 960
+  px de ancho, así que el hero no se agranda). Los eventos del mismo tipo comparten foto.
+- Los colores del talón cumplen 10:1 con el texto principal y 7:1 con el secundario; un test compara
+  `colores_tipo.py` con la hoja de estilos.
+- "Hoy" sale de un reloj del contenedor en la zona de Buenos Aires, reemplazable en los tests.
+
+**Problemas:**
+- Los tests de integración que insertaban eventos sin tipo dejaron de poder publicarlos: se les
+  agregó `tipo`.
+- "teatro" también encuentra "Anfiteatro del Lago": la búsqueda es por subcadena, como pide la spec.
+
+## 2026-12-03 — El contrato de eventos de catalog pasa a la Etapa II
+
+**Resumen:** `etapa1-catalog-contrato-eventos` (eventos de dominio publicado, reprogramado y
+cancelado en el stream `catalog.evento`, con outbox, y la consulta de un evento por id) se renombra
+a `etapa2-catalog-contrato-eventos` y queda para la Etapa II. Sigue como propuesta, sin tareas.
+
+**Decisiones:**
+- La Etapa I cierra con la sincronización periódica de sales desde `GET /api/v1/events` y los datos
+  que sales completa de forma provisoria (fin del evento = inicio + 3 h, owner provisorio).
+- El contrato llega en la Etapa II junto con el servicio de notificaciones, que también reacciona a
+  eventos de dominio.
+- Los pedidos de sales que dependen del contrato (consulta por id, fin del evento, estados y aviso de
+  cambios) quedan listos para la Etapa II en `.scratch/sales-integracion-catalog/`.
+
+**Problemas:**
+- Mientras tanto, payments sigue recibiendo el fin del evento y el owner solo en el snapshot que
+  manda sales: una reprogramación o una cancelación se corrige a mano.

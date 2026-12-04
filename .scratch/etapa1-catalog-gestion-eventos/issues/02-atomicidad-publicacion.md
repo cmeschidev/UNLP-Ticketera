@@ -1,6 +1,6 @@
 # I2 — Atomicidad de publicación
 
-Status: resuelto-pr2
+Status: done
 Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/archive/2026-12-01-etapa1-catalog-gestion-eventos/proposal.md)
 Spec: [`catalog/event-management`](../../../openspec/specs/catalog/event-management/spec.md)
 Origen: auditoría del PR 1, commit `b61195e9ef1a8ab4301f8395501cca7b10bee364`
@@ -33,3 +33,4 @@ Prioridad: importante
   devolver un agregado mutado en memoria. Tests unitarios e integración cubren doble publicación
   simultánea, edición confirmada antes de la publicación, interleaving con lock y fallo de la
   UPDATE condicional. No depende de los bloques de API o UI.
+- 2026-12-03: estado normalizado de `resuelto-pr2` a `done`.

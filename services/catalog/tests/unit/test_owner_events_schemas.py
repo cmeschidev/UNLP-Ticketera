@@ -27,7 +27,7 @@ def test_evento_gestion_in_acepta_solo_campos_editables():
 
     assert datos.a_datos().nombre == "Concierto de primavera"
     assert datos.a_datos().inicio_venta == datetime(2026, 11, 1, tzinfo=UTC)
-    assert set(datos.model_dump()) == set(CUERPO)
+    assert set(datos.model_dump()) == set(CUERPO) | {"tipo"}
 
 
 @pytest.mark.parametrize("campo", ["owner_id", "publicado", "estado", "sectores", "id"])

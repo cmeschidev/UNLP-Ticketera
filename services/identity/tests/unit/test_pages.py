@@ -299,33 +299,21 @@ async def test_cuenta_sin_token_tras_renovar_redirige_al_login(c):
     assert redirect_url(evento) == f"{UI}/login?next=http%3A%2F%2Flocalhost%3A3001%2Fcuenta&sesion=requerida"
 
 
-@pytest.mark.parametrize(
-    ("roles", "esperado"),
-    [
-        (("customer", "event_owner"), True),
-        (("customer", "admin"), True),
-        (("customer",), False),
-        (("customer", "identity:admin"), False),
-        (("event_owner",), False),
-        (("admin",), False),
-        ((), False),
-    ],
-)
-async def test_link_a_las_entradas_en_la_cuenta(c, roles, esperado):
-    c.respuestas[uc.ConsultarCuenta] = vista(roles=roles)
-    s = state(CuentaState, cookie=cookie(roles=roles))
+async def test_la_cuenta_no_ofrece_mis_entradas(c):
+    """Con roles excluyentes, "Mis entradas" está solo en el menú, para quien tiene `customer`."""
+    c.respuestas[uc.ConsultarCuenta] = vista(roles=("event_owner",))
+    s = state(CuentaState, cookie=cookie(roles=("event_owner",)))
 
     await CuentaState.on_load.fn(s)
 
-    assert computed(CuentaState, "muestra_mis_entradas", s) is esperado
-    assert s.mis_entradas_url == "http://localhost:3003/mis-entradas"
-    assert c.llamadas == [("ConsultarCuenta", {"usuario_id": "u-1"})]  # sin consultar a sales
+    assert "muestra_mis_entradas" not in CuentaState.computed_vars
+    assert "Mis entradas" not in str(cuenta_page())
 
 
 def test_la_cuenta_cierra_sesion_hacia_la_entrada():
     render = str(cuenta_page())
 
-    assert "menu_usuario_state.logout_action" in render and "cuenta_state.mis_entradas_url" in render
+    assert "menu_usuario_state.logout_action" in render
 
 
 # --- 6.3: admin ----------------------------------------------------------------------------------

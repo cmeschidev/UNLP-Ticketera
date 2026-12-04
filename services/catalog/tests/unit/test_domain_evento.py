@@ -48,6 +48,7 @@ def evento(**kwargs):
         "owner_id": "o-1",
         "publicado": True,
         "sectores": [sector()],
+        "tipo": "concierto",
     }
     datos.update(kwargs)
     return Evento(**datos)
@@ -212,6 +213,7 @@ def datos_creacion(**kwargs):
         "hora_inicio": time(20, 0),
         "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
         "owner_id": "o-1",
+        "tipo": "concierto",
     }
     datos.update(kwargs)
     return datos

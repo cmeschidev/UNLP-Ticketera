@@ -12,6 +12,8 @@ borrador sigue siendo tal. La edición conserva `last-write-wins` y su `UPDATE` 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date
 from enum import Enum
 from typing import Protocol
 
@@ -26,9 +28,23 @@ class ResultadoPublicacion(Enum):
     YA_PUBLICADO = "ya_publicado"
 
 
+@dataclass(frozen=True)
+class FiltroEventos:
+    """Búsqueda del listado público: texto en nombre o lugar y rango inclusivo de `fecha_inicio`.
+
+    Llega ya validado por el caso de uso; cada campo en `None` no filtra.
+    """
+
+    texto: str | None = None
+    desde: date | None = None
+    hasta: date | None = None
+
+
 class RepositorioEventos(Protocol):
-    def listar_publicados(self, page: int, size: int) -> tuple[Sequence[Evento], int]:
-        """Página de eventos publicados, ordenada por `fecha_inicio` e `id`, y su total."""
+    def listar_publicados(
+        self, page: int, size: int, filtro: FiltroEventos | None = None
+    ) -> tuple[Sequence[Evento], int]:
+        """Página de publicados que cumplen el filtro, ordenada por `fecha_inicio` e `id`, y su total."""
         ...
 
     def obtener_por_id(self, evento_id: str, owner_id: str | None) -> Evento | None:
