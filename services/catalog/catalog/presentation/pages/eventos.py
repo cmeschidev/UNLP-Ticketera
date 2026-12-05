@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date, timedelta
 from decimal import Decimal
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import reflex as rx
 
@@ -185,6 +185,13 @@ def leer_busqueda(url: object) -> tuple[str, str, str]:
     return tuple(params.get(nombre, [""])[0].strip() for nombre in ("q", "desde", "hasta"))  # type: ignore[return-value]
 
 
+def url_de_busqueda(datos: dict) -> str:
+    """`/events` con los campos no vacíos del buscador como query (`q`, `desde`, `hasta`)."""
+    consulta = {campo: str(datos.get(campo) or "").strip() for campo in ("q", "desde", "hasta")}
+    consulta = {campo: valor for campo, valor in consulta.items() if valor}
+    return "/events" + (f"?{urlencode(consulta)}" if consulta else "")
+
+
 def mensaje_sin_resultados(q: str) -> str:
     """Repite el texto buscado; se enlaza como texto, así que llega escapado al navegador."""
     texto = q.strip()
@@ -254,6 +261,11 @@ class EventosState(rx.State):
     @rx.event
     def set_hasta(self, valor: str):
         self.hasta = valor
+
+    @rx.event
+    def buscar(self, datos: dict):
+        """Reflex cancela el envío nativo del formulario: la búsqueda navega a la URL con la query."""
+        return rx.redirect(url_de_busqueda(datos))
 
     @rx.event
     async def on_load(self):
@@ -409,6 +421,8 @@ def buscador() -> rx.Component:
             class_name="tk-buscador__fecha",
         ),
         rx.el.button("Buscar", type="submit"),
+        # `method` y `action` quedan para un navegador sin JavaScript; con Reflex navega `buscar`.
+        on_submit=EventosState.buscar,
         method="get",
         action="/events",
         role="search",
