@@ -106,6 +106,43 @@ def test_downgrade_de_solicitudes_de_rol_y_vuelta(engine, database_url):
     assert "solicitud_rol" in set(inspect(engine).get_table_names(schema="identity"))
 
 
+def test_roles_excluyentes_normaliza_las_cuentas_y_es_idempotente(engine, database_url):
+    """La migración de roles excluyentes quita `customer` a admin y owner, y no toca a los clientes."""
+    from conftest import run_migrations
+
+    cuentas = {"u-adm": ("admin", "customer"), "u-own": ("customer", "event_owner"), "u-cli": ("customer",)}
+    result = run_migrations(database_url, "downgrade", "9b41e7c05a2d")
+    assert result.returncode == 0, result.stderr
+    with engine.begin() as conn:
+        for uid, roles in cuentas.items():
+            conn.execute(text("DELETE FROM usuario WHERE id = :id"), {"id": uid})
+            conn.execute(
+                text(
+                    "INSERT INTO usuario (id, email, nombre, password_hash, activo, creado_en, version)"
+                    " VALUES (:id, :email, 'm', 'h', true, now(), 0)"
+                ),
+                {"id": uid, "email": f"{uid}@x.com"},
+            )
+            for rol in roles:
+                conn.execute(
+                    text("INSERT INTO usuario_rol (usuario_id, rol) VALUES (:id, :rol)"), {"id": uid, "rol": rol}
+                )
+
+    def roles_de(uid):
+        with engine.connect() as conn:
+            filas = conn.execute(text("SELECT rol FROM usuario_rol WHERE usuario_id = :id ORDER BY rol"), {"id": uid})
+            return [r for (r,) in filas]
+
+    for _ in range(2):  # la segunda vez no cambia nada
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        assert roles_de("u-adm") == ["admin"] and roles_de("u-own") == ["event_owner"]
+        assert roles_de("u-cli") == ["customer"]
+        run_migrations(database_url, "downgrade", "9b41e7c05a2d")
+    result = run_migrations(database_url, "upgrade", "head")
+    assert result.returncode == 0, result.stderr
+
+
 def test_el_modelo_coincide_con_las_migraciones(database_url):
     from conftest import run_migrations
 

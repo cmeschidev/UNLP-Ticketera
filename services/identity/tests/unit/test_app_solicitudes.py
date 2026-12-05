@@ -242,9 +242,11 @@ def test_quitar_un_rol_habilitado(env, con_solicitud):
 
     r = quitar(env, ana.id)
 
-    assert r.revocado and roles(env, ana.id) == ["customer"]
-    [evento] = env.eventos("RolRevocado")
+    assert r.revocado and roles(env, ana.id) == ["customer"]  # vuelve a ser cliente
+    [evento] = [e for e in env.eventos("RolRevocado") if e.data["rol"] == "event_owner"]
     assert evento.data == {"user_id": ana.id, "rol": "event_owner", "revocado_por": "svc:catalog"}
+    devuelto = env.eventos("RolAsignado")[-1]
+    assert devuelto.data == {"user_id": ana.id, "rol": "customer", "asignado_por": "svc:catalog"}
     if con_solicitud:
         assert env.store.solicitudes[sid].estado == "aprobada"
         assert pedir(env, ana.id).nueva
@@ -262,7 +264,7 @@ def test_quitar_dos_veces(env):
     asignar(env, ana.id, "event_owner")
 
     assert [quitar(env, ana.id).revocado, quitar(env, ana.id).revocado] == [True, False]
-    assert len(env.eventos("RolRevocado")) == 1
+    assert len([e for e in env.eventos("RolRevocado") if e.data["rol"] == "event_owner"]) == 1
 
 
 @pytest.mark.parametrize("rol", ["admin", "customer", "payments:operador", "identity:admin"])
@@ -289,7 +291,7 @@ def test_quitar_a_una_cuenta_inactiva_y_a_un_admin(env):
     DesactivarUsuario(env.deps)(actor_id=ADMIN.id, usuario_id=ana.id)
 
     assert quitar(env, ana.id).revocado
-    assert roles(env, ana.id) == ["admin", "customer"]
+    assert roles(env, ana.id) == ["admin"]  # le queda admin: no vuelve a ser cliente
 
 
 # --- Decidir -----------------------------------------------------------------------------------
@@ -303,8 +305,8 @@ def test_aprobar(env):
 
     assert vista.estado == "aprobada" and vista.decidida_por == ADMIN.id and vista.decidida_en
     assert vista.email == "ana@example.com" and vista.puede_decidir is False
-    assert roles(env, ana.id) == ["customer", "event_owner"]
-    assert tipos(env) == ["SolicitudRolCreada", "SolicitudRolAprobada", "RolAsignado"]
+    assert roles(env, ana.id) == ["event_owner"]
+    assert tipos(env) == ["SolicitudRolCreada", "SolicitudRolAprobada", "RolAsignado", "RolRevocado"]
     assert env.eventos("RolAsignado")[0].data["asignado_por"] == ADMIN.id
 
 
@@ -441,13 +443,13 @@ def test_asignar_cierra_la_pendiente_de_ese_rol(env):
 
     s = env.store.solicitudes[sid]
     assert s.estado == "aprobada" and s.decidida_por == ADMIN.id and env.store.solicitudes[otra].pendiente
-    assert tipos(env)[-2:] == ["RolAsignado", "SolicitudRolAprobada"]
+    assert tipos(env)[-3:] == ["RolAsignado", "RolRevocado", "SolicitudRolAprobada"]
 
 
 def test_asignar_sin_solicitud_no_crea_ninguna(env):
     ana = registrar(env)
     asignar(env, ana.id, "event_owner")
-    assert env.store.solicitudes == {} and tipos(env) == ["RolAsignado"]
+    assert env.store.solicitudes == {} and tipos(env) == ["RolAsignado", "RolRevocado"]
 
 
 def test_asignar_un_rol_que_ya_tiene_igual_cierra_la_pendiente(env):

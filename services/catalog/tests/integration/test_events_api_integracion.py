@@ -363,3 +363,54 @@ async def test_openapi_y_swagger_en_integracion(fabrica_contenedor_api):
     assert parametros["page"]["schema"]["minimum"] == 1
     assert parametros["size"]["schema"]["maximum"] == 100
     assert documentacion.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Landing: búsqueda con datos reales y campos nuevos
+# ---------------------------------------------------------------------------
+
+
+async def test_busqueda_por_texto_y_fechas_con_datos_reales(fabrica_contenedor_api, eventos_api):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        texto = await cliente.get("/api/v1/events", params={"q": "EVENTO API-"})
+        rango = await cliente.get("/api/v1/events", params={"desde": "2026-01-10", "hasta": "2026-01-20"})
+        combinada = await cliente.get(
+            "/api/v1/events", params={"q": "integración", "desde": "2026-01-15", "page": 1, "size": 1}
+        )
+
+    assert ids_de(texto) == ["api-a", "api-b", "api-c"]
+    assert texto.json()["total"] == 3
+    assert ids_de(rango) == ["api-a", "api-b", "api-c"]
+    assert ids_de(combinada) == ["api-c"] and combinada.json()["total"] == 2  # api-c y api-xss
+
+
+async def test_busqueda_invalida_responde_422_con_campo(fabrica_contenedor_api, eventos_api):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        invertida = await cliente.get("/api/v1/events", params={"desde": "2026-12-10", "hasta": "2026-12-05"})
+        larga = await cliente.get("/api/v1/events", params={"q": "x" * 101})
+
+    assert invertida.status_code == 422 and invertida.json()["campo"] == "desde"
+    assert larga.status_code == 422
+
+
+async def test_busqueda_simultanea_con_datos_reales(fabrica_contenedor_api, eventos_api):
+    import asyncio
+
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        respuestas = await asyncio.gather(
+            *[cliente.get("/api/v1/events", params={"q": "jazz", "desde": "2026-12-01"}) for _ in range(5)]
+        )
+
+    assert {r.status_code for r in respuestas} == {200}
+    assert len({r.text for r in respuestas}) == 1
+    assert ids_de(respuestas[0]) == ["e-2", "e-6"]
+
+
+async def test_semilla_devuelve_tipo_e_imagenes(fabrica_contenedor_api):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        respuesta = await cliente.get("/api/v1/events", params={"q": "Peña folklórica"})
+
+    item = respuesta.json()["items"][0]
+    assert item["id"] == "e-8" and item["tipo"] == "folk"
+    assert item["imagen_hero"] == "eventos/folk-hero.jpg"
+    assert item["imagen_tile"] == "eventos/folk-tile.jpg"

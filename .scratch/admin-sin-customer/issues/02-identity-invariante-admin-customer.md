@@ -1,6 +1,6 @@
 # 02 — Identity: un admin no tiene el rol customer
 
-Status: needs-triage
+Status: done
 Spec: [`admin-sin-customer`](../spec.md)
 Change OpenSpec sugerido: `etapa1-identity-admin-sin-customer` (rama
 `feature/identity/etapa1-identity-admin-sin-customer`, desde `service/identity`)
@@ -55,3 +55,7 @@ ninguna regla entre ellos, salvo que un admin no puede quitarse a sí mismo `adm
 - Los tests de identity y `openspec validate --specs --strict` pasan.
 
 ## Comments
+
+- 2026-12-03: se amplía a `event_owner` (roles excluyentes) y suma la migración que normaliza las
+  bases existentes. Lo implementa `etapa1-identity-roles-excluyentes`.
+- 2026-12-03: estado `done`; `etapa1-identity-roles-excluyentes` está archivado y en `dev` (#113, #116).

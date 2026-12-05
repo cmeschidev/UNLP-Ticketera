@@ -1,6 +1,6 @@
 # I3 — Cobertura adicional
 
-Status: resuelto-pr2
+Status: done
 Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/archive/2026-12-01-etapa1-catalog-gestion-eventos/proposal.md)
 Spec: [`catalog/event-management`](../../../openspec/specs/catalog/event-management/spec.md)
 Origen: auditoría del PR 1, commit `b61195e9ef1a8ab4301f8395501cca7b10bee364`
@@ -31,3 +31,4 @@ Los tests del PR 1 cubren propiedad, doble publicación, conservación de `owner
   (integración con caso de uso y repositorio), `inicio_venta` naive rechazado en alta y edición
   (dominio y casos de uso), e interleaving edición/publicación con validación sobre el estado
   persistido (fake y PostgreSQL). La cobertura HTTP de estas mismas reglas queda para 4.3.
+- 2026-12-03: estado normalizado de `resuelto-pr2` a `done`.

@@ -1,6 +1,6 @@
 # Spec: un admin no es cliente
 
-Status: needs-triage
+Status: done
 
 Etapa I (roles de negocio). Surge de probar `etapa1-sales-header-limpieza` con
 `admin@ticketera.local` y de una sesión de `/opsx:explore` del 2026-11-29. Toca tres servicios, así
@@ -79,6 +79,19 @@ Confirmadas con el usuario el 2026-11-29:
   no entradas. Sale del header de sales. Un admin sin entradas ve en `/mis-entradas` un mensaje sin
   el link para comprar.
 
+Revisadas con el usuario el 2026-12-03 (grill-me):
+
+- **D1 a D3 se extienden a `event_owner`:** `admin` y `event_owner` nunca tienen `customer`. Asignar o
+  aprobar cualquiera de los dos quita `customer`; revocar el último de los dos lo devuelve; asignar
+  `customer` a mano a esas cuentas se rechaza. Los `<servicio>:admin` no cuentan. Reemplaza a **D5**:
+  `event_owner` deja de ser independiente de `customer`.
+- **D7 cambia:** "Mis entradas" va en el menú solo para `customer`. El admin y el owner no la ven.
+- **D4 queda sin diseño:** el historial de quien pasa a admin u owner no se resuelve, porque no hay
+  datos en producción. Sales conserva la consulta de entradas del admin que ya implementó.
+- **Datos:** la semilla deja al admin solo con `admin` y al owner solo con `event_owner`, y una
+  migración de identity normaliza las bases existentes.
+- Lo implementan `etapa1-identity-roles-excluyentes` y `etapa1-platform-menu-ajustes`.
+
 ## Assumptions
 
 Propuestas por defecto, todavía sin confirmar:
@@ -119,3 +132,7 @@ El 01 tiene que llegar a `dev` antes que el 02 y el 03, o al mismo tiempo. Si no
 - [`01`](issues/01-sales-historial-admin.md): sales, historial para el admin.
 - [`02`](issues/02-identity-invariante-admin-customer.md): identity, la invariante.
 - [`03`](issues/03-platform-mis-entradas-admin.md): platform, "Mis entradas" en el menú para admin.
+
+## Comments
+
+- 2026-12-03: estado `done`. Issue 01 hecho (`etapa1-sales-historial-admin`), issue 02 hecho (`etapa1-identity-roles-excluyentes`, que además extiende la regla a `event_owner`) e issue 03 descartado.

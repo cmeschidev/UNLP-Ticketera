@@ -1,6 +1,6 @@
 # Spec: navegación, URL de inicio por rol y restricción de compra
 
-Status: ready-for-agent
+Status: done
 
 Etapa I (mejora transversal de la interfaz y regla de venta). Surge de una entrevista con `/grill-me`
 del 2026-11-25. Changes sugeridos: `etapa1-platform-navegacion` y `etapa1-sales-restriccion-compra`.
@@ -116,7 +116,7 @@ explica.
 
 ### Restricción de compra (sales)
 
-- **Quién no compra:** un usuario con `admin` o `event_owner`, aunque tenga `customer`. Los roles se siguen acumulando y la semilla no cambia. Los `<servicio>:admin` con `customer` compran.
+- **Quién no compra:** un usuario con `admin` o `event_owner`, aunque tenga `customer`. Los `<servicio>:admin` con `customer` compran. (2026-12-03: los roles dejan de acumularse: `admin` y `event_owner` nunca tienen `customer`, y la semilla cambia. Ver la revisión de decisiones en `.scratch/admin-sin-customer/spec.md`.)
 - **API:** crear una reserva e iniciar el pago responden 403 con un mensaje que explica el motivo. Consultar las reservas propias y ver las entradas propias sigue permitido.
 - **Rol recibido con una compra en curso:** si la reserva no inició el pago, el inicio se rechaza y la reserva vence sola. Un pago ya iniciado sigue su curso.
 - **Página del evento:** muestra la disponibilidad y, en lugar de la acción de reservar, "Las cuentas de organizador o administrador no pueden comprar entradas".
@@ -153,3 +153,7 @@ explica.
 - **Coordinación:** la navegación toca la página pública y la inicial de catalog, donde se suman las páginas del owner, y los headers de sales. Conviene acordar el orden con jaque12 y leojm27.
 - **Orden:** los dos changes son independientes. En la navegación: funciones y logo en `ticketera-ui`; destinos de identity; headers y raíces de cada servicio; variables en compose y `.env.example`; README y mockups.
 - **Mockups:** se actualiza `docs/mockups/platform/menu-usuario.svg` y se agrega el estado de "no puede comprar" de la página del evento.
+
+## Comments
+
+- 2026-12-03: estado `done`. Se implementó con `etapa1-platform-navegacion` y `etapa1-sales-restriccion-compra`, ambos archivados. El aviso en la página de solicitud del rol queda para `etapa1-catalog-solicitud-event-owner`.
