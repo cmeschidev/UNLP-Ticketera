@@ -104,11 +104,15 @@ Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `
 
 Solo para uso local (se cambian con las variables de `.env.example`):
 
-| Rol | Email | Contraseña |
-|---|---|---|
-| `admin` | `admin@ticketera.local` | `admin1234` |
-| `event_owner` | `owner@ticketera.local` | `demo1234` |
-| `customer` | `cliente@ticketera.local` | `demo1234` |
+| Rol | Email | Contraseña | Id |
+|---|---|---|---|
+| `admin` | `admin@ticketera.local` | `admin1234` | aleatorio |
+| `event_owner` | `owner@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000101` |
+| `customer` | `cliente@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000102` |
+
+Los usuarios demo tienen ids fijos para que los eventos demo de catalog pertenezcan al organizador
+demo. Una base creada antes de esos ids los conserva (identity lo avisa en el log
+`usuario_demo_con_id_distinto`); para tenerlos, recrear los volúmenes con `docker compose down -v`.
 
 Clientes de servicio (los microservicios que se llaman entre sí), también solo para uso local:
 
