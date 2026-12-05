@@ -35,8 +35,10 @@ la base.
   deja de publicarse pasa a `SUSPENDIDO` (solo si el listado se leyó completo); un cambio comercial
   en un evento ya sincronizado no se aplica y deja un aviso. Datos **provisorios** hasta que catalog
   los publique: inicio en hora de Argentina (UTC−3), fin = inicio + `SALES_DURACION_EVENTO_HORAS`,
-  venta hasta el inicio, owner `SALES_OWNER_PROVISORIO_ID` y asientos generados desde la capacidad
-  (filas de 10, ids `uuid5`). Es un desvío deliberado del patrón de eventos del proyecto: el
+  venta hasta el inicio y asientos generados desde la capacidad
+  (filas de 10, ids `uuid5`). El owner sale del `owner_id` del listado; `SALES_OWNER_PROVISORIO_ID`
+  queda solo para un catalog que no lo traiga. Sales cobra en `ARS` y saltea un evento con otra
+  `moneda`. Es un desvío deliberado del patrón de eventos del proyecto: el
   contrato definitivo con catalog (y sus eventos) queda para `etapa1-sales-contrato-catalog`.
 - Cada sincronización es todo o nada y se serializa por evento con un advisory lock de
   PostgreSQL, desde la consulta a catalog hasta la escritura. Las llamadas a catalog tienen
@@ -56,7 +58,7 @@ la base.
 | `AUTH_TOKEN_URL` | `http://identity:8001/api/v1/oauth/token` | Endpoint de tokens de servicio |
 | `CATALOG_SYNC_INTERVALO_SEGUNDOS` | `60` | Cada cuánto se sincroniza el listado de catalog |
 | `SALES_DURACION_EVENTO_HORAS` | `3` | Duración provisoria de un evento (su fin = inicio + duración) |
-| `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner provisorio de los eventos de catalog (lo recibe payments) |
+| `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner de respaldo si el listado de catalog no trae `owner_id` (lo recibe payments) |
 | `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets |
 
 ## Reservas (Etapa I)
