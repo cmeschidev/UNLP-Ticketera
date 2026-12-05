@@ -140,7 +140,7 @@ def test_mapea_owner_id_y_sectores_de_la_semilla(repositorio):
     evento = eventos[0]
 
     assert evento.id == "e-1"
-    assert evento.owner_id == "o-1"
+    assert evento.owner_id == "00000000-0000-4000-8000-000000000101"  # owner@ticketera.local en identity
     assert [(sector.id, sector.nombre, sector.precio) for sector in evento.sectores] == [
         ("s-1", "Platea numerada", Decimal("100.00")),
         ("s-2", "Campo no numerado", Decimal("50.00")),
