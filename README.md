@@ -298,10 +298,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 13. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
     (`CATALOG_SYNC_INTERVALO_SEGUNDOS`), sales lee el listado público de catalog y sincroniza sus
-    eventos `e-1`, `e-2` y `e-3`. Mientras catalog no los publique, sales completa datos
-    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio, el owner
-    (`SALES_OWNER_PROVISORIO_ID`) y los asientos de los sectores numerados, generados desde la
-    capacidad en filas de 10.
+    eventos demo. El owner de cada evento sale del listado (`owner_id`, el organizador en identity), y
+    es el que recibe payments para liquidar. Mientras catalog no los publique, sales completa datos
+    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio y los asientos de los
+    sectores numerados, generados desde la capacidad en filas de 10.
     1. Abrir `http://localhost:3003/eventos/e-1`, sin necesidad de iniciar sesión: muestra
        "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
        asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
