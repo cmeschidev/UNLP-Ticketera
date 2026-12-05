@@ -292,6 +292,23 @@ def test_ciclo_repetido_sin_cambios(base):
     assert base.datos == antes
 
 
+def test_owner_real_reemplaza_al_provisorio(base):
+    """Un evento sincronizado antes de que catalog expusiera `owner_id` pasa al organizador real."""
+    ciclo(base, Listado(evento("e-1")))
+    assert base.datos["e-1"].owner_id == "owner-provisorio"
+
+    r = ciclo(base, Listado({**evento("e-1"), "owner_id": "00000000-0000-4000-8000-000000000101", "moneda": "ARS"}))
+
+    assert (r.cambios, r.salteados) == (1, 0)
+    assert base.datos["e-1"].owner_id == "00000000-0000-4000-8000-000000000101"
+
+
+def test_evento_en_otra_moneda_se_saltea(base):
+    r = ciclo(base, Listado({**evento("e-1"), "moneda": "USD"}, evento("e-2")))
+    assert (r.creados, r.salteados) == (1, 1)
+    assert set(base.datos) == {"e-2"}
+
+
 def test_evento_invalido_no_frena_a_los_demas(base):
     r = ciclo(base, Listado(evento("e-1", inicio_venta="2027-01-01T00:00:00Z"), evento("e-2"), {"id": "e-3"}))
     assert (r.creados, r.salteados) == (1, 2)

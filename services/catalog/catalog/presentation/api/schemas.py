@@ -78,6 +78,9 @@ class SectorOut(BaseModel):
         )
 
 
+MONEDA = "ARS"
+
+
 class EventoOut(BaseModel):
     id: str = Field(examples=["e-1"])
     nombre: str = Field(examples=["Concierto de primavera"])
@@ -101,6 +104,13 @@ class EventoOut(BaseModel):
         description="Ruta relativa a los assets de catalog del póster 4:5, o null",
         examples=["eventos/jazz-tile.jpg"],
     )
+    owner_id: str = Field(
+        description="Id del organizador: el `sub` de su usuario en identity",
+        examples=["00000000-0000-4000-8000-000000000101"],
+    )
+    moneda: Literal["ARS"] = Field(
+        default=MONEDA, description="Moneda de `precio_desde` y de cada `precio`: siempre pesos argentinos"
+    )
     sectores: list[SectorOut]
 
     @classmethod
@@ -117,6 +127,7 @@ class EventoOut(BaseModel):
             tipo=evento.tipo,
             imagen_hero=evento.imagen_hero,
             imagen_tile=evento.imagen_tile,
+            owner_id=evento.owner_id,
             sectores=[SectorOut.de(sector) for sector in evento.sectores],
         )
 
@@ -212,8 +223,9 @@ class EventoGestionOut(BaseModel):
 
     @classmethod
     def de(cls, evento: Evento) -> EventoGestionOut:
-        # La gestión no expone las imágenes: solo las define la semilla en la Etapa I.
-        publico = EventoOut.de(evento).model_dump(exclude={"imagen_hero", "imagen_tile"})
+        # La gestión no expone las imágenes (solo las define la semilla en la Etapa I) ni la moneda, y
+        # declara `owner_id` por su cuenta.
+        publico = EventoOut.de(evento).model_dump(exclude={"imagen_hero", "imagen_tile", "owner_id", "moneda"})
         return cls(
             **publico,
             descripcion=evento.descripcion,

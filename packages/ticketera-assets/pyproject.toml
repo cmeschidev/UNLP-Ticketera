@@ -1,6 +1,6 @@
 [project]
 name = "ticketera-assets"
-version = "0.1.0"
+version = "0.2.0"
 description = "Sincroniza los assets visuales compartidos (assets/ de la raíz) con cada servicio Reflex"
 requires-python = ">=3.12,<3.13"
 dependencies = []

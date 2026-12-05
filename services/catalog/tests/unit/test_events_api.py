@@ -114,6 +114,8 @@ async def test_respuesta_ejemplo_del_contrato():
                 "tipo": None,
                 "imagen_hero": None,
                 "imagen_tile": None,
+                "owner_id": "o-1",
+                "moneda": "ARS",
                 "sectores": [
                     {
                         "id": "s-1",
@@ -188,6 +190,26 @@ async def test_no_expone_campos_internos_del_dominio():
 
     assert respuesta.status_code == 200
     campos = set(respuesta.json()["items"][0])
-    assert "owner_id" not in campos
     assert "publicado" not in campos
     assert "descripcion" not in campos
+
+
+async def test_expone_el_owner_y_la_moneda():
+    """Sales necesita el owner para que payments le liquide la venta, y la moneda de los precios."""
+    repositorio = RepositorioEventosEnMemoria([evento(owner_id="00000000-0000-4000-8000-000000000101")])
+
+    async with client(contenedor(repositorio)) as c:
+        respuesta = await c.get("/api/v1/events")
+
+    item = respuesta.json()["items"][0]
+    assert item["owner_id"] == "00000000-0000-4000-8000-000000000101"
+    assert item["moneda"] == "ARS"
+
+
+def test_openapi_documenta_owner_y_moneda():
+    spec = TestClient(create_app(contenedor(), run_lifespan=False)).get("/openapi.json").json()
+
+    evento_out = spec["components"]["schemas"]["EventoOut"]
+    assert "owner_id" in evento_out["required"]
+    assert evento_out["properties"]["moneda"]["const"] == "ARS"
+    assert "pesos" in evento_out["properties"]["moneda"]["description"]

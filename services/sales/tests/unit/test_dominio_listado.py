@@ -62,6 +62,35 @@ def test_estado_owner_y_sectores():
     assert (campo.tipo, campo.capacidad, campo.asientos) == (TipoSector.GENERAL, 200, ())
 
 
+OWNER_DEMO = "00000000-0000-4000-8000-000000000101"
+
+
+def test_owner_del_listado():
+    """Con `owner_id` en el listado, sales lo usa y payments liquida al organizador real."""
+    c = configuracion_desde_listado(item(owner_id=OWNER_DEMO, moneda="ARS"), PROVISORIOS)
+    assert c.owner_id == OWNER_DEMO
+
+
+@pytest.mark.parametrize("owner", [None, ""], ids=["null", "vacio"])
+def test_owner_ausente_usa_el_provisorio(owner):
+    assert configuracion_desde_listado(item(owner_id=owner), PROVISORIOS).owner_id == "owner-provisorio"
+
+
+def test_owner_demasiado_largo_es_invalido():
+    with pytest.raises(ConfiguracionInvalida, match="owner_id"):
+        configuracion_desde_listado(item(owner_id="x" * 65), PROVISORIOS)
+
+
+@pytest.mark.parametrize("moneda", ["USD", "ars", 1], ids=["usd", "minusculas", "numero"])
+def test_moneda_distinta_de_ars_es_invalida(moneda):
+    with pytest.raises(ConfiguracionInvalida, match="ARS"):
+        configuracion_desde_listado(item(moneda=moneda), PROVISORIOS)
+
+
+def test_sin_moneda_asume_ars():
+    assert configuracion_desde_listado(item(), PROVISORIOS).evento_id == "e-1"
+
+
 def test_duracion_provisoria_configurable():
     c = configuracion_desde_listado(item(), ParametrosProvisorios(timedelta(hours=5), "o"))
     assert c.finaliza_en - c.inicia_en == timedelta(hours=5)

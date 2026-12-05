@@ -555,7 +555,7 @@ En la Etapa III, el consumo del stream `payments.pago` (`payments.pago.aprobado`
 | Fin del evento | inicio + `SALES_DURACION_EVENTO_HORAS` (3) | el fin real (issue 04) |
 | Ventana de venta | desde `inicio_venta` hasta el inicio | el fin de la venta (issue 05) |
 | Estado | `HABILITADO` mientras esté en el listado | los estados de Catalog (issue 07) |
-| Owner | `SALES_OWNER_PROVISORIO_ID` (el listado no expone `owner_id`) | el owner de Identity (issue 02) |
+| Owner | `owner_id` del listado desde `etapa1-sales-owner-catalog`; `SALES_OWNER_PROVISORIO_ID` solo si falta | resuelto (issue 02) |
 | Asientos de un sector numerado | generados desde la capacidad en filas de 10 (A1..A10, B1..B10, …), con id `uuid5(sector, fila, número)` | los asientos reales (issue 06; requiere migrar los ids de los vendidos) |
 
 **Evento que deja de publicarse.** Si el listado se leyó completo y un evento `HABILITADO` no está, pasa a `SUSPENDIDO` sin borrar reservas, órdenes ni tickets; si vuelve, vuelve a `HABILITADO`. Un evento `CANCELADO` en Sales no se reactiva. El evento demo `900001` de una base anterior queda `SUSPENDIDO` por esta regla.

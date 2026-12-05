@@ -196,10 +196,11 @@ async def test_no_expone_campos_internos_del_dominio(fabrica_contenedor_api, eve
         respuesta = await cliente.get("/api/v1/events")
 
     assert respuesta.status_code == 200
-    campos = set(respuesta.json()["items"][0])
-    assert "owner_id" not in campos
-    assert "publicado" not in campos
-    assert "descripcion" not in campos
+    item = respuesta.json()["items"][0]
+    assert "publicado" not in item
+    assert "descripcion" not in item
+    # el owner y la moneda sí se exponen: sales los pasa a payments
+    assert item["moneda"] == "ARS" and item["owner_id"]
 
 
 # ---------------------------------------------------------------------------

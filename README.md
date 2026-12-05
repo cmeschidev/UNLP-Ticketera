@@ -104,11 +104,15 @@ Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `
 
 Solo para uso local (se cambian con las variables de `.env.example`):
 
-| Rol | Email | Contraseña |
-|---|---|---|
-| `admin` | `admin@ticketera.local` | `admin1234` |
-| `event_owner` | `owner@ticketera.local` | `demo1234` |
-| `customer` | `cliente@ticketera.local` | `demo1234` |
+| Rol | Email | Contraseña | Id |
+|---|---|---|---|
+| `admin` | `admin@ticketera.local` | `admin1234` | aleatorio |
+| `event_owner` | `owner@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000101` |
+| `customer` | `cliente@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000102` |
+
+Los usuarios demo tienen ids fijos para que los eventos demo de catalog pertenezcan al organizador
+demo. Una base creada antes de esos ids los conserva (identity lo avisa en el log
+`usuario_demo_con_id_distinto`); para tenerlos, recrear los volúmenes con `docker compose down -v`.
 
 Clientes de servicio (los microservicios que se llaman entre sí), también solo para uso local:
 
@@ -221,7 +225,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
       ```
 
       Devuelve `{"items":[...],"page":1,"size":20,"total":9}` con los eventos ordenados por
-      `fecha_inicio` e `id`; cada uno trae `tipo`, `imagen_hero` e `imagen_tile`. `q` busca en el
+      `fecha_inicio` e `id`; cada uno trae `tipo`, `imagen_hero`, `imagen_tile`, `owner_id` (el id del
+      organizador en identity) y `moneda` (siempre `ARS`). `q` busca en el
       nombre y el lugar sin distinguir mayúsculas, y `desde`/`hasta` filtran por fecha de inicio
       (inclusive); `desde` posterior a `hasta` responde 422. `GET /api/v1/events` es la ruta real;
       `/api/v1/eventos` no existe.
@@ -240,8 +245,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     1. Entrar con `owner@ticketera.local` / `demo1234` en `http://localhost:3001` y abrir
        `http://localhost:3002/owner/events` (también desde "Mis eventos" del menú de usuario): se ve
        "Mis eventos", el listado paginado de los eventos
-       propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Las semillas demo
-       pertenecen a otros owners, así que el listado arranca vacío.
+       propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Los nueve eventos
+       demo son de este usuario, así que el listado arranca con ellos, publicados.
     2. En `http://localhost:3002/owner/events/nuevo`, completar nombre, descripción, tipo de evento,
        lugar, dirección, fecha y hora de inicio e inicio de la venta, y guardar como borrador. El
        tipo se puede dejar vacío en el borrador, pero publicar sin tipo muestra "Elegí el tipo del
@@ -298,10 +303,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 13. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
     (`CATALOG_SYNC_INTERVALO_SEGUNDOS`), sales lee el listado público de catalog y sincroniza sus
-    eventos `e-1`, `e-2` y `e-3`. Mientras catalog no los publique, sales completa datos
-    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio, el owner
-    (`SALES_OWNER_PROVISORIO_ID`) y los asientos de los sectores numerados, generados desde la
-    capacidad en filas de 10.
+    eventos demo. El owner de cada evento sale del listado (`owner_id`, el organizador en identity), y
+    es el que recibe payments para liquidar. Mientras catalog no los publique, sales completa datos
+    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio y los asientos de los
+    sectores numerados, generados desde la capacidad en filas de 10.
     1. Abrir `http://localhost:3003/eventos/e-1`, sin necesidad de iniciar sesión: muestra
        "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
        asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
