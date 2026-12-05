@@ -18,7 +18,7 @@ Estado al 2026-12-03. Cada archivo tiene su propia línea `Status:`, que es la q
 | [etapa1-catalog-gestion-eventos](etapa1-catalog-gestion-eventos/pruebas.md) | Issues de la auditoría de gestión de eventos | I | 01–03 done; 04 ready-for-human |
 | [menu-usuario](menu-usuario/spec.md) | Menú de usuario en el header | I | done (issue 01 done) |
 | [navegacion](navegacion/spec.md) | Navegación, inicio por rol y restricción de compra | I | done |
-| [sales-integracion-catalog](sales-integracion-catalog/spec.md) | Sales con los eventos de catalog | I y II | blocked (etapa 3, Etapa II); issues: 01, 02, 05, 06 y 10 ready-for-agent; 03, 04, 07 y 08 ready-for-agent en la Etapa II; 09 wontfix |
+| [sales-integracion-catalog](sales-integracion-catalog/spec.md) | Sales con los eventos de catalog | I y II | blocked (etapa 3, Etapa II); issues: 02 y 10 done; 01, 05 y 06 ready-for-agent; 03, 04, 07 y 08 ready-for-agent en la Etapa II; 09 wontfix |
 | [sales-menu-usuario](sales-menu-usuario/spec.md) | Header de sales con el menú de usuario | I | done |
 | [solicitudes-de-roles](solicitudes-de-roles/spec.md) | Solicitudes de roles en identity | I | done (falta el change de catalog) |
 | [dashboard-de-estado](dashboard-de-estado/spec.md) | Dashboard de estado y estadísticas | II | ready-for-agent |
