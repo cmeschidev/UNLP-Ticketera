@@ -33,3 +33,6 @@ Thumbs.db
 
 # Capturas y páginas guardadas de sitios de terceros usadas como referencia de diseño (no se versionan)
 docs/mockups/*/referencias/
+
+# Videos generados por scripts/video/grabar_recorrido.py
+scripts/video/salida/
