@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="Helvetica, Arial, sans-serif">
+  <title>catalog - Notificaciones transitorias</title>
+  <rect width="1000" height="700" fill="#0d1117"/>
+  <text x="40" y="80" fill="#e8edf4" font-size="24" font-weight="bold">Notificaciones one-shot</text>
+  <text x="40" y="112" fill="#9aa6b8" font-size="14">Se consumen al cargar Mis eventos; la URL no las genera.</text>
+  <rect x="40" y="150" width="920" height="110" rx="10" fill="#123b2d" stroke="#4cc38a"/>
+  <text x="70" y="202" fill="#b8f5d6" font-size="18" font-weight="bold">Evento guardado correctamente</text>
+  <text x="70" y="234" fill="#b8f5d6" font-size="13">Alta de un borrador</text>
+  <rect x="40" y="290" width="920" height="110" rx="10" fill="#123b2d" stroke="#4cc38a"/>
+  <text x="70" y="342" fill="#b8f5d6" font-size="18" font-weight="bold">Cambios guardados correctamente</text>
+  <text x="70" y="374" fill="#b8f5d6" font-size="13">Edición de un borrador</text>
+  <rect x="40" y="430" width="920" height="110" rx="10" fill="#123b2d" stroke="#4cc38a"/>
+  <text x="70" y="482" fill="#b8f5d6" font-size="18" font-weight="bold">Evento publicado</text>
+  <text x="70" y="514" fill="#b8f5d6" font-size="13">Publicación confirmada desde el modal</text>
+  <rect x="40" y="570" width="920" height="80" rx="10" fill="#3b1720" stroke="#ff6b6b"/>
+  <text x="70" y="620" fill="#ffd7d7" font-size="16">Los fallos nunca muestran una confirmación: solo errores por campo o avisos genéricos.</text>
+</svg>

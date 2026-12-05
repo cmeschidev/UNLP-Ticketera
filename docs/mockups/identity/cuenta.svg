@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560" viewBox="0 0 800 560" font-family="Helvetica, Arial, sans-serif">
+  <title>identity - /cuenta</title>
+  <rect width="800" height="560" fill="#f4f5f7"/>
+  <rect width="800" height="48" fill="#1f2937"/>
+  <text x="24" y="30" fill="#ffffff" font-size="16" font-weight="bold">tiketeAR</text>
+  <text x="736" y="29" fill="#93c5fd" font-size="13" text-anchor="end" text-decoration="underline">Administrar usuarios</text>
+  <circle cx="762" cy="24" r="12" fill="none" stroke="#93c5fd" stroke-width="2"/><circle cx="762" cy="21" r="4" fill="none" stroke="#93c5fd" stroke-width="2"/><path d="M755 32 q7 -8 14 0" fill="none" stroke="#93c5fd" stroke-width="2"/>
+
+  <rect x="160" y="88" width="480" height="372" rx="8" fill="#ffffff" stroke="#d1d5db"/>
+  <text x="192" y="132" font-size="22" font-weight="bold" fill="#111827">Mi cuenta</text>
+
+  <text x="192" y="180" font-size="13" fill="#6b7280">Nombre</text>
+  <text x="320" y="180" font-size="14" fill="#111827">Ana</text>
+  <line x1="192" y1="196" x2="608" y2="196" stroke="#e5e7eb"/>
+
+  <text x="192" y="228" font-size="13" fill="#6b7280">Email</text>
+  <text x="320" y="228" font-size="14" fill="#111827">ana@example.com</text>
+  <line x1="192" y1="244" x2="608" y2="244" stroke="#e5e7eb"/>
+
+  <text x="192" y="276" font-size="13" fill="#6b7280">Roles</text>
+  <rect x="320" y="260" width="80" height="24" rx="12" fill="#dbeafe"/>
+  <text x="360" y="277" text-anchor="middle" font-size="12" fill="#1e40af">customer</text>
+  <rect x="408" y="260" width="96" height="24" rx="12" fill="#ede9fe"/>
+  <text x="456" y="277" text-anchor="middle" font-size="12" fill="#5b21b6">event_owner</text>
+  <line x1="192" y1="292" x2="608" y2="292" stroke="#e5e7eb"/>
+
+  <text x="192" y="324" font-size="13" fill="#6b7280">Alta</text>
+  <text x="320" y="324" font-size="14" fill="#111827">20/11/2026</text>
+
+  <text x="192" y="362" font-size="14" fill="#1e40af" text-decoration="underline">Mis entradas</text>
+
+  <rect x="192" y="388" width="140" height="40" rx="4" fill="#ffffff" stroke="#dc2626"/>
+  <text x="262" y="413" text-anchor="middle" font-size="14" fill="#dc2626">Cerrar sesión</text>
+
+  <text x="24" y="520" font-size="11" fill="#6b7280">Protegida con resolve_page_session: sin sesión redirige al refresh de identity. "Administrar usuarios" solo con admin o identity:admin.</text>
+  <text x="24" y="502" font-size="11" fill="#6b7280">"Mis entradas" (sales) solo para quien tiene customer junto con admin o event_owner: el menú no se las ofrece.</text>
+  <text x="24" y="538" font-size="11" fill="#6b7280">"Cerrar sesión" es un formulario nativo a POST /api/v1/auth/logout y lleva a la entrada, /events de catalog. El logo, también.</text>
+</svg>

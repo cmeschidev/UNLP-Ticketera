@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="820" viewBox="0 0 1100 820" font-family="Helvetica, Arial, sans-serif">
+  <title>identity - /admin/usuarios</title>
+  <rect width="1100" height="820" fill="#0d1117"/>
+  <rect width="1100" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <circle cx="1066" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <circle cx="1066" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <path d="M1059 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <text x="30" y="96" fill="#e8edf4" font-size="22" font-weight="bold">Usuarios</text>
+  <rect x="30" y="114" width="260" height="32" rx="4" fill="#161b24" stroke="#263042"/>
+  <text x="42" y="135" fill="#9aa6b8" font-size="12" >Buscar por email…</text>
+  <rect x="302" y="114" width="150" height="32" rx="4" fill="#161b24" stroke="#263042"/>
+  <text x="314" y="135" fill="#e8edf4" font-size="12" >todos  ▾</text>
+  <rect x="464" y="114" width="80" height="32" rx="4" fill="#0d5090"/>
+  <text x="504" y="135" fill="#e8edf4" font-size="12" text-anchor="middle">Filtrar</text>
+  <text x="560" y="135" fill="#4fa8dc" font-size="13" text-decoration="underline">Solicitudes de roles</text>
+  <rect x="696" y="119" width="22" height="20" rx="4" fill="#ffb347"/>
+  <text x="707" y="134" fill="#0d1117" font-size="12" text-anchor="middle" font-weight="bold">2</text>
+  <rect x="30" y="162" width="1040" height="290" rx="6" fill="#161b24" stroke="#263042"/>
+  <text x="44" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Email</text>
+  <text x="250" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Nombre</text>
+  <text x="360" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Roles</text>
+  <text x="640" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Estado</text>
+  <text x="720" y="185" fill="#9aa6b8" font-size="12" font-weight="bold">Acciones</text>
+  <line x1="30" y1="196" x2="1070" y2="196" stroke="#263042"/>
+  <text x="44" y="222" fill="#e8edf4" font-size="12" >admin@ticketera.local</text>
+  <text x="250" y="222" fill="#e8edf4" font-size="12" >Administrador</text>
+  <rect x="360" y="207" width="49" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="222" fill="#4fa8dc" font-size="11" >admin</text>
+  <rect x="415" y="207" width="70" height="22" rx="4" fill="#12263f"/>
+  <text x="422" y="222" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="640" y="222" fill="#4cc38a" font-size="12" >Activo</text>
+  <text x="720" y="222" fill="#9aa6b8" font-size="12" >(cuenta propia)</text>
+  <line x1="30" y1="252" x2="1070" y2="252" stroke="#263042"/>
+  <text x="44" y="284" fill="#e8edf4" font-size="12" >owner@ticketera.local</text>
+  <text x="250" y="284" fill="#e8edf4" font-size="12" >Organizador</text>
+  <rect x="360" y="269" width="84" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="284" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="430" y="284" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="450" y="269" width="105" height="22" rx="4" fill="#12263f"/>
+  <text x="457" y="284" fill="#4fa8dc" font-size="11" >event_owner</text>
+  <text x="541" y="284" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="632" y="268" width="80" height="24" rx="4" fill="none" stroke="#ff6b6b"/>
+  <text x="672" y="284" fill="#ff6b6b" font-size="12" text-anchor="middle">Desactivar</text>
+  <rect x="724" y="268" width="90" height="24" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="769" y="284" fill="#4fa8dc" font-size="12" text-anchor="middle">Asignar rol</text>
+  <line x1="30" y1="314" x2="1070" y2="314" stroke="#263042"/>
+  <text x="44" y="346" fill="#e8edf4" font-size="12" >cliente@ticketera.local</text>
+  <text x="250" y="346" fill="#e8edf4" font-size="12" >Cliente</text>
+  <rect x="360" y="331" width="84" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="346" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="430" y="346" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="632" y="330" width="80" height="24" rx="4" fill="none" stroke="#ff6b6b"/>
+  <text x="672" y="346" fill="#ff6b6b" font-size="12" text-anchor="middle">Desactivar</text>
+  <rect x="724" y="330" width="90" height="24" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="769" y="346" fill="#4fa8dc" font-size="12" text-anchor="middle">Asignar rol</text>
+  <line x1="30" y1="376" x2="1070" y2="376" stroke="#263042"/>
+  <text x="44" y="408" fill="#e8edf4" font-size="12" >bob@example.com</text>
+  <text x="250" y="408" fill="#e8edf4" font-size="12" >Bob</text>
+  <rect x="360" y="393" width="84" height="22" rx="4" fill="#12263f"/>
+  <text x="367" y="408" fill="#4fa8dc" font-size="11" >customer</text>
+  <text x="430" y="408" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="450" y="393" width="147" height="22" rx="4" fill="#12263f"/>
+  <text x="457" y="408" fill="#4fa8dc" font-size="11" >catalog:moderator</text>
+  <text x="583" y="408" fill="#ff6b6b" font-size="13" >×</text>
+  <rect x="632" y="392" width="80" height="24" rx="4" fill="none" stroke="#4cc38a"/>
+  <text x="672" y="408" fill="#4cc38a" font-size="12" text-anchor="middle">Activar</text>
+  <rect x="724" y="392" width="90" height="24" rx="4" fill="none" stroke="#4fa8dc"/>
+  <text x="769" y="408" fill="#4fa8dc" font-size="12" text-anchor="middle">Asignar rol</text>
+  <text x="30" y="482" fill="#9aa6b8" font-size="12" >Total: 4</text>
+  <rect x="900" y="466" width="80" height="24" rx="4" fill="none" stroke="#9aa6b8"/>
+  <text x="940" y="482" fill="#9aa6b8" font-size="12" text-anchor="middle">Anterior</text>
+  <rect x="990" y="466" width="80" height="24" rx="4" fill="none" stroke="#9aa6b8"/>
+  <text x="1030" y="482" fill="#9aa6b8" font-size="12" text-anchor="middle">Siguiente</text>
+  <text x="30" y="520" fill="#9aa6b8" font-size="12" >Cada administrador ve solo lo que puede hacer: un identity:admin ve el estado como etiqueta, y no toca cuentas de administradores ni roles *:admin.</text>
+  <text x="30" y="548" fill="#9aa6b8" font-size="12" >Popup de "Asignar rol": para toda la plataforma se elige el rol; con un servicio, se escribe su nombre.</text>
+  <rect x="120" y="560" width="400" height="240" rx="8" fill="#161b24" stroke="#4fa8dc"/>
+  <text x="144" y="592" fill="#e8edf4" font-size="18" font-weight="bold">Asignar un rol</text>
+  <text x="144" y="612" fill="#9aa6b8" font-size="12" >cliente@ticketera.local</text>
+  <text x="144" y="640" fill="#e8edf4" font-size="12" >Servicio</text>
+  <rect x="144" y="648" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="156" y="667" fill="#e8edf4" font-size="12" >Toda la plataforma  ▾</text>
+  <text x="144" y="700" fill="#e8edf4" font-size="12" >Rol</text>
+  <rect x="144" y="708" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="156" y="727" fill="#e8edf4" font-size="12" >event_owner  ▾</text>
+  <rect x="326" y="756" width="80" height="28" rx="4" fill="#263042"/>
+  <text x="366" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Cancelar</text>
+  <rect x="416" y="756" width="80" height="28" rx="4" fill="#0d5090"/>
+  <text x="456" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Asignar</text>
+  <rect x="580" y="560" width="400" height="240" rx="8" fill="#161b24" stroke="#4fa8dc"/>
+  <text x="604" y="592" fill="#e8edf4" font-size="18" font-weight="bold">Asignar un rol</text>
+  <text x="604" y="612" fill="#9aa6b8" font-size="12" >cliente@ticketera.local</text>
+  <text x="604" y="640" fill="#e8edf4" font-size="12" >Servicio</text>
+  <rect x="604" y="648" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="616" y="667" fill="#e8edf4" font-size="12" >catalog  ▾</text>
+  <text x="604" y="700" fill="#e8edf4" font-size="12" >Rol</text>
+  <rect x="604" y="708" width="352" height="30" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="616" y="727" fill="#9aa6b8" font-size="12" >por ejemplo, moderator</text>
+  <rect x="786" y="756" width="80" height="28" rx="4" fill="#263042"/>
+  <text x="826" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Cancelar</text>
+  <rect x="876" y="756" width="80" height="28" rx="4" fill="#0d5090"/>
+  <text x="916" y="774" fill="#e8edf4" font-size="12" text-anchor="middle">Asignar</text>
+</svg>

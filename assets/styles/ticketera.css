@@ -1,0 +1,366 @@
+/*
+ * Identidad visual común de las interfaces de tiketeAR (tema oscuro).
+ * Cada servicio la incluye con rx.App(stylesheets=["/shared/styles/ticketera.css"]) y usa el tema
+ * oscuro de Radix: rx.App(theme=rx.theme(appearance="dark", accent_color="blue")).
+ * Usar las variables en lugar de colores sueltos: var(--tk-color-primario).
+ * Los colores salen del logo: azul del boleto, celeste de "AR" y azul noche de la sombra.
+ */
+:root {
+  color-scheme: dark;
+
+  --tk-color-primario: #4fa8dc;        /* celeste de "AR" */
+  --tk-color-primario-oscuro: #0d5090; /* azul del boleto */
+  --tk-color-primario-claro: #12263f;  /* fondo de elementos destacados */
+  --tk-color-texto: #e8edf4;
+  --tk-color-texto-suave: #9aa6b8;
+  --tk-color-fondo: #0d1117;
+  --tk-color-superficie: #161b24;
+  --tk-color-borde: #263042;
+  --tk-color-exito: #4cc38a;
+  --tk-color-error: #ff6b6b;
+  --tk-color-aviso: #ffb347;
+
+  --tk-fuente: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --tk-radio: 10px;
+  --tk-sombra: 0 1px 3px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+body {
+  font-family: var(--tk-fuente);
+  color: var(--tk-color-texto);
+  background: var(--tk-color-fondo);
+}
+
+/*
+ * Fondo común de las páginas, por encima del fondo del tema de Radix: la base lisa, un brillo azul
+ * suave bajo el header y una trama de boletos de contorno (el de las tarjetas de la landing) con la
+ * opacidad incluida en el SVG, para no competir con el contenido. La ruta es absoluta porque Reflex
+ * incorpora esta hoja a sus estilos globales.
+ */
+.tk-pagina {
+  min-height: 100vh;
+  background-color: var(--tk-color-fondo);
+  background-image:
+    radial-gradient(ellipse 75% 360px at 50% 0, rgb(79 168 220 / 0.13), rgb(79 168 220 / 0)),
+    url("/shared/brand/fondo-boletos.svg");
+  background-size: auto, 420px 340px;
+  background-repeat: no-repeat, repeat;
+  background-attachment: fixed;
+}
+
+/* La landing (/events) va sin trama ni brillo: compiten con las fotos de los eventos. */
+.tk-pagina--landing {
+  background-image: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tk-pagina {
+    background-image: none;
+  }
+}
+
+@media print {
+  .tk-pagina {
+    background-image: none;
+  }
+}
+
+/* Encabezado común: logo a la izquierda, sesión a la derecha. */
+.tk-encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 24px;
+  background: var(--tk-color-superficie);
+  border-bottom: 1px solid var(--tk-color-borde);
+}
+
+.tk-logo-link {
+  display: inline-flex;
+}
+
+.tk-logo {
+  height: 44px;
+  width: auto;
+}
+
+.tk-tarjeta {
+  background: var(--tk-color-superficie);
+  border: 1px solid var(--tk-color-borde);
+  border-radius: var(--tk-radio);
+  box-shadow: var(--tk-sombra);
+  padding: 24px;
+}
+
+/* Póster decorativo de tarjeta. Los datos reales vienen de Catalog. */
+.tk-tarjeta-imagen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  object-fit: cover;
+  border-radius: calc(var(--tk-radio) - 4px);
+  background: var(--tk-color-primario-claro);
+}
+
+.tk-tarjeta-evento {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+.tk-tarjeta-evento:hover,
+.tk-tarjeta-evento:focus-visible,
+.tk-carrusel-pista > a:focus-visible .tk-tarjeta-evento {
+  transform: translateY(-6px);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.55);
+  border-color: var(--tk-color-primario);
+  outline: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tk-tarjeta-evento { transition: none; }
+  .tk-tarjeta-evento:hover,
+  .tk-tarjeta-evento:focus-visible,
+  .tk-carrusel-pista > a:focus-visible .tk-tarjeta-evento { transform: none; }
+}
+
+/* Boleto físico: silueta troquelada, muescas y separación. */
+.tk-entrada {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--tk-color-superficie);
+  background-image:
+    linear-gradient(rgb(13 17 23 / 0.84), rgb(13 17 23 / 0.84)),
+    url("/shared/brand/fondo.svg");
+  background-size: auto, 420px 315px;
+  background-repeat: no-repeat;
+  background-position: center;
+  border: 1px solid var(--tk-color-borde);
+  border-radius: 18px;
+  box-shadow: var(--tk-sombra);
+  padding: 24px 28px;
+  list-style: none;
+}
+.tk-entrada::before {
+  content: "";
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 56px;
+  border-top: 2px dashed color-mix(in srgb, var(--tk-color-primario) 45%, transparent);
+  pointer-events: none;
+}
+.tk-entrada__muesca {
+  position: absolute;
+  top: 44px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--tk-color-fondo);
+  border: 1px solid var(--tk-color-borde);
+}
+.tk-entrada__muesca--izq { left: -13px; }
+.tk-entrada__muesca--der { right: -13px; }
+.tk-entrada__encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+}
+.tk-entrada__etiqueta {
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  font-weight: 700;
+  color: var(--tk-color-primario);
+}
+.tk-entrada__cuerpo { display: grid; gap: 8px; }
+@media (max-width: 640px) {
+  .tk-entrada { background-size: auto, 300px 225px; padding: 20px 18px; border-radius: 14px; }
+  .tk-entrada::before { left: 18px; right: 18px; top: 52px; }
+  .tk-entrada__muesca { top: 40px; width: 20px; height: 20px; }
+  .tk-entrada__muesca--izq { left: -11px; }
+  .tk-entrada__muesca--der { right: -11px; }
+}
+
+.tk-link {
+  color: var(--tk-color-primario);
+}
+
+/* Carrusel del catálogo: scroll nativo + arrastre mouse por JS. */
+.tk-carrusel { width: 100%; min-width: 0; }
+.tk-carrusel-pista {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  padding: 4px 2px 16px;
+  scrollbar-width: thin;
+}
+.tk-carrusel-pista > * { flex: 0 0 clamp(260px, 34vw, 420px); scroll-snap-align: start; }
+.tk-carrusel-pista:focus-visible { outline: 2px solid var(--tk-color-primario); outline-offset: 2px; }
+.tk-carrusel-boton { flex: 0 0 auto; }
+@media (max-width: 640px) { .tk-carrusel-pista > * { flex-basis: min(86vw, 340px); } }
+
+/* Menú de usuario compartido (ticketera-ui): último elemento del header de cada servicio. */
+.tk-menu-usuario-raiz {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.tk-menu-usuario-icono {
+  display: inline-flex;
+}
+
+.tk-menu-usuario {
+  min-width: 14em;
+}
+
+.tk-menu-usuario-titulo {
+  padding: 4px 12px;
+  color: var(--tk-color-texto-suave);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tk-menu-usuario-link,
+.tk-menu-usuario-boton {
+  display: block;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------------------
+ * Landing de /events (catalog): buscador, hero, filas, grilla y boleto.
+ * Los colores de talón son los de `colores_tipo.py` de catalog (mismo valor, verificado por test).
+ * ------------------------------------------------------------------------- */
+.tk-solo-lectores {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.tk-buscador {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  flex: 1 1 420px; max-width: 800px; margin: 0 auto;
+}
+.tk-buscador__texto { flex: 1 1 200px; min-width: 0; }
+.tk-buscador__fecha { flex: 0 1 150px; min-width: 130px; }
+.tk-buscador input {
+  width: 100%; height: 38px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--tk-color-borde); background: var(--tk-color-fondo);
+  color: var(--tk-color-texto); font: inherit; color-scheme: dark;
+}
+.tk-buscador input::placeholder { color: var(--tk-color-texto-suave); }
+.tk-buscador input:focus-visible,
+.tk-buscador button:focus-visible { outline: 2px solid var(--tk-color-primario); outline-offset: 2px; }
+.tk-buscador button {
+  height: 38px; padding: 0 18px; border-radius: 999px; border: 0; cursor: pointer;
+  flex: 0 0 auto; background: var(--tk-color-primario); color: var(--tk-color-fondo); font: inherit; font-weight: 700;
+}
+.tk-buscador__etiqueta { font-size: 12px; color: var(--tk-color-texto-suave); }
+@media (max-width: 720px) {
+  .tk-encabezado { flex-wrap: wrap; }
+  .tk-buscador { order: 3; flex-basis: 100%; }
+}
+
+.tk-landing { width: 100%; max-width: 76em; margin: 0 auto; padding: 24px 16px 48px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
+.tk-seccion { display: grid; gap: 16px; min-width: 0; }
+.tk-seccion__titulo { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; }
+
+/* Hero: carrusel con scroll nativo y snap, sin autoplay. */
+.tk-hero { position: relative; min-width: 0; }
+.tk-hero__pista {
+  display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory;
+  scrollbar-width: none; border-radius: 18px;
+}
+.tk-hero__pista::-webkit-scrollbar { display: none; }
+.tk-hero__pista:focus-visible { outline: 2px solid var(--tk-color-primario); outline-offset: 4px; }
+.tk-hero__slide {
+  position: relative; flex: 0 0 100%; aspect-ratio: 16 / 7; min-height: 220px;
+  border-radius: 18px; overflow: hidden; scroll-snap-align: start;
+  background: var(--tk-color-primario-claro); color: var(--tk-color-texto); text-decoration: none;
+}
+.tk-hero__slide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tk-hero__slide::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgb(13 17 23 / 0) 40%, rgb(13 17 23 / 0.88) 100%);
+}
+.tk-hero__texto { position: absolute; left: 28px; right: 28px; bottom: 24px; z-index: 1; display: grid; gap: 4px; }
+.tk-hero__nombre { font-size: clamp(1.4rem, 3.2vw, 2.4rem); font-weight: 800; line-height: 1.1; }
+.tk-hero__fecha { color: var(--tk-color-texto); opacity: 0.9; }
+.tk-hero__slide:focus-visible { outline: 3px solid var(--tk-color-primario); outline-offset: -3px; }
+.tk-hero__flechas { position: absolute; right: 16px; top: 16px; z-index: 2; display: flex; gap: 8px; }
+
+/* Filas desplazables y grilla. */
+.tk-fila {
+  display: grid; grid-auto-flow: column; grid-auto-columns: clamp(200px, 22vw, 240px);
+  gap: 20px; overflow-x: auto; padding: 4px 4px 12px; scroll-snap-type: x proximity;
+}
+.tk-fila > * { scroll-snap-align: start; }
+.tk-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 24px 20px; }
+@media (max-width: 480px) {
+  .tk-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+  .tk-fila { grid-auto-columns: 70vw; }
+}
+.tk-ver-mas { justify-self: center; }
+
+/* Boleto: póster 4:5 arriba, perforación con muescas y talón con los datos sobre el color del tipo. */
+.tk-boleto {
+  --tk-talon: #12263f; --tk-talon-texto2: #b9c6d8; --tk-talon-perforacion: #5d7491;
+  position: relative; display: grid; grid-template-rows: auto 1fr; min-width: 0;
+  border-radius: 14px; overflow: hidden; text-decoration: none; color: var(--tk-color-texto);
+  background: var(--tk-talon); box-shadow: var(--tk-sombra);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+.tk-boleto:hover { transform: translateY(-4px); box-shadow: 0 12px 28px rgb(0 0 0 / 0.55); }
+.tk-boleto:focus-visible { outline: 3px solid var(--tk-color-primario); outline-offset: 3px; }
+.tk-boleto__poster { aspect-ratio: 4 / 5; background: var(--tk-color-primario-claro); }
+.tk-boleto__poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tk-boleto__talon {
+  position: relative; display: grid; grid-template-columns: auto 1fr; gap: 12px;
+  padding: 14px 14px 12px; border-top: 2px dashed var(--tk-talon-perforacion);
+}
+.tk-boleto__talon::before,
+.tk-boleto__talon::after {
+  content: ""; position: absolute; top: -10px; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--tk-color-fondo);
+}
+.tk-boleto__talon::before { left: -9px; }
+.tk-boleto__talon::after { right: -9px; }
+.tk-boleto__fecha { display: grid; align-content: start; padding-right: 12px; border-right: 1px solid var(--tk-talon-perforacion); }
+.tk-boleto__dia { font-size: 2rem; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+.tk-boleto__mes { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em; color: var(--tk-talon-texto2); }
+.tk-boleto__hora { margin-top: 6px; font-size: 0.8rem; font-weight: 600; }
+.tk-boleto__datos { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.tk-boleto__lugar { font-size: 0.72rem; color: var(--tk-talon-texto2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-boleto__nombre {
+  font-size: 0.95rem; font-weight: 700; line-height: 1.2;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.tk-boleto__pie { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 6px; }
+.tk-boleto__precio { font-size: 0.8rem; font-weight: 700; }
+.tk-boleto__tipo { font-size: 0.7rem; font-weight: 600; color: var(--tk-talon-texto2); }
+.tk-boleto--concierto { --tk-talon: #0f3d45; --tk-talon-texto2: #c2cfd1; --tk-talon-perforacion: #638186; }
+.tk-boleto--jazz { --tk-talon: #4d1520; --tk-talon-texto2: #cdbdc1; --tk-talon-perforacion: #8b676e; }
+.tk-boleto--teatro { --tk-talon: #4a1545; --tk-talon-texto2: #ccbdcb; --tk-talon-perforacion: #896786; }
+.tk-boleto--electronica { --tk-talon: #132f6b; --tk-talon-texto2: #bdc5d6; --tk-talon-perforacion: #66789f; }
+.tk-boleto--folk { --tk-talon: #35205e; --tk-talon-texto2: #c6c1d2; --tk-talon-perforacion: #7c6e96; }
+.tk-boleto--danza { --tk-talon: #5a1e3c; --tk-talon-texto2: #d1c0c8; --tk-talon-perforacion: #946d80; }
+.tk-boleto--marca { --tk-talon: #12263f; --tk-talon-texto2: #b9c6d8; --tk-talon-perforacion: #5d7491; }
+@media (prefers-reduced-motion: reduce) {
+  .tk-boleto { transition: none; }
+  .tk-boleto:hover { transform: none; }
+  .tk-hero__pista, .tk-fila { scroll-behavior: auto; }
+}

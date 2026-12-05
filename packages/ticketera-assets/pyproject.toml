@@ -1,0 +1,13 @@
+[project]
+name = "ticketera-assets"
+version = "0.2.0"
+description = "Sincroniza los assets visuales compartidos (assets/ de la raíz) con cada servicio Reflex"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" width="400" height="500">
+<title>tiketeAR: póster genérico de un evento</title>
+<defs>
+  <linearGradient id="fondo" x1="0" y1="0" x2="0.4" y2="1">
+    <stop offset="0" stop-color="#0d5090"/>
+    <stop offset="1" stop-color="#12263f"/>
+  </linearGradient>
+</defs>
+<rect width="400" height="500" fill="url(#fondo)"/>
+<g fill="none" stroke="#4fa8dc" stroke-width="4" transform="translate(130 120) rotate(-10 70 105)">
+  <path d="M14,0 H126 Q140,0 140,14 V132 A11,11 0 0 0 140,154 V196 Q140,210 126,210 H14 Q0,210 0,196 V154 A11,11 0 0 0 0,132 V14 Q0,0 14,0 Z" stroke-opacity="0.8"/>
+  <line x1="8" y1="143" x2="132" y2="143" stroke-dasharray="3 8" stroke-linecap="round" stroke-opacity="0.8"/>
+</g>
+<g fill="none" stroke="#e8edf4" stroke-width="2" stroke-opacity="0.1">
+  <circle cx="60" cy="440" r="90"/>
+  <circle cx="360" cy="60" r="70"/>
+</g>
+</svg>

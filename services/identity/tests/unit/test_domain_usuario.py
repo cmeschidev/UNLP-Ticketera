@@ -1,0 +1,152 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from identity.domain import events
+from identity.domain.errors import DatoInvalido, OperacionNoPermitida
+from identity.domain.usuario import RolIncompatible, Usuario
+from identity.domain.values import Email, Rol
+
+AHORA = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+ADMIN_ID = "admin-1"
+
+
+@pytest.fixture
+def usuario():
+    usuario, _ = Usuario.registrar(email=Email.crear("ana@example.com"), nombre="Ana", password_hash="h", ahora=AHORA)
+    return usuario
+
+
+def test_registrar_crea_cliente_activo_con_evento():
+    usuario, evento = Usuario.registrar(
+        email=Email.crear("Ana@Example.com"), nombre="  Ana  ", password_hash="hash", ahora=AHORA
+    )
+
+    assert usuario.roles == {"customer"} and usuario.activo and usuario.creado_en == AHORA
+    assert usuario.nombre == "Ana" and usuario.email.valor == "ana@example.com"
+    assert evento.event_type == events.USUARIO_REGISTRADO and evento.version == 1
+    assert evento.data == {"user_id": usuario.id, "nombre": "Ana", "roles": ["customer"]}
+
+
+@pytest.mark.parametrize("nombre", ["", "   ", "x" * 101])
+def test_registrar_con_nombre_invalido(nombre):
+    with pytest.raises(DatoInvalido) as exc:
+        Usuario.registrar(email=Email.crear("a@b.com"), nombre=nombre, password_hash="h", ahora=AHORA)
+    assert exc.value.campo == "nombre"
+
+
+def cambios(lista):
+    return [(c.rol, c.agregado) for c in lista]
+
+
+def test_asignar_rol_de_servicio_conserva_customer(usuario):
+    lista = usuario.asignar_rol(Rol.crear("catalog:admin"), por=ADMIN_ID, ahora=AHORA)
+
+    assert usuario.roles == {"customer", "catalog:admin"}
+    assert cambios(lista) == [("catalog:admin", True)]
+    assert lista[0].evento.event_type == events.ROL_ASIGNADO
+    assert lista[0].evento.data == {"user_id": usuario.id, "rol": "catalog:admin", "asignado_por": ADMIN_ID}
+
+
+@pytest.mark.parametrize("rol", ["event_owner", "admin"])
+def test_asignar_un_rol_excluyente_quita_customer(usuario, rol):
+    lista = usuario.asignar_rol(Rol.crear(rol), por=ADMIN_ID, ahora=AHORA)
+
+    assert usuario.roles == {rol}
+    assert cambios(lista) == [(rol, True), ("customer", False)]
+    assert lista[1].evento.event_type == events.ROL_REVOCADO
+    assert lista[1].evento.data == {"user_id": usuario.id, "rol": "customer", "revocado_por": ADMIN_ID}
+
+
+def test_asignar_dos_veces_no_genera_otro_cambio(usuario):
+    rol = Rol.crear("event_owner")
+    listas = [usuario.asignar_rol(rol, por=ADMIN_ID, ahora=AHORA) for _ in range(2)]
+
+    assert [len(x) for x in listas] == [2, 0]
+    assert usuario.roles == {"event_owner"}
+
+
+@pytest.mark.parametrize("rol", ["event_owner", "admin"])
+def test_customer_no_se_asigna_con_un_rol_excluyente(usuario, rol):
+    usuario.asignar_rol(Rol.crear(rol), por=ADMIN_ID, ahora=AHORA)
+
+    with pytest.raises(RolIncompatible):
+        usuario.asignar_rol(Rol.crear("customer"), por=ADMIN_ID, ahora=AHORA)
+    assert usuario.roles == {rol}
+
+
+def test_revocar_el_ultimo_rol_excluyente_devuelve_customer(usuario):
+    usuario.asignar_rol(Rol.crear("event_owner"), por=ADMIN_ID, ahora=AHORA)
+
+    lista = usuario.revocar_rol(Rol.crear("event_owner"), por=ADMIN_ID, ahora=AHORA)
+
+    assert usuario.roles == {"customer"}
+    assert cambios(lista) == [("event_owner", False), ("customer", True)]
+    assert lista[0].evento.data == {"user_id": usuario.id, "rol": "event_owner", "revocado_por": ADMIN_ID}
+    assert lista[1].evento.event_type == events.ROL_ASIGNADO
+
+
+def test_revocar_uno_de_dos_roles_excluyentes_no_devuelve_customer(usuario):
+    usuario.asignar_rol(Rol.crear("admin"), por=ADMIN_ID, ahora=AHORA)
+    usuario.asignar_rol(Rol.crear("event_owner"), por=ADMIN_ID, ahora=AHORA)
+
+    lista = usuario.revocar_rol(Rol.crear("event_owner"), por=ADMIN_ID, ahora=AHORA)
+
+    assert usuario.roles == {"admin"} and cambios(lista) == [("event_owner", False)]
+
+
+def test_revocar_rol_que_no_tiene_no_genera_cambios(usuario):
+    assert usuario.revocar_rol(Rol.crear("event_owner"), por=ADMIN_ID, ahora=AHORA) == []
+
+
+def test_admin_no_puede_quitarse_su_propio_admin(usuario):
+    usuario.asignar_rol(Rol.crear("admin"), por=ADMIN_ID, ahora=AHORA)
+    usuario.asignar_rol(Rol.crear("event_owner"), por=ADMIN_ID, ahora=AHORA)
+
+    with pytest.raises(OperacionNoPermitida):
+        usuario.revocar_rol(Rol.crear("admin"), por=usuario.id, ahora=AHORA)
+    assert "admin" in usuario.roles
+    # sí puede quitarse otro rol propio
+    assert usuario.revocar_rol(Rol.crear("event_owner"), por=usuario.id, ahora=AHORA) != []
+
+
+@pytest.mark.parametrize("roles", [("admin", "customer"), ("customer", "event_owner")])
+def test_registrar_con_roles_combinados_falla(roles):
+    with pytest.raises(RolIncompatible):
+        Usuario.registrar(email=Email.crear("x@y.com"), nombre="X", password_hash="h", ahora=AHORA, roles=roles)
+
+
+def test_desactivar_y_reactivar(usuario):
+    desactivado = usuario.desactivar(por=ADMIN_ID, ahora=AHORA)
+    repetido = usuario.desactivar(por=ADMIN_ID, ahora=AHORA)
+
+    assert not usuario.activo
+    assert desactivado.data == {"user_id": usuario.id, "desactivado_por": ADMIN_ID}
+    assert repetido is None
+
+    reactivado = usuario.reactivar(por=ADMIN_ID, ahora=AHORA)
+    assert usuario.activo and reactivado.data == {"user_id": usuario.id, "reactivado_por": ADMIN_ID}
+    assert usuario.reactivar(por=ADMIN_ID, ahora=AHORA) is None
+    assert usuario.roles == {"customer"}
+
+
+def test_no_puede_desactivarse_a_si_mismo(usuario):
+    with pytest.raises(OperacionNoPermitida):
+        usuario.desactivar(por=usuario.id, ahora=AHORA)
+    assert usuario.activo
+
+
+def test_payload_de_los_eventos_sin_email(usuario):
+    usuario.email = Email.crear("secreto@example.com")
+    eventos = [
+        Usuario.registrar(email=usuario.email, nombre="Ana", password_hash="h", ahora=AHORA)[1],
+        *[c.evento for c in usuario.asignar_rol(Rol.crear("admin"), por=ADMIN_ID, ahora=AHORA)],
+        *[c.evento for c in usuario.revocar_rol(Rol.crear("admin"), por=ADMIN_ID, ahora=AHORA)],
+        usuario.desactivar(por=ADMIN_ID, ahora=AHORA),
+        usuario.reactivar(por=ADMIN_ID, ahora=AHORA),
+    ]
+
+    for evento in eventos:
+        assert "secreto" not in repr(evento.data)
+        assert "email" not in evento.data and "password" not in repr(evento.data)
+    assert len({e.event_id for e in eventos}) == 7

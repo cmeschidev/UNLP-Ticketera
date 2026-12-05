@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="620" viewBox="0 0 800 620" font-family="Helvetica, Arial, sans-serif">
+  <title>sales - /entradas</title>
+  <rect width="800" height="620" fill="#0d1117"/>
+  <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <circle cx="762" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="762" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M755 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <text x="40" y="78" fill="#8b98ab" font-size="12">localhost:3003/entradas  (el código no va en la URL: la entrada se elige en "Mis entradas" o en la compra)</text>
+  <rect x="40" y="92" width="720" height="104" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="126" font-size="22" fill="#e8edf4" font-weight="bold">Recital demo tiketeAR</text>
+  <text x="64" y="152" font-size="13" fill="#8b98ab">Sábado 20/12/2026 · 21:00 h a 00:00 h</text>
+  <rect x="616" y="110" width="120" height="30" rx="15" fill="#30a46c" fill-opacity="0.18"/>
+  <text x="676" y="130" font-size="13" fill="#30a46c" text-anchor="middle">Válida</text>
+  <rect x="40" y="212" width="720" height="214" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="246" font-size="15" fill="#e8edf4" font-weight="bold">Tu entrada</text>
+  <text x="64" y="278" fill="#8b98ab" font-size="13">Sector</text>
+  <text x="240" y="278" fill="#e8edf4" font-size="13">Platea</text>
+  <text x="64" y="304" fill="#8b98ab" font-size="13">Lugar</text>
+  <text x="240" y="304" fill="#e8edf4" font-size="13">Fila A, asiento 1   (en un sector general: "General")</text>
+  <text x="64" y="330" fill="#8b98ab" font-size="13">Precio pagado</text>
+  <text x="240" y="330" fill="#e8edf4" font-size="13">$ 15.000,00</text>
+  <text x="64" y="356" fill="#8b98ab" font-size="13">Código</text>
+  <rect x="236" y="340" width="330" height="24" rx="4" fill="#0d1117" stroke="#263042"/>
+  <text x="246" y="357" fill="#e8edf4" font-size="12" font-family="monospace">a3f8c12d-5e4b-4f0a-9c21-7d3e0b6a1f92</text>
+  <text x="64" y="398" fill="#4fa8dc" font-size="13">Ver la compra →</text>
+  <text x="240" y="398" fill="#4fa8dc" font-size="13">Mis entradas →</text>
+  <rect x="40" y="446" width="720" height="130" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="478" font-size="15" fill="#e8edf4" font-weight="bold">Variante: Entrada no encontrada</text>
+  <text x="64" y="506" fill="#8b98ab" font-size="12">Entrada ajena o inexistente: "Entrada no encontrada" y el enlace a "Mis entradas".</text>
+  <text x="64" y="530" fill="#8b98ab" font-size="12">Sin entrada elegida (se abrió /entradas directamente): vuelve a "Mis entradas".</text>
+  <text x="64" y="554" fill="#f5a524" font-size="12">Base no disponible: "No se pudo consultar la entrada. Probá de nuevo en unos minutos."</text>
+</svg>

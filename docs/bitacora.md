@@ -1,0 +1,1008 @@
+# Bitácora de documentación
+
+Registro de los changes archivados y de los cierres de etapa de la Ticketera. Hay una entrada
+por change archivado y una por cierre de etapa, agregadas al final en orden cronológico (ver
+[`CONTRIBUTE.md`](../CONTRIBUTE.md#bitácora-de-documentación)).
+
+Formato de cada entrada:
+
+```markdown
+## AAAA-MM-DD — <change> (Etapa <N>)
+
+**Resumen:** qué se hizo, en una o dos oraciones.
+
+**Decisiones:**
+- decisión tomada y por qué.
+
+**Problemas:**
+- problema encontrado y cómo se resolvió (o "Ninguno").
+```
+
+Para el cierre de una etapa, el título es `## AAAA-MM-DD — Cierre de la Etapa <N>` y el resumen
+lista los changes incluidos y el tag `etapa-<N>`.
+
+---
+
+## 2026-11-04 — etapa1-platform-base (Etapa 1)
+
+**Resumen:** se creó la base compartida del monorepo: workspace uv, `docker-compose.yml` con
+PostgreSQL, Redis y `db-init`, los paquetes `ticketera-dbtools` y `ticketera-logging`, y la
+documentación de uso y de contribución (`README.md`, `CONTRIBUTE.md` y esta bitácora).
+
+**Decisiones:**
+- `uv sync --all-packages` en lugar de `uv sync` en la spec `monorepo-workspace`, porque la raíz
+  es virtual y hace falta esa opción para instalar todos los miembros del workspace.
+- `redis` depende de `db-init` con `service_completed_successfully` hasta que exista el primer
+  microservicio, que debe heredar esa dependencia. Efecto: si `db-init` falla, `redis` no arranca.
+- La tarea 8.1 se dio por cerrada con una verificación parcial en la PC de desarrollo, y la
+  prueba en una máquina con solo Docker queda para `etapa1-platform-ci`.
+
+**Problemas:**
+- `docker compose up --wait` devolvía error en 7 de 8 arranques aunque `db-init` terminara con 0,
+  porque ningún servicio dependía de él. Se resolvió con la dependencia indicada arriba (8 de 8).
+- AVG intercepta HTTPS y dentro del build `uv sync` fallaba con `UnknownIssuer`. Se resolvió en
+  esa PC con excepciones para `pypi.org` y `files.pythonhosted.org`, sin cambios en el repositorio.
+- La verificación de la tarea 8.1 corrió con las excepciones de AVG activas, con otro nombre de
+  proyecto y otros puertos para conservar los volúmenes existentes, y con el `docker-compose.yml`
+  corregido copiado sobre el clon, porque todavía no estaba commiteado.
+
+## 2026-11-20 — etapa1-platform-auth (Etapa 1)
+
+**Resumen:** se creó el paquete compartido `ticketera-auth`, que valida los access tokens RS256
+de identity con su JWKS (caché en memoria), autoriza por roles con dependencias FastAPI y decide
+la renovación de sesión en las páginas Reflex. También se extendió `ticketera-logging` para que
+el mecanismo de autenticación pueda rechazar con 503 y el endpoint lea el resultado sin volver a
+validar el token.
+
+**Decisiones:**
+- El token se valida una sola vez, en `RequestLogMiddleware`. El resultado queda en
+  `scope["state"]["auth"]` y las dependencias lo leen con `get_auth_result`.
+- Claves de identity: caché por proceso con single-flight (`asyncio.Lock`) y un intervalo
+  mínimo entre consultas, que también hace de circuit breaker. Si identity no responde, se usan
+  las claves vencidas; sin claves, los requests con token reciben 503 y los anónimos siguen
+  funcionando.
+- `JwtAuthenticator()` y `resolve_page_session` comparten por defecto el mismo caché de claves.
+- La configuración llega a las dependencias con `get_auth_config()`, que es una dependencia
+  FastAPI y se reemplaza en los tests con `dependency_overrides`.
+- La cookie se parsea con un parser tolerante en lugar de `http.cookies.SimpleCookie`, como
+  decía el design. `SimpleCookie` descarta todo el header si encuentra una cookie que no acepta,
+  y en `localhost` llegan a cada puerto las cookies de las otras apps.
+- La rama `feature/platform/etapa1-platform-auth` se creó desde
+  `feature/platform/etapa1-platform-base`, porque `service/platform` todavía no tiene integrado
+  ese change.
+
+**Problemas:**
+- La verificación con Docker (tarea 7.4) se hizo con una copia de los archivos del working tree,
+  porque el change todavía no estaba commiteado, y con otro nombre de proyecto de compose para
+  conservar los volúmenes existentes. `db` y `redis` quedaron `healthy` y `db-init` terminó con 0.
+
+## 2026-11-20 — etapa1-identity-auth (Etapa 1)
+
+**Resumen:** se creó el microservicio `identity` (Reflex 0.11.0, DDD por capas), que gestiona
+las cuentas, las sesiones y los roles de toda la Ticketera. Incluye registro de clientes, login
+por API y por formulario, access tokens RS256 y refresh tokens rotativos en cookies, logout,
+límite de intentos de login, administración de usuarios y roles, la publicación de la clave
+pública (JWKS) y de los eventos de usuario en Redis Streams con outbox transaccional. Tiene las
+páginas `/login`, `/registro`, `/cuenta` y `/admin/usuarios` (mockups en `docs/mockups/identity/`),
+su contenedor en el compose y el admin inicial y los usuarios demo cargados al arrancar.
+
+**Decisiones:**
+- Login y logout son formularios HTML nativos que hacen POST a la API, para que la respuesta
+  pueda escribir las cookies `HttpOnly`. En Reflex hace falta `on_submit=None` explícito, porque
+  sin él el formulario agrega `preventDefault` y no se envía.
+- Renovación con rotación del refresh token, un período de gracia para las renovaciones
+  concurrentes y detección de reuso (revoca toda la sesión), todo bajo `SELECT ... FOR UPDATE`.
+- Escrituras condicionales con `INSERT ... ON CONFLICT DO NOTHING RETURNING` y
+  `UPDATE ... WHERE`, para que los registros y las asignaciones de rol concurrentes generen un
+  solo cambio y un solo evento. `rowcount` no sirve para los `INSERT`.
+- El límite de intentos de login usa Redis y, si Redis no responde, deja pasar (fail-open). El
+  cliente de Redis no reintenta y tiene timeouts de 0,5 s, para que ese caso sea inmediato.
+- La clave de firma RSA se genera una sola vez (con un lock de archivo) y persiste en un volumen;
+  su `kid` es el thumbprint RFC 7638.
+- Las tablas se definen con `SQLModel` (`rx.Model` está deprecado en Reflex 0.11), y la
+  migración inicial se generó con `reflex db makemigrations`.
+- En producción Reflex 0.11 sirve interfaz y API en un mismo puerto. Para mantener `:3001` y
+  `:8001`, el frontend se compila en el build (`reflex export --frontend-only`) y lo sirve granian;
+  la API corre con `reflex run --backend-only`. bun queda fijado copiándolo de `oven/bun:1.4.4`.
+- `db-init` aprovisiona `identity` por defecto (`SERVICES=identity`) y se quitó la dependencia
+  provisoria `redis → db-init`.
+- La rama `feature/identity/etapa1-identity-auth` se apiló sobre
+  `feature/platform/etapa1-platform-auth`, porque `service/identity` todavía no tiene los
+  paquetes compartidos de platform.
+
+**Problemas:**
+- El build de la imagen fallaba en `reflex export`: el antivirus de la PC de desarrollo (AVG)
+  intercepta HTTPS y, dentro de los contenedores, no se podía verificar el certificado de
+  `registry.npmjs.org`. Se resolvió con una excepción en el antivirus; es propio de esa PC.
+- `email-validator` rechaza los dominios `.local` que usan las cuentas demo: se quitó `local` de
+  su lista de dominios de uso especial.
+- Con los reintentos por defecto de redis-py, un login con Redis caído tardaba más de 10 s; se
+  resolvió con el cliente sin reintentos.
+- La verificación desde un clon limpio (tarea 7.5) se hizo con una copia de los archivos del
+  working tree, porque el change todavía no estaba commiteado, y con otro nombre de proyecto de
+  compose. El flujo del README se verificó por HTTP y en el navegador.
+
+## 2026-11-21 — etapa1-platform-assets (Etapa 1)
+
+**Resumen:** se creó el directorio `assets/` en la raíz con la identidad visual común de todas
+las interfaces (logo, favicon y una hoja de estilos con variables `--tk-*`), y el paquete
+`ticketera-assets`, cuya función `sync_shared_assets` copia ese directorio al
+`assets/shared/` de cada servicio Reflex, que lo sirve en `/shared/...`.
+
+**Decisiones:**
+- Copia en lugar de symlinks: los symlinks requieren permisos en Windows y Docker no los sigue
+  fuera del contexto copiado. La copia queda ignorada en git, así que no se duplica nada
+  versionado.
+- La sincronización se llama desde el `rxconfig.py` de cada servicio, que Reflex importa en cada
+  comando y proceso: no hay un paso extra que alguien pueda olvidar, ni en desarrollo ni en el
+  build.
+- Solo se escriben los archivos cuyo contenido cambió, de forma atómica (archivo temporal y
+  `os.replace`), para no disparar recargas en bucle del servidor de desarrollo y para tolerar
+  procesos que sincronizan a la vez.
+- La raíz se busca subiendo hasta el directorio con `uv.lock` y `assets/` (el propio servicio
+  también tiene un `assets/`), o se indica con `TICKETERA_SHARED_ASSETS_DIR`.
+- La rama sale de `feature/platform/etapa1-platform-auth`, para que su PR contra
+  `service/platform` no incluya el commit de identity.
+
+**Problemas:**
+- En Windows, `os.replace` falla con `PermissionError` si otro proceso tiene abierto el archivo
+  destino (lo detectó el test de sincronizaciones simultáneas). Se resolvió con reintentos
+  cortos y dando la copia por buena si otro proceso ya escribió el mismo contenido.
+
+## 2026-11-21 — etapa1-platform-brand (Etapa 1)
+
+**Resumen:** la marca visible pasa a ser **tiketeAR**. Los assets compartidos tienen ahora el
+logo del equipo vectorizado (`assets/brand/logo.svg`, con fondo transparente), un favicon con
+"AR" y una hoja de estilos de tema oscuro con los colores del logo. El README, `assets/README.md`
+y los READMEs de los paquetes usan la marca nueva; los nombres internos (`ticketera-*`, la base
+`ticketera`, el repositorio) no cambian.
+
+**Decisiones:**
+- El logo se vectorizó con `vtracer` (trazado por capas de color), comparando configuraciones
+  renderizadas contra el original; se eligió la de 320 KB. Embeber el JPEG en un SVG no lo hacía
+  vectorial y redibujar las ilustraciones no era viable.
+- Para el fondo transparente se reemplazó la capa azul que cubre todo por la silueta del logo
+  (los huecos de la capa blanca de fondo) y se eliminó el fondo blanco.
+- El JPEG original queda en `docs/brand/`, fuera de los assets que se sincronizan y se sirven.
+- La paleta sale del logo (celeste de "AR", azul del boleto, azul noche); las interfaces usan
+  el tema oscuro de Radix con `accent_color="blue"` y `gray_color="slate"`.
+- La adopción en cada interfaz va en su propia rama: identity en `etapa1-identity-brand`, y
+  catalog, sales y payments en un commit de sus ramas base.
+
+**Problemas:**
+- Ninguno en el change. En la verificación, el build de las cuatro imágenes en paralelo siguió
+  fallando por la memoria de la PC de desarrollo (ver `etapa1-payments-base`); se construyeron
+  de a una.
+
+## 2026-11-21 — etapa1-identity-brand (Etapa 1)
+
+**Resumen:** la interfaz de identity adoptó los assets compartidos y la marca tiketeAR: el logo en
+el encabezado, el favicon, la hoja de estilos común y el tema oscuro de Radix. Los títulos de las
+páginas, Swagger y los mockups dicen "tiketeAR". La API y el flujo de las páginas no cambian.
+
+**Decisiones:**
+- identity sigue la misma convención de `ticketera-assets` que los servicios nuevos
+  (dependencia, `rxconfig.py`, `.gitignore` y Dockerfile).
+- `barra()` y `pagina()` usan las clases comunes (`tk-encabezado`, `tk-pagina`, `tk-link`) en
+  lugar de colores fijos; los componentes de Radix toman el tema oscuro sin cambios en cada página.
+- El Dockerfile deja de precompilar el bytecode, como los demás servicios (resuelve la pregunta
+  abierta de `etapa1-catalog-base`).
+- Change sin specs (`skip_specs`): el requisito de marca y tema está en
+  `platform/shared-assets`.
+
+**Problemas:**
+- El test de registros concurrentes falló con `argon2.exceptions.HashingError: Memory allocation
+  error` mientras el sistema de prueba seguía levantado: cada hash de Argon2id usa 64 MB y la PC
+  se quedó sin memoria. Con el sistema detenido pasó, como todos los demás (255).
+
+## 2026-11-21 — etapa1-catalog-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `catalog` (Catálogo de eventos, N = 2), con la interfaz en `:3002`
+y la API en `:8002`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- La rama sale de la de identity e incorpora `etapa1-platform-assets` con un merge, para que
+  cada PR contenga commits que también llegan a su rama base.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
+## 2026-11-21 — etapa1-sales-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `sales` (Ventas, N = 3), con la interfaz en `:3003`
+y la API en `:8003`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
+## 2026-11-21 — etapa1-payments-base (Etapa 1)
+
+**Resumen:** se creó la base del microservicio `payments` (Pagos, N = 4), con la interfaz en `:3004`
+y la API en `:8004`. Tiene las capas DDD vacías con su responsabilidad documentada, `/health`,
+`/health/ready`, Swagger y `GET /api/v1/sesion`, que valida el access token con el JWKS de
+identity. La página `/` exige una sesión de identity y usa los assets compartidos. El servicio
+tiene su schema con la migración inicial (`log_entry`), su Dockerfile y su contenedor en el
+compose. Las reglas de negocio y los mockups llegan con los changes de dominio.
+
+**Decisiones:**
+- Misma estructura que identity (contenedor perezoso, frontend compilado en el build y servido
+  por granian, backend con `reflex run --backend-only`), para que todos los servicios se lean
+  igual. Se evaluó un paquete compartido de arranque y se postergó: el código repetido es corto.
+- Un único `JwksKeyProvider` por proceso, compartido por la API y las páginas: un solo caché y
+  un solo single-flight de consultas al JWKS.
+- El contenedor no depende de identity para arrancar: el JWKS se consulta con el primer token y,
+  si identity no responde, la API da 503 y la página muestra un aviso.
+- Las URLs de identity que usa el navegador (logout y "Mi cuenta") entran como build args,
+  porque quedan fijas en el frontend compilado.
+- La imagen no precompila el bytecode (`UV_COMPILE_BYTECODE=0`); ver problemas.
+- Como alternativa al build en paralelo, el README documenta construir las imágenes de a una y
+  levantar con `docker compose up --wait`. Se descartó por ahora una imagen base común, porque
+  los cuatro `reflex export` seguirían en paralelo.
+
+**Problemas:**
+- Con varias imágenes construyéndose a la vez, la VM de Docker Desktop se reiniciaba
+  (`rpc error: ... EOF`) en la PC de desarrollo (8 GB para Docker, poca memoria libre en el
+  host). Sacar la compilación de bytecode alcanzó para dos builds juntos, pero no para cuatro;
+  construidas de a una, todas las imágenes andan.
+- `COMPOSE_PARALLEL_LIMIT=1` no serializa el build: Compose 5.7 sigue construyendo en
+  paralelo, con y sin bake.
+- La verificación desde un clon limpio se hizo con una copia del working tree y otro nombre de
+  proyecto de compose, construyendo las imágenes de a una. El flujo se verificó por HTTP y en el
+  navegador.
+
+## 2026-11-21 — etapa1-platform-background (Etapa 1)
+
+**Resumen:** las páginas de todas las interfaces tienen como fondo el boleto ilustrado del logo
+(sin las letras), repetido como papel tapiz y atenuado por el tema oscuro. Es un asset nuevo,
+`assets/brand/fondo.svg`, aplicado por la clase común `tk-pagina`.
+
+**Decisiones:**
+- Se vectorizó solo la parte ilustrada del logo original con `vtracer` y se le quitó el fondo
+  blanco, con el mismo método que el logo.
+- Mosaico repetido (boleto girado con espacio alrededor) en lugar de una imagen única, que se
+  deformaría o recortaría según la pantalla; una capa del color de fondo al 86 % lo atenúa para
+  que no compita con el contenido, y queda fijo al hacer scroll.
+- Se define una sola vez en `tk-pagina`: las cuatro interfaces lo toman sin cambios en su código.
+- La ruta en el CSS es absoluta, porque Reflex incorpora la hoja a sus estilos globales.
+
+**Problemas:**
+- Ninguno.
+
+## 2026-11-21 — etapa1-platform-dev-branch (Etapa 1)
+
+**Resumen:** se agregó la rama de integración `dev`. El recorrido de un cambio pasa a ser
+`feature/<servicio>/<change>` → `service/<servicio>` → `dev` → `main`, y a `main` solo entra
+`dev`. Quedó documentado en `CONTRIBUTE.md` y en `openspec/config.yaml`, y el workflow
+`flujo-de-ramas` (check `origen-del-pr`) rechaza los PR cuya rama de origen no corresponde a la
+rama destino.
+
+**Decisiones:**
+- Un workflow propio controla el origen del PR, porque la protección de ramas de GitHub puede
+  exigir PR pero no restringir desde qué rama viene.
+- Los nombres de rama se leen de variables de entorno y nunca se interpolan en el script: se
+  probó que una rama llamada `$(touch pwned)"; touch pwned2 #` no ejecuta nada.
+- Las `service/*` nuevas salen de `dev`; las existentes no se recrean porque `dev` y `main`
+  parten del mismo commit.
+- Sin protección de ramas: el equipo decidió quedarse con el workflow y la regla documentada en
+  lugar de activar GitHub Pro o hacer público el repositorio. Los pasos para activarla quedaron
+  en `CONTRIBUTE.md`.
+
+**Problemas:**
+- Al configurar la protección con `gh`, la API respondió 403 ("Upgrade to GitHub Pro or make this
+  repository public") tanto para rulesets como para la protección clásica: el repositorio es
+  privado y la cuenta es gratuita. Por eso hoy GitHub no impide mergear un PR con el check en rojo
+  ni pushear directo a `main`.
+
+## 2026-11-22 — etapa1-identity-service-clients (Etapa 1)
+
+**Resumen:** identity emite tokens para que los microservicios se identifiquen entre sí. Cada
+servicio que llama a otro se declara como cliente de servicio por variables de entorno
+(`SERVICE_CLIENTS`, `SERVICE_CLIENT_<ID>_SECRET`, `SERVICE_CLIENT_<ID>_ROLES`) y pide su token con
+`POST /api/v1/oauth/token` (OAuth 2.0 client credentials). El token se firma con la misma clave
+que los de usuario, dura 5 minutos, tiene `sub` `svc:<client_id>`, los roles del cliente y
+`token_use` `service`, y no tiene refresh token. El compose declara los clientes `sales` y
+`payments-simulador`.
+
+**Decisiones:**
+- Client credentials en lugar de una API key por servicio: el JWT se valida sin consultar a
+  identity, vence en minutos y lleva los roles.
+- Un cliente solo puede tener roles con prefijo de servicio (`payments:client`); un rol de negocio
+  hace fallar el arranque. Sin claim `aud`: el prefijo del rol ya acota el servicio destino.
+- Los clientes se sincronizan al arrancar con un advisory lock (réplicas simultáneas), se
+  desactivan si salen de la configuración y solo se guarda el hash argon2 del secreto.
+- Cliente inexistente, inactivo o secreto incorrecto responden igual (`invalid_client`) y
+  verifican contra un hash ficticio para no revelar por tiempo si el cliente existe.
+- Rate limit en Redis: 10 fallos por cliente e IP en 5 minutos y 30 pedidos por minuto por IP,
+  fail-open como el login.
+
+**Problemas:**
+- El middleware compartido de la bitácora rechaza con 401 cualquier `Authorization` que no sea
+  `Bearer`, así que HTTP Basic nunca llegaba al endpoint. Se resolvió en identity con un
+  middleware que, solo en `/api/v1/oauth/token`, saca el header `Authorization: Basic` antes de la
+  autenticación y lo deja en el estado del request. Los demás endpoints siguen rechazando Basic y
+  el secreto no llega a los logs.
+
+## 2026-11-22 — etapa1-platform-service-tokens (Etapa 1)
+
+**Resumen:** `ticketera-auth` distingue los tokens de usuario de los de servicio (claim
+`token_use`) y resuelve lo común a todos los servicios para usarlos. Del lado entrante, los
+endpoints y páginas de usuario rechazan los tokens de servicio, y hay dependencias para endpoints
+exclusivos de servicios (`require_service`) o mixtos (`require_roles(..., servicios=True)`). Del
+lado saliente, `ServiceTokenProvider` obtiene y cachea el token de identity y `ServiceAuth` lo
+adjunta a los requests de httpx. Se agregan helpers de prueba (`issue_service_token`,
+`fake_token_endpoint`).
+
+**Decisiones:**
+- Las dependencias existentes rechazan servicios por defecto (403): un endpoint nuevo queda
+  cerrado a servicios salvo que lo declare. 403 y no 401, para que el cliente no renueve y
+  reintente.
+- El tipo se resuelve en `TokenValidator`, así el rechazo de un token de servicio en la cookie
+  cubre a la vez la API, la bitácora y las páginas.
+- Caché del token por proceso, renovado al 80% de `expires_in` contado desde la recepción (no
+  depende del reloj de identity), con un solo pedido concurrente y 5 segundos de espera tras una
+  falla.
+- Ante un 401 del destino se reintenta una sola vez: es seguro porque el destino rechaza el token
+  antes de ejecutar el endpoint.
+- Credenciales por HTTP Basic, como recomienda RFC 6749, para que el secreto no vaya en el cuerpo.
+
+**Problemas:**
+- El timeout de httpx es por fase (conexión, lectura) y los transportes simulados no lo aplican,
+  así que un identity lento podía demorar el pedido más que el timeout configurado. Se acotó el
+  tiempo total con `asyncio.wait_for`.
+- `httpx` ya era dependencia del paquete (lo usaba el JWKS), así que la tarea de agregarlo se
+  redujo a verificar el lock.
+
+## 2026-11-22 — etapa1-payments-core (Etapa 1)
+
+**Resumen:** payments cobra las órdenes de sales a través de gateways de pago. sales crea un
+intento de pago por la API con su token de servicio y redirige al cliente al checkout de payments,
+que vuelve a sales al terminar. payments avisa el resultado con los eventos
+`payments.pago.aprobado` y `payments.pago.vencido` (outbox transaccional). Los gateways son
+simulados ("Mercado Pago (simulado)" y "MODO (simulado)") y recorren el flujo real: página de pago,
+webhook firmado, consulta de estado y fallas inyectables. Un ledger de doble entrada separa la
+comisión de tiketeAR de lo que le corresponde al owner, retiene el dinero de cada evento hasta su
+fin + N días, lo libera y lo liquida. El simulador (`/simulador`, admin) permite probar y mostrar
+todo el flujo sin sales.
+
+**Decisiones:**
+- La ticketera cobra todo y liquida después a los owners (en lugar de dividir el pago en el
+  gateway), con un ledger de doble entrada inmutable; la base exige el balance y rechaza
+  modificaciones con triggers.
+- El webhook es solo un aviso: se verifica la firma y se consulta el estado real al gateway. Una
+  conciliación periódica cubre los webhooks perdidos.
+- Resiliencia con librerías existentes: timeouts de `httpx`, reintentos de `tenacity` solo en
+  operaciones idempotentes (crear un cobro reusa su clave de idempotencia) y un circuit breaker de
+  `pybreaker` por gateway con estado en Redis. Los adaptadores son sincrónicos porque `pybreaker`
+  envuelve llamadas sincrónicas.
+- Un pago rechazado deja el intento `pendiente` para reintentar con otro medio; `aprobado` y
+  `vencido` son finales y excluyentes. Un pago aprobado después del vencimiento queda registrado
+  para devolverlo (Etapa III).
+- La fecha de fin del evento llega como snapshot desde sales; los eventos de catalog quedan
+  definidos en `etapa1-catalog-contrato-eventos`.
+- Bloqueo pesimista en las transiciones del intento (webhook, conciliación y vencimiento compiten
+  por él), con la llamada al gateway fuera del bloqueo.
+
+**Problemas:**
+- La interfaz de Reflex se compila en el build de la imagen, así que `/simulador` no podía
+  registrarse según una variable de arranque: la ruta existe siempre y sin
+  `PAYMENTS_SIMULADOR=true` muestra "Página no encontrada".
+- Reflex crea variables de estado con los nombres de los parámetros de las rutas dinámicas y los
+  mezcla con los de query: las páginas toman los ids de la URL y sus variables tienen otros nombres.
+- El almacenamiento en Redis de `pybreaker` necesita un cliente que devuelva bytes y su constructor
+  falla si Redis no responde: se usa un cliente propio y, sin Redis, un breaker en memoria.
+- `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
+  real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.
+
+## 2026-11-22 — etapa1-sales-reservas (Etapa 1)
+
+**Resumen:** sales permite a un cliente (`customer`) reservar por 10 minutos asientos numerados y
+entradas generales de un evento, todo o nada y sin sobreventa, por la API
+(`POST /api/v1/reservations` con `Idempotency-Key` y `GET /api/v1/reservations/{id}`) y desde la
+página del evento, que ahora permite seleccionar lugares y lleva a `/reservas/{id}` con la cuenta
+regresiva. Una tarea periódica vence las reservas y libera el inventario. Cada intento queda en
+`intento_reserva` y los eventos `ReservaCreada` / `ReservaVencida` se registran en el outbox (se
+publican en la Etapa III). El checkout con payments, las órdenes y los tickets son el próximo
+change de sales.
+
+**Decisiones:**
+- Bloqueo pesimista con un orden global de locks (reserva → evento → asientos → sectores):
+  `SELECT ... FOR UPDATE` de los asientos y `UPDATE` condicional del cupo general, con los `CHECK`
+  de la base como garantía final. El evento se bloquea `FOR SHARE`, así una reserva nunca se
+  confirma sobre un evento que se está cancelando.
+- Locks cortos en Redis, tomados antes de abrir la transacción: un asiento tomado falla rápido
+  (409); un sector general espera hasta 1 s y, si se agota la espera, sigue sin el lock y decide
+  PostgreSQL (la espera nunca es un error). Si Redis no responde, se reserva solo con la base. El
+  único 503 es `RESERVATION_BUSY`, por `lock_timeout` o deadlock de PostgreSQL.
+- Idempotencia: advisory lock por usuario y clave, `UNIQUE(usuario_id, clave_idempotencia)` y hash
+  canónico de la solicitud; el token del lock de Redis se deriva de la clave para que un reintento
+  simultáneo no se rechace a sí mismo. Un rechazo no consume la clave.
+- Solo el job (cada 60 s) libera el inventario vencido: hasta entonces los lugares siguen
+  apartados. Consultar la reserva la muestra "Vencida" desde `vence_en`, sin escribir.
+- Un evento existente que no está a la venta responde 409 `EVENT_NOT_ON_SALE` (no 404); una
+  reserva ajena responde 404, igual que una inexistente. Máximo de 10 entradas por reserva (y por
+  compra), sin límite por usuario. Las reglas entre tablas se validan en el caso de uso: no se usan
+  triggers. Estas decisiones también quedaron en `docs/sales/modelo-de-datos.md`.
+
+**Problemas:**
+- La rama se apiló sobre `feature/sales/etapa1-sales-inventario` porque el inventario todavía no
+  estaba en `service/sales`; el PR se abre después de mergear el de inventario.
+- La FK nueva de `inventario_asiento.reserva_id` rompió dos tests de inventario que usaban un
+  `reserva_id` inventado; ahora crean una reserva real.
+- En la verificación con `RESERVA_TTL_MINUTOS=1` quedó ese valor activo y una reserva de prueba
+  duró un minuto; el README aclara cómo volver a los 10 minutos.
+
+## 2026-11-22 — etapa1-sales-checkout (Etapa I)
+
+**Resumen:** se completó el flujo de compra de entradas en `sales`: checkout idempotente de una
+reserva con payments, una orden por reserva, aplicación única de pagos aprobados o vencidos,
+emisión de tickets, consultas de órdenes y entradas, páginas de compra y "Mis entradas", variables
+de compose y documentación del recorrido completo.
+
+**Decisiones:**
+- D1: el checkout usa transacción A para crear o recuperar la orden, payments fuera de toda
+  transacción y transacción B para vincular el intento condicionado a `PENDIENTE` sin intento.
+- D3: el resultado final se aplica bajo locks de reserva y orden; una orden ya pagada o vencida
+  no confirma ni emite tickets otra vez.
+- D5: las reservas `PROCESANDO_PAGO` no las vence el job de reservas; las resuelve payments o
+  una orden sin intento al llegar `vence_en`.
+- D6: se agregaron las tablas `orden` y `ticket` en el schema `sales`, con unicidad por reserva,
+  clave de usuario, intento y código, además del índice único parcial de asiento vendido.
+- D7: la lectura de compras expone solo datos públicos de tickets y nunca el id interno.
+- Payments se consulta desde la página de regreso y desde una tarea periódica; el estado de la
+  URL no se considera prueba de aprobación.
+
+**Problemas:**
+- Las páginas nuevas necesitan el mismo patrón de sesión y caché nulo que las páginas de
+  reservas existentes, para no consultar payments ni revelar compras ajenas.
+- El test viejo de la página de reserva esperaba el texto deshabilitado anterior; se actualizó
+  para comprobar el botón "Pagar" habilitado.
+
+## 2026-11-22 — etapa1-platform-lint (Etapa 1)
+
+**Resumen:** el monorepo tiene un linter y formateador único, ruff. Su configuración está en el
+`pyproject.toml` raíz y vale para todos los servicios y paquetes. Ruff está en un grupo `lint` de
+`uv.lock`, que `uv sync` instala, y no entra en las imágenes Docker. Todo el código existente quedó
+formateado y sin hallazgos, sin cambios de comportamiento. El workflow `lint` (check `ruff`)
+verifica lint y formato en cada PR contra `main`, `dev` y `service/*`. Spec nueva:
+`platform/code-quality`.
+
+**Decisiones:**
+- Línea de 120, el estilo que ya tenía el código. Con 100 se reformateaban 174 archivos en vez de
+  90. `E501` queda ignorada porque el formateador mantiene el código en 120, y lo que sobra son
+  strings y comentarios.
+- Reglas `F`, `E`, `W`, `I`, `UP`, `B`, `SIM`, `BLE` y `PGH004`. Los `Depends`/`Query` de FastAPI y
+  las fábricas `require_roles`/`require_service` de ticketera-auth no cuentan como `B008`.
+- Las excepciones van en la línea afectada, con el código de la regla y el motivo. Los health
+  checks, el relay del outbox y las tareas periódicas mantienen `except Exception` porque capturar
+  todo es parte de su contrato.
+- Tres commits: reformateo automático (en `.git-blame-ignore-revs`), correcciones manuales, y CI
+  con documentación.
+- En la CI se instala solo el grupo `lint`, así que el check tarda unos 10 segundos. Las acciones
+  están fijadas por SHA y el workflow tiene permisos de solo lectura.
+
+**Problemas:**
+- Ruff 0.17 formatea también los bloques de código Python de los Markdown y había reformateado un
+  `design.md` de un change archivado. `openspec/` quedó excluido.
+- Si fallaba `ruff check`, el paso de formato no corría y el PR no informaba los archivos sin
+  formatear. Se descubrió en la prueba con un PR descartable y se corrigió con
+  `if: ${{ !cancelled() }}`.
+- La protección de ramas no está disponible en el plan actual del repositorio. El check `ruff`,
+  como `origen-del-pr`, marca el PR en rojo pero no bloquea el merge hasta que haya protección.
+
+## 2026-11-22 — etapa1-notifications-service (Etapa 1)
+
+**Resumen:** nuevo microservicio `notifications` (N = 5, interfaz `:3005`, API `:8005`), el único que se
+comunica con las personas. Consume los eventos de dominio de Redis Streams con el grupo
+`notifications`, genera una sola notificación por `event_id` y la entrega por email con plantillas en
+español. Primera regla: `sales.cortesia.emitida` v1, que avisa al invitado que tiene una cortesía. Para
+los mensajes con secretos (el link de un solo uso para completar el registro), identity pide un envío
+directo con `POST /api/v1/envios`, que es idempotente y no guarda el secreto. En local, los mails llegan
+a Mailpit (`:8025`). El admin consulta los envíos en `/api/v1/envios` y en la página `/envios`. Specs
+nuevas: `notifications/service-base`, `notifications/event-notifications`, `notifications/direct-send`
+y `notifications/delivery`.
+
+**Decisiones:**
+- Se adelanta a la Etapa I como alcance adicional (no figura en el enunciado), para que los usuarios
+  provisionales y las cortesías encuentren el servicio listo. Los productores reales (sales e identity)
+  se conectan en sus propios changes; acá se definen sus contratos y se prueban con fakes.
+- Los productores no conocen a notifications: este decide qué notificar a partir de los eventos. La
+  excepción son los mensajes con secretos, que identity pide por llamada sincrónica para que el token
+  no quede en el outbox ni en Redis.
+- En el envío directo, identity manda el email en el pedido (volver a pedírselo sería circular). Se
+  envía en el momento y, si el servidor de mail falla, responde 503 sin reintentos propios.
+- Una notificación por evento con `UNIQUE (event_id, plantilla)` y el `XACK` después de registrar.
+  Entrega con `FOR UPDATE SKIP LOCKED`, backoff exponencial y estado `fallida` después de N intentos.
+  Envío directo idempotente con `INSERT ... ON CONFLICT` y `FOR UPDATE` de la clave.
+- El email del destinatario se pide a identity por `user_id` al entregar (el vigente, sin guardarlo).
+  El token de servicio, que es asincrónico en `ticketera-auth`, se obtiene en un loop propio en un hilo.
+- Mailpit (`axllent/mailpit:v1.33.1`) como servidor simulado, con el mismo criterio que los gateways
+  de payments.
+
+**Problemas:**
+- identity no arrancaba: sus roles solo admiten minúsculas, dígitos y `_`, así que
+  `identity:contact-reader` pasó a `identity:contact_reader`.
+- El cliente de Redis copiado de sales no aceptaba `decode_responses`, que necesita el breaker de
+  `pybreaker`. Los tests inyectaban los adaptadores y no lo detectaron; se sumó un test que arma el
+  contenedor real.
+- Hasta que identity tenga `GET /api/v1/usuarios/{id}/contacto`, responde 404 y un evento de cortesía
+  termina `fallida` con `destinatario_inexistente`. El envío directo funciona de punta a punta.
+- Al recrear `ticketera-clean`, `db-init` falló una vez porque no resolvió el host `db` (DNS
+  transitorio de Docker); al reintentar anduvo.
+
+## 2026-11-23 — etapa1-sales-tickets (Etapa I)
+
+**Resumen:** se agregó el detalle de una entrada en `sales`: `POST /api/v1/tickets/consulta`
+(dueño o `admin`) con el código del ticket en el cuerpo, la página `/entradas` sin el código en la
+URL y el acceso al detalle desde "Mis entradas" y la compra. Mockup `entrada.svg` y paso 14 del
+README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
+
+**Decisiones:**
+- D1: la lectura por código reutiliza la consulta de tickets existente; `TicketVista` suma el
+  dueño (solo para decidir el acceso) y el fin del evento.
+- D2: un ticket ajeno responde 404 `TICKET_NOT_FOUND`, igual que uno inexistente y sin el código en
+  el mensaje, porque el código va a ser el contenido del QR de la Etapa III.
+- D3: el código viaja en el cuerpo de un `POST` (lectura sin efectos, desvío deliberado de REST)
+  para que no quede en URLs, historial ni bitácora de solicitudes; no exige `Idempotency-Key`.
+- D5: la página guarda el código en el estado de la sesión de Reflex y navega a `/entradas`;
+  abierta directamente, vuelve a "Mis entradas".
+
+**Problemas:**
+- El design inicial suponía que la bitácora de solicitudes registraba solo la plantilla de la
+  ruta, pero `ticketera-logging` guarda también el path crudo. Se cambió el endpoint de
+  `GET /api/v1/tickets/{codigo_ticket}` a `POST` con cuerpo y la página a `/entradas`, y la
+  corrección general del middleware quedó planificada en el change aparte
+  `etapa1-platform-log-ruta`.
+- La rama `feature/sales/etapa1-sales-tickets` quedó apilada sobre
+  `feature/sales/etapa1-sales-checkout`, porque inventario, reservas y checkout todavía no están
+  en `service/sales`; su PR se abre después de mergear el del checkout.
+- La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
+  localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.
+
+## 2026-11-23 — etapa1-catalog-listar-eventos (Etapa 1)
+
+**Resumen:** listado público de eventos de catalog: `GET /api/v1/events` anónimo con paginación
+estable, orden por `fecha_inicio`/`id`, `precio_desde` y sectores, y página `/events` en español
+con encabezado de visitante sin sesión. Semilla demo idempotente (3 eventos, 6 sectores), SQL
+parametrizado y errores genéricos (422/503/500). Spec nueva: `catalog/event-catalog`.
+
+**Decisiones:**
+- Implementación en ramas por sección con PRs propios a `service/catalog` (#47, #49, #51); el
+  cierre documental va en rama aparte desde `service/catalog` para no repetir código ya mergeado.
+- Verificación 5.1 desde un clon limpio solo con Docker (proyecto `ticketera-e2e`): `catalog`
+  healthy, contrato y paginación de la API, `/docs` con el tag `events`, UI anónima con etiquetas
+  en español, reinicio sin duplicar la semilla y parámetros con SQL respondidos con 422 comprobado.
+- XSS verificado en navegador real (Edge headless por CDP) en un entorno aislado (`ticketera-xss`,
+  puertos propios): el nombre `<script>alert(1)</script>` se renderiza como texto literal en el
+  `H1` de la tarjeta, sin nodos script ni diálogos; el test unitario solo cubre el enlace a
+  `rx.heading`/`rx.text`.
+- 5.2: suite completa con 158 tests aprobados (integración con testcontainers) y validación
+  estricta del change y de las 25 specs.
+
+**Problemas:**
+- El pytest del workspace está en el grupo dev de la raíz: `uv sync` desde `services/catalog` no
+  lo instala; hizo falta `uv sync --frozen --all-packages` (ya documentado en `monorepo-workspace`).
+
+## 2026-11-23 — etapa1-sales-ids-catalog (Etapa 1)
+
+**Resumen:** sales guarda los ids que vienen de catalog (`evento_id`, `sector_evento_id`,
+`asiento_evento_id`) como VARCHAR(36) y el `owner_id` como VARCHAR(64), igual que catalog, y la API
+los envía y recibe como strings JSON. Migración de Alembic con conversión de los datos existentes
+(incluido el outbox) y downgrade verificado. Es la Etapa 1 del plan de
+`.scratch/sales-integracion-catalog/spec.md`; el evento demo sigue, con ids de texto.
+
+**Decisiones:**
+- D1: se cambió `/api/v1` en el lugar, como excepción a la convención de `/api/v2`, porque la
+  Etapa I no está entregada y ningún otro servicio consume esos endpoints.
+- D2: un id de catalog tiene de 1 a 36 letras, dígitos, `-` o `_` (UUIDs y `e-1`); otro formato o un
+  número JSON responde 422. `abc` pasa a ser un id válido: un evento desconocido responde 404.
+- D3: el `owner_id` es texto de hasta 64 caracteres, sin validarse como UUID (catalog usa `o-1`).
+- D4: la migración borra y recrea las FKs hacia `estado_venta_evento.evento_id`; el downgrade
+  verifica antes que los ids sean numéricos y los owners UUID, y si no falla sin cambios.
+- D5: el hash de idempotencia de la reserva usa los ids como strings; una reserva hecha antes del
+  despliegue y reintentada después con la misma clave responde como contenido distinto (las
+  reservas duran 10 minutos).
+- D6: el evento demo conserva sus valores (`"900001"`, `"900101"`, `"900102"`), así las URLs y el
+  downgrade siguen funcionando.
+
+**Problemas:**
+- El `env.py` de Reflex configura `compare_type=False`, así que `alembic check` no detecta cambios
+  de tipo de columna. El test de migraciones compara además los tipos de los ids de los modelos
+  contra la base.
+- En las páginas, `.to_string()` sobre una variable de texto de Reflex agrega comillas JSON; los
+  links a `/eventos/` concatenan el string directamente.
+- La base local de desarrollo ya no existía, así que la migración sobre datos previos se verificó
+  con el test de integración que siembra ids numéricos (reserva, orden, ticket y outbox) y migra.
+  El stack se levantó con volúmenes nuevos desde el árbol de trabajo (no desde un clon limpio): la
+  reserva, el checkout y la compra aprobada en el gateway simulado funcionaron con los ids de
+  texto, y los asientos vendidos quedaron no disponibles.
+
+## 2026-11-23 — etapa1-sales-eventos-catalog (Etapa 1)
+
+**Resumen:** sales vende los eventos reales de catalog: los sincroniza al arrancar y cada 60 s
+desde el listado público `GET /api/v1/events`, completando con datos provisorios lo que el listado
+no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-integracion-catalog/`.
+
+**Decisiones:**
+- D1: un cliente del listado reemplaza al de `sales-configuration`; sin token, porque el listado es
+  público y así una caída de identity no frena la sincronización. Una página que falla después de
+  la primera deja el listado incompleto en lugar de fallar.
+- D2: datos provisorios en el dominio: inicio en UTC−3 fijo, fin = inicio + 3 h, venta hasta el
+  inicio, owner provisorio y asientos generados desde la capacidad en filas de 10 con ids `uuid5`
+  (un id `sector-fila-número` superaba los 36 caracteres con sectores UUID).
+- D3: el ciclo sincroniza cada evento con `SincronizarInventario` (mismo lock y conciliación); un
+  evento inválido o con cambio comercial se saltea con aviso. Un evento `CANCELADO` no se reactiva.
+- D4: `PUT .../inventory` se conserva como "sincronizá ya" sobre el listado.
+- D5: un evento `HABILITADO` que deja de publicarse pasa a `SUSPENDIDO`, solo con el listado
+  completo; un evento publicado pero inválido no se suspende.
+- D6: sin migración de datos para el evento demo: queda `SUSPENDIDO` por D5, con sus compras.
+- D7: variables nuevas `CATALOG_SYNC_INTERVALO_SEGUNDOS`, `SALES_DURACION_EVENTO_HORAS`,
+  `SALES_OWNER_PROVISORIO_ID` y `CATALOG_UI_URL`; se quitaron `SALES_DEMO_SEED` y
+  `SALES_DEMO_OWNER_ID`. La configuración comercial sigue inmutable (decisión del usuario).
+
+**Problemas:**
+- El listado de catalog no expone `owner_id`: payments liquida todas las ventas al owner
+  provisorio hasta que catalog lo agregue (sumado al issue 02).
+- Los tests que corren el `lifespan` ahora también lanzan la sincronización con catalog: usan un
+  catalog caído simulado para no tocar la red ni suspender sus eventos.
+- Verificación con Docker sobre la base local que ya tenía la compra del evento demo (no desde un
+  clon limpio): el primer ciclo creó `e-1`, `e-2` y `e-3` y suspendió `900001`, cuyos tickets
+  siguieron `VALIDO`; dos compras de `e-1` hechas desde la interfaz y aprobadas en el gateway
+  simulado quedaron `PAGADA` con sus tickets y los asientos `VENDIDO`.
+- La página `/compra/{id}` con el pago pendiente no ofrece un link para ir a pagar (ya pasaba
+  antes de este change): una orden creada por API no se puede pagar desde la interfaz.
+
+## 2026-11-24 — etapa1-platform-menu-usuario (Etapa 1)
+
+**Resumen:** el header de cada interfaz termina con un menú de usuario compartido (paquete
+`ticketera-ui`): un ícono de persona que sin sesión lleva al login de identity y con sesión
+muestra "Perfil" y "Cerrar sesión", más la sección "Servicios" para administradores. Cada servicio
+conserva su propio header. Surge de `.scratch/menu-usuario/spec.md`.
+
+**Decisiones:**
+- D1: paquete nuevo `ticketera-ui` solo con el menú (regla pura, configuración, estado y
+  componente); no hay header compartido, a pedido del usuario, para que cada servicio mantenga sus
+  links y el buscador de catalog.
+- D2: el menú resuelve la sesión al montarse (`on_mount`), validando la cookie con el JWKS en el
+  backend del servicio; nunca redirige y nunca manda el token al navegador.
+- D3: sin sesión, el ícono es un link a la página de login de identity con `next` en la página actual
+  (salvo en el login y el registro, donde conserva el `next` que traían); con sesión, abre un menú
+  desplegable. La primera versión desplegaba el login en un popover y se quitó al probarla, porque
+  confundía. Los ítems son el propio link o botón (`as_child`) para que
+  Enter navegue o cierre la sesión; el logout envía un formulario oculto por su id.
+- D4: Pagos lleva a `/simulador` (liquidaciones); Catálogo y Ventas a su inicio porque no tienen
+  página de administración; "Dashboard" detrás de `TICKETERA_MENU_DASHBOARD`. El menú
+  no tiene entradas de cliente ni de owner: se quitaron al probarlo, a pedido del usuario.
+- D5: URLs por `TICKETERA_<SERVICIO>_UI_URL`, definidas una vez en compose con un ancla YAML.
+- D6: "Mi saldo" va en el header de payments, para `event_owner`, con los roles que ya resolvió el
+  menú. El menú tampoco muestra el email: se había previsto con un claim nuevo en el token y se quitó
+  al probarlo, junto con el soporte en `ticketera-auth`.
+
+**Problemas:**
+- `rx.menu` de Reflex 0.11 no tiene `label` y no acepta un `<form>` como padre de un ítem: el
+  título es texto común y el logout usa el atributo `form` del botón.
+- La spec `catalog/event-catalog` pedía "Ingresar"/"Registrarse" y "Mi cuenta"/"Cerrar sesión" en el
+  encabezado de `/events` y no se había actualizado: se modificó ese requisito en este change.
+- `rx.el.a` se compila como link de React Router, igual que el `rx.link` que ya usaban los
+  servicios para ir a otro puerto.
+- Durante el change entraron a `dev` los headers de customer de sales (#72) y de catalog (#78), con
+  sus propios links de sesión: se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas" y
+  "Configuración" en catalog) y los links de sesión pasaron al menú. Los dos siguen leyendo la sesión
+  para decidir esos links, además del menú.
+
+## 2026-11-24 — etapa1-identity-solicitudes-roles (Etapa 1)
+
+**Resumen:** el servicio dueño de un rol (catalog para `event_owner`) le pide a identity que se apruebe
+para un usuario y un administrador lo decide en `/admin/solicitudes`. El servicio también puede quitar
+los roles que tiene habilitados. `identity:admin` administra los roles comunes y `/admin/usuarios`
+permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
+
+**Decisiones:**
+- D1: `SolicitudRol` como agregado propio; una pendiente por usuario y rol con un índice único parcial.
+- D2: toda operación sobre roles, estado o solicitudes de una cuenta bloquea primero su fila
+  (`FOR NO KEY UPDATE`, que no frena los logins) y después relee la solicitud.
+- D3: una regla de permisos en el dominio para la API y las páginas. `admin` y todo `<servicio>:admin`
+  los asigna solo `admin`; si no, un `identity:admin` llegaría a otro servicio con una segunda cuenta.
+- D4: endpoints separados por tipo de token: un usuario con `identity:role_manager` no pide roles y un
+  servicio con `identity:admin` no los aprueba.
+- D5: los roles de cada servicio van en `SERVICE_CLIENT_<ID>_MANAGED_ROLES`; sumar uno es configuración.
+- D6: los eventos van a un stream propio, `identity:events:solicitud_rol`, sin resumen, link ni datos
+  personales.
+- D8: la baja por el servicio es directa, sin aprobación (decisión del usuario): solo reduce permisos y
+  el servicio es quien sabe que las condiciones dejaron de cumplirse.
+- D9: el detalle de una solicitud y la asignación de roles son popups, y el estado de cada cuenta es el
+  botón que la activa o desactiva (pedidos del usuario al probar). El nombre de un rol de servicio se
+  escribe porque ningún servicio publica los suyos.
+- Sin motivos de decisión y sin nada visible para el usuario en identity (decisiones del usuario).
+
+**Problemas:**
+- Un rol de más de 64 caracteres terminaba en un error 500 (límite de la columna): ahora responde 422.
+- El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
+- Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
+  flujo de `event_owner`.
+
+## 2026-11-29 — etapa1-sales-header-limpieza (Etapa 1)
+
+**Resumen:** el header de las seis páginas de sales (evento, reserva, compra, entrada, mis entradas
+y mis reservas) dejó de mostrar el link "Inicio", que repetía el logo, y `encabezado()` y sus States
+perdieron el parámetro y el campo `siguiente`, que ya no se usaban. Se agregó a `sales/service-base`
+el requisito "Encabezado de las páginas de sales".
+
+**Decisiones:**
+- Es la primera parte de `.scratch/sales-menu-usuario/` (issue 01), separada del issue 02
+  (`etapa1-sales-menu-usuario`: logo y raíz de `ticketera-ui` y "Mis entradas" en el menú) para no
+  esperar a platform.
+- `siguiente` se quitó de la firma en lugar de dejarlo opcional e ignorado: todas las llamadas están
+  dentro de sales. Un test revisa que ningún State de las seis páginas vuelva a tener ese campo.
+- El requisito nuevo describe el header tal como queda, con "Mis entradas" todavía en el header; el
+  issue 02 lo va a modificar.
+
+**Problemas:**
+- `uv run pytest` desde la raíz no encuentra `ticketera_ui`: los tests de sales se corren con
+  `uv run --package sales pytest`.
+- Al probar con `admin@ticketera.local` se vio que la entrada "Identity" del menú de usuario está en
+  inglés. Es de platform: quedó como issue en
+  `.scratch/menu-usuario/issues/01-etiqueta-identity-en-espanol.md`.
+- La verificación con Docker se hizo sobre la copia de trabajo y no sobre un clon limpio; alcanza
+  porque el change solo toca la interfaz de sales, sin migraciones ni contenedores nuevos.
+
+## 2026-11-30 — etapa1-sales-historial-admin (Etapa 1)
+
+**Resumen:** un usuario con `admin` ya no puede reservar ni pagar en sales, aunque también tenga
+`customer`, y sí puede ver como historial las entradas que compró antes. `GET /api/v1/tickets` acepta
+`customer` o `admin`. `POST /api/v1/reservations` y el checkout responden 403 a un admin, y en las
+páginas "Reservar" y "Pagar" muestran "Tu usuario no puede comprar entradas." El link al catálogo de
+`/mis-entradas` aparece solo para quien puede comprar. Se modificaron requisitos de `sales/tickets`,
+`sales/reservations` y `sales/checkout`.
+
+**Decisiones:**
+- Parte de la spec `.scratch/admin-sin-customer/` (issue 01): un usuario no es `admin` y `customer` a
+  la vez (D1) y el admin conserva su historial (D4).
+- Sales aplica D1 sin esperar a identity: `puede_comprar(roles)` (`customer` y sin `admin`) en
+  `presentation/roles.py`, usado por la dependencia `require_comprador` de la API y por las páginas.
+  Se decidió al probar: el admin inicial tiene `[admin, customer]` y compraba. El issue 02 (identity
+  quita `customer` al asignar `admin`) sigue haciendo falta para que los datos queden coherentes.
+- `GET /api/v1/reservations/mine` y "Mis reservas" en el header no cambian: ver las reservas propias
+  no es comprar.
+- La rama se apiló sobre `feature/sales/etapa1-sales-header-limpieza` (PR todavía abierto), para no
+  tener conflictos en `mis_entradas.py`, `reserva.py`, `evento.py` y esta bitácora.
+
+**Problemas:**
+- "Pagar" en `/reservas/{id}` no miraba los roles, solo que la reserva fuera del usuario: ahora usa
+  `puede_comprar`.
+- Como el admin ya no compra, la verificación del historial en Docker se hace con el cliente: se le
+  asigna `admin` en `/admin/usuarios` y vuelve a entrar.
+
+## 2026-11-25 — etapa1-platform-navegacion (Etapa 1)
+
+**Resumen:** `/events` de catalog es la entrada única a tiketeAR: el logo, la `/` de cada interfaz y el
+cierre de sesión llevan ahí, y cada persona llega al iniciar sesión a la página que corresponde a sus
+roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegacion/spec.md`.
+
+**Decisiones:**
+- D1: una sola regla de destino por rol (`url_inicio`, en `ticketera-ui`), que comparte la tabla de
+  páginas con el menú. Reemplaza a las URLs por rol configurables en identity de la spec de dashboards.
+  `admin` e `identity:admin` van a la administración de usuarios, `event_owner` a `/owner/events`,
+  `customer` a `/mis-entradas` y el resto a la entrada.
+- `/owner/events` todavía no existe: `TICKETERA_MENU_MIS_EVENTOS` está apagada por defecto y el owner va a
+  la entrada, aunque también sea cliente. La activa el change de catalog que agregue la página.
+- Los demás `<servicio>:admin` no tienen URL de inicio ni ven Pagos o Notificaciones: `/simulador` y
+  `/envios` solo aceptan `admin`, y Ventas se oculta hasta que sales tenga una página de administración.
+- D3: `/login` con sesión vigente redirige; `sesion=requerida`, que agregan `resolve_page_session` y la
+  renovación fallida, lo evita cuando una página no aceptó esa sesión, para no entrar en un ciclo.
+- D4: el logo y la `/` toman su destino del estado en ejecución, porque la interfaz se compila al
+  construir la imagen. Con el estado sin cargar usan la URL de la compilación.
+- El link a "Mis entradas" de `/cuenta`, para quien compró antes de ser admin u owner, va en la tarjeta y
+  no en el header.
+- Se quitaron las páginas de prueba de catalog, sales, payments y notifications.
+
+**Problemas:**
+- La cookie vencida en la `/` era un riesgo del diseño (el middleware podía rechazar el estado de
+  Reflex): en el navegador las cinco raíces redirigen igual. El link de respaldo queda para otros fallos.
+- Con identity detenido, una sesión vigente y las claves sin cachear, `/events` tarda unos 8 segundos en
+  mostrar el catálogo, por los reintentos del JWKS. Ya pasaba antes de este change.
+- `service/platform` no tenía las solicitudes de roles de identity: se llevó `dev` a la rama antes de
+  implementar.
+- La restricción de compra de `admin` y `event_owner` queda para `etapa1-sales-restriccion-compra`.
+- Al traer `dev` (30/11) entró `etapa1-sales-header-limpieza`, que dejaba "Mis entradas" en el header
+  de sales: los conflictos se resolvieron a favor de este change y su delta de `sales/service-base`
+  modifica ese requisito para sacar "Mis entradas" del header.
+- Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
+  spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
+  change.
+
+## 2026-12-02 — etapa1-platform-fondo-logo (Etapa 1)
+
+**Resumen:** las páginas interiores dejan la ilustración del logo como papel tapiz y pasan a la base
+lisa con una trama de boletos de contorno (`assets/brand/fondo-boletos.svg`) y un brillo azul bajo el
+header. La landing (`/events`) queda con el color liso (`tk-pagina--landing`). El logo pasa a ser el
+logo-boleto: un solo boleto con el contorno de las tarjetas de la landing, con la ilustración
+enderezada como póster y "tiketeAR" como talón. Se modificaron dos requisitos de
+`platform/shared-assets`. Surge de los mockups `docs/mockups/platform/fondo.svg` y
+`docs/mockups/catalog/landing.svg`, hechos con el skill `formidable`.
+
+**Decisiones:**
+- La trama lleva la opacidad en el SVG (trazo al 6 %), así que no hace falta la capa de color que
+  apagaba la ilustración. Queda en 1,13:1 contra la base y no afecta el contraste del texto.
+- Con `prefers-reduced-transparency: reduce` y al imprimir, solo la base lisa.
+- El logo reutiliza los trazos del original: lo define una vez en `<defs>` y lo usa dos veces
+  recortado, con la ilustración girada +12°. Conserva la proporción 1340 × 370, así que el header no
+  cambia de tamaño.
+- Se quitó `assets/brand/fondo.svg`.
+
+**Problemas:**
+- Al enderezar la ilustración, sus bordes quedan rectos sobre las figuras en los costados del póster.
+
+## 2026-12-03 — etapa1-identity-roles-excluyentes (Etapa 1)
+
+**Resumen:** los roles de negocio pasan a ser excluyentes: `admin` y `event_owner` nunca tienen
+`customer`. Identity quita `customer` al asignar o aprobar cualquiera de los dos, lo devuelve al
+revocar el último (por un admin o por la baja de un servicio) y responde 409 si se intenta asignar
+`customer` a esas cuentas. Una migración normalizó las cuentas existentes, la semilla deja al admin y
+al owner de demo sin `customer` y `/cuenta` perdió el link "Mis entradas". Se modificaron requisitos de
+`identity/role-management`, `identity/role-requests` y `identity/user-accounts`.
+
+**Decisiones:**
+- Surge del grill-me del 2026-12-03, que extendió al owner la D1 de `.scratch/admin-sin-customer/`.
+- La regla vive en el agregado `Usuario`: `asignar_rol` y `revocar_rol` devuelven la lista de cambios,
+  con el `customer` implícito, y `aplicar_cambios_de_roles` los persiste. Así la aplican igual los
+  cuatro caminos (asignar, revocar, aprobar y baja por servicio).
+- El `customer` implícito se publica como `RolRevocado` o `RolAsignado` con el mismo actor.
+- La migración `c4e1a7d2f905` no publica eventos y no tiene vuelta atrás (no hay producción).
+- Los `<servicio>:admin` siguen pudiendo convivir con `customer`.
+
+**Problemas:**
+- Unos 30 tests suponían roles acumulables y un solo evento por cambio; se ajustaron y los que cuentan
+  eventos filtran por rol.
+- La suite de integración de identity tarda unos 11 minutos: se corrieron primero solo los archivos
+  afectados.
+## 2026-12-03 — etapa1-platform-menu-ajustes (Etapa 1)
+
+**Resumen:** en el menú de usuario de `ticketera-ui`, la entrada "Identity" de la sección Servicios
+pasa a "Usuarios" y "Mis entradas" se muestra a quien tiene `customer`, sin mirar otros roles. Se
+modificaron cuatro requisitos de `platform/user-menu`. Surge del grill-me del 2026-12-03 (issue
+`menu-usuario/01` y revisión de `.scratch/admin-sin-customer/`).
+
+**Decisiones:**
+- "Usuarios" y no "Identidad": nombra lo que el admin hace en `/admin/usuarios`.
+- La regla de "Mis entradas" queda en `customer` porque `admin` y `event_owner` ya no lo tienen
+  (`etapa1-identity-roles-excluyentes`); el menú no repite la exclusión.
+- Los tests dejan de usar combinaciones de `event_owner` o `admin` con `customer`, que ya no pueden darse.
+
+**Problemas:**
+- En el worktree, los tests corrían contra el paquete instalado del repo principal: se corren con
+  `PYTHONPATH` apuntando al `src` del worktree.
+
+## 2026-12-03 — etapa1-catalog-landing (Etapa 1)
+
+**Resumen:** `/events` pasa de un listado plano a la landing de tiketeAR: buscador en el header,
+hero con fotos, filas "Este fin de semana" y "Esta semana" y grilla "Próximos eventos" de boletos con
+el color de su tipo. El evento suma `tipo` (seis valores, obligatorio para publicar), `imagen_hero` e
+`imagen_tile`. `GET /api/v1/events` acepta `q`, `desde` y `hasta`. La semilla tiene nueve eventos,
+uno o más por tipo, todos entre el 21 y el 30 de diciembre de 2026. Se modificaron requisitos de
+`catalog/event-catalog` y `catalog/event-management`.
+
+**Decisiones:**
+- La búsqueda es un formulario GET: los filtros quedan en la URL, se pueden compartir y la página
+  los lee en `on_load`. En SQL, `ILIKE` con `%` y `_` escapados y parámetros enlazados.
+- `FiltroEventos` vive en el puerto del dominio, junto a `listar_publicados`.
+- Las imágenes las define la semilla: la API de gestión rechaza `imagen_*` con 422. Las seis fotos del
+  mockup (Wikimedia Commons) se recortaron con Pillow a 960×540 y 600×750 (las originales tienen 960
+  px de ancho, así que el hero no se agranda). Los eventos del mismo tipo comparten foto.
+- Los colores del talón cumplen 10:1 con el texto principal y 7:1 con el secundario; un test compara
+  `colores_tipo.py` con la hoja de estilos.
+- "Hoy" sale de un reloj del contenedor en la zona de Buenos Aires, reemplazable en los tests.
+
+**Problemas:**
+- Los tests de integración que insertaban eventos sin tipo dejaron de poder publicarlos: se les
+  agregó `tipo`.
+- "teatro" también encuentra "Anfiteatro del Lago": la búsqueda es por subcadena, como pide la spec.
+
+## 2026-12-03 — El contrato de eventos de catalog pasa a la Etapa II
+
+**Resumen:** `etapa1-catalog-contrato-eventos` (eventos de dominio publicado, reprogramado y
+cancelado en el stream `catalog.evento`, con outbox, y la consulta de un evento por id) se renombra
+a `etapa2-catalog-contrato-eventos` y queda para la Etapa II. Sigue como propuesta, sin tareas.
+
+**Decisiones:**
+- La Etapa I cierra con la sincronización periódica de sales desde `GET /api/v1/events` y los datos
+  que sales completa de forma provisoria (fin del evento = inicio + 3 h, owner provisorio).
+- El contrato llega en la Etapa II junto con el servicio de notificaciones, que también reacciona a
+  eventos de dominio.
+- Los pedidos de sales que dependen del contrato (consulta por id, fin del evento, estados y aviso de
+  cambios) quedan listos para la Etapa II en `.scratch/sales-integracion-catalog/`.
+
+**Problemas:**
+- Mientras tanto, payments sigue recibiendo el fin del evento y el owner solo en el snapshot que
+  manda sales: una reprogramación o una cancelación se corrige a mano.
+
+## 2026-12-04 — etapa1-identity-ids-demo, etapa1-catalog-owner-moneda y etapa1-sales-owner-catalog (Etapa 1)
+
+**Resumen:** el dinero de una venta llega al organizador real. Identity crea los usuarios demo con
+ids fijos (`00000000-0000-4000-8000-000000000101` el organizador, `...0102` el cliente). Catalog pasa
+los nueve eventos demo a ese organizador y su listado suma `owner_id` y `moneda` (siempre `ARS`).
+Sales toma el owner del listado en lugar del provisorio y saltea un evento con otra moneda. Resuelve
+los issues 02 y 10 de `.scratch/sales-integracion-catalog`. Se modificaron requisitos de
+`identity/user-accounts`, `catalog/event-catalog` y `sales/inventory-sync`.
+
+**Decisiones:**
+- Ids fijos en identity, en lugar de que catalog busque al owner demo por email al arrancar: no suma
+  una dependencia de arranque ni un permiso nuevo.
+- Una base existente conserva sus ids (identity lo avisa en el log); la migración de catalog solo
+  cambia los eventos demo que siguen con su owner inventado.
+- `SALES_OWNER_PROVISORIO_ID` queda como respaldo para un listado sin `owner_id`. Un evento ya
+  sincronizado pasa al owner real en el ciclo siguiente; las compras anteriores conservan su owner.
+- La API de gestión de catalog no cambia.
+
+**Problemas:**
+- Para tener los ids fijos en una base local ya creada hay que recrear los volúmenes.
+
+## 2026-12-05 — Cierre de la Etapa 1
+
+**Resumen:** la Etapa I cierra con el tag `etapa-1` sobre `main`. Incluye 37 changes archivados:
+
+- platform: `base`, `dev-branch`, `lint`, `auth`, `service-tokens`, `assets`, `brand`, `background`,
+  `fondo-logo`, `menu-usuario`, `menu-ajustes` y `navegacion`;
+- identity: `auth`, `brand`, `service-clients`, `solicitudes-roles`, `roles-excluyentes` e
+  `ids-demo`;
+- catalog: `base`, `listar-eventos`, `gestion-eventos`, `landing` y `owner-moneda`;
+- sales: `base`, `inventario`, `reservas`, `checkout`, `tickets`, `ids-catalog`,
+  `eventos-catalog`, `restriccion-compra`, `header-limpieza`, `historial-admin` y `owner-catalog`;
+- payments: `base` y `core`;
+- notifications: `service`.
+
+Todos con el prefijo `etapa1-<servicio>-`. Con la release, catalog, identity, notifications,
+payments, sales, `ticketera-assets`, `ticketera-auth` y `ticketera-ui` pasan a 0.2.0, con sus tags
+`<componente>-v0.2.0`. `ticketera-dbtools` y `ticketera-logging` siguen en 0.1.0.
+
+**Decisiones:**
+- Pasan a la Etapa II: el contrato de eventos de catalog (`etapa2-catalog-contrato-eventos`) y la
+  solicitud del rol `event_owner` desde catalog (`etapa2-catalog-solicitud-event-owner`). Hasta
+  entonces, un administrador asigna `event_owner` desde identity.
+- Fuera del contrato de eventos, sales sigue con datos provisorios: fin del evento = inicio + 3 h, y
+  owner provisorio solo si el listado no trae `owner_id`.
+
+**Problemas:**
+- Ninguno al cerrar: desde un clon limpio de `dev`, `docker compose up --build --wait` levantó el
+  sistema completo.
