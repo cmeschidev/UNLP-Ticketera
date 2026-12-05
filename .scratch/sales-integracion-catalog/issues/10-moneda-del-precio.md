@@ -1,6 +1,6 @@
 # Moneda del precio
 
-Status: needs-triage
+Status: ready-for-agent
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
@@ -17,3 +17,4 @@ Sales y payments cobran en ARS; un precio en otra moneda se cobraría mal.
 Asume ARS.
 
 ## Comments
+- 2026-12-03: triage. Chico: documentar ARS como convención en el contrato de `GET /api/v1/events` o sumar el campo `moneda`.

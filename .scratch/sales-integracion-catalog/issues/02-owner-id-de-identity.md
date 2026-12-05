@@ -1,6 +1,6 @@
 # owner_id igual al id de usuario de identity
 
-Status: needs-triage
+Status: ready-for-agent
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
@@ -23,3 +23,4 @@ Desde `etapa1-sales-eventos-catalog` usa un owner provisorio para todos los even
 urgente.
 
 ## Comments
+- 2026-12-03: triage. Los eventos nuevos ya guardan como `owner_id` el `sub` del token; falta que la semilla use el id del owner demo de identity y exponer `owner_id` (en el listado o en la consulta por id). Es lo que más afecta a payments, que liquida a ese owner.

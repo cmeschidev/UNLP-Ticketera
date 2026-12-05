@@ -1,6 +1,6 @@
 # Spec: un admin no es cliente
 
-Status: needs-triage
+Status: done
 
 Etapa I (roles de negocio). Surge de probar `etapa1-sales-header-limpieza` con
 `admin@ticketera.local` y de una sesión de `/opsx:explore` del 2026-11-29. Toca tres servicios, así
@@ -132,3 +132,7 @@ El 01 tiene que llegar a `dev` antes que el 02 y el 03, o al mismo tiempo. Si no
 - [`01`](issues/01-sales-historial-admin.md): sales, historial para el admin.
 - [`02`](issues/02-identity-invariante-admin-customer.md): identity, la invariante.
 - [`03`](issues/03-platform-mis-entradas-admin.md): platform, "Mis entradas" en el menú para admin.
+
+## Comments
+
+- 2026-12-03: estado `done`. Issue 01 hecho (`etapa1-sales-historial-admin`), issue 02 hecho (`etapa1-identity-roles-excluyentes`, que además extiende la regla a `event_owner`) e issue 03 descartado.

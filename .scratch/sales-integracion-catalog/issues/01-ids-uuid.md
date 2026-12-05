@@ -1,12 +1,12 @@
 # Ids de evento y sector en formato UUID
 
-Status: needs-triage
+Status: ready-for-agent
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
 ## Qué se pide
 
-Generar los ids de `evento` y `sector` como UUID, como indica el contrato `etapa1-catalog-contrato-eventos`, y pasar los eventos demo (`e-1`..`e-3`, `s-1`..`s-6`) a UUIDs estables.
+Generar los ids de `evento` y `sector` como UUID, como indica el contrato `etapa2-catalog-contrato-eventos`, y pasar los eventos demo (`e-1`..`e-3`, `s-1`..`s-6`) a UUIDs estables.
 
 ## Por qué lo necesita sales
 
@@ -17,3 +17,4 @@ Unificar el formato de los ids entre servicios. Sales los guarda como texto y lo
 Acepta cualquier texto de hasta 36 caracteres, sin validar el formato.
 
 ## Comments
+- 2026-12-03: triage. Los eventos que crea un owner ya tienen id UUID; falta pasar la semilla (`e-*`, `s-*`) a UUIDs estables. Ojo: cambiar ids de la semilla obliga a migrar lo que sales y payments ya guardaron con los ids viejos.

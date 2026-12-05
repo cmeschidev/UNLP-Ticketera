@@ -1,6 +1,6 @@
 # Aviso de cambios a sales
 
-Status: needs-triage
+Status: ready-for-agent
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
@@ -17,3 +17,5 @@ Reflejar los cambios enseguida, sin depender de una consulta periódica.
 Consulta el listado cada N segundos (configurable).
 
 ## Comments
+- 2026-12-03: triage. El stream `catalog.evento` con outbox es `etapa1-catalog-contrato-eventos`, que sigue sin decidir.
+- 2026-12-03: estado `ready-for-agent` para la Etapa II: el contrato se pasó a la Etapa II y se renombró a `etapa2-catalog-contrato-eventos`, que cubre el stream `catalog.evento` con outbox.
