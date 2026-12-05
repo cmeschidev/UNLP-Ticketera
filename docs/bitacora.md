@@ -977,3 +977,32 @@ los issues 02 y 10 de `.scratch/sales-integracion-catalog`. Se modificaron requi
 
 **Problemas:**
 - Para tener los ids fijos en una base local ya creada hay que recrear los volúmenes.
+
+## 2026-12-05 — Cierre de la Etapa 1
+
+**Resumen:** la Etapa I cierra con el tag `etapa-1` sobre `main`. Incluye 37 changes archivados:
+
+- platform: `base`, `dev-branch`, `lint`, `auth`, `service-tokens`, `assets`, `brand`, `background`,
+  `fondo-logo`, `menu-usuario`, `menu-ajustes` y `navegacion`;
+- identity: `auth`, `brand`, `service-clients`, `solicitudes-roles`, `roles-excluyentes` e
+  `ids-demo`;
+- catalog: `base`, `listar-eventos`, `gestion-eventos`, `landing` y `owner-moneda`;
+- sales: `base`, `inventario`, `reservas`, `checkout`, `tickets`, `ids-catalog`,
+  `eventos-catalog`, `restriccion-compra`, `header-limpieza`, `historial-admin` y `owner-catalog`;
+- payments: `base` y `core`;
+- notifications: `service`.
+
+Todos con el prefijo `etapa1-<servicio>-`. Con la release, catalog, identity, notifications,
+payments, sales, `ticketera-assets`, `ticketera-auth` y `ticketera-ui` pasan a 0.2.0, con sus tags
+`<componente>-v0.2.0`. `ticketera-dbtools` y `ticketera-logging` siguen en 0.1.0.
+
+**Decisiones:**
+- Pasan a la Etapa II: el contrato de eventos de catalog (`etapa2-catalog-contrato-eventos`) y la
+  solicitud del rol `event_owner` desde catalog (`etapa2-catalog-solicitud-event-owner`). Hasta
+  entonces, un administrador asigna `event_owner` desde identity.
+- Fuera del contrato de eventos, sales sigue con datos provisorios: fin del evento = inicio + 3 h, y
+  owner provisorio solo si el listado no trae `owner_id`.
+
+**Problemas:**
+- Ninguno al cerrar: desde un clon limpio de `dev`, `docker compose up --build --wait` levantó el
+  sistema completo.
