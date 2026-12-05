@@ -26,6 +26,7 @@ from catalog.presentation.pages.eventos import (
     eventos_page,
     fin_de_semana,
     mensaje_sin_resultados,
+    url_de_busqueda,
 )
 
 CSS = Path(__file__).resolve().parents[4] / "assets" / "styles" / "ticketera.css"
@@ -254,6 +255,26 @@ def test_buscador_es_un_formulario_get_a_events():
     for nombre in ('name:"q"', 'name:"desde"', 'name:"hasta"'):
         assert nombre in render
     assert 'role:"search"' in render
+    # Reflex cancela el envío nativo del formulario: el submit tiene que navegar por su cuenta
+    assert "onSubmit" in render
+
+
+@pytest.mark.parametrize(
+    ("datos", "url"),
+    [
+        ({"q": "jazz", "desde": "", "hasta": ""}, "/events?q=jazz"),
+        (
+            {"q": "  rock en Quilmes ", "desde": "2026-12-26", "hasta": "2026-12-27"},
+            "/events?q=rock+en+Quilmes&desde=2026-12-26&hasta=2026-12-27",
+        ),
+        ({"q": "", "desde": "", "hasta": ""}, "/events"),
+        ({"q": "<script>&x=1", "otro": "no"}, "/events?q=%3Cscript%3E%26x%3D1"),
+        ({}, "/events"),
+    ],
+    ids=["texto", "texto-y-fechas", "vacio", "texto-hostil-codificado", "sin-campos"],
+)
+def test_url_de_busqueda(datos, url):
+    assert url_de_busqueda(datos) == url
 
 
 # ---------------------------------------------------------------------------
