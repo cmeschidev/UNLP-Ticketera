@@ -3,6 +3,8 @@
 from fakes import crear_entorno
 
 from identity.application.use_cases import (
+    CLIENTE_DEMO_ID,
+    OWNER_DEMO_ID,
     AsegurarAdminInicial,
     AsegurarUsuariosDemo,
     IniciarSesion,
@@ -78,6 +80,8 @@ def test_usuarios_demo():
 
     assert roles_de(env, "owner@ticketera.local") == {"event_owner"}
     assert roles_de(env, "cliente@ticketera.local") == {"customer"}
+    ids = {u.email.valor: u.id for u in env.store.usuarios.values()}
+    assert ids == {"owner@ticketera.local": OWNER_DEMO_ID, "cliente@ticketera.local": CLIENTE_DEMO_ID}
     for email in ("owner@ticketera.local", "cliente@ticketera.local"):
         assert IniciarSesion(env.deps)(email=email, password="demo1234", ip="1.1.1.1").refresh
 
@@ -122,3 +126,25 @@ def test_bootstrap_sincroniza_los_clientes_de_servicio(tmp_path):
     assert list(env.store.clientes) == ["sales"]
     assert env.store.clientes["sales"].roles == {"payments:client"}
     assert any(u.email == Email("admin@ticketera.local") for u in env.store.usuarios.values())
+
+
+def test_demo_existente_con_otro_id_se_conserva():
+    """Una base anterior a los ids fijos: el owner demo sigue con su id y queda un aviso en el log."""
+    from identity.domain.usuario import Usuario
+
+    env = crear_entorno()
+    viejo, _ = Usuario.registrar(
+        email=Email.crear("owner@ticketera.local"),
+        nombre="Organizador Demo",
+        password_hash=env.deps.hasher.hash("demo1234"),
+        ahora=env.deps.clock.ahora(),
+        roles=("event_owner",),
+        id="id-anterior",
+    )
+    env.store.usuarios[viejo.id] = viejo
+
+    assert AsegurarUsuariosDemo(env.deps)(activado=True) == 1
+
+    ids = {u.email.valor: u.id for u in env.store.usuarios.values()}
+    assert ids["owner@ticketera.local"] == "id-anterior"
+    assert ids["cliente@ticketera.local"] == CLIENTE_DEMO_ID
