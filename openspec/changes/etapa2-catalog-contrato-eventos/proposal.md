@@ -6,7 +6,7 @@ payments retiene el dinero de cada evento hasta que el evento termina más N dí
 necesita saber cuándo termina un evento, a qué owner pertenece y si se reprogramó o se canceló.
 Hoy ese dato llega solo como un snapshot que manda sales al crear el intento de pago, así que una
 reprogramación o una cancelación no le llega a payments y el admin tiene que corregirla a mano.
-Este change fija, antes de diseñar la gestión de eventos, el contrato que catalog le ofrece a los
+Este change fija el contrato que catalog le ofrece a los
 demás servicios: qué eventos de dominio publica sobre un evento y qué endpoint permite consultarlo.
 
 ## What Changes
@@ -26,7 +26,10 @@ demás servicios: qué eventos de dominio publica sobre un evento y qué endpoin
 
 ## Etapa y requisitos
 
-Etapa I (Core) de `docs/requerimientos.pdf`. Cubre la parte de integración de "event owners
+Etapa II de `docs/requerimientos.pdf`. Se propuso para la Etapa I y el 2026-12-03 se pasó a la II:
+la Etapa I cierra con la sincronización periódica de sales desde `GET /api/v1/events` y los datos
+provisorios que sales completa (fin del evento, owner), y el contrato llega junto con el servicio de
+notificaciones, que también reacciona a eventos de dominio. Cubre la integración de "event owners
 (diseño y publicación de eventos)" y "compra de tickets": que los servicios que cobran y venden
 conozcan el ciclo de vida de los eventos publicados sin leer la base de catalog. Prepara las
 devoluciones de la Etapa III, que dependen de saber si un evento se canceló.

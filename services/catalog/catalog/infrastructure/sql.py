@@ -10,6 +10,9 @@ que solo afectan borradores. Todas las sentencias usan parámetros enlazados, in
 interpreta roles. `publicar_atomico` bloquea la fila, ejecuta la validación del dominio dentro de la
 misma transacción y confirma con la UPDATE condicional, cerrando la ventana entre validar y escribir.
 
+El listado público acepta un `FiltroEventos`: el texto va como patrón `ILIKE` enlazado, con sus
+comodines escapados, sobre el nombre o el lugar, y el rango de fechas es inclusivo.
+
 Los fallos identificables de conexión/timeout se traducen a `CatalogoNoDisponible`; cualquier otro
 error se propaga para que se trate como fallo inesperado.
 """
@@ -18,18 +21,23 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from sqlalchemy import ColumnElement, Engine, String, bindparam, false, func, insert, or_, select, true, update
+from sqlalchemy import ColumnElement, Engine, String, and_, bindparam, false, func, insert, or_, select, true, update
 from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select, Update
 
 from catalog.application.errors import CatalogoNoDisponible
 from catalog.domain.evento import DatosEdicionEvento, Evento
-from catalog.domain.repositories import ResultadoPublicacion
+from catalog.domain.repositories import FiltroEventos, ResultadoPublicacion
 from catalog.domain.sector import Sector
 from catalog.infrastructure.models import EventoRow, SectorRow
 
 FALLOS_CONEXION = (InterfaceError, OperationalError, TimeoutError)
+
+
+def escapar_comodines(texto: str) -> str:
+    r"""Escapa `\`, `%` y `_` para que la búsqueda trate el texto como literal en `ILIKE`."""
+    return texto.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
 
 
 class RepositorioEventosSQL:
@@ -45,14 +53,32 @@ class RepositorioEventosSQL:
         return or_(propietario.is_(None), EventoRow.owner_id == propietario)
 
     @staticmethod
-    def _consulta_total() -> Select:
-        return select(func.count()).select_from(EventoRow).where(EventoRow.publicado == true())
+    def _filtro_publicados(filtro: FiltroEventos | None) -> ColumnElement[bool]:
+        """Publicados y, si hay filtro, texto en nombre o lugar y rango de fechas, todo enlazado."""
+        condiciones: list[ColumnElement[bool]] = [EventoRow.publicado == true()]
+        if filtro is not None and filtro.texto:
+            patron = "%" + escapar_comodines(filtro.texto) + "%"
+            condiciones.append(
+                or_(
+                    EventoRow.nombre.ilike(patron, escape="\\"),
+                    EventoRow.lugar.ilike(patron, escape="\\"),
+                )
+            )
+        if filtro is not None and filtro.desde is not None:
+            condiciones.append(EventoRow.fecha_inicio >= filtro.desde)
+        if filtro is not None and filtro.hasta is not None:
+            condiciones.append(EventoRow.fecha_inicio <= filtro.hasta)
+        return and_(*condiciones)
 
     @staticmethod
-    def _consulta_pagina(size: int, offset: int) -> Select:
+    def _consulta_total(filtro: FiltroEventos | None = None) -> Select:
+        return select(func.count()).select_from(EventoRow).where(RepositorioEventosSQL._filtro_publicados(filtro))
+
+    @staticmethod
+    def _consulta_pagina(size: int, offset: int, filtro: FiltroEventos | None = None) -> Select:
         return (
             select(EventoRow)
-            .where(EventoRow.publicado == true())
+            .where(RepositorioEventosSQL._filtro_publicados(filtro))
             .order_by(EventoRow.fecha_inicio, EventoRow.id)
             .limit(size)
             .offset(offset)
@@ -89,6 +115,9 @@ class RepositorioEventosSQL:
             "inicio_venta": evento.inicio_venta,
             "owner_id": evento.owner_id,
             "publicado": evento.publicado,
+            "tipo": None if evento.tipo is None else evento.tipo.value,
+            "imagen_hero": evento.imagen_hero,
+            "imagen_tile": evento.imagen_tile,
         }
 
     @staticmethod
@@ -108,6 +137,7 @@ class RepositorioEventosSQL:
                 lugar=datos.lugar,
                 direccion=datos.direccion,
                 inicio_venta=datos.inicio_venta,
+                tipo=None if datos.tipo is None else str(datos.tipo),
             )
         )
 
@@ -123,12 +153,14 @@ class RepositorioEventosSQL:
             .values(publicado=true())
         )
 
-    def listar_publicados(self, page: int, size: int) -> tuple[Sequence[Evento], int]:
+    def listar_publicados(
+        self, page: int, size: int, filtro: FiltroEventos | None = None
+    ) -> tuple[Sequence[Evento], int]:
         offset = (page - 1) * size
         try:
             with Session(self.engine) as session:
-                total = session.execute(self._consulta_total()).scalar_one()
-                filas = session.execute(self._consulta_pagina(size, offset)).scalars().all()
+                total = session.execute(self._consulta_total(filtro)).scalar_one()
+                filas = session.execute(self._consulta_pagina(size, offset, filtro)).scalars().all()
                 sectores = self._sectores_por_evento(session, [fila.id for fila in filas])
         except FALLOS_CONEXION as exc:
             raise CatalogoNoDisponible() from exc
@@ -256,4 +288,7 @@ class RepositorioEventosSQL:
             owner_id=fila.owner_id,
             publicado=fila.publicado,
             sectores=list(sectores),
+            tipo=fila.tipo,
+            imagen_hero=fila.imagen_hero,
+            imagen_tile=fila.imagen_tile,
         )

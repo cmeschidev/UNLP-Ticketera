@@ -1,6 +1,6 @@
 # Spec: navegación, URL de inicio por rol y restricción de compra
 
-Status: ready-for-agent
+Status: done
 
 Etapa I (mejora transversal de la interfaz y regla de venta). Surge de una entrevista con `/grill-me`
 del 2026-11-25. Changes sugeridos: `etapa1-platform-navegacion` y `etapa1-sales-restriccion-compra`.
@@ -153,3 +153,7 @@ explica.
 - **Coordinación:** la navegación toca la página pública y la inicial de catalog, donde se suman las páginas del owner, y los headers de sales. Conviene acordar el orden con jaque12 y leojm27.
 - **Orden:** los dos changes son independientes. En la navegación: funciones y logo en `ticketera-ui`; destinos de identity; headers y raíces de cada servicio; variables en compose y `.env.example`; README y mockups.
 - **Mockups:** se actualiza `docs/mockups/platform/menu-usuario.svg` y se agrega el estado de "no puede comprar" de la página del evento.
+
+## Comments
+
+- 2026-12-03: estado `done`. Se implementó con `etapa1-platform-navegacion` y `etapa1-sales-restriccion-compra`, ambos archivados. El aviso en la página de solicitud del rol queda para `etapa1-catalog-solicitud-event-owner`.

@@ -29,7 +29,9 @@ from catalog.domain.evento import (
     Evento,
     inicio_utc_de,
     normalizar_texto_obligatorio,
+    validar_tipo,
 )
+from catalog.presentation.pages.colores_tipo import COLORES_TIPO, etiqueta_de
 from ticketera_auth import Principal, resolve_page_session
 from ticketera_ui import logo_inicio, menu_usuario
 
@@ -97,6 +99,7 @@ def _vista_evento(evento: Evento) -> dict[str, str]:
         "inicio_venta": evento.inicio_venta.isoformat(),
         "owner_id": evento.owner_id,
         "estado": "Publicado" if evento.publicado else "Borrador",
+        "tipo": etiqueta_de(evento.tipo),
     }
 
 
@@ -108,11 +111,14 @@ CAMPOS_FORMULARIO = (
     "fecha_inicio",
     "hora_inicio",
     "inicio_venta",
+    "tipo",
 )
+MENSAJE_TIPO_FALTANTE = "Elegí el tipo del evento"
+OPCIONES_TIPO = tuple((tipo.value, color.etiqueta) for tipo, color in COLORES_TIPO.items())
 
 
 def _campos_del_formulario(form_data: dict) -> dict[str, str]:
-    """Copia los siete campos del submit, incluidos los valores de autofill.
+    """Copia los ocho campos del submit, incluidos los valores de autofill.
 
     El navegador autocompleta sin disparar `on_change`, así que el estado puede no reflejar
     lo enviado: el borrador se toma siempre de `form_data`.
@@ -121,7 +127,7 @@ def _campos_del_formulario(form_data: dict) -> dict[str, str]:
 
 
 def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dict[str, str]]:
-    """Valida los siete campos y devuelve *todos* los errores, no solo el primero.
+    """Valida los ocho campos y devuelve *todos* los errores, no solo el primero.
 
     `inicio_venta` llega como `datetime-local` (sin zona); se interpreta en la zona de referencia
     del proyecto para que el dominio reciba siempre un valor consciente de la zona horaria.
@@ -167,6 +173,15 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
         ):
             errores["inicio_venta"] = MENSAJE_VENTA_ANTERIOR
 
+    tipo = str(form_data.get("tipo") or "").strip()
+    if not tipo:
+        errores["tipo"] = MENSAJE_TIPO_FALTANTE
+    else:
+        try:
+            validar_tipo(tipo)
+        except DatoInvalido as exc:
+            errores["tipo"] = exc.mensaje
+
     if errores:
         return None, errores
 
@@ -179,6 +194,7 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
             fecha_inicio=fecha_inicio,
             hora_inicio=hora_inicio,
             inicio_venta=inicio_venta,
+            tipo=tipo,
         ),
         {},
     )
@@ -317,6 +333,7 @@ class FormularioEventoState(rx.State):
     fecha_inicio: str = ""
     hora_inicio: str = ""
     inicio_venta: str = ""
+    tipo: str = ""
     owner_id: str = ""
     publicado: bool = False
     errores: dict[str, str] = {}
@@ -348,6 +365,13 @@ class FormularioEventoState(rx.State):
     def etiqueta_estado(self) -> str:
         return "Publicado" if self.publicado else "Borrador"
 
+    @rx.var
+    def etiqueta_tipo(self) -> str:
+        try:
+            return etiqueta_de(self.tipo) or "Sin tipo"
+        except ValueError:
+            return "Sin tipo"
+
     def _limpiar_formulario(self) -> None:
         self.evento_id = ""
         self.nombre = ""
@@ -357,6 +381,7 @@ class FormularioEventoState(rx.State):
         self.fecha_inicio = ""
         self.hora_inicio = ""
         self.inicio_venta = ""
+        self.tipo = ""
         self.owner_id = ""
         self.publicado = False
         self.errores = {}
@@ -456,6 +481,7 @@ class FormularioEventoState(rx.State):
         self.fecha_inicio = str(evento.fecha_inicio)
         self.hora_inicio = evento.hora_inicio.strftime("%H:%M")
         self.inicio_venta = evento.inicio_venta.astimezone(ZONA_REFERENCIA).strftime("%Y-%m-%dT%H:%M")
+        self.tipo = "" if evento.tipo is None else evento.tipo.value
         self.owner_id = evento.owner_id
         self.publicado = evento.publicado
 
@@ -918,6 +944,49 @@ def _campo(
     )
 
 
+def _selector_tipo() -> rx.Component:
+    """Selector nativo del tipo, con los mismos atributos de accesibilidad que los demás campos."""
+    nombre = "tipo"
+    id_campo, id_ayuda, id_error = f"evento-{nombre}", f"ayuda-{nombre}", f"error-{nombre}"
+    error = FormularioEventoState.errores.get(nombre, "")
+    return rx.vstack(
+        _etiqueta("Tipo de evento *", para=id_campo),
+        rx.el.select(
+            rx.el.option("Elegí un tipo", value=""),
+            *[rx.el.option(etiqueta, value=valor) for valor, etiqueta in OPCIONES_TIPO],
+            id=id_campo,
+            name=nombre,
+            value=FormularioEventoState.tipo,
+            required=True,
+            on_change=lambda valor: FormularioEventoState.revalidar_campo(nombre, valor),
+            aria_invalid=error != "",
+            aria_describedby=rx.cond(error != "", f"{id_ayuda} {id_error}", id_ayuda),
+            style={
+                "width": "100%",
+                "height": "36px",
+                "padding": "0 10px",
+                "backgroundColor": FORMULARIO_FONDO,
+                "color": FORMULARIO_TEXTO,
+                "colorScheme": "light",
+                "borderWidth": "1px",
+                "borderStyle": "solid",
+                "borderColor": rx.cond(error != "", FORMULARIO_ERROR, FORMULARIO_BORDE),
+                "borderRadius": "8px",
+            },
+        ),
+        _ayuda(
+            "Define el color y la etiqueta del evento en el catálogo. Es obligatorio para publicar.",
+            id_elemento=id_ayuda,
+        ),
+        rx.cond(
+            error != "",
+            rx.el.p(error, id=id_error, style={"color": FORMULARIO_ERROR_TEXTO, "fontSize": "12px"}),
+        ),
+        width="100%",
+        spacing="1",
+    )
+
+
 def _formulario(on_submit) -> rx.Component:
     """Formulario compartido: el alta pasa `crear` y la edición pasa `guardar`."""
     return rx.vstack(
@@ -941,6 +1010,7 @@ def _formulario(on_submit) -> rx.Component:
                     placeholder="Ej.: Una noche de jazz en el teatro",
                     multilinea=True,
                 ),
+                _selector_tipo(),
                 _campo(
                     "Lugar",
                     "lugar",
@@ -1033,6 +1103,8 @@ def _detalle_solo_lectura() -> rx.Component:
             justify="between",
             width="100%",
         ),
+        _etiqueta("Tipo de evento"),
+        rx.text(FormularioEventoState.etiqueta_tipo),
         _etiqueta("Descripción"),
         rx.text(FormularioEventoState.descripcion, white_space="pre-wrap"),
         _etiqueta("Lugar"),

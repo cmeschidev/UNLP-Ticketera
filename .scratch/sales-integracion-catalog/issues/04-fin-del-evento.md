@@ -1,6 +1,6 @@
 # Fin del evento
 
-Status: needs-triage
+Status: ready-for-agent
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
@@ -17,3 +17,5 @@ Payments la recibe como `fin_evento` para calcular cuándo liquidar al owner, y 
 Usa inicio + `SALES_DURACION_EVENTO_HORAS` (3 h por defecto).
 
 ## Comments
+- 2026-12-03: triage. El campo `fin` está definido en `etapa1-catalog-contrato-eventos`, que sigue sin decidir.
+- 2026-12-03: estado `ready-for-agent` para la Etapa II: el contrato se pasó a la Etapa II y se renombró a `etapa2-catalog-contrato-eventos`, que cubre el campo `fin`.

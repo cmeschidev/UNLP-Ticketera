@@ -17,11 +17,18 @@ def test_rxconfig_sincroniza_los_assets_compartidos():
         "brand/logo.svg",
         "brand/favicon.svg",
         "styles/ticketera.css",
-        "eventos/recital.svg",
-        "eventos/teatro.svg",
-        "eventos/concierto.svg",
-        "eventos/festival.svg",
-        "eventos/comedia.svg",
-        "eventos/generico.svg",
+        "eventos/hero-respaldo.svg",
+        "eventos/poster-respaldo.svg",
     ):
         assert (shared / rel).read_bytes() == (ROOT_ASSETS / rel).read_bytes()
+
+
+def test_imagenes_de_los_eventos_demo_en_los_assets_de_catalog():
+    """Cada ruta de la semilla existe en assets/eventos/ y figura en su README con la licencia."""
+    propias = SERVICE_DIR / "assets" / "eventos"
+    readme = (propias / "README.md").read_text(encoding="utf-8")
+    for tipo in ("concierto", "jazz", "teatro", "electronica", "folk", "danza"):
+        for sufijo in ("hero", "tile"):
+            assert (propias / f"{tipo}-{sufijo}.jpg").is_file()
+        assert f"`{tipo}.jpg`" in readme
+    assert "CC BY-SA" not in readme.replace("No se usan fotos con licencia CC BY-SA", "")

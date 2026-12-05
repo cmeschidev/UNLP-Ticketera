@@ -5,14 +5,19 @@ alta, edición y publicación, con fecha y hora completas en `America/Argentina/
 La transición de estado (`publicar`) es independiente de su
 persistencia: los casos de uso coordinan la secuencia validar → UPDATE condicional y deciden los
 permisos. Aquí no se decide autorización ni se abre una transacción de base.
+
+El tipo y las dos rutas de imagen son opcionales en el agregado; publicar exige el tipo. Las rutas
+de imagen son relativas a los assets de catalog y se validan con una lista de permitidos.
 """
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from enum import StrEnum
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -27,6 +32,42 @@ DESCRIPCION_MAX = 1000
 DIRECCION_MAX = 300
 
 MENSAJE_VENTA_ANTERIOR = "El inicio de venta debe ser anterior a la fecha y hora del evento"
+MENSAJE_TIPO_OBLIGATORIO = "Elegí el tipo del evento antes de publicarlo"
+
+IMAGEN_MAX = 200
+# Segmentos en minúscula separados por "/", con extensión de imagen: sin esquema, sin "/" inicial,
+# sin "\" y sin "..". Se permite lo conocido en lugar de prohibir lo raro.
+_RUTA_IMAGEN = re.compile(r"[a-z0-9_-]+(?:/[a-z0-9_-]+)*\.(?:jpg|png|webp|svg)")
+
+
+class TipoEvento(StrEnum):
+    """Lista fija de tipos de evento; cada uno tiene su color de talón en la landing."""
+
+    CONCIERTO = "concierto"
+    JAZZ = "jazz"
+    TEATRO = "teatro"
+    ELECTRONICA = "electronica"
+    FOLK = "folk"
+    DANZA = "danza"
+
+
+def validar_tipo(valor: TipoEvento | str | None) -> TipoEvento | None:
+    """Convierte el tipo a `TipoEvento`, o `None`; un valor fuera de la lista es `DatoInvalido`."""
+    if valor is None:
+        return None
+    try:
+        return TipoEvento(valor)
+    except ValueError:
+        raise DatoInvalido("tipo", "El tipo de evento no es válido") from None
+
+
+def validar_ruta_imagen(valor: str | None, campo: str) -> str | None:
+    """Acepta solo rutas relativas a los assets de catalog, como `eventos/jazz-tile.jpg`."""
+    if valor is None:
+        return None
+    if not isinstance(valor, str) or len(valor) > IMAGEN_MAX or not _RUTA_IMAGEN.fullmatch(valor):
+        raise DatoInvalido(campo, "La imagen debe ser una ruta relativa dentro de los assets de catalog")
+    return valor
 
 
 def inicio_utc_de(fecha_inicio: date, hora_inicio: time) -> datetime:
@@ -118,6 +159,7 @@ class DatosEdicionEvento:
     fecha_inicio: date
     hora_inicio: time
     inicio_venta: datetime
+    tipo: TipoEvento | str | None = None
 
 
 @dataclass
@@ -135,6 +177,9 @@ class Evento:
     owner_id: str
     publicado: bool
     sectores: list[Sector] = field(default_factory=list)
+    tipo: TipoEvento | None = None
+    imagen_hero: str | None = None
+    imagen_tile: str | None = None
 
     def __post_init__(self) -> None:
         self.id = _validar_id(self.id, "id")
@@ -156,6 +201,9 @@ class Evento:
         for sector in self.sectores:
             if not isinstance(sector, Sector):
                 raise DatoInvalido("sectores", "Cada sector debe ser un Sector")
+        self.tipo = validar_tipo(self.tipo)
+        self.imagen_hero = validar_ruta_imagen(self.imagen_hero, "imagen_hero")
+        self.imagen_tile = validar_ruta_imagen(self.imagen_tile, "imagen_tile")
 
     @classmethod
     def crear_borrador(
@@ -169,6 +217,7 @@ class Evento:
         hora_inicio: time,
         inicio_venta: datetime,
         owner_id: str,
+        tipo: TipoEvento | str | None = None,
     ) -> Evento:
         """Crea un borrador completo, sin sectores y con un ID UUID4 nuevo."""
         evento = cls(
@@ -183,6 +232,7 @@ class Evento:
             owner_id=owner_id,
             publicado=False,
             sectores=[],
+            tipo=tipo,
         )
         _validar_venta_anterior(evento.inicio_venta, fecha_inicio, hora_inicio, DatoInvalido)
         return evento
@@ -204,6 +254,7 @@ class Evento:
             raise DatoInvalido("hora_inicio", "Debe ser una hora")
         inicio_venta = _validar_inicio_venta(datos.inicio_venta)
         _validar_venta_anterior(inicio_venta, datos.fecha_inicio, datos.hora_inicio, DatoInvalido)
+        tipo = validar_tipo(datos.tipo)
 
         self.nombre = nombre
         self.lugar = lugar
@@ -212,6 +263,7 @@ class Evento:
         self.fecha_inicio = datos.fecha_inicio
         self.hora_inicio = datos.hora_inicio
         self.inicio_venta = inicio_venta
+        self.tipo = tipo
 
     def _inicio_local(self) -> datetime:
         """Compone el instante local y detecta horas inexistentes por cambio de horario."""
@@ -239,6 +291,8 @@ class Evento:
                 normalizar_texto_obligatorio(valor, campo, maximo, permitir_saltos=saltos)
             except DatoInvalido as exc:
                 raise PublicacionInvalida(campo, exc.mensaje) from exc
+        if self.tipo is None:
+            raise PublicacionInvalida("tipo", MENSAJE_TIPO_OBLIGATORIO)
 
         inicio_local = self._inicio_local()
         referencia = ahora if ahora is not None else datetime.now(ZONA_REFERENCIA)

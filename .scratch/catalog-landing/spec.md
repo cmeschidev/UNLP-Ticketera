@@ -1,6 +1,6 @@
 # Spec: landing de eventos de catalog
 
-Status: ready-for-agent
+Status: done
 
 Etapa I (mejora de la interfaz pública de catalog). Surge de una entrevista con `/grill-me` del
 2026-11-23. Se implementa después de que se archive `etapa1-catalog-listar-eventos`, en coordinación
@@ -92,3 +92,12 @@ respaldo. La página funciona sin sesión.
 
 - Se implementa en un change nuevo de catalog (por ejemplo `etapa1-catalog-landing`) después de archivar `etapa1-catalog-listar-eventos`, coordinado con quien lleva ese change.
 - Las capturas de referencia están en `docs/mockups/catalog/referencias/` solo en la máquina local; no forman parte del repo.
+
+## Comments
+
+- 2026-12-03: implementada en el change de OpenSpec `etapa1-catalog-landing` (rama
+  `feature/catalog/etapa1-catalog-landing`), pendiente de archivar. Alcance: `tipo` obligatorio para
+  publicar, `imagen_hero` e `imagen_tile` cargadas solo por la semilla, búsqueda por texto y fechas
+  en la API y en el header, hero, filas por fecha y grilla de boletos. Quedan para más adelante la
+  subida de imágenes por el owner, `imagen_credito` e `imagen_descripcion`.
+- 2026-12-03: estado `done`; el change se archivó y llegó a `dev` (#118, #119).

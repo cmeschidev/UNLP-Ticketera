@@ -1,6 +1,6 @@
 # Spec: menú de usuario en el header
 
-Status: ready-for-agent
+Status: done
 
 Etapa I (mejora transversal de la interfaz). Surge de una entrevista con `/grill-me` del
 2026-11-23. Change: `etapa1-platform-menu-usuario`, archivado el 2026-11-24.
@@ -103,3 +103,7 @@ igual en todos los servicios.
 - Se relaciona con la spec del dashboard (`.scratch/dashboard-de-estado/spec.md`), que define los roles `<servicio>:admin`, con la de navegación (`.scratch/navegacion/spec.md`), que define el destino al iniciar sesión, y con la spec de la landing de catalog (`.scratch/catalog-landing/spec.md`), cuyo buscador en el header queda en manos de catalog, junto al menú.
 - El change toca varios servicios (identity por el claim, `ticketera-auth`, el paquete nuevo y el header de cada servicio), así que va por `feature/platform`.
 - Orden sugerido: paquete `ticketera-ui` con la lógica del menú y el componente; incorporación del menú en el header de cada servicio; variables de URLs en compose y `.env.example`; mockup y README.
+
+## Comments
+
+- 2026-12-03: estado `done`; se implementó con `etapa1-platform-menu-usuario` (archivado). La parte de sales está en `sales-menu-usuario`.
