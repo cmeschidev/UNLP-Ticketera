@@ -1,6 +1,6 @@
 # Moneda del precio
 
-Status: ready-for-agent
+Status: done
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
@@ -18,3 +18,4 @@ Asume ARS.
 
 ## Comments
 - 2026-12-03: triage. Chico: documentar ARS como convención en el contrato de `GET /api/v1/events` o sumar el campo `moneda`.
+- 2026-12-04: estado `done`: el listado trae `moneda`, siempre `ARS` (`etapa1-catalog-owner-moneda`), y sales saltea un evento con otra moneda (`etapa1-sales-owner-catalog`).
