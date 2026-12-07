@@ -15,7 +15,8 @@ El catálogo es público:
   caracteres, busca en el nombre o el lugar sin distinguir mayúsculas; `%` y `_` son literales),
   `desde` y `hasta` (fechas ISO, rango inclusivo sobre `fecha_inicio`); `desde` posterior a `hasta`
   da 422 con `campo`. El total cuenta con el mismo filtro. Cada evento incluye `nombre`,
-  `fecha_inicio`, `hora_inicio`, `lugar`, `precio_desde`, `sectores`, `tipo` y las rutas
+  `fecha_inicio`, `hora_inicio`, `lugar`, `precio_desde`, `sectores`, `tipo`, `owner_id` (el `sub`
+  del organizador en identity), `moneda` (siempre `ARS`, la de todos los precios) y las rutas
   relativas `imagen_hero` e `imagen_tile` (o `null`). No exige sesión. Los fallos
   dan mensajes genéricos (503 si la base no está disponible, 500 ante fallos inesperados) y no
   exponen DSN, SQL ni credenciales.
@@ -112,8 +113,9 @@ Para verificar la gestión, entrar con `owner@ticketera.local` / `demo1234` en
 `http://localhost:3001`, abrir `http://localhost:3002/owner/events` y crear un borrador desde
 "Nuevo evento": al guardar se navega al detalle, donde "Publicar" pide confirmación y el estado pasa
 a "Publicado". Con `admin@ticketera.local` / `admin1234`, `/owner/events` muestra "Sin permiso" pero
-el detalle por id permite consultar, editar y publicar ajenos sin cambiar el `owner_id`. Las semillas
-demo pertenecen a otros owners, por eso el listado propio arranca vacío. Los eventos publicados desde
+el detalle por id permite consultar, editar y publicar ajenos sin cambiar el `owner_id`. Los eventos
+demo pertenecen al organizador demo (`00000000-0000-4000-8000-000000000101` en identity), así que
+su listado arranca con los nueve publicados. Los eventos publicados desde
 esta interfaz no tienen sectores (`precio_desde` es `null`): son visibles en `/events` pero no
 vendibles hasta que exista el contrato de inventario.
 

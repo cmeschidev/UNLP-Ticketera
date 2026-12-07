@@ -314,7 +314,14 @@ class CerrarSesion(_CasoDeUso):
 
 class _AsegurarUsuario(_CasoDeUso):
     def _asegurar(
-        self, *, email: str, password: str, nombre: str, roles: tuple[str, ...], forzar_rol: str | None
+        self,
+        *,
+        email: str,
+        password: str,
+        nombre: str,
+        roles: tuple[str, ...],
+        forzar_rol: str | None,
+        id: str | None = None,
     ) -> bool:
         """Crea la cuenta si no existe; si existe, solo agrega `forzar_rol` si falta. Devuelve si la creó."""
         email_vo = Email.crear(email)
@@ -329,6 +336,7 @@ class _AsegurarUsuario(_CasoDeUso):
                     password_hash=self.deps.hasher.hash(password),
                     ahora=ahora,
                     roles=roles,
+                    id=id,
                 )
                 if uow.usuarios.agregar_si_no_existe(usuario):
                     uow.outbox.registrar(evento)
@@ -353,9 +361,13 @@ class AsegurarAdminInicial(_AsegurarUsuario):
 
 
 DEMO_PASSWORD = "demo1234"
+# Ids fijos para que otros servicios puedan referir a los usuarios demo: la semilla de catalog
+# asigna sus eventos demo a OWNER_DEMO_ID. Una base creada antes conserva el id que tenía.
+OWNER_DEMO_ID = "00000000-0000-4000-8000-000000000101"
+CLIENTE_DEMO_ID = "00000000-0000-4000-8000-000000000102"
 USUARIOS_DEMO = (
-    ("owner@ticketera.local", "Organizador Demo", (EVENT_OWNER,)),
-    ("cliente@ticketera.local", "Cliente Demo", (CUSTOMER,)),
+    (OWNER_DEMO_ID, "owner@ticketera.local", "Organizador Demo", (EVENT_OWNER,)),
+    (CLIENTE_DEMO_ID, "cliente@ticketera.local", "Cliente Demo", (CUSTOMER,)),
 )
 
 
@@ -365,11 +377,20 @@ class AsegurarUsuariosDemo(_AsegurarUsuario):
         if not activado:
             return 0
         creados = sum(
-            self._asegurar(email=email, password=DEMO_PASSWORD, nombre=nombre, roles=roles, forzar_rol=None)
-            for email, nombre, roles in USUARIOS_DEMO
+            self._asegurar(email=email, password=DEMO_PASSWORD, nombre=nombre, roles=roles, forzar_rol=None, id=id)
+            for id, email, nombre, roles in USUARIOS_DEMO
         )
         log.info("usuarios_demo_asegurados", creados=creados)
+        self._avisar_ids_distintos()
         return creados
+
+    def _avisar_ids_distintos(self) -> None:
+        """Una base anterior a los ids fijos conserva los suyos: lo deja en el log, sin cambiarlos."""
+        with self.deps.uow() as uow:
+            for id, email, _, _ in USUARIOS_DEMO:
+                usuario = uow.usuarios.por_email(Email.crear(email))
+                if usuario is not None and usuario.id != id:
+                    log.warning("usuario_demo_con_id_distinto", email=email, esperado=id)
 
 
 # --- Clientes de servicio ---------------------------------------------------------------------

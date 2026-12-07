@@ -125,7 +125,7 @@ wheels = [
 
 [[package]]
 name = "catalog"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/catalog" }
 dependencies = [
     { name = "redis" },
@@ -435,7 +435,7 @@ wheels = [
 
 [[package]]
 name = "identity"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/identity" }
 dependencies = [
     { name = "argon2-cffi" },
@@ -550,7 +550,7 @@ wheels = [
 
 [[package]]
 name = "notifications"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/notifications" }
 dependencies = [
     { name = "email-validator" },
@@ -614,7 +614,7 @@ wheels = [
 
 [[package]]
 name = "payments"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/payments" }
 dependencies = [
     { name = "httpx" },
@@ -1206,7 +1206,7 @@ wheels = [
 
 [[package]]
 name = "sales"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/sales" }
 dependencies = [
     { name = "httpx" },
@@ -1377,12 +1377,12 @@ lint = [{ name = "ruff", specifier = ">=0.17.6" }]
 
 [[package]]
 name = "ticketera-assets"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/ticketera-assets" }
 
 [[package]]
 name = "ticketera-auth"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/ticketera-auth" }
 dependencies = [
     { name = "fastapi" },
@@ -1447,7 +1447,7 @@ dev = [{ name = "ticketera-dbtools", editable = "packages/ticketera-dbtools" }]
 
 [[package]]
 name = "ticketera-ui"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/ticketera-ui" }
 dependencies = [
     { name = "reflex" },

@@ -246,3 +246,55 @@ def test_columnas_sin_semilla_dejan_las_filas_en_null(engine, database_url):
     finally:
         result = run_migrations(database_url, "upgrade", "head")
         assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# Owner demo: los eventos demo pertenecen al organizador demo de identity.
+# ---------------------------------------------------------------------------
+
+OWNER_DEMO_ID = "00000000-0000-4000-8000-000000000101"
+REVISION_SEMILLA_LANDING = "f1c9a4e6b2d8"
+
+
+def owners_demo(engine):
+    with engine.connect() as conn:
+        return dict(conn.execute(text("SELECT id, owner_id FROM catalog.evento WHERE id LIKE 'e-%'")).all())
+
+
+def test_eventos_demo_del_owner_demo(engine):
+    owners = owners_demo(engine)
+
+    assert len(owners) == 9
+    assert set(owners.values()) == {OWNER_DEMO_ID}
+
+
+def test_downgrade_del_owner_demo_restaura_los_owners_anteriores(engine, database_url):
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", REVISION_SEMILLA_LANDING)
+    assert result.returncode == 0, result.stderr
+    try:
+        assert owners_demo(engine) == {f"e-{n}": f"o-{n}" for n in range(1, 10)}
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    assert set(owners_demo(engine).values()) == {OWNER_DEMO_ID}
+
+
+def test_el_owner_demo_no_pisa_un_evento_que_cambio_de_owner(engine, database_url):
+    """La migración solo toca los eventos demo que siguen con su owner inventado."""
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", REVISION_SEMILLA_LANDING)
+    assert result.returncode == 0, result.stderr
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE catalog.evento SET owner_id = 'otro-owner' WHERE id = 'e-3'"))
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    try:
+        assert owners_demo(engine)["e-3"] == "otro-owner"
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE catalog.evento SET owner_id = :owner WHERE id = 'e-3'"), {"owner": OWNER_DEMO_ID})
