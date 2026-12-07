@@ -141,10 +141,11 @@ evento por separado: todo o nada por evento, serializado por evento y sin frenar
 - **THEN** el evento queda con una sola fila por sector y por asiento
 
 ### Requirement: Datos provisorios del listado
-Mientras catalog no los publique, sales SHALL completar: el inicio con `fecha_inicio` y
-`hora_inicio` en hora de Argentina (UTC−3); el fin, inicio + `SALES_DURACION_EVENTO_HORAS` (3);
-la venta, de `inicio_venta` al inicio; el owner, `SALES_OWNER_PROVISORIO_ID`; y los asientos de un
-sector numerado, generados desde su capacidad en filas de 10 con ids estables.
+Mientras catalog no los publique, sales SHALL completar: el inicio en hora de Argentina (UTC−3);
+el fin, inicio + `SALES_DURACION_EVENTO_HORAS`; la venta, de `inicio_venta` al inicio; y los asientos
+de un sector numerado, generados desde su capacidad. El owner SHALL ser el `owner_id` del listado, o
+`SALES_OWNER_PROVISORIO_ID` si falta. Un evento con `moneda` distinta de `ARS` SHALL saltearse como
+inválido.
 
 #### Scenario: Fechas del evento
 - **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00 e `inicio_venta`
@@ -163,9 +164,30 @@ sector numerado, generados desde su capacidad en filas de 10 con ids estables.
 - **WHEN** se vuelve a sincronizar sin cambios
 - **THEN** cada asiento conserva su id y el resultado es `sin_cambios`
 
+#### Scenario: Owner del listado
+- **GIVEN** un evento del listado con `owner_id` `00000000-0000-4000-8000-000000000101`
+- **WHEN** se compra una entrada de ese evento
+- **THEN** sales envía a payments `00000000-0000-4000-8000-000000000101` como owner del evento
+
 #### Scenario: Owner provisorio
-- **WHEN** se compra una entrada de un evento sincronizado desde el listado
-- **THEN** sales envía a payments `SALES_OWNER_PROVISORIO_ID` como owner del evento
+- **GIVEN** un evento del listado sin `owner_id` o con `owner_id` vacío
+- **WHEN** se sincroniza
+- **THEN** sales usa `SALES_OWNER_PROVISORIO_ID` como owner
+
+#### Scenario: Owner que cambia
+- **GIVEN** un evento ya sincronizado con el owner provisorio
+- **WHEN** el listado empieza a traer su `owner_id`
+- **THEN** el ciclo lo cuenta como actualizado y sales guarda el owner nuevo
+
+#### Scenario: Moneda distinta de ARS
+- **GIVEN** un evento del listado con `moneda` `USD`
+- **WHEN** se sincroniza
+- **THEN** sales lo saltea como inválido y sincroniza los demás
+
+#### Scenario: Moneda ausente
+- **GIVEN** un evento del listado sin `moneda`, de un catalog anterior a ese campo
+- **WHEN** se sincroniza
+- **THEN** sales asume `ARS` y lo sincroniza
 
 ### Requirement: Evento que deja de publicarse
 Si un ciclo leyó el listado completo y un evento `HABILITADO` de sales no está en él, sales SHALL
@@ -205,7 +227,6 @@ aviso en el log, sin cambios en ese evento y sin frenar la sincronización de lo
 - **GIVEN** el evento `e-9` del listado con `inicio_venta` posterior a su inicio
 - **WHEN** llega `PUT /api/v1/events/e-9/inventory` con un token válido
 - **THEN** responde 502 `CATALOG_INVALID_CONFIGURATION` y no crea filas
-
 
 ### Requirement: Reprogramación y cancelación
 Sales SHALL aplicar los cambios de fechas del evento y de la ventana de ventas que informa el

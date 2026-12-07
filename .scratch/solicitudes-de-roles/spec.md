@@ -148,3 +148,4 @@ un `identity:admin` puede hacer esa tarea para los roles comunes, sin poder crea
   - interfaz: detalle y asignación en popups, estado como botón, link junto a los filtros y email de quien decidió.
 - Sigue faltando el change de catalog, fuera de esta spec.
 - 2026-12-03: estado `done` para esta spec, que es solo de identity (`etapa1-identity-solicitudes-roles`, archivado). El change de catalog, `etapa1-catalog-solicitud-event-owner`, sigue pendiente y necesita su propia spec.
+- 2026-12-05: decisión del usuario, la Etapa I cierra sin el change de catalog. Pasa a la Etapa II como `etapa2-catalog-solicitud-event-owner`; hasta entonces, el rol `event_owner` lo asigna un administrador desde identity.

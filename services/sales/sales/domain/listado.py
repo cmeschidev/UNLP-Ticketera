@@ -2,17 +2,20 @@
 provisorios que el listado todavía no trae (etapa1-sales-eventos-catalog, design D2).
 
 El listado (`GET /api/v1/events`) trae id, nombre, `fecha_inicio` + `hora_inicio` (sin zona),
-`inicio_venta` y los sectores con `id`, `nombre`, `es_numerado`, `capacidad` y `precio`. Sales
-completa:
+`inicio_venta`, el `owner_id` (el id del organizador en identity), la `moneda` (siempre `ARS`) y los
+sectores con `id`, `nombre`, `es_numerado`, `capacidad` y `precio`. Sales completa:
 
 - el inicio en hora de Argentina (UTC−3 fijo: Argentina no usa horario de verano);
 - el fin, inicio + la duración provisoria; la venta, de `inicio_venta` al inicio;
-- el estado `HABILITADO` (el listado solo trae eventos publicados) y el owner provisorio;
+- el estado `HABILITADO` (el listado solo trae eventos publicados);
+- el owner provisorio, solo si el listado no trae `owner_id` (un catalog anterior a
+  etapa1-catalog-owner-moneda);
 - los asientos de un sector numerado, generados desde la capacidad en filas de 10, con ids `uuid5`
   estables por sector, fila y número.
 
-Cada evento se convierte por separado: uno inválido lanza `ConfiguracionInvalida` sin afectar a los
-demás.
+Sales cobra en pesos: un evento con una `moneda` distinta de `ARS` es inválido. Sin `moneda`, asume
+`ARS`. Cada evento se convierte por separado: uno inválido lanza `ConfiguracionInvalida` sin afectar a
+los demás.
 """
 
 import uuid
@@ -29,6 +32,7 @@ HORA_ARGENTINA = timezone(timedelta(hours=-3), "ART")
 ASIENTOS_POR_FILA = 10
 # Espacio de nombres de los ids de asiento generados: cambiarlo cambia todos los ids.
 NAMESPACE_ASIENTOS = uuid.UUID("5a1e5c47-0000-4000-8000-00000000a51e")
+MONEDA = "ARS"
 
 
 @dataclass(frozen=True)
@@ -94,11 +98,14 @@ def configuracion_desde_listado(item: Mapping[str, Any], provisorios: Parametros
         desde = _instante(item["inicio_venta"])
         if not desde < inicia:
             raise ConfiguracionInvalida(f"la venta del evento {evento_id} empieza después de su inicio")
+        moneda = item.get("moneda", MONEDA)
+        if moneda != MONEDA:
+            raise ConfiguracionInvalida(f"el evento {evento_id} tiene precios en {moneda!r} y sales cobra en {MONEDA}")
         sectores = tuple(_sector(s) for s in item["sectores"])
         return ConfiguracionDeVenta(
             evento_id=evento_id,
             nombre=item["nombre"],
-            owner_id=provisorios.owner_id,
+            owner_id=item.get("owner_id") or provisorios.owner_id,
             estado=EstadoVenta.HABILITADO,
             inicia_en=inicia,
             finaliza_en=inicia + provisorios.duracion,

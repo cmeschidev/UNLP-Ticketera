@@ -104,11 +104,15 @@ Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `
 
 Solo para uso local (se cambian con las variables de `.env.example`):
 
-| Rol | Email | Contraseña |
-|---|---|---|
-| `admin` | `admin@ticketera.local` | `admin1234` |
-| `event_owner` | `owner@ticketera.local` | `demo1234` |
-| `customer` | `cliente@ticketera.local` | `demo1234` |
+| Rol | Email | Contraseña | Id |
+|---|---|---|---|
+| `admin` | `admin@ticketera.local` | `admin1234` | aleatorio |
+| `event_owner` | `owner@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000101` |
+| `customer` | `cliente@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000102` |
+
+Los usuarios demo tienen ids fijos para que los eventos demo de catalog pertenezcan al organizador
+demo. Una base creada antes de esos ids los conserva (identity lo avisa en el log
+`usuario_demo_con_id_distinto`); para tenerlos, recrear los volúmenes con `docker compose down -v`.
 
 Clientes de servicio (los microservicios que se llaman entre sí), también solo para uso local:
 
@@ -299,10 +303,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 13. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
     (`CATALOG_SYNC_INTERVALO_SEGUNDOS`), sales lee el listado público de catalog y sincroniza sus
-    eventos `e-1`, `e-2` y `e-3`. Mientras catalog no los publique, sales completa datos
-    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio, el owner
-    (`SALES_OWNER_PROVISORIO_ID`) y los asientos de los sectores numerados, generados desde la
-    capacidad en filas de 10.
+    eventos demo. El owner de cada evento sale del listado (`owner_id`, el organizador en identity), y
+    es el que recibe payments para liquidar. Mientras catalog no los publique, sales completa datos
+    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio y los asientos de los
+    sectores numerados, generados desde la capacidad en filas de 10.
     1. Abrir `http://localhost:3003/eventos/e-1`, sin necesidad de iniciar sesión: muestra
        "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
        asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
