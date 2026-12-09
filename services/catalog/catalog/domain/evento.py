@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
@@ -21,8 +22,14 @@ from enum import StrEnum
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from catalog.domain.errors import DatoInvalido, EventoYaPublicado, PublicacionInvalida
-from catalog.domain.sector import Sector
+from catalog.domain.errors import (
+    DatoInvalido,
+    EventoYaPublicado,
+    PublicacionInvalida,
+    SectorDuplicado,
+    SectorNoPertenece,
+)
+from catalog.domain.sector import DatosSector, Sector
 
 ZONA_REFERENCIA = ZoneInfo("America/Argentina/Buenos_Aires")
 
@@ -33,6 +40,7 @@ DIRECCION_MAX = 300
 
 MENSAJE_VENTA_ANTERIOR = "El inicio de venta debe ser anterior a la fecha y hora del evento"
 MENSAJE_TIPO_OBLIGATORIO = "Elegí el tipo del evento antes de publicarlo"
+MENSAJE_SECTORES_OBLIGATORIOS = "El evento debe tener al menos un sector válido para publicarse"
 
 IMAGEN_MAX = 200
 # Segmentos en minúscula separados por "/", con extensión de imagen: sin esquema, sin "/" inicial,
@@ -218,8 +226,9 @@ class Evento:
         inicio_venta: datetime,
         owner_id: str,
         tipo: TipoEvento | str | None = None,
+        sectores: Sequence[DatosSector] | None = None,
     ) -> Evento:
-        """Crea un borrador completo, sin sectores y con un ID UUID4 nuevo."""
+        """Crea un borrador completo, con un ID UUID4 nuevo y los sectores indicados."""
         evento = cls(
             id=str(uuid4()),
             nombre=normalizar_texto_obligatorio(nombre, "nombre", NOMBRE_MAX),
@@ -235,7 +244,46 @@ class Evento:
             tipo=tipo,
         )
         _validar_venta_anterior(evento.inicio_venta, fecha_inicio, hora_inicio, DatoInvalido)
+        if sectores:
+            evento.reemplazar_sectores(sectores)
         return evento
+
+    def reemplazar_sectores(self, datos: Sequence[DatosSector]) -> None:
+        """Reemplaza la configuración de sectores de un borrador.
+
+        Un `id` ausente crea un sector nuevo; un `id` presente solo se conserva si pertenece al
+        evento. Los ids repetidos o ajenos se rechazan antes de mutar el agregado, de modo que una
+        lista inválida no deja el evento a medio actualizar.
+        """
+        if self.publicado:
+            raise EventoYaPublicado()
+        if not isinstance(datos, (list, tuple)):
+            raise DatoInvalido("sectores", "Debe ser una lista de sectores")
+
+        ids = [dato.id for dato in datos if isinstance(dato, DatosSector) and dato.id is not None]
+        if len(ids) != len(set(ids)):
+            raise SectorDuplicado()
+        existentes = {sector.id for sector in self.sectores}
+        for dato in datos:
+            if not isinstance(dato, DatosSector):
+                raise DatoInvalido("sectores", "Cada sector debe tener datos válidos")
+            if dato.id is not None and dato.id not in existentes:
+                raise SectorNoPertenece()
+
+        nuevos: list[Sector] = []
+        for dato in datos:
+            nuevo_id = str(uuid4()) if dato.id is None else dato.id
+            nuevos.append(
+                Sector(
+                    id=nuevo_id,
+                    nombre=dato.nombre,
+                    es_numerado=dato.es_numerado,
+                    capacidad=dato.capacidad,
+                    precio=dato.precio,
+                    asientos_por_fila=dato.asientos_por_fila,
+                )
+            )
+        self.sectores = nuevos
 
     def editar_basico(self, datos: DatosEdicionEvento) -> None:
         """Reemplaza los campos editables de un borrador, conservando su identidad."""
@@ -293,6 +341,8 @@ class Evento:
                 raise PublicacionInvalida(campo, exc.mensaje) from exc
         if self.tipo is None:
             raise PublicacionInvalida("tipo", MENSAJE_TIPO_OBLIGATORIO)
+        if not self.sectores:
+            raise PublicacionInvalida("sectores", MENSAJE_SECTORES_OBLIGATORIOS)
 
         inicio_local = self._inicio_local()
         referencia = ahora if ahora is not None else datetime.now(ZONA_REFERENCIA)

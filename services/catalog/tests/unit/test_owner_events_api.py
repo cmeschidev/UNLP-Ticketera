@@ -1,6 +1,7 @@
 """Tests unitarios del router de gestión de eventos (tareas 4.2 y 4.3 en memoria)."""
 
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from catalog.application.errors import CatalogoNoDisponible
 from catalog.container import Container
 from catalog.domain.evento import MENSAJE_VENTA_ANTERIOR, ZONA_REFERENCIA, Evento
+from catalog.domain.sector import Sector
 from catalog.presentation.api.app import create_app
 from catalog.settings import CatalogSettings
 from ticketera_auth import StaticKeyProvider, get_auth_config, load_config
@@ -52,7 +54,16 @@ def evento(**kwargs):
         "inicio_venta": datetime(2026, 11, 24, 1, tzinfo=UTC),
         "owner_id": OWNER,
         "publicado": False,
-        "sectores": [],
+        "sectores": [
+            Sector(
+                id="s-1",
+                nombre="Platea",
+                es_numerado=True,
+                capacidad=100,
+                precio=Decimal("1500.00"),
+                asientos_por_fila=10,
+            )
+        ],
         "tipo": "concierto",
     }
     datos.update(kwargs)
@@ -152,7 +163,7 @@ async def test_respuesta_ejemplo_del_contrato():
     assert repositorio.agregados[0].owner_id == OWNER
 
 
-@pytest.mark.parametrize("campo", ["owner_id", "publicado", "estado", "sectores", "id"])
+@pytest.mark.parametrize("campo", ["owner_id", "publicado", "estado", "id"])
 async def test_campos_internos_no_se_aceptan_por_http(campo):
     repositorio = RepositorioEventosEnMemoria()
 
@@ -306,6 +317,16 @@ async def test_publicacion_invalida_da_409_con_campo(cambios, campo):
                 inicio_venta=datetime.fromisoformat(datos["inicio_venta"].replace("Z", "+00:00")),
                 owner_id=OWNER,
                 publicado=False,
+                sectores=[
+                    Sector(
+                        id="s-1",
+                        nombre="Platea",
+                        es_numerado=True,
+                        capacidad=100,
+                        precio=Decimal("1500.00"),
+                        asientos_por_fila=10,
+                    )
+                ],
                 tipo="concierto",
             )
         ]
@@ -444,3 +465,203 @@ async def test_alta_acepta_unicode_y_saltos_en_descripcion():
     assert respuesta.status_code == 201
     assert respuesta.json()["descripcion"] == "caf\u00e9, jazz\nSegunda línea"
     assert repositorio.agregados[0].descripcion == "caf\u00e9, jazz\nSegunda línea"
+
+
+# --- Sectores por HTTP (tareas 4.4 a 4.6 y 6.1 a 6.3) -------------------------------------
+
+
+SECTOR = {
+    "nombre": "VIP",
+    "es_numerado": True,
+    "capacidad": 25,
+    "precio": "2000.00",
+    "asientos_por_fila": 10,
+}
+
+SECTOR_GENERAL = {
+    "nombre": "Campo",
+    "es_numerado": False,
+    "capacidad": 500,
+    "precio": "800.00",
+}
+
+
+async def test_alta_con_sectores_devuelve_totales_y_preview():
+    repositorio = RepositorioEventosEnMemoria()
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post(
+            "/api/v1/owner/events",
+            json={**CUERPO, "sectores": [SECTOR, SECTOR_GENERAL]},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 201
+    cuerpo = respuesta.json()
+    assert len(cuerpo["id"]) == 36
+    assert cuerpo["precio_desde"] == "800.00"
+    vip, campo = cuerpo["sectores"]
+    assert vip["nombre"] == "VIP" and len(vip["id"]) == 36
+    assert vip["cantidad_filas"] == 3 and vip["cantidad_asientos"] == 25
+    assert [fila["fila"] for fila in vip["preview"]] == ["A", "B", "C"]
+    assert len(vip["preview"][0]["asientos"]) == 10
+    assert vip["filas_adicionales"] == 0
+    assert campo["asientos_por_fila"] is None and campo["preview"] == []
+    assert [sector.nombre for sector in repositorio.agregados[0].sectores] == ["VIP", "Campo"]
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        {"asientos_por_fila": 20},
+        {"asientos_por_fila": None},
+        {"asientos_por_fila": 101},
+        {"capacidad": 0},
+        {"precio": "-1"},
+        {"nombre": "   "},
+    ],
+)
+async def test_alta_con_sector_invalido_da_422_sin_guardar(cambio):
+    repositorio = RepositorioEventosEnMemoria()
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post(
+            "/api/v1/owner/events",
+            json={**CUERPO, "sectores": [{**SECTOR, **cambio}]},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 422
+    assert repositorio.agregados == []
+
+
+async def test_edicion_sin_sectores_conserva_los_actuales():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "nombre": "Otro nombre"},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 200
+    assert [sector["nombre"] for sector in respuesta.json()["sectores"]] == ["Platea"]
+
+
+async def test_edicion_con_lista_reemplaza_y_con_id_conserva():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    id_actual = evento().sectores[0].id
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={
+                **CUERPO,
+                "sectores": [
+                    {
+                        "id": id_actual,
+                        "nombre": "Platea renovada",
+                        "es_numerado": True,
+                        "capacidad": 20,
+                        "precio": "1200.00",
+                        "asientos_por_fila": 10,
+                    }
+                ],
+            },
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 200
+    sector = respuesta.json()["sectores"][0]
+    assert (sector["id"], sector["nombre"], sector["cantidad_asientos"]) == (id_actual, "Platea renovada", 20)
+
+
+async def test_edicion_con_lista_vacia_elimina_los_sectores():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "sectores": []},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["sectores"] == []
+    assert repositorio.escrituras == [(ID_BORRADOR, OWNER)]
+
+
+@pytest.mark.parametrize(
+    "sectores",
+    [
+        [{"id": "s-ajeno", **SECTOR}],
+        [{"id": "s-1", **SECTOR}, {"id": "s-1", **SECTOR}],
+    ],
+)
+async def test_edicion_rechaza_ids_ajenos_o_duplicados_sin_escribir(sectores):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "sectores": sectores},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 422
+    assert respuesta.json()["campo"] == "sectores"
+    assert repositorio.escrituras == []
+
+
+async def test_admin_con_sectores_recibe_403_sin_escribir():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "sectores": []},
+            headers=bearer(token_admin()),
+        )
+
+    assert respuesta.status_code == 403
+    assert repositorio.escrituras == []
+
+
+async def test_publicado_no_admite_reemplazo_de_sectores():
+    repositorio = RepositorioEventosEnMemoria([evento(publicado=True)])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "sectores": [SECTOR]},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["campo"] == "publicado"
+    assert repositorio.escrituras == []
+
+
+async def test_publicar_sin_sectores_da_409_con_campo():
+    repositorio = RepositorioEventosEnMemoria([evento(sectores=[])])
+
+    async with cliente(contenedor(repositorio, reloj=lambda: AHORA)[1]) as c:
+        respuesta = await c.post(f"/api/v1/owner/events/{ID_BORRADOR}/publish", headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["campo"] == "sectores"
+
+
+async def test_sector_con_campos_desconocidos_no_se_acepta():
+    repositorio = RepositorioEventosEnMemoria()
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post(
+            "/api/v1/owner/events",
+            json={**CUERPO, "sectores": [{**SECTOR, "evento_id": "e-ajeno"}]},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 422
+    assert repositorio.agregados == []

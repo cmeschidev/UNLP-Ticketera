@@ -289,7 +289,7 @@ def eventos_api(engine):
                     publicado=publicado,
                 )
             )
-            for id_sector, precio in sectores:
+            for orden, (id_sector, precio) in enumerate(sectores):
                 conn.execute(
                     insert(SectorRow).values(
                         id=id_sector,
@@ -298,6 +298,8 @@ def eventos_api(engine):
                         es_numerado=True,
                         capacidad=50,
                         precio=Decimal(precio),
+                        asientos_por_fila=10,
+                        orden=orden,
                     )
                 )
     try:

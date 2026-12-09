@@ -54,7 +54,8 @@ RESPUESTAS_PUBLICACION = {
 @router.post(
     "/events",
     summary="Crear un evento en borrador",
-    description="Crea un borrador completo propiedad del organizador autenticado, sin sectores.",
+    description="Crea un borrador completo, con sus sectores y asientos, propiedad del organizador "
+    "autenticado, en una sola transacción.",
     status_code=status.HTTP_201_CREATED,
     response_model=EventoGestionOut,
     responses=RESPUESTAS_COLECCION,
@@ -65,7 +66,7 @@ def crear_evento(
     principal: Principal = Depends(require_roles("event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    evento = CrearEvento(contenedor.repositorio_eventos)(principal, datos.a_datos())
+    evento = CrearEvento(contenedor.repositorio_eventos)(principal, datos.a_datos(), datos.a_sectores())
     return EventoGestionOut.de(evento)
 
 
@@ -110,7 +111,8 @@ def obtener_evento(
     "/events/{evento_id}",
     summary="Editar un borrador",
     description="Solo edita borradores visibles para el solicitante; no modifica id, propietario "
-    "ni estado. Un organizador ajeno recibe 404.",
+    "ni estado. Los metadatos y los sectores se guardan en una sola transacción. Un organizador "
+    "ajeno recibe 404 y un administrador que envía `sectores` recibe 403.",
     response_model=EventoGestionOut,
     responses=RESPUESTAS_EDICION,
 )
@@ -121,7 +123,7 @@ def editar_evento(
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    evento = EditarEvento(contenedor.repositorio_eventos)(principal, evento_id, datos.a_datos())
+    evento = EditarEvento(contenedor.repositorio_eventos)(principal, evento_id, datos.a_datos(), datos.a_sectores())
     return EventoGestionOut.de(evento)
 
 
