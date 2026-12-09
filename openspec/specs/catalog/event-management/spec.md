@@ -2,25 +2,38 @@
 
 ## Purpose
 
-Define la gestión de eventos de `catalog` por parte de un organizador: creación de borradores,
-edición, consulta de los propios, detalle con estado y publicación válida, con autorización por
-rol y propiedad. Un `admin` global puede consultar, editar y publicar cualquier evento sin cambiar
-su propietario. No modifica el contrato público del catálogo ni introduce sectores, inventario,
-mensajes o integraciones.
+Define la gestión de eventos de `catalog` por parte de un organizador: creación de borradores con
+sectores y asientos numerados, edición atómica de metadatos y sectores, consulta de los propios,
+detalle con estado y publicación válida que exige al menos un sector configurado, con autorización
+por rol y propiedad. Un `admin` global puede consultar, editar y publicar cualquier evento sin
+cambiar su propietario, pero solo el dueño gestiona los sectores. La configuración comercial
+(sectores, asientos, capacidad y precio) queda inmutable al publicar. El inventario, las reservas y
+las ventas siguen siendo responsabilidad de `sales`; esta capability no modifica el contrato público
+del catálogo ni introduce mensajes o integraciones con otros servicios.
 
 ## Requirements
 
 ### Requirement: Creación de un evento en borrador
-`POST /api/v1/owner/events` SHALL exigir un token válido de identity con el rol `event_owner` y
-SHALL crear un evento con `id` UUID4 de 36 caracteres, `owner_id` igual a `Principal.user_id`,
-`publicado = false`, `estado` `"borrador"` y `sectores: []`, con todos los campos obligatorios ya
-cargados. El cuerpo SHALL ser `EventoGestionIn`; un cuerpo con `owner_id`, `publicado`, `estado`,
-`sectores` o `id` SHALL responderse 422. La respuesta SHALL ser 201 con `EventoGestionOut`.
+`POST /api/v1/owner/events` SHALL exigir un token con rol `event_owner` y SHALL crear un evento en
+`"borrador"` con `id` UUID4, `owner_id` igual a `Principal.user_id` y `publicado = false`. El cuerpo
+SHALL ser `EventoGestionIn` con `sectores` opcional: una lista se guarda atómicamente y no persiste
+nada si algo es inválido; ausente o `null` crea el borrador sin sectores. Un cuerpo con
+`owner_id`, `publicado`, `estado` o `id` SHALL responderse 422. Responde 201 con `EventoGestionOut`.
 
 #### Scenario: Owner crea un borrador
 - **GIVEN** un access token válido con el rol `event_owner`
 - **WHEN** envía `POST /api/v1/owner/events` con nombre, descripción, lugar, dirección, fecha_inicio, hora_inicio e inicio_venta válidos
 - **THEN** responde 201 con `id` de 36 caracteres, `owner_id` igual al `sub` del token, `estado` `"borrador"`, `precio_desde` `null` y `sectores: []`
+
+#### Scenario: Owner crea un borrador con sectores
+- **GIVEN** un access token válido con el rol `event_owner`
+- **WHEN** envía `POST /api/v1/owner/events` con metadatos válidos y una lista de sectores válidos
+- **THEN** responde 201 con `id` de 36 caracteres, `owner_id` igual al `sub` del token, `estado` `"borrador"` y los sectores creados con sus asientos
+
+#### Scenario: Creación atómica con sector inválido
+- **GIVEN** un access token válido con el rol `event_owner`
+- **WHEN** envía `POST /api/v1/owner/events` con metadatos válidos y un sector inválido
+- **THEN** responde 422 y no se crea ni el evento ni ningún sector
 
 #### Scenario: Intento de inyectar el propietario
 - **GIVEN** un token de `event_owner`
@@ -56,10 +69,11 @@ cargados. El cuerpo SHALL ser `EventoGestionIn`; un cuerpo con `owner_id`, `publ
 - **THEN** responde 422 con `campo` `inicio_venta`, el mensaje «El inicio de venta debe ser anterior a la fecha y hora del evento» y no se crea ningún evento
 
 ### Requirement: Edición de un borrador
-`PUT /api/v1/owner/events/{evento_id}` SHALL exigir `admin` o `event_owner`. El caso de uso SHALL
-autorizar a `admin` para cualquier evento y a `event_owner` solo si es propietario; otro owner SHALL
-recibir 404. SHALL editar solo borradores sin modificar `id`, `owner_id` ni `estado`. La UPDATE SHALL
-ser condicional por id, `publicado = false` y propiedad.
+`PUT /api/v1/owner/events/{evento_id}` SHALL exigir `admin` o `event_owner`; otro owner SHALL recibir
+404. SHALL editar solo borradores sin cambiar `id`, `owner_id` ni `estado`. El cuerpo SHALL aceptar
+metadatos y `sectores` opcional con semántica de conservar, eliminar o reemplazar. Metadatos y
+sectores SHALL guardarse en una sola transacción. Solo el dueño SHALL modificar sectores. La UPDATE
+SHALL ser condicional por id, `publicado = false` y propiedad, con *last-write-wins*.
 
 #### Scenario: Owner edita su borrador
 - **GIVEN** un borrador del owner autenticado
@@ -100,6 +114,36 @@ ser condicional por id, `publicado = false` y propiedad.
 - **GIVEN** un borrador propio
 - **WHEN** se edita con `inicio_venta` igual o posterior al instante calculado de inicio
 - **THEN** responde 422 con `campo` `inicio_venta`, el mensaje «El inicio de venta debe ser anterior a la fecha y hora del evento» y el borrador conserva sus datos anteriores
+
+#### Scenario: Owner edita metadatos y sectores en una sola operación
+- **GIVEN** un borrador propio con un sector
+- **WHEN** envía `PUT` con metadatos válidos y una nueva lista de sectores válida
+- **THEN** responde 200 con metadatos y sectores actualizados en la misma respuesta
+
+#### Scenario: Falla la validación de sectores y no se guardan metadatos
+- **GIVEN** un borrador propio
+- **WHEN** envía `PUT` con un cambio válido de nombre y un sector inválido
+- **THEN** responde 422 y el evento conserva tanto los metadatos como los sectores anteriores
+
+#### Scenario: Ausencia del campo sectores conserva la configuración
+- **GIVEN** un borrador propio con sectores
+- **WHEN** envía `PUT` solo con metadatos, sin el campo `sectores`
+- **THEN** responde 200 con los metadatos nuevos y los sectores y asientos anteriores intactos
+
+#### Scenario: Lista vacía de sectores elimina la configuración
+- **GIVEN** un borrador propio con sectores
+- **WHEN** envía `PUT` con `sectores: []`
+- **THEN** responde 200, el evento queda sin sectores y sus asientos se eliminan
+
+#### Scenario: Admin no puede modificar sectores
+- **GIVEN** un token de usuario con rol `admin` y un borrador de otro owner
+- **WHEN** envía `PUT` con el campo `sectores` presente, incluso con una lista vacía
+- **THEN** responde 403 y no se modifica el evento
+
+#### Scenario: Admin puede modificar metadatos sin tocar sectores
+- **GIVEN** un token de usuario con rol `admin` y un borrador de otro owner con sectores
+- **WHEN** envía `PUT` con metadatos válidos y sin el campo `sectores`
+- **THEN** responde 200, actualiza los metadatos y conserva los sectores y el `owner_id` original
 
 ### Requirement: Consulta de eventos propios
 `GET /api/v1/owner/events` SHALL exigir `event_owner`; un `admin` sin ese rol SHALL recibir 403.
@@ -162,10 +206,11 @@ La respuesta SHALL ser 200 con `EventoGestionOut`, incluido `estado` y `owner_id
 - **THEN** responde 401 del middleware, sin ejecutar el endpoint
 
 ### Requirement: Publicación de un evento
-`POST /api/v1/owner/events/{evento_id}/publish` SHALL exigir `admin` o `event_owner`; `admin` publica
-cualquier evento, `event_owner` solo el suyo y otro owner recibe 404. SHALL validar, incluido que el
-evento tenga `tipo`, cambiar `publicado` a `true` con UPDATE condicional y no modificar `owner_id`.
-Responde 200 con `estado` `publicado`; 409 si ya publicado o inválido, con `campo`.
+`POST /api/v1/owner/events/{evento_id}/publish` SHALL exigir `admin` o `event_owner`; otro owner SHALL
+recibir 404. SHALL validar `tipo` y al menos un sector válido, cambiar `publicado` a `true` con
+UPDATE condicional y no modificar `owner_id`. El evento publicado SHALL quedar inmutable en metadatos
+y configuración comercial. Responde 200 con `estado` `publicado`; 409 si ya publicado o inválido,
+con `campo`.
 
 #### Scenario: Publicación válida
 - **GIVEN** un borrador propio con fechas válidas y tipo
@@ -192,6 +237,11 @@ Responde 200 con `estado` `publicado`; 409 si ya publicado o inválido, con `cam
 - **WHEN** se intenta publicar
 - **THEN** responde 409 con `campo` `tipo` y el mensaje «Elegí el tipo del evento antes de publicarlo», y sigue siendo borrador
 
+#### Scenario: Publicación sin sectores
+- **GIVEN** un borrador propio con fechas válidas y tipo pero sin sectores
+- **WHEN** se intenta publicar
+- **THEN** responde 409 con `campo` `sectores` y sigue siendo borrador
+
 #### Scenario: Publicación ajena sin ser admin
 - **GIVEN** un borrador de otro owner y un token con rol `event_owner` sin `admin`
 - **WHEN** se intenta publicar
@@ -208,11 +258,11 @@ Responde 200 con `estado` `publicado`; 409 si ya publicado o inválido, con `cam
 - **THEN** la UPDATE usa `WHERE id = :id AND publicado = false AND (:owner_id IS NULL OR owner_id = :owner_id)` y cambia solo `publicado`
 
 ### Requirement: Validaciones temporales y de la publicación
-La validación SHALL combinar `fecha_inicio` y `hora_inicio` en `America/Argentina/Buenos_Aires`,
-convertir a UTC y comparar timestamps completos con `inicio_venta`. SHALL rechazar inicio no posterior
-al ahora e `inicio_venta` igual o posterior al inicio, con el mensaje «El inicio de venta debe ser
-anterior a la fecha y hora del evento». Las reglas de publicación SHALL responder 409 con `campo`;
-`inicio_venta` naive y las reglas de tipo SHALL responder 422. No se agrega columna de zona horaria.
+La validación SHALL combinar `fecha_inicio` y `hora_inicio` en `America/Argentina/Buenos_Aires` y
+compararlas con `inicio_venta`. SHALL rechazar inicio no posterior al ahora e `inicio_venta` igual o
+posterior al inicio, con el mensaje «El inicio de venta debe ser anterior a la fecha y hora del
+evento». Las reglas de publicación SHALL responder 409 con `campo`; `inicio_venta` naive y las reglas
+de tipo, 422; la publicación sin sectores, 409 con `campo` `sectores`. No se agrega `zona_horaria`.
 
 #### Scenario: Fecha anterior a hoy
 - **GIVEN** un borrador con `fecha_inicio` anterior a la fecha actual en la zona de referencia
@@ -259,9 +309,9 @@ anterior a la fecha y hora del evento». Las reglas de publicación SHALL respon
 - **THEN** responde 409 con `campo` `hora_inicio`
 
 #### Scenario: Publicación sin sectores
-- **GIVEN** un borrador creado sin sectores y con fechas válidas
+- **GIVEN** un borrador con fechas válidas y tipo pero sin sectores
 - **WHEN** se publica
-- **THEN** responde 200 y el listado público lo muestra con `precio_desde` `null` y `sectores: []`
+- **THEN** responde 409 con `campo` `sectores` y sigue siendo borrador
 
 #### Scenario: Texto vacío
 - **WHEN** se crea o edita con `nombre` o `lugar` vacío
@@ -576,12 +626,14 @@ El `admin` sin `event_owner` SHALL conservar el acceso por id y ver la confirmac
 - **THEN** ve la confirmación en el detalle de solo lectura, conserva el `owner_id` original y no es redirigido a Mis eventos
 
 ### Requirement: Límites del change
-La gestión de eventos SHALL NOT crear sectores, asientos ni inventario, SHALL NOT publicar mensajes
-en Redis Streams ni escribir en outbox, SHALL NOT llamar a Sales ni a Payments, y SHALL NOT cargar ni
-editar las imágenes del evento, que en la Etapa I solo define la semilla de demo.
+La gestión de eventos SHALL crear y persistir sectores y asientos de Catalog para borradores. Este
+change SHALL NOT introducir la publicación de mensajes en Redis Streams ni la escritura en outbox,
+SHALL NOT llamar a Sales ni a Payments, SHALL NOT modificar inventario/reservas/tickets de Sales, y
+SHALL NOT cargar ni editar las imágenes del evento, que en la Etapa I solo define la semilla de
+demo. La eventual publicación de eventos de dominio queda en un change independiente.
 
 #### Scenario: Sin sectores ni imágenes
-- **GIVEN** un evento creado por un owner
+- **GIVEN** un evento creado por un owner sin sectores
 - **WHEN** se consulta su detalle
 - **THEN** `sectores` es `[]` y no hay campos de imagen
 
