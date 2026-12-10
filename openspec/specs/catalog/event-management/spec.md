@@ -210,12 +210,25 @@ La respuesta SHALL ser 200 con `EventoGestionOut`, incluido `estado` y `owner_id
 recibir 404. SHALL validar `tipo` y al menos un sector válido, cambiar `publicado` a `true` con
 UPDATE condicional y no modificar `owner_id`. El evento publicado SHALL quedar inmutable en metadatos
 y configuración comercial. Responde 200 con `estado` `publicado`; 409 si ya publicado o inválido,
-con `campo`.
+con `campo`. Tras una publicación exitosa, Catalog SHALL notificar a Sales con
+`PUT /api/v1/events/{evento_id}/inventory` usando un token de servicio. La notificación SHALL ser
+*best-effort*: si Sales o identity fallan, la publicación ya persistida SHALL seguir siendo válida y
+el ciclo periódico de Sales SHALL reconciliar el inventario.
 
 #### Scenario: Publicación válida
 - **GIVEN** un borrador propio con fechas válidas y tipo
 - **WHEN** se publica
 - **THEN** responde 200 con `estado` `"publicado"`, y el evento aparece en `GET /api/v1/events` y en la página `/events` sin otros cambios
+
+#### Scenario: Notificación a Sales
+- **GIVEN** un borrador válido y Sales disponible
+- **WHEN** se publica
+- **THEN** Catalog envía `PUT /api/v1/events/{evento_id}/inventory` con token de servicio y Sales sincroniza sus butacas
+
+#### Scenario: Sales no disponible
+- **GIVEN** un borrador válido y Sales o identity caídos
+- **WHEN** se publica
+- **THEN** responde 200 con `estado` `"publicado"` y el evento queda persistido; la falla de notificación no revierte la publicación
 
 #### Scenario: Publicación repetida
 - **GIVEN** un evento ya publicado
@@ -627,10 +640,11 @@ El `admin` sin `event_owner` SHALL conservar el acceso por id y ver la confirmac
 
 ### Requirement: Límites del change
 La gestión de eventos SHALL crear y persistir sectores y asientos de Catalog para borradores. Este
-change SHALL NOT introducir la publicación de mensajes en Redis Streams ni la escritura en outbox,
-SHALL NOT llamar a Sales ni a Payments, SHALL NOT modificar inventario/reservas/tickets de Sales, y
+change SHALL NOT introducir la publicación de mensajes en Redis Streams ni la escritura en outbox, y
 SHALL NOT cargar ni editar las imágenes del evento, que en la Etapa I solo define la semilla de
-demo. La eventual publicación de eventos de dominio queda en un change independiente.
+demo. La única llamada saliente a Sales SHALL ser la notificación de inventario posterior a una
+publicación exitosa; Catalog SHALL NOT modificar directamente inventario, reservas ni tickets de
+Sales. La eventual publicación de eventos de dominio queda en un change independiente.
 
 #### Scenario: Sin sectores ni imágenes
 - **GIVEN** un evento creado por un owner sin sectores
@@ -642,10 +656,10 @@ demo. La eventual publicación de eventos de dominio queda en un change independ
 - **WHEN** se inspecciona Redis y la tabla `outbox` de `catalog`
 - **THEN** no hay mensajes nuevos ni filas nuevas de outbox
 
-#### Scenario: Sin llamadas cross-service
+#### Scenario: Sin llamadas cross-service no relacionadas
 - **GIVEN** un owner crea, edita y publica un evento
 - **WHEN** se observan las comunicaciones de `catalog`
-- **THEN** no hay llamadas HTTP a Sales ni a Payments
+- **THEN** no hay llamadas HTTP a Payments y la única llamada a Sales es `PUT /api/v1/events/{evento_id}/inventory` tras la publicación
 
 ### Requirement: Tipo del evento en la gestión
 `EventoGestionIn` SHALL aceptar `tipo` opcional, con un valor de la lista fija concierto, jazz,

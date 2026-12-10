@@ -104,8 +104,8 @@ Cada registro real MUST indicar su fuente.
 ### Requirement: Sectores válidos
 
 En cada evento, la suma de las capacidades de los sectores SHALL NOT superar la capacidad del lugar. Un
-sector numerado SHALL tener 10 asientos por fila (restricción vigente de catalog y sales) y hasta 10.000
-asientos. Un sector no numerado SHALL tener hasta 100.000 de cupo.
+sector numerado del dataset SHALL tener 10 asientos por fila y hasta 10.000 asientos. Un sector no
+numerado SHALL tener hasta 100.000 de cupo.
 
 #### Scenario: Dataset versionado válido
 

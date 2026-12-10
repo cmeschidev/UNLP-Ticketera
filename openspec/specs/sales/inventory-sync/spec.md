@@ -143,9 +143,12 @@ evento por separado: todo o nada por evento, serializado por evento y sin frenar
 ### Requirement: Datos provisorios del listado
 Mientras catalog no los publique, sales SHALL completar: el inicio en hora de Argentina (UTC−3);
 el fin, inicio + `SALES_DURACION_EVENTO_HORAS`; la venta, de `inicio_venta` al inicio; y los asientos
-de un sector numerado, generados desde su capacidad. El owner SHALL ser el `owner_id` del listado, o
-`SALES_OWNER_PROVISORIO_ID` si falta. Un evento con `moneda` distinta de `ARS` SHALL saltearse como
-inválido.
+de un sector numerado, generados desde su capacidad y su `asientos_por_fila`. Si el campo falta o
+es `null`, sales SHALL asumir 10 asientos por fila. Un valor no nulo que no sea un entero entre 1 y
+100 SHALL invalidar la configuración del evento.
+Los sectores generales SHALL ignorar `asientos_por_fila`. El owner SHALL ser el `owner_id` del
+listado, o `SALES_OWNER_PROVISORIO_ID` si falta. Un evento con `moneda` distinta de `ARS` SHALL
+saltearse como inválido.
 
 #### Scenario: Fechas del evento
 - **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00 e `inicio_venta`
@@ -154,10 +157,25 @@ inválido.
 - **THEN** sales guarda el inicio 2026-12-15T23:00Z, el fin 2026-12-16T02:00Z y la venta desde
   2026-11-01T00:00Z hasta el inicio
 
-#### Scenario: Asientos generados
-- **GIVEN** un sector numerado de capacidad 25
+#### Scenario: Asientos generados con el layout del listado
+- **GIVEN** un sector numerado de capacidad 25 y `asientos_por_fila` 5
 - **WHEN** se sincroniza
-- **THEN** sales tiene 25 asientos: A1..A10, B1..B10 y C1..C5, todos `DISPONIBLE`
+- **THEN** sales tiene 25 asientos: A1..A5, B1..B5, C1..C5, D1..D5 y E1..E5, todos `DISPONIBLE`
+
+#### Scenario: Sector sin asientos por fila
+- **GIVEN** un sector numerado de capacidad 25 y sin `asientos_por_fila`
+- **WHEN** se sincroniza
+- **THEN** sales asume 10 asientos por fila y genera A1..A10, B1..B10 y C1..C5, todos `DISPONIBLE`
+
+#### Scenario: Layout inválido
+- **GIVEN** un sector numerado con `asientos_por_fila` 0, 101 o de otro tipo
+- **WHEN** se sincroniza
+- **THEN** sales marca la configuración del evento como inválida y no crea filas para ese evento
+
+#### Scenario: Sector general ignora el layout
+- **GIVEN** un sector general con `asientos_por_fila` 20
+- **WHEN** se sincroniza
+- **THEN** sales no genera asientos para ese sector
 
 #### Scenario: Ids de asiento estables
 - **GIVEN** un evento ya sincronizado

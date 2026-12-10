@@ -124,6 +124,7 @@ async def test_respuesta_ejemplo_del_contrato():
                         "es_numerado": True,
                         "capacidad": 100,
                         "precio": "100.00",
+                        "asientos_por_fila": 10,
                     }
                 ],
             }

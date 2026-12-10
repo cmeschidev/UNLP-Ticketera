@@ -45,7 +45,8 @@ duplicarse al reiniciar. Su owner SHALL ser el organizador demo de identity
 (tag `events`). SHALL aceptar `page` (>= 1, default 1), `size` (1..100, default 20) y los filtros de
 búsqueda, y responder `PaginaEventos` (`items`, `page`, `size`, `total`) con `EventoOut` y
 `SectorOut`. `owner_id` SHALL ser el id del organizador en identity y `moneda` SHALL ser siempre
-`ARS`, la moneda de todos los precios del evento.
+`ARS`, la moneda de todos los precios del evento. Cada `SectorOut` SHALL incluir `asientos_por_fila`
+con el layout configurado, o `null` en los sectores generales.
 
 #### Scenario: Listado con token
 - **GIVEN** un access token válido de identity para cualquier rol
@@ -60,7 +61,7 @@ búsqueda, y responder `PaginaEventos` (`items`, `page`, `size`, `total`) con `E
 #### Scenario: Ejemplo de respuesta
 - **GIVEN** un evento publicado de tipo `jazz` con un sector numerado y sin imagen de hero
 - **WHEN** se consulta `GET /api/v1/events?page=1&size=20`
-- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "tipo": "jazz", "imagen_hero": null, "imagen_tile": "eventos/jazz-tile.jpg", "owner_id": "...", "moneda": "ARS", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00"}]}], "page": 1, "size": 20, "total": 1}`
+- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "tipo": "jazz", "imagen_hero": null, "imagen_tile": "eventos/jazz-tile.jpg", "owner_id": "...", "moneda": "ARS", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00", "asientos_por_fila": 10}]}], "page": 1, "size": 20, "total": 1}`
 
 #### Scenario: Consultas simultáneas
 - **GIVEN** el catálogo con eventos publicados
