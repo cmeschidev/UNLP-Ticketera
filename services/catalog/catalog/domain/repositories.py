@@ -18,6 +18,7 @@ from enum import Enum
 from typing import Protocol
 
 from catalog.domain.evento import DatosEdicionEvento, Evento
+from catalog.domain.sector import Sector
 
 
 class ResultadoPublicacion(Enum):
@@ -56,11 +57,22 @@ class RepositorioEventos(Protocol):
         ...
 
     def agregar(self, evento: Evento) -> None:
-        """Inserta un borrador completo, sin sectores."""
+        """Inserta un evento y, de forma atómica, sus sectores y asientos."""
         ...
 
-    def editar(self, evento_id: str, owner_id: str | None, datos: DatosEdicionEvento) -> bool:
-        """Actualiza un borrador solo si el id, el alcance y `publicado = false` coinciden."""
+    def editar(
+        self,
+        evento_id: str,
+        owner_id: str | None,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[Sector] | None = None,
+    ) -> bool:
+        """Actualiza un borrador y, si `sectores` no es `None`, reemplaza su configuración.
+
+        Solo aplica si el id, el alcance y `publicado = false` coinciden. La actualización de
+        metadatos, el reemplazo de sectores y la regeneración de asientos ocurren en una única
+        transacción: si algo falla, no se persiste ningún cambio. `None` conserva los sectores.
+        """
         ...
 
     def publicar(self, evento_id: str, owner_id: str | None) -> bool:

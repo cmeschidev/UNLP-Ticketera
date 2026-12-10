@@ -12,6 +12,10 @@ redactar estos documentos y tiene tres commits que no están en `origin/dev`:
 `4ff8150`, el merge `292f1e4` y `9979b97`. Por eso todo lo correspondiente a `catalog` se clasifica
 por separado.
 
+> Actualizado para la Etapa II (change `etapa2-catalog-gestion-sectores-asientos`): `catalog`
+> incorpora las tablas `evento`, `sector` y `asiento` en `dev`, y las secciones de Catalog de estos
+> documentos reflejan ese estado.
+
 ## Estados admitidos
 
 Toda afirmación de estos documentos usa una de estas cuatro etiquetas:
@@ -23,9 +27,11 @@ Toda afirmación de estos documentos usa una de estas cuatro etiquetas:
 | **PLANIFICADO EN OPENSPEC** | Está descrito en un change de OpenSpec, pero no existe como tabla, migración ni endpoint implementado. |
 | **PROPUESTA PENDIENTE DE APROBACIÓN** | Recomendación para consenso; no es una regla vigente ni autoriza cambios de código. |
 
-No se usa “IMPLEMENTADO” sin calificador. En particular, las entidades de dominio `Evento` y
-`Sector` de la rama de Catalog **no son tablas PostgreSQL**: son clases Python del dominio. Las
-tablas `evento` y `sector` solo existen como diseño en el change de OpenSpec.
+No se usa “IMPLEMENTADO” sin calificador. En particular, las entidades de dominio `Evento`, `Sector`
+y `Asiento` de Catalog **son tablas PostgreSQL** desde la Etapa II: `catalog.evento`,
+`catalog.sector` y `catalog.asiento` existen en `dev` con sus migraciones. El resto de las
+referencias a `catalog` en estos documentos se actualizó contra la rama
+`feature/catalog/etapa2-catalog-gestion-sectores-asientos`.
 
 ## Índice
 
@@ -59,9 +65,11 @@ tablas `evento` y `sector` solo existen como diseño en el change de OpenSpec.
 - `services/payments/payments/infrastructure/models.py:27-195`.
 - `services/payments/alembic/versions/9a8de93e42b9_pagos.py:64-260`.
 - `services/payments/alembic/versions/e8fd7cdec5a0_initial_revision.py:23-41`.
-- `services/catalog/catalog/infrastructure/models.py:1-4` — en `dev` solo registra `LogEntry`.
+- `services/catalog/catalog/infrastructure/models.py:25-91` — tablas `evento`, `sector` y `asiento`.
 - `services/sales/sales/infrastructure/models.py:1-4` — en `dev` solo registra `LogEntry`.
 - `services/catalog/alembic/versions/a63b5652060a_initial_revision.py:23-41`.
+- `services/catalog/alembic/versions/2f647bd02629_eventos_y_sectores.py:22-55`.
+- `services/catalog/alembic/versions/b7e4c2a9d1f6_sectores_con_asientos.py:65-115`.
 - `services/sales/alembic/versions/6cf94c69c60d_initial_revision.py:23-41`.
 
 ### Contratos y specs vigentes en `dev`

@@ -8,12 +8,16 @@ from email import policy
 
 import pytest
 
-from notifications.domain.plantillas import MailRenderizado
+from notifications.domain.canales import Canal
+from notifications.domain.plantillas import CORTESIA_EMITIDA, MensajeRenderizado
 from notifications.domain.puertos import FallaDefinitiva, FallaTransitoria
-from notifications.infrastructure.email_smtp import CanalSmtp
+from notifications.domain.renderizado import renderizar
+from notifications.infrastructure.email_smtp import CanalSmtp, logo_png
 from notifications.infrastructure.resiliencia import crear_breaker
 
-MAIL = MailRenderizado(asunto="Tenés una entrada", texto="Hola, texto", html="<p>Hola, <b>html</b></p>")
+MAIL = MensajeRenderizado(
+    canal=Canal.EMAIL, asunto="Tenés una entrada", texto="Hola, texto", html="<p>Hola, <b>html</b></p>"
+)
 
 
 class ServidorSmtp(socketserver.ThreadingTCPServer):
@@ -88,6 +92,31 @@ def test_envia_texto_y_html(servidor):
     assert msg["Subject"] == "Tenés una entrada" and msg["To"] == "ana@x.com"
     assert msg.get_body(("plain",)).get_content().strip() == "Hola, texto"
     assert "<b>html</b>" in msg.get_body(("html",)).get_content()
+
+
+def test_html_sin_logo_no_lleva_adjuntos(servidor):
+    canal(servidor).enviar("ana@x.com", MAIL)
+    msg = email.message_from_bytes(servidor.recibidos[0][2], policy=policy.default)
+    assert msg.get_content_type() == "multipart/alternative"
+    assert [p.get_content_type() for p in msg.walk()] == ["multipart/alternative", "text/plain", "text/html"]
+
+
+def test_el_logo_va_en_linea_dentro_del_html(servidor):
+    mensaje = renderizar(
+        CORTESIA_EMITIDA,
+        Canal.EMAIL,
+        {"evento_nombre": "Recital X", "inicio_evento": "01/12/2026 21:00", "link_registro": "http://x/registro"},
+    )
+    canal(servidor).enviar("ana@x.com", mensaje)
+    msg = email.message_from_bytes(servidor.recibidos[0][2], policy=policy.default)
+    tipos = [p.get_content_type() for p in msg.walk()]
+    assert tipos == ["multipart/alternative", "text/plain", "multipart/related", "text/html", "image/png"]
+    [logo] = [p for p in msg.walk() if p.get_content_type() == "image/png"]
+    assert logo["Content-ID"] == "<logo-tiketear>" and logo.get_content_disposition() == "inline"
+    assert logo.get_content() == logo_png() and logo_png()[1:4] == b"PNG"
+    html = msg.get_body(("html",)).get_content()
+    assert 'src="cid:logo-tiketear"' in html and 'alt="tiketeAR"' in html
+    assert "Recital X" in msg.get_body(("plain",)).get_content()
 
 
 def test_direccion_rechazada_es_definitiva(servidor):

@@ -29,6 +29,7 @@ def sector(**kwargs):
         "es_numerado": True,
         "capacidad": 100,
         "precio": Decimal("100.00"),
+        "asientos_por_fila": 10,
     }
     datos.update(kwargs)
     return Sector(**datos)
@@ -136,8 +137,8 @@ async def test_respuesta_ejemplo_del_contrato():
 
 async def test_importes_se_serializan_con_dos_decimales():
     sectores = [
-        sector(id="s-a", nombre="Campo", es_numerado=False, precio=Decimal("7.5")),
-        sector(id="s-b", nombre="Platea", precio=Decimal("12")),
+        sector(id="s-a", nombre="Campo", es_numerado=False, precio=Decimal("7.5"), asientos_por_fila=None),
+        sector(id="s-b", nombre="Platea", precio=Decimal("12"), asientos_por_fila=10),
     ]
     repositorio = RepositorioEventosEnMemoria([evento(sectores=sectores)])
 
