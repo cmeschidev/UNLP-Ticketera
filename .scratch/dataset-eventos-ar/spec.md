@@ -261,6 +261,22 @@ paquete del workspace. Ningún servicio lo usa en producción: es un dataset fue
 
 ## Further Notes
 
+- **Minuta de la reunión de Etapa II** ([`docs/reuniones/2026-12-09-etapa2.md`](../../docs/reuniones/2026-12-09-etapa2.md)).
+  Esta spec cubre el punto 3, "Integración con fuentes externas":
+  - investigar APIs reales de eventos;
+  - evaluar Wikipedia para los artistas (acá se usa Wikidata, que tiene los mismos datos de forma
+    estructurada);
+  - adaptar los datos al modelo de tiketeAR;
+  - usar los eventos para probar las recomendaciones.
+
+  También deja preparado lo que la minuta plantea para las recomendaciones:
+  - la similitud por etiquetas, categorías y artistas sale de los géneros y los artistas;
+  - las recomendaciones por localidad, de la ciudad y la provincia de cada lugar;
+  - los populares para usuarios nuevos, de las compras que genera el simulador.
+
+  En el punto 5, el cargador es la base de las pruebas comparativas con y sin caché. La minuta asigna a
+  José la investigación de APIs de eventos: el resultado de abajo es un punto de partida para revisar
+  con él antes de proponer el change.
 - **Fuentes revisadas el 2026-12-09:**
   - [Ticketmaster Discovery API](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2):
     no cubre Argentina.
