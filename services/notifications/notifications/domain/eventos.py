@@ -4,6 +4,9 @@ Cada mensaje de un stream trae el envoltorio estándar del proyecto en campos pl
 `event_type`, `version`, `occurred_at`, `request_id` y `data` (JSON). Una `ReglaDeEvento` decide, para
 un `(event_type, version)`, a quién se avisa, con qué plantilla y con qué parámetros. Sumar una
 notificación nueva es agregar una regla (y su plantilla).
+
+Cada regla declara qué usa de su plantilla (`UsoDePlantilla`: nombre, canal y variables). Así, la
+modificación de una plantilla del sistema puede verificar que no rompe ninguna regla.
 """
 
 import json
@@ -11,6 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
+from notifications.domain.canales import Canal
 from notifications.domain.errores import EventoInvalido, VersionNoSoportada
 from notifications.domain.plantillas import CORTESIA_EMITIDA
 
@@ -55,6 +59,16 @@ class AvisoAGenerar:
     user_id: str
     plantilla: str
     parametros: dict[str, str]
+    canal: Canal = Canal.EMAIL
+
+
+@dataclass(frozen=True)
+class UsoDePlantilla:
+    """Lo que una regla necesita de una plantilla: la variante de un canal y estas variables."""
+
+    plantilla: str
+    canal: Canal
+    variables: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -98,9 +112,18 @@ def regla_cortesia_emitida(evento: Envoltorio, contexto: ContextoReglas) -> Avis
     )
 
 
-# (event_type, version) → regla; y el stream de cada tipo de evento.
+# (event_type, version) → regla; el stream de cada tipo de evento; y lo que cada regla usa de su plantilla.
 REGLAS: dict[tuple[str, int], Regla] = {("sales.cortesia.emitida", 1): regla_cortesia_emitida}
 STREAMS: dict[str, str] = {"sales.cortesia": "sales.cortesia.emitida"}
+USOS: tuple[UsoDePlantilla, ...] = (
+    UsoDePlantilla(
+        CORTESIA_EMITIDA.nombre, Canal.EMAIL, frozenset({"evento_nombre", "inicio_evento", "link_registro"})
+    ),
+)
+
+
+def usos_de(plantilla: str) -> list[UsoDePlantilla]:
+    return [u for u in USOS if u.plantilla == plantilla]
 
 
 def streams_con_regla() -> list[str]:
