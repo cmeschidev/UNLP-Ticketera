@@ -105,6 +105,7 @@ Envoltorio: `event_id`, `event_type`, `version` (`1`), `occurred_at`, `request_i
 
 | Ruta | Acceso |
 |---|---|
+| `/` | pública: lleva a la entrada de tiketeAR, `/events` de catalog |
 | `/checkout/[intento_id]` y `/checkout/[intento_id]/resultado` | el cliente de la orden |
 | `/fake-gw/[gateway]/pagar/[referencia]` | página del gateway simulado |
 | `/owner/saldo` | `event_owner` |

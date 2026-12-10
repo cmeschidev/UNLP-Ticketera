@@ -14,6 +14,7 @@ members = [
     "ticketera-auth",
     "ticketera-dbtools",
     "ticketera-logging",
+    "ticketera-ui",
 ]
 
 [[package]]
@@ -124,7 +125,7 @@ wheels = [
 
 [[package]]
 name = "catalog"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/catalog" }
 dependencies = [
     { name = "redis" },
@@ -132,6 +133,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -147,6 +149,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -432,7 +435,7 @@ wheels = [
 
 [[package]]
 name = "identity"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/identity" }
 dependencies = [
     { name = "argon2-cffi" },
@@ -443,6 +446,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -461,6 +465,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -485,6 +490,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/01/e1/2069291243c926a2ff1cd706c7f3eeb9b62144bf60f77c9fb9ff2fb26bd3/iniconfig-2.3.1.tar.gz", hash = "sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960", size = 21209, upload-time = "2026-10-06T22:48:38.076Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl", hash = "sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7", size = 7552, upload-time = "2026-10-06T22:48:36.959Z" },
+]
+
+[[package]]
+name = "jinja2"
+version = "3.1.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "markupsafe" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/df/bf/f7da0350254c0ed7c72f3e33cef02e048281fec7ecec5f032d4aac52226b/jinja2-3.1.6.tar.gz", hash = "sha256:0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d", size = 245115, upload-time = "2025-03-05T20:05:02.478Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl", hash = "sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67", size = 134899, upload-time = "2025-03-05T20:05:00.369Z" },
 ]
 
 [[package]]
@@ -545,11 +562,13 @@ wheels = [
 
 [[package]]
 name = "notifications"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/notifications" }
 dependencies = [
+    { name = "cryptography" },
     { name = "email-validator" },
     { name = "httpx" },
+    { name = "jinja2" },
     { name = "pybreaker" },
     { name = "redis" },
     { name = "reflex", extra = ["db"] },
@@ -557,6 +576,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -567,8 +587,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=44" },
     { name = "email-validator", specifier = ">=2.2" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "jinja2", specifier = ">=3.1" },
     { name = "pybreaker", specifier = ">=1.2" },
     { name = "redis", specifier = ">=6.4" },
     { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
@@ -576,6 +598,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -607,7 +630,7 @@ wheels = [
 
 [[package]]
 name = "payments"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/payments" }
 dependencies = [
     { name = "httpx" },
@@ -618,6 +641,7 @@ dependencies = [
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -637,6 +661,7 @@ requires-dist = [
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -1197,14 +1222,18 @@ wheels = [
 
 [[package]]
 name = "sales"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/sales" }
 dependencies = [
+    { name = "httpx" },
+    { name = "pybreaker" },
     { name = "redis" },
     { name = "reflex", extra = ["db"] },
+    { name = "tenacity" },
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
     { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
 ]
 
 [package.dev-dependencies]
@@ -1215,11 +1244,15 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pybreaker", specifier = ">=1.4" },
     { name = "redis", specifier = ">=6.4" },
     { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
+    { name = "tenacity", specifier = ">=9.1" },
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
 
 [package.metadata.requires-dev]
@@ -1360,12 +1393,12 @@ lint = [{ name = "ruff", specifier = ">=0.17.6" }]
 
 [[package]]
 name = "ticketera-assets"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/ticketera-assets" }
 
 [[package]]
 name = "ticketera-auth"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/ticketera-auth" }
 dependencies = [
     { name = "fastapi" },
@@ -1427,6 +1460,23 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "ticketera-dbtools", editable = "packages/ticketera-dbtools" }]
+
+[[package]]
+name = "ticketera-ui"
+version = "0.2.0"
+source = { editable = "packages/ticketera-ui" }
+dependencies = [
+    { name = "reflex" },
+    { name = "ticketera-auth" },
+    { name = "ticketera-logging" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "reflex", specifier = "==0.11.0" },
+    { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+]
 
 [[package]]
 name = "typing-extensions"

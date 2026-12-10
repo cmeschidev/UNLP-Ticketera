@@ -60,5 +60,5 @@ extend-immutable-calls = [
 [tool.ruff.lint.isort]
 known-first-party = [
     "identity", "catalog", "sales", "payments", "notifications",
-    "ticketera_auth", "ticketera_logging", "ticketera_dbtools", "ticketera_assets",
+    "ticketera_auth", "ticketera_logging", "ticketera_dbtools", "ticketera_assets", "ticketera_ui",
 ]

@@ -12,7 +12,16 @@ from ticketera_auth.fastapi import (
 )
 from ticketera_auth.keys import JwksKeyProvider, KeyNotFound, KeyProvider, KeysUnavailable, StaticKeyProvider
 from ticketera_auth.middleware import JwtAuthenticator
-from ticketera_auth.pages import Allow, Forbidden, PageSession, Redirect, Unavailable, resolve_page_session
+from ticketera_auth.pages import (
+    SESSION_PARAM,
+    SESSION_REQUIRED,
+    Allow,
+    Forbidden,
+    PageSession,
+    Redirect,
+    Unavailable,
+    resolve_page_session,
+)
 from ticketera_auth.principal import Principal, PrincipalKind, TokenSource
 from ticketera_auth.service_client import (
     ServiceAuth,
@@ -33,6 +42,8 @@ from ticketera_auth.validation import (
 __all__ = [
     "ACCESS_TOKEN_COOKIE",
     "AUTH_RESPONSES",
+    "SESSION_PARAM",
+    "SESSION_REQUIRED",
     "Allow",
     "AuthConfig",
     "AuthConfigError",

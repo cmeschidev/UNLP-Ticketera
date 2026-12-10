@@ -22,13 +22,14 @@ levanta completo con Docker.
 │   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
-│   └── notifications/        # avisos por email (interfaz :3005, API :8005)
+│   └── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
-│   └── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
+│   ├── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
+│   └── ticketera-ui/         # logo, menú de usuario y navegación compartidos por las interfaces
 ├── docker/platform-tools/    # imagen del contenedor db-init
 ├── docs/                     # requerimientos, bitácora de documentación y mockups (docs/mockups/)
 └── openspec/                 # specs y changes (flujo de trabajo en CONTRIBUTE.md)
@@ -103,18 +104,23 @@ Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `
 
 Solo para uso local (se cambian con las variables de `.env.example`):
 
-| Rol | Email | Contraseña |
-|---|---|---|
-| `admin` (y `customer`) | `admin@ticketera.local` | `admin1234` |
-| `event_owner` (y `customer`) | `owner@ticketera.local` | `demo1234` |
-| `customer` | `cliente@ticketera.local` | `demo1234` |
+| Rol | Email | Contraseña | Id |
+|---|---|---|---|
+| `admin` | `admin@ticketera.local` | `admin1234` | aleatorio |
+| `event_owner` | `owner@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000101` |
+| `customer` | `cliente@ticketera.local` | `demo1234` | `00000000-0000-4000-8000-000000000102` |
+
+Los usuarios demo tienen ids fijos para que los eventos demo de catalog pertenezcan al organizador
+demo. Una base creada antes de esos ids los conserva (identity lo avisa en el log
+`usuario_demo_con_id_distinto`); para tenerlos, recrear los volúmenes con `docker compose down -v`.
 
 Clientes de servicio (los microservicios que se llaman entre sí), también solo para uso local:
 
 | Cliente | Secreto | Roles |
 |---|---|---|
-| `sales` | `dev-sales-secret-change-me` | `payments:client` |
+| `sales` | `dev-sales-secret-change-me` | `payments:client`, `catalog:reader` |
 | `payments-simulador` | `dev-simulador-secret-change-me` | `payments:client` |
+| `catalog` | `dev-catalog-secret-change-me` | `sales:inventario`, `identity:role_manager` (administra `event_owner`) |
 | `notifications` | `dev-notifications-secret-change-me` | `identity:contact_reader` |
 | `identity` | `dev-identity-secret-change-me` | `notifications:send` |
 
@@ -161,18 +167,22 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    siguientes), y la lista de schemas incluye `identity` con dueño `identity`.
 
 5. Login y logout en la interfaz de identity:
-   1. Abrir `http://localhost:3001`. Sin sesión, redirige a la pantalla de login.
+   1. Abrir `http://localhost:3001/cuenta`. Sin sesión, redirige a la pantalla de login.
    2. Ingresar con `admin@ticketera.local` / `admin1234`. Se abre "Mi cuenta" con los roles
-      `admin` y `customer` y un link a "Administrar usuarios".
-   3. "Cerrar sesión" vuelve al login; abrir `http://localhost:3001/cuenta` redirige otra vez al
-      login.
+      `admin` y un link a "Administrar usuarios". Los roles de negocio son excluyentes: el admin y el
+      owner no tienen `customer`, y las compras se prueban con `cliente@ticketera.local`.
+   3. "Cerrar sesión" lleva al catálogo, `http://localhost:3002/events`; abrir
+      `http://localhost:3001/cuenta` redirige otra vez al login.
    4. "Registrate" crea una cuenta nueva de cliente, que después puede iniciar sesión.
+   5. Adónde llega cada usuario cuando ingresa desde el catálogo: paso 20.
 
 6. Promoción de un cliente a event owner:
    1. Con el admin, en "Administrar usuarios" (`http://localhost:3001/admin/usuarios`), presionar
-      "+ event_owner" en la fila de `cliente@ticketera.local`.
-   2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Mi cuenta" muestra los
-      roles `customer` y `event_owner`.
+      "Asignar rol" en la fila de `cliente@ticketera.local`, dejar "Toda la plataforma", elegir
+      `event_owner` y presionar "Asignar".
+   2. Cerrar sesión e ingresar con `cliente@ticketera.local` / `demo1234`: "Perfil", en el menú, muestra
+      el rol `event_owner`: al recibirlo dejó de tener `customer`. Si después se le revoca, vuelve a ser
+      cliente.
    3. El evento quedó publicado en Redis Streams:
 
       ```bash
@@ -189,16 +199,71 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    curl http://localhost:8001/api/v1/auth/jwks
    ```
 
-8. Servicios en construcción (`catalog` y `sales`, y la página inicial de `payments`): por ahora tienen la base común
-   (healthchecks, Swagger, validación de la sesión e interfaz inicial).
-   1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3002`,
-      `http://localhost:3003` y `http://localhost:3004`: cada página muestra el logo, el usuario
-      y sus roles. Sin sesión, redirigen al login de identity.
-   2. En el mismo navegador, abrir `http://localhost:8002/api/v1/sesion` (y `:8003`, `:8004`): cada
-      servicio valida la cookie de sesión con la clave pública de identity y responde
-      `{"user_id":"...","roles":["admin","customer"]}`. Sin sesión responde 401.
+8. Sesión en los demás servicios: con el admin logueado, en el mismo navegador, abrir
+   `http://localhost:8003/api/v1/sesion` (y `:8002`, `:8004` y `:8005`). Cada servicio valida la cookie
+   con la clave pública de identity y responde `{"user_id":"...","roles":["admin"]}`. Sin
+   sesión responde 401.
 
-9. Token de servicio: un microservicio pide su token a identity con client credentials
+9. Catálogo público de eventos (`catalog`):
+   1. Abrir `http://localhost:3002/events` en una ventana sin sesión (o en modo incógnito). Es la
+      landing de tiketeAR: el buscador en el encabezado, el hero con las fotos de los próximos
+      eventos, las filas "Este fin de semana" y "Esta semana" (solo si tienen eventos) y la grilla
+      "Próximos eventos" con los boletos de los nueve eventos demo, todos posteriores al 20/12/2026.
+      Cada boleto lleva la foto de su tipo y el talón con el color del tipo (concierto, jazz,
+      teatro, electrónica, folk o danza). El ícono de persona lleva al login; si la tabla está
+      vacía se ve "No hay eventos publicados por ahora.". No debe redirigir al login.
+   2. Buscar "jazz" en el encabezado: la URL pasa a `/events?q=jazz` y la grilla "Resultados de la
+      búsqueda" muestra "Festival de jazz" y "Jazz bajo las estrellas". Con las fechas 26/12 a 27/12
+      aparecen solo los eventos de esos días. Una búsqueda sin coincidencias muestra "No encontramos eventos
+      para “...”." y el link "Ver todos los eventos"; una fecha desde posterior a la hasta muestra el
+      aviso del rango inválido. "Ver más eventos" carga la página siguiente de la grilla.
+   3. La API pública responde sin cookie:
+
+      ```bash
+      curl -s "http://localhost:8002/api/v1/events?page=1&size=20"
+      curl -s "http://localhost:8002/api/v1/events?q=teatro&desde=2026-12-21&hasta=2026-12-31"
+      ```
+
+      Devuelve `{"items":[...],"page":1,"size":20,"total":9}` con los eventos ordenados por
+      `fecha_inicio` e `id`; cada uno trae `tipo`, `imagen_hero`, `imagen_tile`, `owner_id` (el id del
+      organizador en identity) y `moneda` (siempre `ARS`). `q` busca en el
+      nombre y el lugar sin distinguir mayúsculas, y `desde`/`hasta` filtran por fecha de inicio
+      (inclusive); `desde` posterior a `hasta` responde 422. `GET /api/v1/events` es la ruta real;
+      `/api/v1/eventos` no existe.
+   4. Con un usuario logueado, recargar `/events`: el ícono se
+      resalta y abre el menú; "Cerrar sesión" vuelve a `/events` como visitante. Si la página llega
+      a ejecutar `on_load`, un token vencido o inválido, o identity caído, deja el encabezado de
+      visitante y no hay redirect; el middleware global puede responder 401/503 antes de que Reflex
+      hidrate (ver punto 5).
+   5. **Riesgo conocido (decisión 8 del design):** si queda una cookie vencida en el navegador, el
+      middleware global de logging/autenticación rechaza las peticiones de estado de Reflex con
+      401/503 antes de que cargue la página; `/events` puede no hidratarse. Para verificar el
+      catálogo, usar una sesión limpia o cerrar sesión/borrar la cookie. El middleware no se
+      modifica en este change.
+
+10. Gestión de eventos del organizador (`catalog`):
+    1. Entrar con `owner@ticketera.local` / `demo1234` en `http://localhost:3001` y abrir
+       `http://localhost:3002/owner/events` (también desde "Mis eventos" del menú de usuario): se ve
+       "Mis eventos", el listado paginado de los eventos
+       propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Los nueve eventos
+       demo son de este usuario, así que el listado arranca con ellos, publicados.
+    2. En `http://localhost:3002/owner/events/nuevo`, completar nombre, descripción, tipo de evento,
+       lugar, dirección, fecha y hora de inicio e inicio de la venta, y guardar como borrador. El
+       tipo se puede dejar vacío en el borrador, pero publicar sin tipo muestra "Elegí el tipo del
+       evento antes de publicarlo". Ingresa a
+       `http://localhost:3002/owner/events/<id>` con los campos ya cargados.
+    3. En el detalle, "Publicar" pide confirmación y cambia el estado a "Publicado"; desde entonces
+       el formulario queda en solo lectura. Los errores de permiso, de evento inexistente y de
+       publicación inválida se muestran como avisos, con el campo correspondiente cuando aplica. El
+       evento publicado aparece en `http://localhost:3002/events` y en la API pública.
+    4. Con `admin@ticketera.local` / `admin1234`, `/owner/events` muestra "Sin permiso" (no hay
+       panel ni listado global en `/admin/events`), pero `/owner/events/<id>` permite consultar,
+       editar y publicar un evento ajeno sin modificar su `owner_id`.
+    5. **Limitación:** los eventos creados desde esta interfaz no tienen sectores, así que
+       `precio_desde` es `null`: se pueden ver, pero no vender hasta que exista el contrato de
+       inventario. La interfaz llama directamente a los casos de uso de `catalog`, sin HTTP interno.
+
+11. Token de servicio: un microservicio pide su token a identity con client credentials
    (ver [Clientes de servicio](services/identity/README.md#clientes-de-servicio)):
 
    ```bash
@@ -206,11 +271,11 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    ```
 
    Responde `{"access_token":"...","token_type":"Bearer","expires_in":300}`. El token tiene
-   `sub` `svc:sales`, el rol `payments:client` y `token_use` `service`. Con un secreto incorrecto
+   `sub` `svc:sales`, los roles `payments:client` y `catalog:reader` y `token_use` `service`. Con un secreto incorrecto
    responde 401 con `{"error":"invalid_client"}`.
 
-10. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
-    1. Con el admin logueado en `http://localhost:3001`, abrir `http://localhost:3004/simulador`.
+12. Pagos con el simulador (`payments`, gateways simulados de Mercado Pago y MODO):
+    1. Con el admin logueado, abrir `http://localhost:3004/simulador`.
        En "Orden simulada" elegir como owner a `owner@ticketera.local` (la lista viene de
        identity), dejar el monto en `15000.00` y presionar "Crear orden": la orden se crea por la
        API con el token de servicio de `payments-simulador`.
@@ -236,21 +301,188 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     Los secretos de los webhooks y del cliente de servicio son solo de desarrollo. Sin
     `PAYMENTS_SIMULADOR=true`, `/simulador` responde como página inexistente.
 
-11. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+13. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
+    (`CATALOG_SYNC_INTERVALO_SEGUNDOS`), sales lee el listado público de catalog y sincroniza sus
+    eventos demo. El owner de cada evento sale del listado (`owner_id`, el organizador en identity), y
+    es el que recibe payments para liquidar. Mientras catalog no los publique, sales completa datos
+    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio y los asientos de los
+    sectores numerados, generados desde la capacidad en filas de 10.
+    1. Abrir `http://localhost:3003/eventos/e-1`, sin necesidad de iniciar sesión: muestra
+       "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
+       asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
+       de 200". `http://localhost:3003/eventos/no-existe` muestra "Evento no encontrado". La reserva
+       se prueba en el paso 14.
+    2. La misma disponibilidad por la API, pública y sin caché:
+
+       ```bash
+       curl -i http://localhost:8003/api/v1/events/e-1/availability
+       ```
+
+       Responde 200 con `Cache-Control: no-store`, `a_la_venta: true` y los dos sectores (`s-1` y
+       `s-2`; los asientos de "Platea numerada" con su id, fila, número y estado). Un evento
+       inexistente responde 404 `EVENT_NOT_FOUND`.
+    3. "Sincronizá ya" de un evento (`PUT /api/v1/events/{id}/inventory`, solo con un token de
+       servicio con el rol `sales:inventario`):
+
+       ```bash
+       curl -i -X PUT http://localhost:8003/api/v1/events/e-1/inventory    # 401 sin token
+       TOKEN=$(curl -s -u catalog:dev-catalog-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -i -X PUT -H "Authorization: Bearer $TOKEN" \
+         http://localhost:8003/api/v1/events/e-1/inventory
+       ```
+
+       Responde 200 con `"resultado":"sin_cambios"` (el ciclo ya lo sincronizó). Un evento que no
+       está en el listado de catalog responde 404 `EVENT_NOT_FOUND`. Con catalog detenido
+       (`docker compose stop catalog`) responde 503 `CATALOG_UNAVAILABLE` con `Retry-After`, y el
+       ciclo periódico reintenta sin cambiar nada; `docker compose start catalog` lo vuelve a
+       levantar.
+
+14. Reservas (`sales`). Una reserva aparta, todo o nada, asientos numerados y entradas generales
+    durante 10 minutos (`RESERVA_TTL_MINUTOS`), hasta 10 entradas por reserva.
+    1. Ingresar en `http://localhost:3001/login` con `cliente@ticketera.local` / `demo1234` y abrir
+       `http://localhost:3003/eventos/e-1`. Elegir los asientos A1 y A2 de "Platea numerada" (quedan
+       marcados con ✓) y 2 entradas de "Campo no numerado" con "+": el resumen muestra "Total: $ 300,00 · 4
+       de 10 entradas". "Reservar" crea la reserva y lleva a `/reservas/{id}`, con las entradas,
+       el total, el estado "Pendiente de pago", la cuenta regresiva y "Pagar". Sin sesión,
+       "Reservar" lleva al login y vuelve al evento.
+    2. Volver a `http://localhost:3003/eventos/e-1`: A1 y A2 figuran "Reservado" y "Campo no
+       numerado" informa "198 disponibles de 200". Lo mismo por la API:
+       `curl -s http://localhost:8003/api/v1/events/e-1/availability`.
+    3. Por la API, con un token de usuario y una `Idempotency-Key` (un UUID por intento):
+
+       ```bash
+       TOKEN=$(curl -s -H 'Content-Type: application/json' \
+         -d '{"email":"cliente@ticketera.local","password":"demo1234"}' \
+         http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       CLAVE=11111111-2222-4333-8444-555555555555
+       # id de un asiento de "Platea numerada" (los asientos generados tienen ids UUID): el último, J10
+       ASIENTO=$(curl -s http://localhost:8003/api/v1/events/e-1/availability \
+         | sed 's/.*"asiento_evento_id":"\([^"]*\)".*/\1/')
+       curl -i -X POST http://localhost:8003/api/v1/reservations \
+         -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE" -H 'Content-Type: application/json' \
+         -d "{\"evento_id\":\"e-1\",\"items\":[{\"sector_evento_id\":\"s-1\",\"asiento_evento_id\":\"$ASIENTO\"}]}"
+       ```
+
+       La primera vez responde 201 con la reserva (`"estado":"PENDIENTE"`, `"total":"100.00"`).
+       Repetir el mismo comando responde 200 con la misma reserva. La misma clave pidiendo otro
+       asiento responde 409 `IDEMPOTENCY_KEY_REUSED`. Otra clave pidiendo el mismo `$ASIENTO`
+       responde 409 `SEATS_NOT_AVAILABLE`. Sin `Idempotency-Key` responde 400 y sin token, 401.
+       `GET /api/v1/reservations/{id}` con el mismo token devuelve la reserva; con el de otro
+       usuario responde 404.
+    4. Vencimiento: una reserva vencida sigue apartando sus lugares hasta que la tarea de
+       vencimiento la procesa (cada 5 s, `RESERVA_JOB_INTERVALO_SEGUNDOS`). Para verlo rápido,
+       levantar con `RESERVA_TTL_MINUTOS=1 docker compose up -d sales` y reservar: al minuto la
+       página de la reserva muestra "Vencida" y, a lo sumo 5 s después, los asientos vuelven a
+       "Disponible". Después, `docker compose up -d sales` (sin la variable) vuelve a la vigencia
+       normal de 10 minutos.
+
+15. Compra completa (`sales` + `payments`). En la página de una reserva de
+    `cliente@ticketera.local`, presionar "Pagar": sales crea la orden con una clave
+    `Idempotency-Key` K2 y redirige al checkout de payments. Elegir "Mercado Pago (simulado)" y
+    aprobarlo. Payments vuelve a `/compra/{orden_id}` de sales, que muestra "Compra confirmada",
+    los tickets emitidos y el link "Mis entradas". También se puede entrar a
+    `http://localhost:3003/mis-entradas`.
+
+    El checkout se puede repetir por API con la misma clave; después del primer 201 la segunda
+    llamada responde 200 con la misma orden:
+
+    ```bash
+    TOKEN=$(curl -s -H 'Content-Type: application/json' \
+      -d '{"email":"cliente@ticketera.local","password":"demo1234"}' \
+      http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+    CLAVE=11111111-2222-4333-8444-555555555556
+    curl -i -X POST http://localhost:8003/api/v1/reservations/7/checkout \
+      -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $CLAVE"
+    ```
+
+    Repetir el comando debe devolver 200. Con payments detenido:
+    `docker compose stop payments`, el checkout vigente responde 503
+    `PAYMENTS_UNAVAILABLE` con `Retry-After`; al revivirlo con
+    `docker compose start payments`, el mismo checkout puede completar el intento.
+
+    Con `RESERVA_TTL_MINUTOS=1`, iniciar un pago y no aprobarlo: al vencer el plazo la reserva
+    queda `VENCIDA`, el asiento vuelve a `DISPONIBLE` y la orden vencida no ofrece "Pagar".
+
+16. Detalle de una entrada (`sales`). Después de la compra del paso 15, en
+    `http://localhost:3003/mis-entradas` (o en la compra) presionar "Ver la entrada": la página
+    `http://localhost:3003/entradas` muestra el evento, el lugar, el estado, el precio y el código.
+    El código no aparece en la URL; abrir `/entradas` directamente vuelve a "Mis entradas", y con
+    otro usuario la entrada se ve como "Entrada no encontrada".
+
+    Por API, el código va en el cuerpo de `POST /api/v1/tickets/consulta` (una consulta sin
+    efectos), para que no quede en la URL ni en la bitácora de solicitudes:
+
+    ```bash
+    CODIGO=$(curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8003/api/v1/tickets \
+      | sed 's/^\[{"codigo_ticket":"\([^"]*\)".*/\1/')
+    # 200 con el detalle
+    curl -i -X POST http://localhost:8003/api/v1/tickets/consulta \
+      -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"codigo_ticket\": \"$CODIGO\"}"
+    # 401 sin token
+    curl -i -X POST http://localhost:8003/api/v1/tickets/consulta \
+      -H 'Content-Type: application/json' -d "{\"codigo_ticket\": \"$CODIGO\"}"
+    ```
+
+    Un código inexistente o de otro usuario responde 404 `TICKET_NOT_FOUND`, igual en los dos
+    casos.
+
+    Un admin no puede reservar ni pagar: no tiene `customer`. Sí ve como historial las entradas que
+    compró antes de ser admin:
+    1. Con `admin@ticketera.local` / `admin1234`, elegir un asiento en
+       `http://localhost:3003/eventos/e-1` y presionar "Reservar": la página muestra "Tu usuario no
+       puede comprar entradas." Por API, reservar responde 403:
+
+       ```bash
+       TOKEN_ADMIN=$(curl -s -H 'Content-Type: application/json' \
+         -d '{"email":"admin@ticketera.local","password":"admin1234"}' \
+         http://localhost:8001/api/v1/auth/login | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -i -X POST http://localhost:8003/api/v1/reservations \
+         -H "Authorization: Bearer $TOKEN_ADMIN" -H "Idempotency-Key: 11111111-2222-4333-8444-555555555599" \
+         -H 'Content-Type: application/json' -d '{"evento_id": "e-1", "items": []}'
+       ```
+
+    2. En `/mis-entradas`, el admin sin entradas ve "Todavía no tenés entradas" sin el link al
+       catálogo.
+    3. Con `cliente@ticketera.local`, que ya compró en el paso 15: con el admin, en
+       `http://localhost:3001/admin/usuarios`, asignarle `admin` al cliente: deja de tener `customer`.
+    4. Con el cliente, cerrar sesión y volver a entrar, para que el token nuevo tenga `admin`.
+       `http://localhost:3003/mis-entradas` sigue mostrando sus entradas, `GET /api/v1/tickets` con
+       su token responde 200, y reservar le muestra "Tu usuario no puede comprar entradas."
+    5. El organizador tampoco compra: con `owner@ticketera.local` / `demo1234`, que tiene `event_owner`
+       y `customer`, reservar en `http://localhost:3003/eventos/e-1` muestra "Tu usuario no puede
+       comprar entradas." y no crea nada; por la API, `POST /api/v1/reservations` con su token responde 403.
+
+    `docker compose down -v` deja todo como al principio.
+
+17. Notificaciones por email y SMS (`notifications`, Mailpit y el gateway SMS simulado):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
-       servicio del cliente `identity` y enviar un mail de prueba:
+       servicio del cliente `identity` y encolar un mail y un SMS de prueba:
 
        ```bash
        TOKEN=$(curl -s -u identity:dev-identity-secret-change-me -d grant_type=client_credentials          http://localhost:8001/api/v1/oauth/token | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
-       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "destinatario": {"user_id": "u-prueba", "email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "email", "destinatario": {"email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc", "nombre": "Ana"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-2" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "sms", "destinatario": {"telefono": "+5492215550101"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
        ```
 
-       Responde 201 con `"estado": "enviada"`, y el mail "Completá tu registro en tiketeAR" aparece en
-       `http://localhost:8025`. Repetir el pedido con la misma `Idempotency-Key` devuelve el mismo
-       `envio_id` sin mandar otro mail.
-    2. Con el admin logueado, `http://localhost:3005/envios` lista el envío como `enviada`, con el
-       parámetro `link` como `[redactado]`: el link no se guarda.
-    3. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
+       Cada pedido responde 202 con `"estado": "pendiente"`. En un par de segundos el mail "Completá tu
+       registro en tiketeAR", con el logo, aparece en `http://localhost:8025`, y el SMS en
+       `http://localhost:3005/fake-sms`. Repetir un pedido con la misma `Idempotency-Key` devuelve el
+       mismo `envio_id` sin mandar otro mensaje.
+    2. Con el admin logueado, `http://localhost:3005/envios` lista los dos envíos como `enviada`, con
+       su canal y el parámetro `link` como `[redactado]`: el link no queda en claro.
+    3. Resiliencia: `docker compose stop mailpit`, encolar otro mail (responde 202 igual) y ver en
+       `/envios` que queda `pendiente` con el error del SMTP y los intentos. `docker compose start
+       mailpit`: en el próximo reintento pasa a `enviada`. En `/fake-sms`, marcar "Caído (503)" y
+       guardar tiene el mismo efecto sobre los SMS, sin frenar los mails.
+    4. Plantillas: `http://localhost:3005/plantillas` lista `completar-registro` y `cortesia-emitida`
+       (del sistema). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
+       variable `evento` y una variante SMS `Mañana es {{ evento }}`, previsualizarla y guardarla en
+       la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
+       declarada se marca junto al campo y no se guarda. Lo mismo está en la API
+       (`/api/v1/plantillas`, ver Swagger).
+    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
@@ -258,6 +490,64 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        exponga el contacto de los usuarios (`GET /api/v1/usuarios/{id}/contacto`, en un change de
        identity), identity responde 404 y la notificación termina `fallida` con
        `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
+18. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
+    de cada servicio empieza con el logo, que lleva al catálogo, conserva sus elementos propios y
+    termina con un ícono de persona:
+    1. Sin sesión, en `http://localhost:3003/eventos/e-1`, el ícono lleva a la página de login de
+       identity: ingresar con `cliente@ticketera.local` / `demo1234` vuelve a la misma página con el
+       ícono resaltado.
+    2. Con sesión, el menú muestra "Perfil" y "Cerrar sesión". Con `cliente@ticketera.local` /
+       `demo1234` aparece además "Mis entradas". Con `admin@ticketera.local` / `admin1234`,
+       "Servicios", con las entradas Usuarios, Catálogo, Pagos y Notificaciones, sin "Mis entradas". Con
+       `owner@ticketera.local` / `demo1234`, el header de `http://localhost:3004/owner/saldo` muestra
+       "Mi saldo".
+    3. El menú se abre con Enter, se recorre con el teclado y se cierra con Escape o con un click
+       afuera. Con identity detenido, `http://localhost:3002/events` se muestra con el menú como
+       visitante.
+    4. Las URLs de cada interfaz se cambian con `TICKETERA_<SERVICIO>_UI_URL`; "Dashboard"
+       se activa con `TICKETERA_MENU_DASHBOARD` cuando exista esa página. "Mis eventos" depende de
+       `TICKETERA_MENU_MIS_EVENTOS`, prendida en el compose.
+
+19. Solicitudes de roles (`identity`). El servicio dueño de un rol pide que se apruebe; hasta que catalog
+    tenga sus páginas, se prueba con su token de servicio:
+    1. Obtener el id del cliente demo y el token de catalog, y pedir `event_owner`:
+
+       ```bash
+       ADMIN=$(curl -s -H 'Content-Type: application/json' http://localhost:8001/api/v1/auth/login \
+         -d '{"email":"admin@ticketera.local","password":"admin1234"}' | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       ID=$(curl -s -H "Authorization: Bearer $ADMIN" 'http://localhost:8001/api/v1/users?email=cliente@' \
+         | sed 's/.*"items":\[{"id":"\([^"]*\)".*/\1/')
+       TOKEN=$(curl -s -u catalog:dev-catalog-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -i -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+         http://localhost:8001/api/v1/role-requests -d '{"user_id":"'$ID'","rol":"event_owner",
+         "resumen":"Datos validados","link":"http://localhost:3002/events","referencia":"tramite-1"}'
+       ```
+
+       Responde 201; repetirlo, 200 con el mismo `id`; con `"rol":"payments:operador"`, 403.
+    2. Como `admin@ticketera.local` / `admin1234`, `http://localhost:3001/admin/usuarios` muestra
+       "Solicitudes de roles" con un 1 y `http://localhost:3001/admin/solicitudes`, la solicitud. Al
+       aprobarla, el cliente tiene `event_owner` al renovar su sesión.
+    3. catalog quita el rol en el momento: responde 200 con `"revocado":true` (repetirlo, `false`):
+
+       ```bash
+       curl -i -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+         http://localhost:8001/api/v1/role-revocations -d '{"user_id":"'$ID'","rol":"event_owner"}'
+       ```
+
+    4. Los eventos, sin el resumen ni el link:
+       `docker compose exec redis redis-cli XRANGE identity:events:solicitud_rol - +`.
+
+20. Navegación (todas las interfaces). La entrada a tiketeAR es `http://localhost:3002/events`:
+    1. La `/` de cada interfaz, de `http://localhost:3001` a `http://localhost:3005`, lleva a la entrada,
+       con sesión o sin ella. El logo de cualquier página, también.
+    2. Desde la entrada, el ícono lleva al login y cada usuario llega a su página de inicio:
+       `admin@ticketera.local` a la administración de usuarios, `cliente@ticketera.local` a "Mis
+       entradas" y `owner@ticketera.local` a "Mis eventos" (`/owner/events`). Con
+       `TICKETERA_MENU_MIS_EVENTOS=false`, el owner vuelve a la entrada y no ve "Mis eventos" en el menú.
+    3. Desde otra página, por ejemplo `http://localhost:3003/eventos/e-1`, después de ingresar o de
+       registrarse se vuelve a esa página.
+    4. Con sesión, `http://localhost:3001/login` lleva a la página de inicio.
 
 ### Detener y resetear
 
@@ -317,6 +607,13 @@ El logo, el favicon y los estilos comunes de todas las interfaces están en
 [`assets/`](assets/README.md). Cada servicio los copia a su `assets/shared/` con
 [`ticketera-assets`](packages/ticketera-assets/README.md) (desde su `rxconfig.py`) y las páginas
 los usan con rutas `/shared/...`. Se editan siempre en `assets/` de la raíz.
+
+### Navegación y menú de usuario
+
+El logo con link a la entrada, la `/` de cada interfaz, la URL de inicio por rol y el ícono de persona
+del header (login, "Servicios" para administradores, "Mis eventos" o "Mis entradas", perfil y cierre de
+sesión) son del paquete [`ticketera-ui`](packages/ticketera-ui/README.md). Cada servicio arma su propio
+header, que empieza con `logo_inicio()` y termina con `menu_usuario()`.
 
 ### Tests
 

@@ -1,6 +1,6 @@
 [project]
 name = "notifications"
-version = "0.1.0"
+version = "0.2.0"
 description = "Notificaciones de tiketeAR: avisos por email a partir de eventos de dominio y envíos directos"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -13,6 +13,9 @@ dependencies = [
     "ticketera-auth",
     "ticketera-logging",
     "tenacity>=9",
+    "ticketera-ui",
+    "jinja2>=3.1",
+    "cryptography>=44",
 ]
 
 [build-system]
@@ -27,6 +30,7 @@ ticketera-assets = { workspace = true }
 ticketera-auth = { workspace = true }
 ticketera-dbtools = { workspace = true }
 ticketera-logging = { workspace = true }
+ticketera-ui = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,6 +1,7 @@
 import pytest
+from cryptography.fernet import Fernet
 
-from notifications.settings import NotificationsSettings, SettingsError, load_settings
+from notifications.settings import CLAVE_CIFRADO_DESARROLLO, NotificationsSettings, SettingsError, load_settings
 
 
 def test_valores_por_defecto_para_el_compose():
@@ -10,6 +11,8 @@ def test_valores_por_defecto_para_el_compose():
     assert (s.smtp_host, s.smtp_port) == ("mailpit", 1025)
     assert s.identity_url == "http://identity:8001"
     assert (s.backoff_segundos, s.max_intentos, s.reclamo_segundos) == (30, 6, 60)
+    assert s.claves_cifrado == (CLAVE_CIFRADO_DESARROLLO,)
+    assert (s.sms_url, s.sms_timeout_segundos, s.sms_simulador) == ("http://localhost:8005/fake-sms/api", 3, True)
 
 
 def test_variables_de_entorno():
@@ -41,6 +44,11 @@ def test_variables_de_entorno():
         ("NOTIFICATIONS_MAX_INTENTOS", "0"),
         ("NOTIFICATIONS_IDENTITY_URL", "identity:8001"),
         ("NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS", "-1"),
+        ("NOTIFICATIONS_CLAVE_CIFRADO", "no-es-una-clave"),
+        ("NOTIFICATIONS_CLAVE_CIFRADO", " , "),
+        ("NOTIFICATIONS_SMS_URL", "fake-sms"),
+        ("NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS", "0"),
+        ("NOTIFICATIONS_SMS_SIMULADOR", "quizas"),
     ],
 )
 def test_valores_invalidos_nombran_la_variable(variable, valor):
@@ -48,13 +56,33 @@ def test_valores_invalidos_nombran_la_variable(variable, valor):
         load_settings({variable: valor})
 
 
+def test_canal_sms_y_claves_de_cifrado():
+    k1, k2 = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+    s = load_settings(
+        {
+            "NOTIFICATIONS_CLAVE_CIFRADO": f" {k1} , {k2} ",
+            "NOTIFICATIONS_SMS_URL": "http://sms:9000/api/",
+            "NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS": "7",
+            "NOTIFICATIONS_SMS_SIMULADOR": "false",
+        }
+    )
+    assert s.claves_cifrado == (k1, k2)
+    assert (s.sms_url, s.sms_timeout_segundos, s.sms_simulador) == ("http://sms:9000/api", 7, False)
+
+
 def test_el_contenedor_arma_los_adaptadores_reales_sin_conectarse():
-    """Sin inyectar nada: arma SMTP, identity, breakers, casos de uso y consumidor (sin red)."""
+    """Sin inyectar nada: arma SMTP, SMS, cifrador, aviso, identity, breakers, casos, consumidor y worker (sin red)."""
     from notifications.container import Container
+    from notifications.domain.canales import Canal
+    from notifications.infrastructure.cifrado import CifradorFernet
+    from notifications.infrastructure.cola import AvisoRedis
     from notifications.infrastructure.contactos import DirectorioIdentity
     from notifications.infrastructure.email_smtp import CanalSmtp
+    from notifications.infrastructure.sms_http import CanalSmsHttp
     from ticketera_auth import load_config
 
     c = Container(load_settings({"REDIS_URL": "redis://127.0.0.1:1/0"}), load_config({}))
-    assert isinstance(c.canal, CanalSmtp) and isinstance(c.directorio, DirectorioIdentity)
+    assert isinstance(c.canales[Canal.EMAIL], CanalSmtp) and isinstance(c.canales[Canal.SMS], CanalSmsHttp)
+    assert isinstance(c.directorio, DirectorioIdentity) and isinstance(c.cifrador, CifradorFernet)
+    assert isinstance(c.aviso, AvisoRedis) and c.worker_entrega.lote == 20
     assert c.deps.max_intentos == 6 and c.consumidor.streams == ["sales.cortesia"]

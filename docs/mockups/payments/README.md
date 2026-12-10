@@ -12,4 +12,4 @@ editor de texto o con Inkscape) y se ve en el navegador.
 | `/owner/saldo` | `event_owner` | [owner-saldo.svg](owner-saldo.svg) |
 | `/simulador` | `admin`, con `PAYMENTS_SIMULADOR=true` | [simulador.svg](simulador.svg) |
 
-La ruta `/` sigue siendo la página inicial con la sesión del usuario.
+La ruta `/` no tiene pantalla propia: lleva a la entrada de tiketeAR, `/events` de catalog.

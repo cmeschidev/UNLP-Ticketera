@@ -14,6 +14,7 @@ from testcontainers.community.redis import RedisContainer
 from identity.application.errors import CredencialesInvalidas, LimiteExcedido
 from identity.application.ports import AccessToken
 from identity.application.use_cases import AsignarRol, Dependencias, IniciarSesion, RegistrarCliente
+from identity.domain.permisos import Actor
 from identity.infrastructure.models import OutboxRow
 from identity.infrastructure.outbox import OutboxRelay
 from identity.infrastructure.ratelimit import RedisRateLimiter, crear_cliente_redis
@@ -118,12 +119,13 @@ def pendientes(db):
 
 def test_el_evento_llega_al_stream_con_el_contrato(db, redis_client, registrado):
     bind_contextvars(request_id="rid-777")
-    AsignarRol(make_deps(db, None))(actor_id="admin-1", usuario_id=registrado.id, rol="event_owner")
+    AsignarRol(make_deps(db, None))(actor=Actor.de("admin-1", {"admin"}), usuario_id=registrado.id, rol="event_owner")
 
-    assert OutboxRelay(db, redis_client).publicar_pendientes() == 2
+    # UsuarioRegistrado, RolAsignado de event_owner y RolRevocado de customer
+    assert OutboxRelay(db, redis_client).publicar_pendientes() == 3
 
     mensajes = redis_client.xrange(STREAM_USUARIO)
-    assert [m[1]["event_type"] for m in mensajes] == ["UsuarioRegistrado", "RolAsignado"]
+    assert [m[1]["event_type"] for m in mensajes] == ["UsuarioRegistrado", "RolAsignado", "RolRevocado"]
     rol = mensajes[1][1]
     assert set(rol) == {"event_id", "event_type", "version", "occurred_at", "request_id", "data"}
     assert rol["version"] == "1" and rol["request_id"] == "rid-777"
@@ -179,7 +181,7 @@ def test_dos_relays_concurrentes_no_duplican(db, redis_client, redis_url, regist
     deps = make_deps(db, None)
     for i in range(60):
         rol = f"svc{i}:r"
-        AsignarRol(deps)(actor_id="admin", usuario_id=registrado.id, rol=rol)
+        AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=registrado.id, rol=rol)
     total = 61
     barrier = threading.Barrier(2)
     publicados = []

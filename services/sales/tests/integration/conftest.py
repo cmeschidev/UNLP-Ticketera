@@ -90,3 +90,55 @@ async def client(container):
     transport = httpx.ASGITransport(app=create_app(container, run_lifespan=False))
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
+
+
+def sembrar_evento(
+    engine: Engine, evento_id: int | str, *, campo: int = 200, filas: str = "AB", por_fila: int = 5
+) -> dict:
+    """Crea un evento a la venta desde ayer, con "Platea" numerada y "Campo" general. Los ids son texto:
+    `sembrar_evento(engine, 99000)` crea el evento `"99000"`."""
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+
+    from fabricas import config, sector_general, sector_numerado
+
+    from sales.domain.valores import VentanaDeVentas
+    from sales.infrastructure.sql import UnidadDeTrabajoSql
+
+    ahora = datetime.now(UTC)
+    platea = sector_numerado(int(evento_id) * 10 + 1, filas=filas, por_fila=por_fila)
+    general = sector_general(int(evento_id) * 10 + 2, capacidad=campo)
+    cfg = config(evento_id, sectores=(platea, general))
+    cfg = replace(cfg, ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta))
+    with UnidadDeTrabajoSql(engine)() as repo:
+        repo.crear(cfg, ahora)
+    return {
+        "id": cfg.evento_id,
+        "config": cfg,
+        "platea": platea.sector_evento_id,
+        "campo": general.sector_evento_id,
+        "asientos": [a.asiento_evento_id for a in platea.asientos],
+    }
+
+
+def borrar_evento(engine: Engine, evento_id: int | str) -> None:
+    from sqlalchemy import text
+
+    with engine.begin() as conn:
+        e = {"e": str(evento_id)}
+        conn.execute(text("DELETE FROM intento_reserva WHERE evento_id = :e"), e)
+        conn.execute(text("DELETE FROM outbox WHERE datos->>'evento_id' = :e"), e)
+        conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), e)
+
+
+class CatalogoCaido:
+    """Catalog que no responde, para tests que corren el `lifespan` sin querer sincronizar eventos:
+    la tarea de catalog reintenta sin cambiar ni suspender nada (etapa1-sales-eventos-catalog)."""
+
+    def listar(self):
+        from sales.domain.errores import CatalogoNoDisponible
+
+        raise CatalogoNoDisponible("catalog no disponible en este test")
+
+    def obtener_configuracion(self, evento_id):
+        return self.listar()

@@ -7,7 +7,7 @@ import reflex as rx
 from payments import container as container_module
 from payments.application import casos as uc
 from payments.presentation.pages.comun import aviso, formatear_ars, pagina, sesion, tarjeta
-from payments.presentation.pages.inicio import encabezado
+from payments.presentation.pages.encabezado import encabezado
 
 
 def _fecha(iso: str) -> str:

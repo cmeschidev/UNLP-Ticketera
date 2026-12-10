@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="620" viewBox="0 0 800 620" font-family="Helvetica, Arial, sans-serif">
+  <title>sales - /compra/[orden_id]</title>
+  <rect width="800" height="620" fill="#0d1117"/>
+  <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <circle cx="762" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="762" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M755 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <rect x="40" y="76" width="720" height="110" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="108" font-size="22" fill="#e8edf4" font-weight="bold">Compra #1288</text>
+  <text x="64" y="134" font-size="13" fill="#8b98ab">Recital demo tiketeAR</text>
+  <rect x="560" y="94" width="176" height="30" rx="15" fill="#4fa8dc" fill-opacity="0.18"/>
+  <text x="648" y="114" font-size="13" fill="#4fa8dc" text-anchor="middle">Compra confirmada</text>
+  <text x="736" y="158" font-size="16" fill="#e8edf4" text-anchor="end" font-weight="bold">$ 46.000,00</text>
+  <rect x="40" y="206" width="720" height="250" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="238" font-size="15" fill="#e8edf4" font-weight="bold">Tickets</text>
+  <text x="64" y="270" fill="#8b98ab" font-size="12">Platea · Fila A, asiento 1 · $ 15.000,00</text>
+  <text x="64" y="292" fill="#e8edf4" font-size="12">a3f8c12d-...</text>
+  <text x="64" y="328" fill="#8b98ab" font-size="12">Campo · General · $ 8.000,00</text>
+  <text x="64" y="350" fill="#e8edf4" font-size="12">4bd921ee-...</text>
+  <text x="64" y="386" fill="#4fa8dc" font-size="13">Mis entradas →</text>
+  <rect x="40" y="476" width="720" height="90" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="510" fill="#8b98ab" font-size="12">Mientras está pendiente: "Estamos procesando tu pago" y botón "Actualizar".</text>
+  <text x="64" y="536" fill="#e5484d" font-size="12">Si venció: "El pago venció" y un enlace para volver al evento.</text>
+</svg>

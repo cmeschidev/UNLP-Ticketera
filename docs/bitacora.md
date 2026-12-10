@@ -435,6 +435,70 @@ todo el flujo sin sales.
 - `httpx` no tiene un transporte ASGI sincrónico, así que los tests de integración levantan la app
   real con uvicorn en un hilo para que los adaptadores y los webhooks usen HTTP de verdad.
 
+## 2026-11-22 — etapa1-sales-reservas (Etapa 1)
+
+**Resumen:** sales permite a un cliente (`customer`) reservar por 10 minutos asientos numerados y
+entradas generales de un evento, todo o nada y sin sobreventa, por la API
+(`POST /api/v1/reservations` con `Idempotency-Key` y `GET /api/v1/reservations/{id}`) y desde la
+página del evento, que ahora permite seleccionar lugares y lleva a `/reservas/{id}` con la cuenta
+regresiva. Una tarea periódica vence las reservas y libera el inventario. Cada intento queda en
+`intento_reserva` y los eventos `ReservaCreada` / `ReservaVencida` se registran en el outbox (se
+publican en la Etapa III). El checkout con payments, las órdenes y los tickets son el próximo
+change de sales.
+
+**Decisiones:**
+- Bloqueo pesimista con un orden global de locks (reserva → evento → asientos → sectores):
+  `SELECT ... FOR UPDATE` de los asientos y `UPDATE` condicional del cupo general, con los `CHECK`
+  de la base como garantía final. El evento se bloquea `FOR SHARE`, así una reserva nunca se
+  confirma sobre un evento que se está cancelando.
+- Locks cortos en Redis, tomados antes de abrir la transacción: un asiento tomado falla rápido
+  (409); un sector general espera hasta 1 s y, si se agota la espera, sigue sin el lock y decide
+  PostgreSQL (la espera nunca es un error). Si Redis no responde, se reserva solo con la base. El
+  único 503 es `RESERVATION_BUSY`, por `lock_timeout` o deadlock de PostgreSQL.
+- Idempotencia: advisory lock por usuario y clave, `UNIQUE(usuario_id, clave_idempotencia)` y hash
+  canónico de la solicitud; el token del lock de Redis se deriva de la clave para que un reintento
+  simultáneo no se rechace a sí mismo. Un rechazo no consume la clave.
+- Solo el job (cada 60 s) libera el inventario vencido: hasta entonces los lugares siguen
+  apartados. Consultar la reserva la muestra "Vencida" desde `vence_en`, sin escribir.
+- Un evento existente que no está a la venta responde 409 `EVENT_NOT_ON_SALE` (no 404); una
+  reserva ajena responde 404, igual que una inexistente. Máximo de 10 entradas por reserva (y por
+  compra), sin límite por usuario. Las reglas entre tablas se validan en el caso de uso: no se usan
+  triggers. Estas decisiones también quedaron en `docs/sales/modelo-de-datos.md`.
+
+**Problemas:**
+- La rama se apiló sobre `feature/sales/etapa1-sales-inventario` porque el inventario todavía no
+  estaba en `service/sales`; el PR se abre después de mergear el de inventario.
+- La FK nueva de `inventario_asiento.reserva_id` rompió dos tests de inventario que usaban un
+  `reserva_id` inventado; ahora crean una reserva real.
+- En la verificación con `RESERVA_TTL_MINUTOS=1` quedó ese valor activo y una reserva de prueba
+  duró un minuto; el README aclara cómo volver a los 10 minutos.
+
+## 2026-11-22 — etapa1-sales-checkout (Etapa I)
+
+**Resumen:** se completó el flujo de compra de entradas en `sales`: checkout idempotente de una
+reserva con payments, una orden por reserva, aplicación única de pagos aprobados o vencidos,
+emisión de tickets, consultas de órdenes y entradas, páginas de compra y "Mis entradas", variables
+de compose y documentación del recorrido completo.
+
+**Decisiones:**
+- D1: el checkout usa transacción A para crear o recuperar la orden, payments fuera de toda
+  transacción y transacción B para vincular el intento condicionado a `PENDIENTE` sin intento.
+- D3: el resultado final se aplica bajo locks de reserva y orden; una orden ya pagada o vencida
+  no confirma ni emite tickets otra vez.
+- D5: las reservas `PROCESANDO_PAGO` no las vence el job de reservas; las resuelve payments o
+  una orden sin intento al llegar `vence_en`.
+- D6: se agregaron las tablas `orden` y `ticket` en el schema `sales`, con unicidad por reserva,
+  clave de usuario, intento y código, además del índice único parcial de asiento vendido.
+- D7: la lectura de compras expone solo datos públicos de tickets y nunca el id interno.
+- Payments se consulta desde la página de regreso y desde una tarea periódica; el estado de la
+  URL no se considera prueba de aprobación.
+
+**Problemas:**
+- Las páginas nuevas necesitan el mismo patrón de sesión y caché nulo que las páginas de
+  reservas existentes, para no consultar payments ni revelar compras ajenas.
+- El test viejo de la página de reserva esperaba el texto deshabilitado anterior; se actualizó
+  para comprobar el botón "Pagar" habilitado.
+
 ## 2026-11-22 — etapa1-platform-lint (Etapa 1)
 
 **Resumen:** el monorepo tiene un linter y formateador único, ruff. Su configuración está en el
@@ -506,3 +570,502 @@ y `notifications/delivery`.
   termina `fallida` con `destinatario_inexistente`. El envío directo funciona de punta a punta.
 - Al recrear `ticketera-clean`, `db-init` falló una vez porque no resolvió el host `db` (DNS
   transitorio de Docker); al reintentar anduvo.
+
+## 2026-11-23 — etapa1-sales-tickets (Etapa I)
+
+**Resumen:** se agregó el detalle de una entrada en `sales`: `POST /api/v1/tickets/consulta`
+(dueño o `admin`) con el código del ticket en el cuerpo, la página `/entradas` sin el código en la
+URL y el acceso al detalle desde "Mis entradas" y la compra. Mockup `entrada.svg` y paso 14 del
+README. Sin migración: la búsqueda usa el `UNIQUE(codigo_ticket)` existente.
+
+**Decisiones:**
+- D1: la lectura por código reutiliza la consulta de tickets existente; `TicketVista` suma el
+  dueño (solo para decidir el acceso) y el fin del evento.
+- D2: un ticket ajeno responde 404 `TICKET_NOT_FOUND`, igual que uno inexistente y sin el código en
+  el mensaje, porque el código va a ser el contenido del QR de la Etapa III.
+- D3: el código viaja en el cuerpo de un `POST` (lectura sin efectos, desvío deliberado de REST)
+  para que no quede en URLs, historial ni bitácora de solicitudes; no exige `Idempotency-Key`.
+- D5: la página guarda el código en el estado de la sesión de Reflex y navega a `/entradas`;
+  abierta directamente, vuelve a "Mis entradas".
+
+**Problemas:**
+- El design inicial suponía que la bitácora de solicitudes registraba solo la plantilla de la
+  ruta, pero `ticketera-logging` guarda también el path crudo. Se cambió el endpoint de
+  `GET /api/v1/tickets/{codigo_ticket}` a `POST` con cuerpo y la página a `/entradas`, y la
+  corrección general del middleware quedó planificada en el change aparte
+  `etapa1-platform-log-ruta`.
+- La rama `feature/sales/etapa1-sales-tickets` quedó apilada sobre
+  `feature/sales/etapa1-sales-checkout`, porque inventario, reservas y checkout todavía no están
+  en `service/sales`; su PR se abre después de mergear el del checkout.
+- La verificación con Docker se hizo sobre el árbol de trabajo con el sistema levantado
+  localmente (no desde un clon limpio), con la compra y la navegación revisadas a mano.
+
+## 2026-11-23 — etapa1-catalog-listar-eventos (Etapa 1)
+
+**Resumen:** listado público de eventos de catalog: `GET /api/v1/events` anónimo con paginación
+estable, orden por `fecha_inicio`/`id`, `precio_desde` y sectores, y página `/events` en español
+con encabezado de visitante sin sesión. Semilla demo idempotente (3 eventos, 6 sectores), SQL
+parametrizado y errores genéricos (422/503/500). Spec nueva: `catalog/event-catalog`.
+
+**Decisiones:**
+- Implementación en ramas por sección con PRs propios a `service/catalog` (#47, #49, #51); el
+  cierre documental va en rama aparte desde `service/catalog` para no repetir código ya mergeado.
+- Verificación 5.1 desde un clon limpio solo con Docker (proyecto `ticketera-e2e`): `catalog`
+  healthy, contrato y paginación de la API, `/docs` con el tag `events`, UI anónima con etiquetas
+  en español, reinicio sin duplicar la semilla y parámetros con SQL respondidos con 422 comprobado.
+- XSS verificado en navegador real (Edge headless por CDP) en un entorno aislado (`ticketera-xss`,
+  puertos propios): el nombre `<script>alert(1)</script>` se renderiza como texto literal en el
+  `H1` de la tarjeta, sin nodos script ni diálogos; el test unitario solo cubre el enlace a
+  `rx.heading`/`rx.text`.
+- 5.2: suite completa con 158 tests aprobados (integración con testcontainers) y validación
+  estricta del change y de las 25 specs.
+
+**Problemas:**
+- El pytest del workspace está en el grupo dev de la raíz: `uv sync` desde `services/catalog` no
+  lo instala; hizo falta `uv sync --frozen --all-packages` (ya documentado en `monorepo-workspace`).
+
+## 2026-11-23 — etapa1-sales-ids-catalog (Etapa 1)
+
+**Resumen:** sales guarda los ids que vienen de catalog (`evento_id`, `sector_evento_id`,
+`asiento_evento_id`) como VARCHAR(36) y el `owner_id` como VARCHAR(64), igual que catalog, y la API
+los envía y recibe como strings JSON. Migración de Alembic con conversión de los datos existentes
+(incluido el outbox) y downgrade verificado. Es la Etapa 1 del plan de
+`.scratch/sales-integracion-catalog/spec.md`; el evento demo sigue, con ids de texto.
+
+**Decisiones:**
+- D1: se cambió `/api/v1` en el lugar, como excepción a la convención de `/api/v2`, porque la
+  Etapa I no está entregada y ningún otro servicio consume esos endpoints.
+- D2: un id de catalog tiene de 1 a 36 letras, dígitos, `-` o `_` (UUIDs y `e-1`); otro formato o un
+  número JSON responde 422. `abc` pasa a ser un id válido: un evento desconocido responde 404.
+- D3: el `owner_id` es texto de hasta 64 caracteres, sin validarse como UUID (catalog usa `o-1`).
+- D4: la migración borra y recrea las FKs hacia `estado_venta_evento.evento_id`; el downgrade
+  verifica antes que los ids sean numéricos y los owners UUID, y si no falla sin cambios.
+- D5: el hash de idempotencia de la reserva usa los ids como strings; una reserva hecha antes del
+  despliegue y reintentada después con la misma clave responde como contenido distinto (las
+  reservas duran 10 minutos).
+- D6: el evento demo conserva sus valores (`"900001"`, `"900101"`, `"900102"`), así las URLs y el
+  downgrade siguen funcionando.
+
+**Problemas:**
+- El `env.py` de Reflex configura `compare_type=False`, así que `alembic check` no detecta cambios
+  de tipo de columna. El test de migraciones compara además los tipos de los ids de los modelos
+  contra la base.
+- En las páginas, `.to_string()` sobre una variable de texto de Reflex agrega comillas JSON; los
+  links a `/eventos/` concatenan el string directamente.
+- La base local de desarrollo ya no existía, así que la migración sobre datos previos se verificó
+  con el test de integración que siembra ids numéricos (reserva, orden, ticket y outbox) y migra.
+  El stack se levantó con volúmenes nuevos desde el árbol de trabajo (no desde un clon limpio): la
+  reserva, el checkout y la compra aprobada en el gateway simulado funcionaron con los ids de
+  texto, y los asientos vendidos quedaron no disponibles.
+
+## 2026-11-23 — etapa1-sales-eventos-catalog (Etapa 1)
+
+**Resumen:** sales vende los eventos reales de catalog: los sincroniza al arrancar y cada 60 s
+desde el listado público `GET /api/v1/events`, completando con datos provisorios lo que el listado
+no trae, y se quitó el evento demo. Es la Etapa 2 del plan de `.scratch/sales-integracion-catalog/`.
+
+**Decisiones:**
+- D1: un cliente del listado reemplaza al de `sales-configuration`; sin token, porque el listado es
+  público y así una caída de identity no frena la sincronización. Una página que falla después de
+  la primera deja el listado incompleto en lugar de fallar.
+- D2: datos provisorios en el dominio: inicio en UTC−3 fijo, fin = inicio + 3 h, venta hasta el
+  inicio, owner provisorio y asientos generados desde la capacidad en filas de 10 con ids `uuid5`
+  (un id `sector-fila-número` superaba los 36 caracteres con sectores UUID).
+- D3: el ciclo sincroniza cada evento con `SincronizarInventario` (mismo lock y conciliación); un
+  evento inválido o con cambio comercial se saltea con aviso. Un evento `CANCELADO` no se reactiva.
+- D4: `PUT .../inventory` se conserva como "sincronizá ya" sobre el listado.
+- D5: un evento `HABILITADO` que deja de publicarse pasa a `SUSPENDIDO`, solo con el listado
+  completo; un evento publicado pero inválido no se suspende.
+- D6: sin migración de datos para el evento demo: queda `SUSPENDIDO` por D5, con sus compras.
+- D7: variables nuevas `CATALOG_SYNC_INTERVALO_SEGUNDOS`, `SALES_DURACION_EVENTO_HORAS`,
+  `SALES_OWNER_PROVISORIO_ID` y `CATALOG_UI_URL`; se quitaron `SALES_DEMO_SEED` y
+  `SALES_DEMO_OWNER_ID`. La configuración comercial sigue inmutable (decisión del usuario).
+
+**Problemas:**
+- El listado de catalog no expone `owner_id`: payments liquida todas las ventas al owner
+  provisorio hasta que catalog lo agregue (sumado al issue 02).
+- Los tests que corren el `lifespan` ahora también lanzan la sincronización con catalog: usan un
+  catalog caído simulado para no tocar la red ni suspender sus eventos.
+- Verificación con Docker sobre la base local que ya tenía la compra del evento demo (no desde un
+  clon limpio): el primer ciclo creó `e-1`, `e-2` y `e-3` y suspendió `900001`, cuyos tickets
+  siguieron `VALIDO`; dos compras de `e-1` hechas desde la interfaz y aprobadas en el gateway
+  simulado quedaron `PAGADA` con sus tickets y los asientos `VENDIDO`.
+- La página `/compra/{id}` con el pago pendiente no ofrece un link para ir a pagar (ya pasaba
+  antes de este change): una orden creada por API no se puede pagar desde la interfaz.
+
+## 2026-11-24 — etapa1-platform-menu-usuario (Etapa 1)
+
+**Resumen:** el header de cada interfaz termina con un menú de usuario compartido (paquete
+`ticketera-ui`): un ícono de persona que sin sesión lleva al login de identity y con sesión
+muestra "Perfil" y "Cerrar sesión", más la sección "Servicios" para administradores. Cada servicio
+conserva su propio header. Surge de `.scratch/menu-usuario/spec.md`.
+
+**Decisiones:**
+- D1: paquete nuevo `ticketera-ui` solo con el menú (regla pura, configuración, estado y
+  componente); no hay header compartido, a pedido del usuario, para que cada servicio mantenga sus
+  links y el buscador de catalog.
+- D2: el menú resuelve la sesión al montarse (`on_mount`), validando la cookie con el JWKS en el
+  backend del servicio; nunca redirige y nunca manda el token al navegador.
+- D3: sin sesión, el ícono es un link a la página de login de identity con `next` en la página actual
+  (salvo en el login y el registro, donde conserva el `next` que traían); con sesión, abre un menú
+  desplegable. La primera versión desplegaba el login en un popover y se quitó al probarla, porque
+  confundía. Los ítems son el propio link o botón (`as_child`) para que
+  Enter navegue o cierre la sesión; el logout envía un formulario oculto por su id.
+- D4: Pagos lleva a `/simulador` (liquidaciones); Catálogo y Ventas a su inicio porque no tienen
+  página de administración; "Dashboard" detrás de `TICKETERA_MENU_DASHBOARD`. El menú
+  no tiene entradas de cliente ni de owner: se quitaron al probarlo, a pedido del usuario.
+- D5: URLs por `TICKETERA_<SERVICIO>_UI_URL`, definidas una vez en compose con un ancla YAML.
+- D6: "Mi saldo" va en el header de payments, para `event_owner`, con los roles que ya resolvió el
+  menú. El menú tampoco muestra el email: se había previsto con un claim nuevo en el token y se quitó
+  al probarlo, junto con el soporte en `ticketera-auth`.
+
+**Problemas:**
+- `rx.menu` de Reflex 0.11 no tiene `label` y no acepta un `<form>` como padre de un ítem: el
+  título es texto común y el logout usa el atributo `form` del botón.
+- La spec `catalog/event-catalog` pedía "Ingresar"/"Registrarse" y "Mi cuenta"/"Cerrar sesión" en el
+  encabezado de `/events` y no se había actualizado: se modificó ese requisito en este change.
+- `rx.el.a` se compila como link de React Router, igual que el `rx.link` que ya usaban los
+  servicios para ir a otro puerto.
+- Durante el change entraron a `dev` los headers de customer de sales (#72) y de catalog (#78), con
+  sus propios links de sesión: se conservó su navegación ("Inicio", "Mis reservas", "Mis entradas" y
+  "Configuración" en catalog) y los links de sesión pasaron al menú. Los dos siguen leyendo la sesión
+  para decidir esos links, además del menú.
+
+## 2026-11-24 — etapa1-identity-solicitudes-roles (Etapa 1)
+
+**Resumen:** el servicio dueño de un rol (catalog para `event_owner`) le pide a identity que se apruebe
+para un usuario y un administrador lo decide en `/admin/solicitudes`. El servicio también puede quitar
+los roles que tiene habilitados. `identity:admin` administra los roles comunes y `/admin/usuarios`
+permite asignar cualquier rol. Surge de `.scratch/solicitudes-de-roles/spec.md`.
+
+**Decisiones:**
+- D1: `SolicitudRol` como agregado propio; una pendiente por usuario y rol con un índice único parcial.
+- D2: toda operación sobre roles, estado o solicitudes de una cuenta bloquea primero su fila
+  (`FOR NO KEY UPDATE`, que no frena los logins) y después relee la solicitud.
+- D3: una regla de permisos en el dominio para la API y las páginas. `admin` y todo `<servicio>:admin`
+  los asigna solo `admin`; si no, un `identity:admin` llegaría a otro servicio con una segunda cuenta.
+- D4: endpoints separados por tipo de token: un usuario con `identity:role_manager` no pide roles y un
+  servicio con `identity:admin` no los aprueba.
+- D5: los roles de cada servicio van en `SERVICE_CLIENT_<ID>_MANAGED_ROLES`; sumar uno es configuración.
+- D6: los eventos van a un stream propio, `identity:events:solicitud_rol`, sin resumen, link ni datos
+  personales.
+- D8: la baja por el servicio es directa, sin aprobación (decisión del usuario): solo reduce permisos y
+  el servicio es quien sabe que las condiciones dejaron de cumplirse.
+- D9: el detalle de una solicitud y la asignación de roles son popups, y el estado de cada cuenta es el
+  botón que la activa o desactiva (pedidos del usuario al probar). El nombre de un rol de servicio se
+  escribe porque ningún servicio publica los suyos.
+- Sin motivos de decisión y sin nada visible para el usuario en identity (decisiones del usuario).
+
+**Problemas:**
+- Un rol de más de 64 caracteres terminaba en un error 500 (límite de la columna): ahora responde 422.
+- El test que bajaba una migración usaba `-1` y dejó de apuntar a la suya: ahora nombra la revisión.
+- Falta el change de catalog (condiciones, datos, página de detalle y reacción al evento) para cerrar el
+  flujo de `event_owner`.
+
+## 2026-11-29 — etapa1-sales-header-limpieza (Etapa 1)
+
+**Resumen:** el header de las seis páginas de sales (evento, reserva, compra, entrada, mis entradas
+y mis reservas) dejó de mostrar el link "Inicio", que repetía el logo, y `encabezado()` y sus States
+perdieron el parámetro y el campo `siguiente`, que ya no se usaban. Se agregó a `sales/service-base`
+el requisito "Encabezado de las páginas de sales".
+
+**Decisiones:**
+- Es la primera parte de `.scratch/sales-menu-usuario/` (issue 01), separada del issue 02
+  (`etapa1-sales-menu-usuario`: logo y raíz de `ticketera-ui` y "Mis entradas" en el menú) para no
+  esperar a platform.
+- `siguiente` se quitó de la firma en lugar de dejarlo opcional e ignorado: todas las llamadas están
+  dentro de sales. Un test revisa que ningún State de las seis páginas vuelva a tener ese campo.
+- El requisito nuevo describe el header tal como queda, con "Mis entradas" todavía en el header; el
+  issue 02 lo va a modificar.
+
+**Problemas:**
+- `uv run pytest` desde la raíz no encuentra `ticketera_ui`: los tests de sales se corren con
+  `uv run --package sales pytest`.
+- Al probar con `admin@ticketera.local` se vio que la entrada "Identity" del menú de usuario está en
+  inglés. Es de platform: quedó como issue en
+  `.scratch/menu-usuario/issues/01-etiqueta-identity-en-espanol.md`.
+- La verificación con Docker se hizo sobre la copia de trabajo y no sobre un clon limpio; alcanza
+  porque el change solo toca la interfaz de sales, sin migraciones ni contenedores nuevos.
+
+## 2026-11-30 — etapa1-sales-historial-admin (Etapa 1)
+
+**Resumen:** un usuario con `admin` ya no puede reservar ni pagar en sales, aunque también tenga
+`customer`, y sí puede ver como historial las entradas que compró antes. `GET /api/v1/tickets` acepta
+`customer` o `admin`. `POST /api/v1/reservations` y el checkout responden 403 a un admin, y en las
+páginas "Reservar" y "Pagar" muestran "Tu usuario no puede comprar entradas." El link al catálogo de
+`/mis-entradas` aparece solo para quien puede comprar. Se modificaron requisitos de `sales/tickets`,
+`sales/reservations` y `sales/checkout`.
+
+**Decisiones:**
+- Parte de la spec `.scratch/admin-sin-customer/` (issue 01): un usuario no es `admin` y `customer` a
+  la vez (D1) y el admin conserva su historial (D4).
+- Sales aplica D1 sin esperar a identity: `puede_comprar(roles)` (`customer` y sin `admin`) en
+  `presentation/roles.py`, usado por la dependencia `require_comprador` de la API y por las páginas.
+  Se decidió al probar: el admin inicial tiene `[admin, customer]` y compraba. El issue 02 (identity
+  quita `customer` al asignar `admin`) sigue haciendo falta para que los datos queden coherentes.
+- `GET /api/v1/reservations/mine` y "Mis reservas" en el header no cambian: ver las reservas propias
+  no es comprar.
+- La rama se apiló sobre `feature/sales/etapa1-sales-header-limpieza` (PR todavía abierto), para no
+  tener conflictos en `mis_entradas.py`, `reserva.py`, `evento.py` y esta bitácora.
+
+**Problemas:**
+- "Pagar" en `/reservas/{id}` no miraba los roles, solo que la reserva fuera del usuario: ahora usa
+  `puede_comprar`.
+- Como el admin ya no compra, la verificación del historial en Docker se hace con el cliente: se le
+  asigna `admin` en `/admin/usuarios` y vuelve a entrar.
+
+## 2026-11-25 — etapa1-platform-navegacion (Etapa 1)
+
+**Resumen:** `/events` de catalog es la entrada única a tiketeAR: el logo, la `/` de cada interfaz y el
+cierre de sesión llevan ahí, y cada persona llega al iniciar sesión a la página que corresponde a sus
+roles. El menú suma "Mis entradas" y "Mis eventos". Surge de `.scratch/navegacion/spec.md`.
+
+**Decisiones:**
+- D1: una sola regla de destino por rol (`url_inicio`, en `ticketera-ui`), que comparte la tabla de
+  páginas con el menú. Reemplaza a las URLs por rol configurables en identity de la spec de dashboards.
+  `admin` e `identity:admin` van a la administración de usuarios, `event_owner` a `/owner/events`,
+  `customer` a `/mis-entradas` y el resto a la entrada.
+- `/owner/events` todavía no existe: `TICKETERA_MENU_MIS_EVENTOS` está apagada por defecto y el owner va a
+  la entrada, aunque también sea cliente. La activa el change de catalog que agregue la página.
+- Los demás `<servicio>:admin` no tienen URL de inicio ni ven Pagos o Notificaciones: `/simulador` y
+  `/envios` solo aceptan `admin`, y Ventas se oculta hasta que sales tenga una página de administración.
+- D3: `/login` con sesión vigente redirige; `sesion=requerida`, que agregan `resolve_page_session` y la
+  renovación fallida, lo evita cuando una página no aceptó esa sesión, para no entrar en un ciclo.
+- D4: el logo y la `/` toman su destino del estado en ejecución, porque la interfaz se compila al
+  construir la imagen. Con el estado sin cargar usan la URL de la compilación.
+- El link a "Mis entradas" de `/cuenta`, para quien compró antes de ser admin u owner, va en la tarjeta y
+  no en el header.
+- Se quitaron las páginas de prueba de catalog, sales, payments y notifications.
+
+**Problemas:**
+- La cookie vencida en la `/` era un riesgo del diseño (el middleware podía rechazar el estado de
+  Reflex): en el navegador las cinco raíces redirigen igual. El link de respaldo queda para otros fallos.
+- Con identity detenido, una sesión vigente y las claves sin cachear, `/events` tarda unos 8 segundos en
+  mostrar el catálogo, por los reintentos del JWKS. Ya pasaba antes de este change.
+- `service/platform` no tenía las solicitudes de roles de identity: se llevó `dev` a la rama antes de
+  implementar.
+- La restricción de compra de `admin` y `event_owner` queda para `etapa1-sales-restriccion-compra`.
+- Al traer `dev` (30/11) entró `etapa1-sales-header-limpieza`, que dejaba "Mis entradas" en el header
+  de sales: los conflictos se resolvieron a favor de este change y su delta de `sales/service-base`
+  modifica ese requisito para sacar "Mis entradas" del header.
+- Sales ya no deja comprar al `admin` (`etapa1-sales-historial-admin`), pero sí al `event_owner`, y la
+  spec `.scratch/admin-sin-customer/` pide "Mis entradas" en el menú del admin. Se decidió verlo en otro
+  change.
+
+## 2026-12-02 — etapa1-platform-fondo-logo (Etapa 1)
+
+**Resumen:** las páginas interiores dejan la ilustración del logo como papel tapiz y pasan a la base
+lisa con una trama de boletos de contorno (`assets/brand/fondo-boletos.svg`) y un brillo azul bajo el
+header. La landing (`/events`) queda con el color liso (`tk-pagina--landing`). El logo pasa a ser el
+logo-boleto: un solo boleto con el contorno de las tarjetas de la landing, con la ilustración
+enderezada como póster y "tiketeAR" como talón. Se modificaron dos requisitos de
+`platform/shared-assets`. Surge de los mockups `docs/mockups/platform/fondo.svg` y
+`docs/mockups/catalog/landing.svg`, hechos con el skill `formidable`.
+
+**Decisiones:**
+- La trama lleva la opacidad en el SVG (trazo al 6 %), así que no hace falta la capa de color que
+  apagaba la ilustración. Queda en 1,13:1 contra la base y no afecta el contraste del texto.
+- Con `prefers-reduced-transparency: reduce` y al imprimir, solo la base lisa.
+- El logo reutiliza los trazos del original: lo define una vez en `<defs>` y lo usa dos veces
+  recortado, con la ilustración girada +12°. Conserva la proporción 1340 × 370, así que el header no
+  cambia de tamaño.
+- Se quitó `assets/brand/fondo.svg`.
+
+**Problemas:**
+- Al enderezar la ilustración, sus bordes quedan rectos sobre las figuras en los costados del póster.
+
+## 2026-12-03 — etapa1-identity-roles-excluyentes (Etapa 1)
+
+**Resumen:** los roles de negocio pasan a ser excluyentes: `admin` y `event_owner` nunca tienen
+`customer`. Identity quita `customer` al asignar o aprobar cualquiera de los dos, lo devuelve al
+revocar el último (por un admin o por la baja de un servicio) y responde 409 si se intenta asignar
+`customer` a esas cuentas. Una migración normalizó las cuentas existentes, la semilla deja al admin y
+al owner de demo sin `customer` y `/cuenta` perdió el link "Mis entradas". Se modificaron requisitos de
+`identity/role-management`, `identity/role-requests` y `identity/user-accounts`.
+
+**Decisiones:**
+- Surge del grill-me del 2026-12-03, que extendió al owner la D1 de `.scratch/admin-sin-customer/`.
+- La regla vive en el agregado `Usuario`: `asignar_rol` y `revocar_rol` devuelven la lista de cambios,
+  con el `customer` implícito, y `aplicar_cambios_de_roles` los persiste. Así la aplican igual los
+  cuatro caminos (asignar, revocar, aprobar y baja por servicio).
+- El `customer` implícito se publica como `RolRevocado` o `RolAsignado` con el mismo actor.
+- La migración `c4e1a7d2f905` no publica eventos y no tiene vuelta atrás (no hay producción).
+- Los `<servicio>:admin` siguen pudiendo convivir con `customer`.
+
+**Problemas:**
+- Unos 30 tests suponían roles acumulables y un solo evento por cambio; se ajustaron y los que cuentan
+  eventos filtran por rol.
+- La suite de integración de identity tarda unos 11 minutos: se corrieron primero solo los archivos
+  afectados.
+## 2026-12-03 — etapa1-platform-menu-ajustes (Etapa 1)
+
+**Resumen:** en el menú de usuario de `ticketera-ui`, la entrada "Identity" de la sección Servicios
+pasa a "Usuarios" y "Mis entradas" se muestra a quien tiene `customer`, sin mirar otros roles. Se
+modificaron cuatro requisitos de `platform/user-menu`. Surge del grill-me del 2026-12-03 (issue
+`menu-usuario/01` y revisión de `.scratch/admin-sin-customer/`).
+
+**Decisiones:**
+- "Usuarios" y no "Identidad": nombra lo que el admin hace en `/admin/usuarios`.
+- La regla de "Mis entradas" queda en `customer` porque `admin` y `event_owner` ya no lo tienen
+  (`etapa1-identity-roles-excluyentes`); el menú no repite la exclusión.
+- Los tests dejan de usar combinaciones de `event_owner` o `admin` con `customer`, que ya no pueden darse.
+
+**Problemas:**
+- En el worktree, los tests corrían contra el paquete instalado del repo principal: se corren con
+  `PYTHONPATH` apuntando al `src` del worktree.
+
+## 2026-12-03 — etapa1-catalog-landing (Etapa 1)
+
+**Resumen:** `/events` pasa de un listado plano a la landing de tiketeAR: buscador en el header,
+hero con fotos, filas "Este fin de semana" y "Esta semana" y grilla "Próximos eventos" de boletos con
+el color de su tipo. El evento suma `tipo` (seis valores, obligatorio para publicar), `imagen_hero` e
+`imagen_tile`. `GET /api/v1/events` acepta `q`, `desde` y `hasta`. La semilla tiene nueve eventos,
+uno o más por tipo, todos entre el 21 y el 30 de diciembre de 2026. Se modificaron requisitos de
+`catalog/event-catalog` y `catalog/event-management`.
+
+**Decisiones:**
+- La búsqueda es un formulario GET: los filtros quedan en la URL, se pueden compartir y la página
+  los lee en `on_load`. En SQL, `ILIKE` con `%` y `_` escapados y parámetros enlazados.
+- `FiltroEventos` vive en el puerto del dominio, junto a `listar_publicados`.
+- Las imágenes las define la semilla: la API de gestión rechaza `imagen_*` con 422. Las seis fotos del
+  mockup (Wikimedia Commons) se recortaron con Pillow a 960×540 y 600×750 (las originales tienen 960
+  px de ancho, así que el hero no se agranda). Los eventos del mismo tipo comparten foto.
+- Los colores del talón cumplen 10:1 con el texto principal y 7:1 con el secundario; un test compara
+  `colores_tipo.py` con la hoja de estilos.
+- "Hoy" sale de un reloj del contenedor en la zona de Buenos Aires, reemplazable en los tests.
+
+**Problemas:**
+- Los tests de integración que insertaban eventos sin tipo dejaron de poder publicarlos: se les
+  agregó `tipo`.
+- "teatro" también encuentra "Anfiteatro del Lago": la búsqueda es por subcadena, como pide la spec.
+
+## 2026-12-03 — El contrato de eventos de catalog pasa a la Etapa II
+
+**Resumen:** `etapa1-catalog-contrato-eventos` (eventos de dominio publicado, reprogramado y
+cancelado en el stream `catalog.evento`, con outbox, y la consulta de un evento por id) se renombra
+a `etapa2-catalog-contrato-eventos` y queda para la Etapa II. Sigue como propuesta, sin tareas.
+
+**Decisiones:**
+- La Etapa I cierra con la sincronización periódica de sales desde `GET /api/v1/events` y los datos
+  que sales completa de forma provisoria (fin del evento = inicio + 3 h, owner provisorio).
+- El contrato llega en la Etapa II junto con el servicio de notificaciones, que también reacciona a
+  eventos de dominio.
+- Los pedidos de sales que dependen del contrato (consulta por id, fin del evento, estados y aviso de
+  cambios) quedan listos para la Etapa II en `.scratch/sales-integracion-catalog/`.
+
+**Problemas:**
+- Mientras tanto, payments sigue recibiendo el fin del evento y el owner solo en el snapshot que
+  manda sales: una reprogramación o una cancelación se corrige a mano.
+
+## 2026-12-04 — etapa1-identity-ids-demo, etapa1-catalog-owner-moneda y etapa1-sales-owner-catalog (Etapa 1)
+
+**Resumen:** el dinero de una venta llega al organizador real. Identity crea los usuarios demo con
+ids fijos (`00000000-0000-4000-8000-000000000101` el organizador, `...0102` el cliente). Catalog pasa
+los nueve eventos demo a ese organizador y su listado suma `owner_id` y `moneda` (siempre `ARS`).
+Sales toma el owner del listado en lugar del provisorio y saltea un evento con otra moneda. Resuelve
+los issues 02 y 10 de `.scratch/sales-integracion-catalog`. Se modificaron requisitos de
+`identity/user-accounts`, `catalog/event-catalog` y `sales/inventory-sync`.
+
+**Decisiones:**
+- Ids fijos en identity, en lugar de que catalog busque al owner demo por email al arrancar: no suma
+  una dependencia de arranque ni un permiso nuevo.
+- Una base existente conserva sus ids (identity lo avisa en el log); la migración de catalog solo
+  cambia los eventos demo que siguen con su owner inventado.
+- `SALES_OWNER_PROVISORIO_ID` queda como respaldo para un listado sin `owner_id`. Un evento ya
+  sincronizado pasa al owner real en el ciclo siguiente; las compras anteriores conservan su owner.
+- La API de gestión de catalog no cambia.
+
+**Problemas:**
+- Para tener los ids fijos en una base local ya creada hay que recrear los volúmenes.
+
+## 2026-12-05 — Cierre de la Etapa 1
+
+**Resumen:** la Etapa I cierra con el tag `etapa-1` sobre `main`. Incluye 37 changes archivados:
+
+- platform: `base`, `dev-branch`, `lint`, `auth`, `service-tokens`, `assets`, `brand`, `background`,
+  `fondo-logo`, `menu-usuario`, `menu-ajustes` y `navegacion`;
+- identity: `auth`, `brand`, `service-clients`, `solicitudes-roles`, `roles-excluyentes` e
+  `ids-demo`;
+- catalog: `base`, `listar-eventos`, `gestion-eventos`, `landing` y `owner-moneda`;
+- sales: `base`, `inventario`, `reservas`, `checkout`, `tickets`, `ids-catalog`,
+  `eventos-catalog`, `restriccion-compra`, `header-limpieza`, `historial-admin` y `owner-catalog`;
+- payments: `base` y `core`;
+- notifications: `service`.
+
+Todos con el prefijo `etapa1-<servicio>-`. Con la release, catalog, identity, notifications,
+payments, sales, `ticketera-assets`, `ticketera-auth` y `ticketera-ui` pasan a 0.2.0, con sus tags
+`<componente>-v0.2.0`. `ticketera-dbtools` y `ticketera-logging` siguen en 0.1.0.
+
+**Decisiones:**
+- Pasan a la Etapa II: el contrato de eventos de catalog (`etapa2-catalog-contrato-eventos`) y la
+  solicitud del rol `event_owner` desde catalog (`etapa2-catalog-solicitud-event-owner`). Hasta
+  entonces, un administrador asigna `event_owner` desde identity.
+- Fuera del contrato de eventos, sales sigue con datos provisorios: fin del evento = inicio + 3 h, y
+  owner provisorio solo si el listado no trae `owner_id`.
+
+**Problemas:**
+- Ninguno al cerrar: desde un clon limpio de `dev`, `docker compose up --build --wait` levantó el
+  sistema completo.
+
+## 2026-12-08 — etapa2-catalog-gestion-sectores-asientos (Etapa 2)
+
+**Resumen:** Catalog ahora modela la configuración comercial del evento con sectores y asientos
+numerados propios. El alta y la edición guardan metadatos, sectores y asientos en una única
+transacción; solo el dueño gestiona sectores en borradores; la publicación exige al menos un sector
+válido y la configuración comercial queda inmutable al publicar. La migración es aditiva y conserva
+los ids UUID5 de asientos que Sales ya usa. La UI de gestión incorpora sectores, previsualización y
+las correcciones de usabilidad y accesibilidad acordadas.
+
+**Decisiones:**
+- Los asientos viven en `catalog.asiento`, con ids UUID5 deterministas compatibles con
+  `sales.domain.listado`; Sales conserva su inventario y sus reglas de venta.
+- La edición es atómica por `PUT /api/v1/owner/events/{evento_id}` y los sectores son opcionales en
+  el alta. Un `admin` puede editar metadatos, pero no enviar `sectores`.
+- La migración es aditiva y la restricción transitoria de 10 asientos por fila se mantiene mientras
+  Sales no lea la configuración de Catalog.
+
+**Problemas:**
+- La verificación desde un clon limpio con `docker compose up --build` (antes tarea 7.4) queda
+  aplazada hasta el cierre de la Etapa II por limitaciones de espacio en disco. No se ejecutó ni se
+  registra como completada.
+- La regresión completa de Catalog se aprobó antes del último ajuste exclusivamente CSS; las
+  correcciones UX manuales se verificaron visualmente.
+
+## 2026-12-09 — etapa2-notifications-cola-plantillas (Etapa 2)
+
+**Resumen:** notifications pasa a encolar todos los pedidos antes de entregarlos. La tabla
+`notificacion` es la cola; tras el commit, un aviso en el stream de Redis `notifications.cola`
+despierta al worker, que toma filas con `FOR UPDATE SKIP LOCKED`; sin Redis, sondea. El envío
+directo responde 202 y no 201. Sus secretos se guardan cifrados con Fernet y se borran al llegar a un
+estado final. Las plantillas pasan de constantes Python a la base: Jinja2 en sandbox, una variante
+de email (asunto, HTML y texto) y otra de SMS, y las variables llegan en un diccionario. Se
+administran con `/api/v1/plantillas` y con un editor en `/plantillas`, al que se llega con un botón
+desde `/envios`. Los mails llevan el logo de tiketeAR embebido. El canal SMS usa un gateway HTTP que
+en local es un simulador con bandeja en `/fake-sms`. Se modificaron `notifications/delivery` y
+`notifications/direct-send`, y se crearon `notifications/sms` y `notifications/templates`.
+
+**Decisiones:**
+- La cola vive en PostgreSQL, no en Redis, para que un pedido aceptado no se pierda si Redis se cae.
+  El stream solo acorta la espera; se recorta a unos mil avisos.
+- La clave de cifrado admite varias claves separadas por coma (`MultiFernet`) para rotar. Un secreto
+  que no se puede descifrar termina en `secreto_ilegible`, sin reintentos.
+- Las plantillas tienen versión optimista: un `PUT` con una versión vieja responde 409, y el editor
+  ofrece ver la versión actual o mantener lo escrito. Cada envío guarda la versión que usó.
+- Las plantillas del sistema se siembran desde un literal congelado en la migración, con
+  `ON CONFLICT DO NOTHING`, para que volver a migrar no pise lo editado. No se pueden desactivar ni
+  perder las variantes o variables que usan las reglas de eventos.
+- El teléfono llega en el pedido (E.164). Los SMS van con el prefijo `tiketeAR: `, hasta 480
+  caracteres. Un 4xx del gateway es un rechazo definitivo; un 5xx o un timeout se reintenta, con un
+  circuit breaker propio.
+- El logo va como parte `multipart/related` (CID `logo-tiketear`). La vista previa lo reemplaza por
+  un `data:` URI.
+- La sesión vencida en el editor sigue la ADR-0001: el borrador se guarda en el backend y se
+  recupera solo para el mismo usuario y la misma operación, durante una hora.
+
+**Problemas:**
+- Con psycopg, `rowcount` vale -1 en `INSERT … ON CONFLICT`: el alta usa `RETURNING`.
+- Un test de punta a punta de SMS fallaba a veces porque compartía el transporte de un `TestClient`
+  entre hilos: usa un cliente propio.
+- Dos builds de Docker fallaron por cortes de red al bajar paquetes de PyPI; el tercero levantó todo.
+- El endpoint de contacto de identity todavía no existe: los envíos por `user_id` siguen dependiendo
+  de él, y el README lo aclara.
