@@ -159,13 +159,18 @@ Cada envío SHALL quedar registrado con:
 
 ### Requirement: Página de envíos para el admin
 La página `/envios` SHALL mostrar al admin los envíos recientes con su estado, canal, plantilla,
-destinatario (`user_id` y destino del canal), intentos y último error, con filtros por estado y canal.
-Sin el rol `admin` MUST mostrar "sin permiso".
+destinatario (`user_id` y destino del canal), intentos y último error, con filtros por estado y canal,
+y un botón "Plantillas" que lleva a `/plantillas`. Sin el rol `admin` MUST mostrar "sin permiso".
 
 #### Scenario: Admin revisa los envíos
 - **GIVEN** un admin con sesión
 - **WHEN** abre `http://localhost:3005/envios` y filtra por `fallida`
 - **THEN** ve solo las notificaciones fallidas con su último error y su canal
+
+#### Scenario: Admin va a las plantillas
+- **GIVEN** un admin con sesión en `/envios`
+- **WHEN** hace clic en "Plantillas"
+- **THEN** llega a `/plantillas` con la lista de plantillas disponibles
 
 #### Scenario: Usuario sin permiso
 - **WHEN** un `customer` abre `/envios`
