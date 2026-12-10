@@ -185,9 +185,9 @@ de `owner_id` a identity no existe porque son bounded contexts distintos.
 | `asientos_por_fila` | `INTEGER` | SÍ | CHECK `ck_sector_asientos_por_fila`: numerado exige `NOT NULL` y 1..100; general exige `NULL` |
 | `orden` | `INTEGER` | NO | CHECK `ck_sector_orden_no_negativo`: `>= 0`; posición dentro del evento |
 
-La FK es intra-schema. No se modelan categorías de sector y `nombre` no es única. En la práctica el
-backend exige 10 asientos por fila para los sectores numerados durante el rollout de la Etapa II,
-mientras el dominio admite 1..100; los sectores generales guardan `NULL`. El orden de los sectores
+La FK es intra-schema. No se modelan categorías de sector y `nombre` no es única. El dominio admite
+1..100 asientos por fila en los sectores numerados; el dataset versionado usa 10. Los sectores
+generales guardan `NULL`. El orden de los sectores
 se persiste en `orden` y refleja el orden de creación o la posición enviada al reemplazar la lista;
 el backfill de la Etapa II asigna ese orden por `id` para los sectores que ya existían.
 
