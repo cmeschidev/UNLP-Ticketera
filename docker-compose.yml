@@ -329,6 +329,13 @@ services:
       NOTIFICATIONS_BACKOFF_SEGUNDOS: ${NOTIFICATIONS_BACKOFF_SEGUNDOS:-30}
       NOTIFICATIONS_MAX_INTENTOS: ${NOTIFICATIONS_MAX_INTENTOS:-6}
       NOTIFICATIONS_RECLAMO_SEGUNDOS: ${NOTIFICATIONS_RECLAMO_SEGUNDOS:-60}
+      # Secretos de los envíos pendientes (Fernet; varias claves separadas por coma para rotar).
+      # El valor por defecto es SOLO para desarrollo.
+      NOTIFICATIONS_CLAVE_CIFRADO: ${NOTIFICATIONS_CLAVE_CIFRADO:-PWlAKk5zHZHWHrvkPnWpH7FT_O4nCO2y6sico1nu6t8=}
+      # Canal SMS: por defecto, el gateway simulado del propio servicio (bandeja en http://localhost:3005/fake-sms)
+      NOTIFICATIONS_SMS_URL: ${NOTIFICATIONS_SMS_URL:-http://localhost:8005/fake-sms/api}
+      NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS: ${NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS:-3}
+      NOTIFICATIONS_SMS_SIMULADOR: ${NOTIFICATIONS_SMS_SIMULADOR:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:

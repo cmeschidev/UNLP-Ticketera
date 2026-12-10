@@ -5,20 +5,37 @@
 - Una notificación por evento: `UNIQUE (event_id, plantilla)`; el duplicado se traduce a `EventoDuplicado`.
 - Envío directo: `INSERT ... ON CONFLICT DO NOTHING` y luego `SELECT ... FOR UPDATE` de la clave, así
   un pedido simultáneo con la misma clave espera al primero y lee su respuesta.
+- Plantillas: el alta choca en la PK (`PlantillaDuplicada`) y la modificación es optimista
+  (`UPDATE ... WHERE nombre = :n AND version = :v`; sin filas afectadas → `VersionDesactualizada`).
 
 La unidad de trabajo confirma al salir del bloque sin errores y deshace si hubo una excepción.
 """
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Engine, and_, or_, select
+from sqlalchemy import Engine, and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
+from notifications.domain.canales import Canal
 from notifications.domain.notificacion import EstadoNotificacion, Notificacion, Origen
-from notifications.domain.puertos import EventoDuplicado, FiltroEnvios, RegistroIdempotencia
-from notifications.infrastructure.models import IdempotenciaEnvioRow, NotificacionRow
+from notifications.domain.plantillas import Plantilla
+from notifications.domain.puertos import (
+    EventoDuplicado,
+    FiltroEnvios,
+    FiltroPlantillas,
+    PlantillaDuplicada,
+    RegistroIdempotencia,
+    VersionDesactualizada,
+)
+from notifications.infrastructure.models import IdempotenciaEnvioRow, NotificacionRow, PlantillaRow
+from notifications.infrastructure.plantillas_json import (
+    variables_a_json,
+    variables_de_json,
+    variantes_a_json,
+    variantes_de_json,
+)
 
 
 class RelojDelSistema:
@@ -36,7 +53,11 @@ def _a_fila(n: Notificacion) -> NotificacionRow:
         cliente=n.cliente,
         user_id=n.user_id,
         plantilla=n.plantilla,
+        plantilla_version=n.plantilla_version,
+        canal=n.canal.value,
+        destino=n.destino,
         parametros=dict(n.parametros),
+        secretos_cifrados=n.secretos_cifrados,
         estado=n.estado.value,
         intentos=n.intentos,
         proximo_intento_en=n.proximo_intento_en,
@@ -54,6 +75,10 @@ def _a_dominio(f: NotificacionRow) -> Notificacion:
         parametros=dict(f.parametros),
         origen=Origen(f.origen),
         creada_en=f.creada_en,
+        canal=Canal(f.canal),
+        destino=f.destino,
+        plantilla_version=f.plantilla_version,
+        secretos_cifrados=bytes(f.secretos_cifrados) if f.secretos_cifrados is not None else None,
         stream=f.stream,
         event_id=f.event_id,
         event_type=f.event_type,
@@ -102,6 +127,8 @@ class SqlNotificaciones:
         stmt = select(NotificacionRow)
         if filtro.estado is not None:
             stmt = stmt.where(NotificacionRow.estado == filtro.estado.value)
+        if filtro.canal is not None:
+            stmt = stmt.where(NotificacionRow.canal == filtro.canal.value)
         if filtro.plantilla:
             stmt = stmt.where(NotificacionRow.plantilla == filtro.plantilla)
         if filtro.user_id:
@@ -147,6 +174,80 @@ class SqlIdempotencia:
         self.s.flush()
 
 
+def _plantilla_de_fila(f: PlantillaRow) -> Plantilla:
+    email, sms = variantes_de_json(f.variantes)
+    return Plantilla(
+        nombre=f.nombre,
+        descripcion=f.descripcion,
+        variables=variables_de_json(f.variables),
+        email=email,
+        sms=sms,
+        activa=f.activa,
+        sistema=f.sistema,
+        version=f.version,
+        actualizada_en=f.actualizada_en,
+        actualizada_por=f.actualizada_por,
+        creada_en=f.creada_en,
+    )
+
+
+class SqlPlantillas:
+    def __init__(self, session: Session) -> None:
+        self.s = session
+
+    def listar(self, filtro: FiltroPlantillas) -> list[Plantilla]:
+        stmt = select(PlantillaRow).order_by(PlantillaRow.nombre)
+        if filtro.activa is not None:
+            stmt = stmt.where(PlantillaRow.activa == filtro.activa)
+        if filtro.canal is not None:
+            stmt = stmt.where(PlantillaRow.variantes.has_key(filtro.canal.value))
+        return [_plantilla_de_fila(f) for f in self.s.execute(stmt).scalars().all()]
+
+    def por_nombre(self, nombre: str) -> Plantilla | None:
+        fila = self.s.get(PlantillaRow, nombre)
+        return _plantilla_de_fila(fila) if fila else None
+
+    def agregar(self, p: Plantilla) -> None:
+        ahora = p.actualizada_en or datetime.now(UTC)
+        resultado = self.s.execute(
+            insert(PlantillaRow)
+            .values(
+                nombre=p.nombre,
+                descripcion=p.descripcion,
+                variables=variables_a_json(p.variables),
+                variantes=variantes_a_json(p),
+                activa=p.activa,
+                sistema=p.sistema,
+                version=p.version,
+                creada_en=p.creada_en or ahora,
+                actualizada_en=ahora,
+                actualizada_por=p.actualizada_por,
+            )
+            .on_conflict_do_nothing(index_elements=["nombre"])
+            .returning(PlantillaRow.nombre)  # con psycopg, `rowcount` de un INSERT ... ON CONFLICT no es confiable
+        )
+        if resultado.scalar_one_or_none() is None:
+            raise PlantillaDuplicada(p.nombre)
+
+    def actualizar(self, p: Plantilla, version_leida: int) -> None:
+        resultado = self.s.execute(
+            update(PlantillaRow)
+            .where(PlantillaRow.nombre == p.nombre, PlantillaRow.version == version_leida)
+            .values(
+                descripcion=p.descripcion,
+                variables=variables_a_json(p.variables),
+                variantes=variantes_a_json(p),
+                activa=p.activa,
+                version=p.version,
+                actualizada_en=p.actualizada_en or datetime.now(UTC),
+                actualizada_por=p.actualizada_por,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if resultado.rowcount == 0:
+            raise VersionDesactualizada(p.nombre)
+
+
 class SqlUnitOfWork:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -156,6 +257,7 @@ class SqlUnitOfWork:
         self.session.begin()
         self.notificaciones = SqlNotificaciones(self.session)
         self.idempotencia = SqlIdempotencia(self.session)
+        self.plantillas = SqlPlantillas(self.session)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:

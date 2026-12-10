@@ -80,3 +80,16 @@ def test_inicio_no_iso_se_deja_como_vino():
 
 def test_streams_con_regla():
     assert streams_con_regla() == ["sales.cortesia"]
+
+
+def test_la_regla_de_cortesia_declara_lo_que_usa_de_su_plantilla():
+    from notifications.domain.canales import Canal
+    from notifications.domain.eventos import usos_de
+    from notifications.domain.plantillas import CORTESIA_EMITIDA
+
+    aviso = aplicar_regla(parsear_envoltorio(campos()), CTX)
+    (uso,) = usos_de("cortesia-emitida")
+    assert aviso.canal is Canal.EMAIL and uso.canal is Canal.EMAIL
+    assert set(aviso.parametros) == uso.variables
+    assert uso.variables <= CORTESIA_EMITIDA.nombres and CORTESIA_EMITIDA.tiene_canal(Canal.EMAIL)
+    assert usos_de("completar-registro") == []

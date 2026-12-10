@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from notifications.domain.canales import Canal
 from notifications.domain.errores import TransicionInvalida
 from notifications.domain.notificacion import EstadoNotificacion, Notificacion, Origen, backoff
 
@@ -28,9 +29,53 @@ def test_por_evento_queda_pendiente_para_ya():
 
 def test_directa():
     n = Notificacion.directa(
-        user_id="u", plantilla="completar-registro", parametros={}, cliente="identity", ahora=AHORA
+        user_id="u",
+        plantilla="completar-registro",
+        parametros={},
+        cliente="identity",
+        canal=Canal.SMS,
+        destino="+5492215550101",
+        ahora=AHORA,
     )
     assert n.origen is Origen.DIRECTO and n.cliente == "identity" and n.event_id is None
+    assert (n.canal, n.destino, n.estado) == (Canal.SMS, "+5492215550101", EstadoNotificacion.PENDIENTE)
+    assert n.proximo_intento_en == AHORA
+
+
+def test_directa_sin_usuario():
+    n = Notificacion.directa(
+        plantilla="x", parametros={}, cliente="c", canal=Canal.EMAIL, destino="a@b.com", ahora=AHORA
+    )
+    assert n.user_id is None
+
+
+def _con_secreto() -> Notificacion:
+    return Notificacion.directa(
+        plantilla="completar-registro",
+        parametros={"link": "[redactado]"},
+        cliente="identity",
+        canal=Canal.EMAIL,
+        destino="a@b.com",
+        ahora=AHORA,
+        secretos_cifrados=b"cifrado",
+    )
+
+
+def test_los_secretos_se_borran_al_enviar():
+    n = _con_secreto()
+    n.marcar_enviada(AHORA, plantilla_version=3)
+    assert n.secretos_cifrados is None and n.plantilla_version == 3
+
+
+def test_los_secretos_se_borran_al_fallar():
+    n = _con_secreto()
+    n.registrar_falla_definitiva("secreto_ilegible")
+    assert n.secretos_cifrados is None
+    n = _con_secreto()
+    n.registrar_falla_transitoria("smtp caído", AHORA, base_segundos=30, max_intentos=2)
+    assert n.secretos_cifrados == b"cifrado"  # sigue pendiente: los necesita para reintentar
+    n.registrar_falla_transitoria("smtp caído", AHORA, base_segundos=30, max_intentos=2)
+    assert n.estado is EstadoNotificacion.FALLIDA and n.secretos_cifrados is None
 
 
 def test_enviada_es_final():
