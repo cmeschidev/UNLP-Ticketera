@@ -5,10 +5,11 @@ import json
 
 import pytest
 import redis
-from fakes import CanalFake, DirectorioFake, RelojFijo
+from fakes import AvisoFake, CifradorFake, DirectorioFake, RelojFijo, canales_fake
 from testcontainers.community.redis import RedisContainer
 
 from notifications.application import casos as uc
+from notifications.domain.canales import Canal
 from notifications.domain.eventos import ContextoReglas
 from notifications.domain.notificacion import EstadoNotificacion
 from notifications.domain.puertos import FiltroEnvios
@@ -46,10 +47,12 @@ def publicar(client: redis.Redis, eid: str, **cambios) -> str:
 def deps(db):
     return uc.Dependencias(
         uow=lambda: SqlUnitOfWork(db),
-        canal=CanalFake(),
+        canales=canales_fake(),
         directorio=DirectorioFake({"u-1": "invitado@x.com"}),
         reloj=RelojFijo(),
         contexto_reglas=ContextoReglas("http://localhost:3001"),
+        cifrador=CifradorFake(),
+        aviso=AvisoFake(),
         backoff_segundos=1,
         max_intentos=3,
     )
@@ -115,7 +118,7 @@ def test_dos_consumidores_con_el_mismo_evento(redis_url, redis_client, deps, db)
     asyncio.run(correr())
     assert len(notificaciones(db)) == 1
     uc.EntregarPendientes(deps)()
-    assert len(deps.canal.enviados) == 1
+    assert len(deps.canales[Canal.EMAIL].enviados) == 1
 
 
 def test_caida_antes_de_confirmar_y_reclamo(redis_url, redis_client, deps, db):

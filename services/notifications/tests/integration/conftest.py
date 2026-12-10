@@ -4,6 +4,7 @@ La base se aprovisiona con `ticketera-db` (usuario y schema `notifications`) y s
 `reflex db migrate`, igual que en el contenedor.
 """
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
 
 from notifications.container import Container
+from notifications.infrastructure.models import PlantillaRow
 from notifications.infrastructure.redis_client import crear_cliente_redis
 from notifications.presentation.api.app import create_app
 from notifications.settings import NotificationsSettings
@@ -27,7 +29,16 @@ from ticketera_dbtools.provision import connect_admin
 
 SERVICE_DIR = Path(__file__).resolve().parents[2]
 KEYPAIR = generate_keypair("k-int")
-TABLES = ("notificacion", "idempotencia_envio", "log_entry")
+TABLES = ("notificacion", "idempotencia_envio", "log_entry", "plantilla")
+MIGRACION_COLA = SERVICE_DIR / "alembic" / "versions" / "9c3e5b7a2d41_cola_y_plantillas.py"
+
+
+def migracion_cola():
+    """El módulo de la migración que crea `plantilla` (para volver a sembrar las plantillas del sistema)."""
+    spec = importlib.util.spec_from_file_location("migracion_cola", MIGRACION_COLA)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
 
 
 def run_migrations(database_url: str) -> subprocess.CompletedProcess:
@@ -69,9 +80,10 @@ def engine(database_url) -> Iterator[Engine]:
 
 @pytest.fixture
 def db(engine) -> Engine:
-    """La base migrada y vacía al empezar cada test."""
+    """La base migrada al empezar cada test: sin envíos y solo con las plantillas del sistema."""
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {', '.join(TABLES)}"))
+        migracion_cola().sembrar(conn, PlantillaRow.__table__)
     return engine
 
 

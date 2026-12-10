@@ -22,7 +22,7 @@ levanta completo con Docker.
 │   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
-│   └── notifications/        # avisos por email (interfaz :3005, API :8005)
+│   └── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -456,21 +456,33 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     `docker compose down -v` deja todo como al principio.
 
-17. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+17. Notificaciones por email y SMS (`notifications`, Mailpit y el gateway SMS simulado):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
-       servicio del cliente `identity` y enviar un mail de prueba:
+       servicio del cliente `identity` y encolar un mail y un SMS de prueba:
 
        ```bash
        TOKEN=$(curl -s -u identity:dev-identity-secret-change-me -d grant_type=client_credentials          http://localhost:8001/api/v1/oauth/token | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
-       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "destinatario": {"user_id": "u-prueba", "email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "email", "destinatario": {"email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc", "nombre": "Ana"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-2" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "sms", "destinatario": {"telefono": "+5492215550101"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
        ```
 
-       Responde 201 con `"estado": "enviada"`, y el mail "Completá tu registro en tiketeAR" aparece en
-       `http://localhost:8025`. Repetir el pedido con la misma `Idempotency-Key` devuelve el mismo
-       `envio_id` sin mandar otro mail.
-    2. Con el admin logueado, `http://localhost:3005/envios` lista el envío como `enviada`, con el
-       parámetro `link` como `[redactado]`: el link no se guarda.
-    3. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
+       Cada pedido responde 202 con `"estado": "pendiente"`. En un par de segundos el mail "Completá tu
+       registro en tiketeAR", con el logo, aparece en `http://localhost:8025`, y el SMS en
+       `http://localhost:3005/fake-sms`. Repetir un pedido con la misma `Idempotency-Key` devuelve el
+       mismo `envio_id` sin mandar otro mensaje.
+    2. Con el admin logueado, `http://localhost:3005/envios` lista los dos envíos como `enviada`, con
+       su canal y el parámetro `link` como `[redactado]`: el link no queda en claro.
+    3. Resiliencia: `docker compose stop mailpit`, encolar otro mail (responde 202 igual) y ver en
+       `/envios` que queda `pendiente` con el error del SMTP y los intentos. `docker compose start
+       mailpit`: en el próximo reintento pasa a `enviada`. En `/fake-sms`, marcar "Caído (503)" y
+       guardar tiene el mismo efecto sobre los SMS, sin frenar los mails.
+    4. Plantillas: `http://localhost:3005/plantillas` lista `completar-registro` y `cortesia-emitida`
+       (del sistema). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
+       variable `evento` y una variante SMS `Mañana es {{ evento }}`, previsualizarla y guardarla en
+       la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
+       declarada se marca junto al campo y no se guarda. Lo mismo está en la API
+       (`/api/v1/plantillas`, ver Swagger).
+    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
