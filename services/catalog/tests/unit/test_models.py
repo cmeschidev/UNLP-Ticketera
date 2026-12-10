@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import create_engine, exc, inspect, text
 
-from catalog.infrastructure.models import EventoRow, SectorRow
+from catalog.infrastructure.models import AsientoRow, EventoRow, SectorRow
 
 EVENTO_COLUMNS = {
     "id",
@@ -24,7 +24,16 @@ EVENTO_COLUMNS = {
     "imagen_tile",
 }
 
-SECTOR_COLUMNS = {"id", "evento_id", "nombre", "es_numerado", "capacidad", "precio"}
+SECTOR_COLUMNS = {
+    "id",
+    "evento_id",
+    "nombre",
+    "es_numerado",
+    "capacidad",
+    "precio",
+    "asientos_por_fila",
+    "orden",
+}
 
 EVENTO_VALUES = {
     "id": "e-1",
@@ -45,6 +54,7 @@ def db():
     engine = create_engine("sqlite://")
     EventoRow.__table__.create(engine)
     SectorRow.__table__.create(engine)
+    AsientoRow.__table__.create(engine)
     with engine.connect() as conn:
         conn.execute(text("PRAGMA foreign_keys = ON"))
         yield conn
@@ -65,6 +75,8 @@ def insertar_sector(conn, id="s-1", nombre="Platea Este", capacidad=100, precio=
             es_numerado=True,
             capacidad=capacidad,
             precio=precio,
+            asientos_por_fila=10,
+            orden=0,
         )
     )
     conn.commit()

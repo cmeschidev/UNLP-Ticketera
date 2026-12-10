@@ -18,13 +18,15 @@ from datetime import date, datetime
 
 from catalog.application.alcance_owner import (
     alcance_para_gestion,
+    es_event_owner,
     owner_id_para_alta,
     owner_id_para_listado,
 )
-from catalog.application.errors import FiltroInvalido
-from catalog.domain.errors import EventoNoEncontrado, EventoYaPublicado
+from catalog.application.errors import FiltroInvalido, SinPermiso
+from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.repositories import FiltroEventos, RepositorioEventos, ResultadoPublicacion
+from catalog.domain.sector import ASIENTOS_POR_FILA_TRANSITORIO, DatosSector
 from ticketera_auth import Principal
 
 PAGINA_POR_DEFECTO = 1
@@ -48,6 +50,21 @@ class ResultadoListado:
 
 def _normalizar_paginacion(page: int, size: int) -> tuple[int, int]:
     return max(1, page), min(max(1, size), TAMANIO_MAXIMO_PAGINA)
+
+
+def _validar_restriccion_transitoria(sectores: Sequence[DatosSector]) -> None:
+    """Mientras Sales no lea la configuración de Catalog, los numerados usan 10 asientos por fila."""
+    for sector in sectores:
+        if sector.es_numerado and sector.asientos_por_fila != ASIENTOS_POR_FILA_TRANSITORIO:
+            raise DatoInvalido(
+                "asientos_por_fila",
+                f"Por ahora los sectores numerados usan {ASIENTOS_POR_FILA_TRANSITORIO} asientos por fila",
+            )
+
+
+def _puede_gestionar_sectores(principal: Principal, evento: Evento) -> bool:
+    """Solo el dueño `event_owner` del evento gestiona sectores; un admin ajeno recibe 403."""
+    return es_event_owner(principal) and evento.owner_id == principal.user_id
 
 
 def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
@@ -106,7 +123,14 @@ class CrearEvento:
     def __init__(self, repositorio: RepositorioEventos) -> None:
         self.repositorio = repositorio
 
-    def __call__(self, principal: Principal, datos: DatosEdicionEvento) -> Evento:
+    def __call__(
+        self,
+        principal: Principal,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[DatosSector] | None = None,
+    ) -> Evento:
+        if sectores is not None:
+            _validar_restriccion_transitoria(sectores)
         evento = Evento.crear_borrador(
             nombre=datos.nombre,
             descripcion=datos.descripcion,
@@ -117,6 +141,7 @@ class CrearEvento:
             inicio_venta=datos.inicio_venta,
             owner_id=owner_id_para_alta(principal),
             tipo=datos.tipo,
+            sectores=sectores,
         )
         self.repositorio.agregar(evento)
         return evento
@@ -160,15 +185,34 @@ class EditarEvento:
     def __init__(self, repositorio: RepositorioEventos) -> None:
         self.repositorio = repositorio
 
-    def __call__(self, principal: Principal, evento_id: str, datos: DatosEdicionEvento) -> Evento:
+    def __call__(
+        self,
+        principal: Principal,
+        evento_id: str,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[DatosSector] | None = None,
+    ) -> Evento:
         alcance = alcance_para_gestion(principal)
         evento = self.repositorio.obtener_por_id(evento_id, alcance)
         if evento is None:
             raise EventoNoEncontrado()
+        if sectores is not None:
+            if not _puede_gestionar_sectores(principal, evento):
+                raise SinPermiso()
+            _validar_restriccion_transitoria(sectores)
 
         # El agregado valida y normaliza primero; la UPDATE recibe esos valores, no los crudos.
         evento.editar_basico(datos)
-        if not self.repositorio.editar(evento_id, alcance, _datos_guardados(evento)):
+        nuevos_sectores = None
+        if sectores is not None:
+            evento.reemplazar_sectores(sectores)
+            nuevos_sectores = evento.sectores
+        if not self.repositorio.editar(
+            evento_id,
+            alcance,
+            _datos_guardados(evento),
+            sectores=nuevos_sectores,
+        ):
             raise EventoYaPublicado()
 
         guardado = self.repositorio.obtener_por_id(evento_id, alcance)

@@ -1006,3 +1006,95 @@ payments, sales, `ticketera-assets`, `ticketera-auth` y `ticketera-ui` pasan a 0
 **Problemas:**
 - Ninguno al cerrar: desde un clon limpio de `dev`, `docker compose up --build --wait` levantó el
   sistema completo.
+
+## 2026-12-08 — etapa2-catalog-gestion-sectores-asientos (Etapa 2)
+
+**Resumen:** Catalog ahora modela la configuración comercial del evento con sectores y asientos
+numerados propios. El alta y la edición guardan metadatos, sectores y asientos en una única
+transacción; solo el dueño gestiona sectores en borradores; la publicación exige al menos un sector
+válido y la configuración comercial queda inmutable al publicar. La migración es aditiva y conserva
+los ids UUID5 de asientos que Sales ya usa. La UI de gestión incorpora sectores, previsualización y
+las correcciones de usabilidad y accesibilidad acordadas.
+
+**Decisiones:**
+- Los asientos viven en `catalog.asiento`, con ids UUID5 deterministas compatibles con
+  `sales.domain.listado`; Sales conserva su inventario y sus reglas de venta.
+- La edición es atómica por `PUT /api/v1/owner/events/{evento_id}` y los sectores son opcionales en
+  el alta. Un `admin` puede editar metadatos, pero no enviar `sectores`.
+- La migración es aditiva y la restricción transitoria de 10 asientos por fila se mantiene mientras
+  Sales no lea la configuración de Catalog.
+
+**Problemas:**
+- La verificación desde un clon limpio con `docker compose up --build` (antes tarea 7.4) queda
+  aplazada hasta el cierre de la Etapa II por limitaciones de espacio en disco. No se ejecutó ni se
+  registra como completada.
+- La regresión completa de Catalog se aprobó antes del último ajuste exclusivamente CSS; las
+  correcciones UX manuales se verificaron visualmente.
+
+## 2026-12-09 — etapa2-notifications-cola-plantillas (Etapa 2)
+
+**Resumen:** notifications pasa a encolar todos los pedidos antes de entregarlos. La tabla
+`notificacion` es la cola; tras el commit, un aviso en el stream de Redis `notifications.cola`
+despierta al worker, que toma filas con `FOR UPDATE SKIP LOCKED`; sin Redis, sondea. El envío
+directo responde 202 y no 201. Sus secretos se guardan cifrados con Fernet y se borran al llegar a un
+estado final. Las plantillas pasan de constantes Python a la base: Jinja2 en sandbox, una variante
+de email (asunto, HTML y texto) y otra de SMS, y las variables llegan en un diccionario. Se
+administran con `/api/v1/plantillas` y con un editor en `/plantillas`, al que se llega con un botón
+desde `/envios`. Los mails llevan el logo de tiketeAR embebido. El canal SMS usa un gateway HTTP que
+en local es un simulador con bandeja en `/fake-sms`. Se modificaron `notifications/delivery` y
+`notifications/direct-send`, y se crearon `notifications/sms` y `notifications/templates`.
+
+**Decisiones:**
+- La cola vive en PostgreSQL, no en Redis, para que un pedido aceptado no se pierda si Redis se cae.
+  El stream solo acorta la espera; se recorta a unos mil avisos.
+- La clave de cifrado admite varias claves separadas por coma (`MultiFernet`) para rotar. Un secreto
+  que no se puede descifrar termina en `secreto_ilegible`, sin reintentos.
+- Las plantillas tienen versión optimista: un `PUT` con una versión vieja responde 409, y el editor
+  ofrece ver la versión actual o mantener lo escrito. Cada envío guarda la versión que usó.
+- Las plantillas del sistema se siembran desde un literal congelado en la migración, con
+  `ON CONFLICT DO NOTHING`, para que volver a migrar no pise lo editado. No se pueden desactivar ni
+  perder las variantes o variables que usan las reglas de eventos.
+- El teléfono llega en el pedido (E.164). Los SMS van con el prefijo `tiketeAR: `, hasta 480
+  caracteres. Un 4xx del gateway es un rechazo definitivo; un 5xx o un timeout se reintenta, con un
+  circuit breaker propio.
+- El logo va como parte `multipart/related` (CID `logo-tiketear`). La vista previa lo reemplaza por
+  un `data:` URI.
+- La sesión vencida en el editor sigue la ADR-0001: el borrador se guarda en el backend y se
+  recupera solo para el mismo usuario y la misma operación, durante una hora.
+
+**Problemas:**
+- Con psycopg, `rowcount` vale -1 en `INSERT … ON CONFLICT`: el alta usa `RETURNING`.
+- Un test de punta a punta de SMS fallaba a veces porque compartía el transporte de un `TestClient`
+  entre hilos: usa un cliente propio.
+- Dos builds de Docker fallaron por cortes de red al bajar paquetes de PyPI; el tercero levantó todo.
+- El endpoint de contacto de identity todavía no existe: los envíos por `user_id` siguen dependiendo
+  de él, y el README lo aclara.
+
+## 2026-12-10 — etapa2-platform-dataset-eventos (Etapa 2)
+
+**Resumen:** fase 1 de la semilla de eventos. Se creó el paquete `ticketera-eventos-ar` con un
+SQLite versionado de espectáculos de Argentina que se ensambla sin red desde instantáneas en texto:
+31 eventos, 18 lugares y 29 artistas reales con referencia a Wikidata, 10 productoras y 30 personas
+ficticias. Incluye una API de lectura en solo lectura y el comando `cargar-eventos`, que carga
+eventos por las APIs de identity y catalog con un owner por productora, borradores, corrimiento de
+fechas por semanas, factor de precios, tope de numerados, registro por corrida y reanudación.
+
+**Decisiones:**
+- El contenido curado tiene como mucho 3.000 asientos numerados por evento, verificado por un test,
+  porque catalog crea cada asiento en la transacción del alta y un evento de 18.000 numerados superó
+  el timeout de 10 s del cargador.
+- `--concurrencia` vale 1 por defecto, no 8: medido contra catalog real, un alta tarda 0,35 s en
+  serie y unos 13 s con 8 en paralelo. Queda para revisar en catalog.
+- El test de reconstrucción compara solo el contenido del SQLite (tablas y filas), porque con otra
+  versión de SQLite (3.46.1 en Linux contra 3.53.1 en Windows) los bytes cambian con el mismo
+  contenido. La igualdad de bytes se prueba entre dos ensamblados en el mismo entorno.
+- El lock de una corrida guarda `PID@hostname`: entre contenedores los PID se repiten, así que un
+  lock de otro host pide `--forzar`.
+
+**Problemas:**
+- El tag de uv con versión fijada y Debian bookworm no existe; el README usa
+  `ghcr.io/astral-sh/uv:0.13.5-python3.12-trixie-slim`.
+- En Git Bash, `$PWD` puede ser una ruta de MSYS que Docker no monta; el README indica
+  `MSYS_NO_PATHCONV=1` y `"$(pwd -W)"`.
+- La verificación desde un clon limpio corrió con otro nombre de proyecto (`ticketera-clon`) y con
+  los cambios sin commitear copiados sobre el clon.

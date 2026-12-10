@@ -126,7 +126,14 @@ def evento(evento_id="e-1", nombre="Concierto de primavera", publicado=True):
         owner_id="o-1",
         publicado=publicado,
         sectores=[
-            Sector(id="s-1", nombre="Platea numerada", es_numerado=True, capacidad=100, precio=Decimal("100.00"))
+            Sector(
+                id="s-1",
+                nombre="Platea numerada",
+                es_numerado=True,
+                capacidad=100,
+                precio=Decimal("100.00"),
+                asientos_por_fila=10,
+            )
         ],
     )
 
