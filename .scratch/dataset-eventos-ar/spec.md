@@ -297,3 +297,15 @@ paquete del workspace. Ningún servicio lo usa en producción: es un dataset fue
   4. Cargador.
 - Se relaciona con `.scratch/simulador-stress/spec.md`, que usa el cargador, la API de lectura y las
   personas, y con la futura spec de recomendaciones.
+
+## Comments
+
+- **2026-12-10:** fase 1 hecha con el change `etapa2-platform-dataset-eventos`. Incluye el modelo, la
+  API de lectura, el ensamblado desde 31 eventos curados a mano y el cargador `cargar-eventos`.
+  Queda la fase 2: fuentes reales (sitemaps, Wikidata), generación de unos 5.000 eventos y
+  descripciones con el LLM. Cambios respecto de esta spec:
+  - el contenido tiene como mucho 3.000 numerados por evento;
+  - `--concurrencia` vale 1 por defecto;
+  - el SQLite versionado se compara por contenido, no por bytes.
+
+  El motivo de cada cambio está en el design archivado.

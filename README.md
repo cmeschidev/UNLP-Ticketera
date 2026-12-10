@@ -28,6 +28,7 @@ levanta completo con Docker.
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
+│   ├── ticketera-eventos-ar/ # dataset de espectáculos de Argentina y comando cargar-eventos
 │   ├── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
 │   └── ticketera-ui/         # logo, menú de usuario y navegación compartidos por las interfaces
 ├── docker/platform-tools/    # imagen del contenedor db-init
@@ -536,6 +537,20 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     3. Desde otra página, por ejemplo `http://localhost:3003/eventos/e-1`, después de ingresar o de
        registrarse se vuelve a esa página.
     4. Con sesión, `http://localhost:3001/login` lleva a la página de inicio.
+
+21. Carga del dataset de eventos ([`ticketera-eventos-ar`](packages/ticketera-eventos-ar/README.md)).
+    Con el sistema levantado, desde `packages/ticketera-eventos-ar` (o con el comando
+    [solo con Docker](packages/ticketera-eventos-ar/README.md#solo-con-docker) del README del paquete):
+
+    ```bash
+    uv run cargar-eventos --eventos 10 --corrida demo1
+    ```
+
+    1. El resumen informa 9 publicados y 1 borrador (5 % por defecto, redondeado), 0 fallidos y la ruta del
+       registro. Los publicados aparecen en `http://localhost:3002/events`, en las próximas semanas.
+    2. Repetir el mismo comando informa `salteados: 10` y no crea nada nuevo.
+    3. `uv run pytest -k versionado` pasa: el SQLite versionado tiene el mismo contenido que el que se
+       ensambla de las instantáneas.
 
 ### Detener y resetear
 

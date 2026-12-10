@@ -1,0 +1,19 @@
+id,nombre,direccion,ciudad,provincia,latitud,longitud,capacidad,capacidad_estimada,tipo_sala,fuente,referencia
+ciudad-cultural-konex,Ciudad Cultural Konex,Sarmiento 3151,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6064,-58.4105,3000,1,club,real,https://www.wikidata.org/wiki/Q61889705
+estadio-gigante-de-arroyito,Estadio Gigante de Arroyito,Cordiviola 1100,Rosario,Santa Fe,-32.914,-60.6746,46000,0,estadio,real,https://www.wikidata.org/wiki/Q713597
+estadio-kempes,Estadio Mario Alberto Kempes,Av. Cárcano s/n,Córdoba,Córdoba,-31.369,-64.2462,57000,0,estadio,real,https://www.wikidata.org/wiki/Q1062157
+estadio-monumental,Estadio Monumental,Av. Figueroa Alcorta 7597,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.5453,-58.4497,84567,0,estadio,real,https://www.wikidata.org/wiki/Q276354
+estadio-unico-la-plata,Estadio Único Diego Armando Maradona,Av. 25 y 32,La Plata,Buenos Aires,-34.9138,-57.989,53000,0,estadio,real,https://www.wikidata.org/wiki/Q1369163
+la-trastienda,La Trastienda Club,Balcarce 460,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6129,-58.3709,1000,1,club,real,https://www.wikidata.org/wiki/Q1799192
+luna-park,Estadio Luna Park,Av. Madero 420,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6023,-58.3687,9200,0,estadio,real,https://www.wikidata.org/wiki/Q1462481
+movistar-arena,Movistar Arena Buenos Aires,Humboldt 450,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.5942,-58.4481,15000,1,estadio,real,https://www.wikidata.org/wiki/Q62005881
+palacio-libertad,Palacio Libertad,Sarmiento 151,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6033,-58.3694,1750,1,auditorio,real,https://www.wikidata.org/wiki/Q19960845
+teatro-argentino-la-plata,Teatro Argentino de La Plata,Av. 51 entre 9 y 10,La Plata,Buenos Aires,-34.9181,-57.9511,2000,1,teatro,real,https://www.wikidata.org/wiki/Q7691895
+teatro-auditorium-mar-del-plata,Teatro Auditorium,Boulevard Marítimo 2280,Mar del Plata,Buenos Aires,-38.0048,-57.5418,1000,1,auditorio,real,https://www.wikidata.org/wiki/Q42961931
+teatro-colon,Teatro Colón,Cerrito 628,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6011,-58.3831,2478,0,teatro,real,https://www.wikidata.org/wiki/Q827401
+teatro-el-circulo,Teatro El Círculo,Laprida 1223,Rosario,Santa Fe,-32.9522,-60.635,1400,1,teatro,real,https://www.wikidata.org/wiki/Q3827019
+teatro-gran-rex,Teatro Gran Rex,Av. Corrientes 857,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6033,-58.3789,3262,0,teatro,real,https://www.wikidata.org/wiki/Q7691917
+teatro-independencia,Teatro Independencia,Espejo y Chile,Mendoza,Mendoza,-32.8885,-68.8458,700,1,teatro,real,https://www.wikidata.org/wiki/Q7691921
+teatro-libertador-cordoba,Teatro del Libertador General San Martín,Av. Vélez Sarsfield 365,Córdoba,Córdoba,-31.4193,-64.188,1000,1,teatro,real,https://www.wikidata.org/wiki/Q7691981
+teatro-opera,Teatro Ópera,Av. Corrientes 860,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6038,-58.3789,2000,1,teatro,real,https://www.wikidata.org/wiki/Q937079
+usina-del-arte,Usina del Arte,Agustín R. Caffarena 1,Ciudad Autónoma de Buenos Aires,Ciudad Autónoma de Buenos Aires,-34.6288,-58.3571,1200,1,auditorio,real,https://www.wikidata.org/wiki/Q6158147
