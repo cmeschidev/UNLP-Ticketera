@@ -52,11 +52,23 @@ def test_preview_general_vacia_y_capacidad_invalida_no_rompe():
     }
 
 
+def test_preview_con_layout_variable():
+    vista = _preview_de(25, True, 5)
+
+    assert [len(fila["asientos"]) for fila in vista["filas"]] == [5, 5, 5]
+    assert vista["cantidad_filas"] == 5
+    assert vista["cantidad_asientos"] == 25
+
+
+def test_preview_con_layout_invalido_no_rompe():
+    assert _preview_de(25, True, 0)["filas"] == []
+
+
 def test_sector_vip_sugerido_es_editable_y_se_omite_si_queda_vacio():
     vip = _sector_vip_sugerido()
 
     assert vip["nombre"] == "VIP" and vip["sugerido"] is True
-    assert vip["es_numerado"] is True and vip["asientos_por_fila"] == 10
+    assert vip["es_numerado"] is True and vip["asientos_por_fila"] == "10"
     assert _sector_vacio_sugerido(vip) is True
     assert _sector_vacio_sugerido({**vip, "capacidad": "10"}) is False
     assert _sector_vacio_sugerido({**vip, "precio": "10"}) is False
@@ -86,6 +98,25 @@ def test_sectores_para_guardar_omite_el_vip_sugerido_vacio():
 
     assert datos == [] and valido is True
     assert len(vista) == 1 and vista[0]["sugerido"] is True
+
+
+def test_sectores_para_guardar_acepta_layout_variable():
+    datos, valido, vista = _sectores_para_guardar(
+        [_sector_estado(nombre="VIP", capacidad="25", precio="10", asientos_por_fila="5")]
+    )
+
+    assert valido is True and datos[0].asientos_por_fila == 5
+    assert vista[0]["asientos_por_fila"] == "5"
+    assert vista[0]["cantidad_filas"] == 5
+
+
+def test_sectores_para_guardar_rechaza_layout_invalido():
+    datos, valido, vista = _sectores_para_guardar(
+        [_sector_estado(nombre="VIP", capacidad="25", precio="10", asientos_por_fila="101")]
+    )
+
+    assert valido is False and datos == []
+    assert vista[0]["error"] == "Los asientos por fila deben ser un entero entre 1 y 100"
 
 
 @pytest.mark.parametrize(
@@ -122,14 +153,15 @@ def test_vista_sector_de_evento_expone_totales_y_preview():
             es_numerado=True,
             capacidad=25,
             precio=Decimal("1500.5"),
-            asientos_por_fila=10,
+            asientos_por_fila=8,
         )
     )
 
     assert vista["precio"] == "1500.50" and vista["capacidad"] == "25"
+    assert vista["asientos_por_fila"] == "8"
     assert [fila["fila"] for fila in vista["filas"]] == ["A", "B", "C"]
-    assert [len(fila["asientos"]) for fila in vista["filas"]] == [10, 10, 5]
-    assert vista["cantidad_filas"] == 3 and vista["cantidad_asientos"] == 25
+    assert [len(fila["asientos"]) for fila in vista["filas"]] == [8, 8, 8]
+    assert vista["cantidad_filas"] == 4 and vista["cantidad_asientos"] == 25
 
 
 def test_handlers_agregan_actualizan_y_eliminan_con_preview():
@@ -149,8 +181,15 @@ def test_handlers_agregan_actualizan_y_eliminan_con_preview():
     assert s.sectores[1]["filas"] == []
 
     FormularioEventoState.actualizar_sector.fn(s, 1, "es_numerado", "numerado")
-    assert s.sectores[1]["asientos_por_fila"] == 10
+    assert s.sectores[1]["asientos_por_fila"] == "10"
     assert s.sectores[1]["cantidad_asientos"] == 500
+
+    FormularioEventoState.actualizar_sector.fn(s, 1, "asientos_por_fila", "4")
+    assert s.sectores[1]["asientos_por_fila"] == "4"
+    assert s.sectores[1]["cantidad_filas"] == 125
+
+    FormularioEventoState.actualizar_sector.fn(s, 1, "asientos_por_fila", "")
+    assert s.sectores[1]["filas"] == []
 
     antes = [dict(item) for item in s.sectores]
     FormularioEventoState.actualizar_sector.fn(s, 9, "nombre", "Fuera")
