@@ -376,14 +376,13 @@ def test_crear_evento_con_sectores_los_persiste_en_la_misma_operacion():
     assert creado.sectores[0].asientos_por_fila == 10
 
 
-def test_crear_evento_rechaza_un_layout_distinto_de_diez_sin_guardar():
+def test_crear_evento_acepta_layouts_entre_uno_y_cien():
     repositorio = RepositorioEventosEnMemoria()
 
-    with pytest.raises(DatoInvalido) as exc:
-        CrearEvento(repositorio)(OWNER, datos(), [datos_sector(asientos_por_fila=20)])
+    creado = CrearEvento(repositorio)(OWNER, datos(), [datos_sector(asientos_por_fila=20)])
 
-    assert exc.value.campo == "asientos_por_fila"
-    assert repositorio.agregados == []
+    assert creado.sectores[0].asientos_por_fila == 20
+    assert repositorio.agregados[0].sectores[0].asientos_por_fila == 20
 
 
 def test_crear_evento_permite_un_general_sin_asientos_por_fila():

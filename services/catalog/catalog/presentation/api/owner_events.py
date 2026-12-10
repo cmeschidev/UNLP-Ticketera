@@ -5,6 +5,8 @@ los casos de uso desde el `Principal` verificado. Ningún parámetro del request
 Los tokens de servicio quedan fuera porque `require_roles` no admite `servicios=True`.
 """
 
+import asyncio
+
 from fastapi import APIRouter, Depends, Query, Request, status
 
 from catalog.application.use_cases import (
@@ -135,11 +137,13 @@ def editar_evento(
     response_model=EventoGestionOut,
     responses=RESPUESTAS_PUBLICACION,
 )
-def publicar_evento(
+async def publicar_evento(
     evento_id: str,
     request: Request,
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
     caso_de_uso = PublicarEvento(contenedor.repositorio_eventos, reloj=contenedor.reloj_publicacion)
-    return EventoGestionOut.de(caso_de_uso(principal, evento_id))
+    evento = await asyncio.to_thread(caso_de_uso, principal, evento_id)
+    await contenedor.notificador_sales.notificar_publicacion(evento.id)
+    return EventoGestionOut.de(evento)

@@ -18,11 +18,9 @@ from catalog.domain.errors import DatoInvalido
 NOMBRE_SECTOR_MAX = 100
 ASIENTOS_POR_FILA_MIN = 1
 ASIENTOS_POR_FILA_MAX = 100
+ASIENTOS_POR_FILA_DEFECTO = 10
 CAPACIDAD_NUMERADO_MAX = 10_000
 CAPACIDAD_GENERAL_MAX = 100_000
-# Restricción transitoria de rollout: Sales todavía genera filas de 10. El dominio admite 1..100,
-# la capa de aplicación rechaza cualquier valor distinto de 10 mientras rija esta restricción.
-ASIENTOS_POR_FILA_TRANSITORIO = 10
 FILAS_PREVIEW = 3
 ASIENTOS_PREVIEW_POR_FILA = 10
 
