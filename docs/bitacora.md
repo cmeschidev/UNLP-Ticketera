@@ -1098,3 +1098,13 @@ fechas por semanas, factor de precios, tope de numerados, registro por corrida y
   `MSYS_NO_PATHCONV=1` y `"$(pwd -W)"`.
 - La verificación desde un clon limpio corrió con otro nombre de proyecto (`ticketera-clon`) y con
   los cambios sin commitear copiados sobre el clon.
+
+## 2026-12-10 — etapa2-sales-layout-catalog (Etapa 2)
+
+**Resumen:** Sales genera los asientos numerados según `asientos_por_fila` del listado de Catalog.
+
+**Decisiones:**
+- Mantener 10 cuando el campo falta o es `null` y conservar el UUID5 para no alterar el inventario existente.
+- Integrar Sales primero, antes de habilitar layouts variables en Catalog.
+
+**Problemas:** Ninguno.
