@@ -14,9 +14,20 @@ from sqlalchemy import Engine, create_engine
 from catalog.domain.evento import ZONA_REFERENCIA
 from catalog.domain.repositories import RepositorioEventos
 from catalog.infrastructure.redis_client import crear_cliente_redis
+from catalog.infrastructure.sales_client import NotificadorSales
 from catalog.infrastructure.sql import RepositorioEventosSQL
 from catalog.settings import CatalogSettings, load_settings
-from ticketera_auth import AuthConfig, JwksKeyProvider, JwtAuthenticator, KeyProvider, TokenValidator, get_auth_config
+from ticketera_auth import (
+    AuthConfig,
+    JwksKeyProvider,
+    JwtAuthenticator,
+    KeyProvider,
+    ServiceClientConfig,
+    ServiceTokenProvider,
+    TokenValidator,
+    get_auth_config,
+    load_service_client_config,
+)
 
 
 class Container:
@@ -28,12 +39,18 @@ class Container:
         engine: Engine | None = None,
         redis_client: redis.Redis | None = None,
         key_provider: KeyProvider | None = None,
+        service_client: ServiceClientConfig | None = None,
+        service_tokens: ServiceTokenProvider | None = None,
+        notificador_sales: NotificadorSales | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
+        self.service_client = service_client or load_service_client_config()
         self._engine = engine
         self._redis = redis_client
         self._key_provider = key_provider
+        self._service_tokens = service_tokens
+        self._notificador_sales = notificador_sales
 
     @cached_property
     def engine(self) -> Engine:
@@ -65,6 +82,16 @@ class Container:
     @cached_property
     def validator(self) -> TokenValidator:
         return TokenValidator(self.key_provider, issuer=self.auth_config.issuer)
+
+    @cached_property
+    def service_tokens(self) -> ServiceTokenProvider:
+        """Token de servicio del cliente `catalog` (`SERVICE_CLIENT_ID`/`SERVICE_CLIENT_SECRET`)."""
+        return self._service_tokens or ServiceTokenProvider(self.service_client)
+
+    @cached_property
+    def notificador_sales(self) -> NotificadorSales:
+        """Notificación de publicación a sales; los tests pueden reemplazarla por un doble."""
+        return self._notificador_sales or NotificadorSales(self.settings.sales_api_url, self.service_tokens)
 
     def authenticator(self) -> JwtAuthenticator:
         return JwtAuthenticator(self.auth_config, key_provider=self.key_provider)

@@ -23,10 +23,10 @@ from catalog.application.alcance_owner import (
     owner_id_para_listado,
 )
 from catalog.application.errors import FiltroInvalido, SinPermiso
-from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado
+from catalog.domain.errors import EventoNoEncontrado, EventoYaPublicado
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.repositories import FiltroEventos, RepositorioEventos, ResultadoPublicacion
-from catalog.domain.sector import ASIENTOS_POR_FILA_TRANSITORIO, DatosSector
+from catalog.domain.sector import DatosSector
 from ticketera_auth import Principal
 
 PAGINA_POR_DEFECTO = 1
@@ -50,16 +50,6 @@ class ResultadoListado:
 
 def _normalizar_paginacion(page: int, size: int) -> tuple[int, int]:
     return max(1, page), min(max(1, size), TAMANIO_MAXIMO_PAGINA)
-
-
-def _validar_restriccion_transitoria(sectores: Sequence[DatosSector]) -> None:
-    """Mientras Sales no lea la configuración de Catalog, los numerados usan 10 asientos por fila."""
-    for sector in sectores:
-        if sector.es_numerado and sector.asientos_por_fila != ASIENTOS_POR_FILA_TRANSITORIO:
-            raise DatoInvalido(
-                "asientos_por_fila",
-                f"Por ahora los sectores numerados usan {ASIENTOS_POR_FILA_TRANSITORIO} asientos por fila",
-            )
 
 
 def _puede_gestionar_sectores(principal: Principal, evento: Evento) -> bool:
@@ -129,8 +119,6 @@ class CrearEvento:
         datos: DatosEdicionEvento,
         sectores: Sequence[DatosSector] | None = None,
     ) -> Evento:
-        if sectores is not None:
-            _validar_restriccion_transitoria(sectores)
         evento = Evento.crear_borrador(
             nombre=datos.nombre,
             descripcion=datos.descripcion,
@@ -196,10 +184,8 @@ class EditarEvento:
         evento = self.repositorio.obtener_por_id(evento_id, alcance)
         if evento is None:
             raise EventoNoEncontrado()
-        if sectores is not None:
-            if not _puede_gestionar_sectores(principal, evento):
-                raise SinPermiso()
-            _validar_restriccion_transitoria(sectores)
+        if sectores is not None and not _puede_gestionar_sectores(principal, evento):
+            raise SinPermiso()
 
         # El agregado valida y normaliza primero; la UPDATE recibe esos valores, no los crudos.
         evento.editar_basico(datos)

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 import reflex as rx
-from fakes import RepositorioEventosEnMemoria
+from fakes import NotificadorSalesFalso, RepositorioEventosEnMemoria
 from reflex.istate.data import ReflexURL
 
 import catalog.catalog as app_module
@@ -78,7 +78,7 @@ class SinClaves:
 
 @pytest.fixture
 def usar_container(monkeypatch):
-    def _usar(repositorio=None, key_provider=None):
+    def _usar(repositorio=None, key_provider=None, notificador_sales=None):
         c = Container(
             CatalogSettings(),
             load_config({}),
@@ -86,6 +86,7 @@ def usar_container(monkeypatch):
         )
         if repositorio is not None:
             c.__dict__["repositorio_eventos"] = repositorio
+        c.__dict__["notificador_sales"] = notificador_sales or NotificadorSalesFalso()
         monkeypatch.setattr(container_module, "get_container", lambda: c)
         return c
 
@@ -734,7 +735,8 @@ async def test_guardar_muestra_error_de_campo(usar_container):
 
 async def test_publicar_confirma_y_actualiza_el_estado(usar_container):
     repositorio = RepositorioEventosEnMemoria([evento()])
-    usar_container(repositorio)
+    notificador = NotificadorSalesFalso()
+    usar_container(repositorio, notificador_sales=notificador)
     s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
     s.evento_id = "e-1"
     s.confirmando = True
@@ -746,6 +748,7 @@ async def test_publicar_confirma_y_actualiza_el_estado(usar_container):
     assert redirect_url(redirect) == "/owner/events"
     assert s.mensaje == ""
     assert s.notificaciones.notificacion == "Evento publicado"
+    assert notificador.eventos == ["e-1"]
 
 
 async def test_publicar_rechaza_fecha_pasada_y_muestra_error_por_campo(usar_container):
