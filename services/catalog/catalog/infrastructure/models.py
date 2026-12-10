@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     Time,
+    UniqueConstraint,
 )
 from sqlmodel import Field, SQLModel
 
@@ -57,6 +58,13 @@ class SectorRow(SQLModel, table=True):
     __table_args__ = (
         CheckConstraint("capacidad > 0", name="ck_sector_capacidad_positiva"),
         CheckConstraint("precio >= 0", name="ck_sector_precio_no_negativo"),
+        CheckConstraint(
+            "(es_numerado = true AND asientos_por_fila IS NOT NULL "
+            "AND asientos_por_fila >= 1 AND asientos_por_fila <= 100) "
+            "OR (es_numerado = false AND asientos_por_fila IS NULL)",
+            name="ck_sector_asientos_por_fila",
+        ),
+        CheckConstraint("orden >= 0", name="ck_sector_orden_no_negativo"),
     )
 
     id: str = Field(primary_key=True, max_length=36)
@@ -65,3 +73,21 @@ class SectorRow(SQLModel, table=True):
     es_numerado: bool = Field(nullable=False)
     capacidad: int = Field(nullable=False)
     precio: Decimal = Field(sa_column=Column(Numeric(10, 2), nullable=False))
+    asientos_por_fila: int | None = Field(default=None, nullable=True)
+    orden: int = Field(nullable=False)
+
+
+class AsientoRow(SQLModel, table=True):
+    """Butaca numerada de un sector; su id es un UUID5 determinista por sector, fila y número."""
+
+    __tablename__ = "asiento"
+    __table_args__ = (
+        UniqueConstraint("sector_id", "fila", "numero", name="uq_asiento_sector_fila_numero"),
+        Index("ix_asiento_sector_id", "sector_id"),
+        CheckConstraint("numero > 0", name="ck_asiento_numero_positivo"),
+    )
+
+    id: str = Field(primary_key=True, max_length=36)
+    sector_id: str = Field(sa_column=Column(String(36), ForeignKey("sector.id", ondelete="CASCADE"), nullable=False))
+    fila: str = Field(max_length=10, nullable=False)
+    numero: int = Field(nullable=False)

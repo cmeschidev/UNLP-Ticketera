@@ -1,8 +1,9 @@
 # 01 — Diccionario de datos
 
-Este documento describe **tablas PostgreSQL**, no clases de dominio. Las entidades `Evento` y
-`Sector` de la rama de Catalog son dataclasses; todavía no generan tablas. Las tablas `evento` y
-`sector` figuran solo como **PLANIFICADO EN OPENSPEC**.
+Este documento describe **tablas PostgreSQL**, no clases de dominio. Las entidades `Evento`, `Sector`
+y `Asiento` de Catalog tienen su clase de dominio y su tabla SQLModel correspondiente en `catalog`
+desde la Etapa II. Las tablas `evento`, `sector` y `asiento` de `catalog` están **IMPLEMENTADAS EN
+DEV**.
 
 Los modelos no declaran `schema=`. El schema lo define el `search_path` del rol de servicio
 (`packages/ticketera-dbtools/src/ticketera_dbtools/provision.py:3-5` y `:86-91`). Los esquemas
@@ -136,70 +137,77 @@ evento del catálogo. Ver `services/identity/identity/domain/events.py:19-41` y
 
 ---
 
-## Schema `catalog`
+## Schema `catalog` — IMPLEMENTADO EN DEV
 
-### Estado real — IMPLEMENTADO EN DEV
+Fuentes: `services/catalog/catalog/infrastructure/models.py:25-91`,
+`services/catalog/alembic/versions/a63b5652060a_initial_revision.py:25-41`,
+`services/catalog/alembic/versions/2f647bd02629_eventos_y_sectores.py:22-55`,
+`services/catalog/alembic/versions/e5b2c8d1f7a3_tipo_e_imagenes_del_evento.py:22-29`,
+`services/catalog/alembic/versions/c7f3a91d6e20_indice_owner_publicado_fecha_inicio_id.py` y
+`services/catalog/alembic/versions/b7e4c2a9d1f6_sectores_con_asientos.py:65-115`.
 
-Solo `log_entry`, creado por
-`services/catalog/alembic/versions/a63b5652060a_initial_revision.py:25-41`, y la tabla de control
-`alembic_version`, creada por Alembic. El módulo
-`services/catalog/catalog/infrastructure/models.py:1-4` registra únicamente `LogEntry` en `dev`.
+El schema contiene `log_entry`, `alembic_version`, las tablas de negocio `evento`, `sector` y
+`asiento`, y las semillas demo de eventos (`5759f691b78e`, `d4e8f1a2b3c4`, `f1c9a4e6b2d8`). La
+migración `b7e4c2a9d1f6` es la cabeza actual.
 
-### Entidades de dominio — IMPLEMENTADO SOLO EN FEATURE
-
-En `feature/catalog/etapa1-catalog-listar-eventos`:
-
-- `Evento` y `Sector` son dataclasses en `services/catalog/catalog/domain/evento.py:46-93` y
-  `services/catalog/catalog/domain/sector.py:29-47`.
-- `RepositorioEventos` es un `Protocol` en `services/catalog/catalog/domain/repositories.py:9-12`.
-- `ListarEventos` es un caso de uso en
-  `services/catalog/catalog/application/use_cases.py:27-56`.
-
-Ninguno de esos archivos crea tablas. En esa misma rama,
-`services/catalog/catalog/infrastructure/models.py:1-4` sigue registrando solo `LogEntry` y no hay
-una nueva revisión de Alembic: `services/catalog/alembic/versions/` contiene únicamente
-`a63b5652060a_initial_revision.py`.
-
-### Tablas propuestas — PLANIFICADO EN OPENSPEC
-
-Fuente: `openspec/changes/etapa1-catalog-listar-eventos/design.md:83-97`. Este change existe en la
-rama de Catalog, no en `dev`. Los tipos y restricciones de abajo todavía **no están implementados**.
-
-#### `evento` (planeada)
+### `evento`
 
 | Columna | Tipo | Nulo | PK/FK/UNIQUE/CHECK | Default | Índice |
 | --- | --- | ---: | --- | --- | --- |
-| `id` | `VARCHAR(36)` | NO | PK | no especificado | `(publicado, fecha_inicio, id)` planeado |
-| `nombre` | `VARCHAR(200)` | NO | — | — | — |
-| `descripcion` | `TEXT` | SÍ | — | — | — |
-| `fecha_inicio` | `DATE` | NO | — | — | — |
-| `hora_inicio` | `TIME` | NO | — | — | — |
-| `lugar` | `VARCHAR(200)` | NO | — | — | — |
-| `direccion` | `VARCHAR(300)` | SÍ | — | — | — |
-| `inicio_venta` | `TIMESTAMPTZ` | NO | — | — | — |
-| `publicado` | `BOOLEAN` | NO | — | — | — |
-| `organizador_id` | `VARCHAR(36)` | NO | Sin FK a identity | — | — |
+| `id` | `VARCHAR(36)` | NO | PK | sin `server_default` | — |
+| `nombre` | `VARCHAR(200)` | NO | — | sin `server_default` | — |
+| `descripcion` | `TEXT` | SÍ | — | sin `server_default` | — |
+| `fecha_inicio` | `DATE` | NO | — | sin `server_default` | compuesto (ver abajo) |
+| `hora_inicio` | `TIME` | NO | — | sin `server_default` | — |
+| `lugar` | `VARCHAR(200)` | NO | — | sin `server_default` | — |
+| `direccion` | `VARCHAR(300)` | SÍ | — | sin `server_default` | — |
+| `inicio_venta` | `TIMESTAMPTZ` | NO | — | sin `server_default` | — |
+| `owner_id` | `VARCHAR(64)` | NO | Sin FK a identity | sin `server_default` | compuesto (ver abajo) |
+| `publicado` | `BOOLEAN` | NO | — | sin `server_default` | compuesto (ver abajo) |
+| `tipo` | `VARCHAR(20)` | SÍ | CHECK `ck_evento_tipo`: `NULL` o uno de `concierto`, `jazz`, `teatro`, `electronica`, `folk`, `danza` | sin `server_default` | — |
+| `imagen_hero` | `VARCHAR(200)` | SÍ | — | sin `server_default` | — |
+| `imagen_tile` | `VARCHAR(200)` | SÍ | — | sin `server_default` | — |
 
-`descripcion` y `direccion` son opcionales en el dominio implementado en la feature
-(`services/catalog/catalog/domain/evento.py:52,56,67-68`). El nombre del índice compuesto no está
-definido en el diseño.
+Índices: `ix_evento_publicado_fecha_inicio_id` sobre `(publicado, fecha_inicio, id)` y
+`ix_evento_owner_publicado_fecha_inicio_id` sobre `(owner_id, publicado, fecha_inicio, id)`. La FK
+de `owner_id` a identity no existe porque son bounded contexts distintos.
 
-#### `sector` (planeada)
+### `sector`
 
 | Columna | Tipo | Nulo | PK/FK/UNIQUE/CHECK |
 | --- | --- | ---: | --- |
 | `id` | `VARCHAR(36)` | NO | PK |
-| `evento_id` | `VARCHAR(36)` | NO | FK planeada `evento.id` `ON DELETE CASCADE` |
+| `evento_id` | `VARCHAR(36)` | NO | FK `evento.id` `ON DELETE CASCADE` |
 | `nombre` | `VARCHAR(100)` | NO | No único, decisión cerrada |
 | `es_numerado` | `BOOLEAN` | NO | — |
-| `capacidad` | `INTEGER` | NO | CHECK planeado `> 0`; nombre no definido |
-| `precio` | `NUMERIC(10,2)` | NO | CHECK planeado `>= 0`; nombre no definido |
+| `capacidad` | `INTEGER` | NO | CHECK `ck_sector_capacidad_positiva`: `> 0` |
+| `precio` | `NUMERIC(10,2)` | NO | CHECK `ck_sector_precio_no_negativo`: `>= 0` |
+| `asientos_por_fila` | `INTEGER` | SÍ | CHECK `ck_sector_asientos_por_fila`: numerado exige `NOT NULL` y 1..100; general exige `NULL` |
+| `orden` | `INTEGER` | NO | CHECK `ck_sector_orden_no_negativo`: `>= 0`; posición dentro del evento |
 
-La FK es intra-schema. No se modelan categorías de sector y `nombre` no es única
-(`openspec/changes/etapa1-catalog-listar-eventos/design.md:89-94`, rama feature).
+La FK es intra-schema. No se modelan categorías de sector y `nombre` no es única. En la práctica el
+backend exige 10 asientos por fila para los sectores numerados durante el rollout de la Etapa II,
+mientras el dominio admite 1..100; los sectores generales guardan `NULL`. El orden de los sectores
+se persiste en `orden` y refleja el orden de creación o la posición enviada al reemplazar la lista;
+el backfill de la Etapa II asigna ese orden por `id` para los sectores que ya existían.
 
-No se documentan tablas de órdenes, reservas, entradas ni cupos: no existen en `dev`, en la rama de
-Catalog ni en specs vigentes.
+### `asiento`
+
+Butaca numerada de un sector de Catalog. No confundir con `payments.asiento`, que es una línea del
+ledger contable.
+
+| Columna | Tipo | Nulo | PK/FK/UNIQUE/CHECK |
+| --- | --- | ---: | --- |
+| `id` | `VARCHAR(36)` | NO | PK; UUID5 determinista |
+| `sector_id` | `VARCHAR(36)` | NO | FK `sector.id` `ON DELETE CASCADE` |
+| `fila` | `VARCHAR(10)` | NO | — |
+| `numero` | `INTEGER` | NO | CHECK `ck_asiento_numero_positivo`: `> 0` |
+
+Restricciones: UNIQUE `uq_asiento_sector_fila_numero` sobre `(sector_id, fila, numero)` e índice
+`ix_asiento_sector_id`. El `id` se genera con `uuid5(namespace, "sector_id:fila:numero")` con el
+mismo namespace y formato que `sales.domain.listado`, de modo que los ids ya emitidos al inventario
+de Sales no cambian. Las filas siguen el patrón A..Z, AA..ZZ, AAA... y la última fila puede quedar
+parcial. Los asientos solo existen para sectores numerados.
 
 ---
 
