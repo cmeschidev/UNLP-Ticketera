@@ -53,14 +53,42 @@ def test_openapi_documenta_los_endpoints():
     assert {"200", "401", "403", "503"} <= set(sesion["responses"])
     envio = spec["paths"]["/api/v1/envios"]["post"]
     assert envio["tags"] == ["envios"] and envio["summary"]
-    assert {"201", "400", "401", "403", "409", "422", "503"} <= set(envio["responses"])
-    assert envio["responses"]["201"]["content"]["application/json"]["schema"]["$ref"].endswith("/EnvioOut")
+    assert {"202", "400", "401", "403", "409", "422"} <= set(envio["responses"])
+    assert not {"201", "503"} & set(envio["responses"])
+    assert envio["responses"]["202"]["content"]["application/json"]["schema"]["$ref"].endswith("/EnvioAceptadoOut")
     listado = spec["paths"]["/api/v1/envios"]["get"]
     assert {"200", "401", "403"} <= set(listado["responses"])
-    assert {p["name"] for p in listado["parameters"]} >= {"estado", "plantilla", "user_id", "limite", "desde"}
+    assert {p["name"] for p in listado["parameters"]} >= {"estado", "canal", "plantilla", "user_id", "limite", "desde"}
     detalle = spec["paths"]["/api/v1/envios/{envio_id}"]["get"]
     assert {"200", "401", "403", "404"} <= set(detalle["responses"])
     assert sesion["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/SesionOut")
+
+
+def test_openapi_documenta_las_plantillas():
+    paths = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()["paths"]
+    esperado = {
+        ("/api/v1/plantillas", "get"): {"200", "401", "403"},
+        ("/api/v1/plantillas", "post"): {"201", "401", "403", "409", "422"},
+        ("/api/v1/plantillas/{nombre}", "get"): {"200", "401", "403", "404"},
+        ("/api/v1/plantillas/{nombre}", "put"): {"200", "401", "403", "404", "409", "422"},
+        ("/api/v1/plantillas/{nombre}", "delete"): {"204", "401", "403", "404", "409"},
+        ("/api/v1/plantillas/{nombre}/vista-previa", "post"): {"200", "401", "403", "404", "422"},
+    }
+    for (ruta, metodo), codigos in esperado.items():
+        op = paths[ruta][metodo]
+        assert op["tags"] == ["plantillas"] and op["summary"], (ruta, metodo)
+        assert codigos <= set(op["responses"]), (ruta, metodo)
+
+
+def test_simulador_sms_solo_si_esta_habilitado():
+    con = TestClient(create_app(container(), run_lifespan=False)).get("/openapi.json").json()["paths"]
+    assert {"/fake-sms/api/mensajes", "/fake-sms/api/fallas"} <= set(con)
+    sin_sim = Container(
+        NotificationsSettings(sms_simulador=False), load_config({}), key_provider=StaticKeyProvider(KEYPAIR.jwks)
+    )
+    tc = TestClient(create_app(sin_sim, run_lifespan=False))
+    assert not any(r.startswith("/fake-sms") for r in tc.get("/openapi.json").json()["paths"])
+    assert tc.post("/fake-sms/api/mensajes", json={"para": "+5492215550101", "texto": "x"}).status_code == 404
 
 
 def test_swagger_ui():

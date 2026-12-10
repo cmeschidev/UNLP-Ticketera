@@ -1030,3 +1030,42 @@ las correcciones de usabilidad y accesibilidad acordadas.
   registra como completada.
 - La regresión completa de Catalog se aprobó antes del último ajuste exclusivamente CSS; las
   correcciones UX manuales se verificaron visualmente.
+
+## 2026-12-09 — etapa2-notifications-cola-plantillas (Etapa 2)
+
+**Resumen:** notifications pasa a encolar todos los pedidos antes de entregarlos. La tabla
+`notificacion` es la cola; tras el commit, un aviso en el stream de Redis `notifications.cola`
+despierta al worker, que toma filas con `FOR UPDATE SKIP LOCKED`; sin Redis, sondea. El envío
+directo responde 202 y no 201. Sus secretos se guardan cifrados con Fernet y se borran al llegar a un
+estado final. Las plantillas pasan de constantes Python a la base: Jinja2 en sandbox, una variante
+de email (asunto, HTML y texto) y otra de SMS, y las variables llegan en un diccionario. Se
+administran con `/api/v1/plantillas` y con un editor en `/plantillas`, al que se llega con un botón
+desde `/envios`. Los mails llevan el logo de tiketeAR embebido. El canal SMS usa un gateway HTTP que
+en local es un simulador con bandeja en `/fake-sms`. Se modificaron `notifications/delivery` y
+`notifications/direct-send`, y se crearon `notifications/sms` y `notifications/templates`.
+
+**Decisiones:**
+- La cola vive en PostgreSQL, no en Redis, para que un pedido aceptado no se pierda si Redis se cae.
+  El stream solo acorta la espera; se recorta a unos mil avisos.
+- La clave de cifrado admite varias claves separadas por coma (`MultiFernet`) para rotar. Un secreto
+  que no se puede descifrar termina en `secreto_ilegible`, sin reintentos.
+- Las plantillas tienen versión optimista: un `PUT` con una versión vieja responde 409, y el editor
+  ofrece ver la versión actual o mantener lo escrito. Cada envío guarda la versión que usó.
+- Las plantillas del sistema se siembran desde un literal congelado en la migración, con
+  `ON CONFLICT DO NOTHING`, para que volver a migrar no pise lo editado. No se pueden desactivar ni
+  perder las variantes o variables que usan las reglas de eventos.
+- El teléfono llega en el pedido (E.164). Los SMS van con el prefijo `tiketeAR: `, hasta 480
+  caracteres. Un 4xx del gateway es un rechazo definitivo; un 5xx o un timeout se reintenta, con un
+  circuit breaker propio.
+- El logo va como parte `multipart/related` (CID `logo-tiketear`). La vista previa lo reemplaza por
+  un `data:` URI.
+- La sesión vencida en el editor sigue la ADR-0001: el borrador se guarda en el backend y se
+  recupera solo para el mismo usuario y la misma operación, durante una hora.
+
+**Problemas:**
+- Con psycopg, `rowcount` vale -1 en `INSERT … ON CONFLICT`: el alta usa `RETURNING`.
+- Un test de punta a punta de SMS fallaba a veces porque compartía el transporte de un `TestClient`
+  entre hilos: usa un cliente propio.
+- Dos builds de Docker fallaron por cortes de red al bajar paquetes de PyPI; el tercero levantó todo.
+- El endpoint de contacto de identity todavía no existe: los envíos por `user_id` siguen dependiendo
+  de él, y el README lo aclara.

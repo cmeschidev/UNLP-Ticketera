@@ -10,13 +10,18 @@ import redis
 from sqlalchemy import Engine, create_engine
 
 from notifications.application import casos as uc
+from notifications.domain.canales import Canal
 from notifications.domain.eventos import ContextoReglas, streams_con_regla
-from notifications.domain.puertos import CanalEmail, DirectorioDeContactos, Reloj
+from notifications.domain.puertos import AvisoDeCola, CanalDeEnvio, CifradorDeSecretos, DirectorioDeContactos, Reloj
+from notifications.fake_sms.bandeja import BandejaSms
+from notifications.infrastructure.cifrado import CifradorFernet
+from notifications.infrastructure.cola import AvisoRedis, EsperaDeAvisos, WorkerDeEntrega
 from notifications.infrastructure.consumidor import ConsumidorDeEventos
 from notifications.infrastructure.contactos import DirectorioIdentity
 from notifications.infrastructure.email_smtp import CanalSmtp
 from notifications.infrastructure.redis_client import crear_cliente_redis
 from notifications.infrastructure.resiliencia import crear_breaker
+from notifications.infrastructure.sms_http import CanalSmsHttp
 from notifications.infrastructure.sql import RelojDelSistema, SqlUnitOfWork
 from notifications.settings import NotificationsSettings, load_settings
 from ticketera_auth import (
@@ -39,7 +44,9 @@ class Container:
         engine: Engine | None = None,
         redis_client: "redis.Redis | None" = None,
         key_provider: KeyProvider | None = None,
-        canal: CanalEmail | None = None,
+        canales: dict[Canal, CanalDeEnvio] | None = None,
+        cifrador: CifradorDeSecretos | None = None,
+        aviso: AvisoDeCola | None = None,
         directorio: DirectorioDeContactos | None = None,
         reloj: Reloj | None = None,
         service_tokens: ServiceTokenProvider | None = None,
@@ -49,7 +56,9 @@ class Container:
         self._engine = engine
         self._redis = redis_client
         self._key_provider = key_provider
-        self._canal = canal
+        self._canales = canales or {}
+        self._cifrador = cifrador
+        self._aviso = aviso
         self._directorio = directorio
         self._reloj = reloj
         self._service_tokens = service_tokens
@@ -92,15 +101,42 @@ class Container:
         return self._service_tokens or ServiceTokenProvider.from_env()
 
     @cached_property
-    def canal(self) -> CanalEmail:
-        s = self.settings
-        return self._canal or CanalSmtp(
-            s.smtp_host,
-            s.smtp_port,
-            s.remitente,
-            crear_breaker("smtp", self.redis_bytes),
-            timeout=s.smtp_timeout_segundos,
+    def redis_espera(self) -> "redis.Redis":
+        """Cliente del worker: su timeout de socket supera el bloqueo de `XREAD` (el intervalo de sondeo)."""
+        return crear_cliente_redis(
+            self.settings.redis_url, timeout_seconds=self.settings.intervalo_entrega_segundos + 5
         )
+
+    @cached_property
+    def canales(self) -> dict[Canal, CanalDeEnvio]:
+        """Un adaptador por canal, cada uno con su circuit breaker: un canal caído no frena al otro."""
+        s = self.settings
+        canales: dict[Canal, CanalDeEnvio] = dict(self._canales)
+        if Canal.EMAIL not in canales:
+            canales[Canal.EMAIL] = CanalSmtp(
+                s.smtp_host,
+                s.smtp_port,
+                s.remitente,
+                crear_breaker("smtp", self.redis_bytes),
+                timeout=s.smtp_timeout_segundos,
+            )
+        if Canal.SMS not in canales:
+            canales[Canal.SMS] = CanalSmsHttp(
+                s.sms_url, crear_breaker("sms", self.redis_bytes), timeout=s.sms_timeout_segundos
+            )
+        return canales
+
+    @cached_property
+    def cifrador(self) -> CifradorDeSecretos:
+        return self._cifrador or CifradorFernet(self.settings.claves_cifrado)
+
+    @cached_property
+    def aviso(self) -> AvisoDeCola:
+        return self._aviso or AvisoRedis(self.redis)
+
+    @cached_property
+    def bandeja_sms(self) -> BandejaSms:
+        return BandejaSms(self.redis)
 
     @cached_property
     def directorio(self) -> DirectorioDeContactos:
@@ -117,10 +153,12 @@ class Container:
         s = self.settings
         return uc.Dependencias(
             uow=lambda: SqlUnitOfWork(self.engine),
-            canal=self.canal,
+            canales=self.canales,
             directorio=self.directorio,
             reloj=self._reloj or RelojDelSistema(),
             contexto_reglas=ContextoReglas(identity_ui_url=s.identity_ui_url),
+            cifrador=self.cifrador,
+            aviso=self.aviso,
             backoff_segundos=s.backoff_segundos,
             max_intentos=s.max_intentos,
             lote_entrega=s.lote_entrega,
@@ -136,6 +174,16 @@ class Container:
             self.caso(uc.RegistrarNotificacionDeEvento),
             streams_con_regla(),
             reclamo_ms=self.settings.reclamo_segundos * 1000,
+        )
+
+    @cached_property
+    def worker_entrega(self) -> WorkerDeEntrega:
+        s = self.settings
+        return WorkerDeEntrega(
+            entregar=self.caso(uc.EntregarPendientes),
+            lote=s.lote_entrega,
+            espera=EsperaDeAvisos(self.redis_espera),
+            intervalo=s.intervalo_entrega_segundos,
         )
 
 
