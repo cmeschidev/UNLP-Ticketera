@@ -1007,6 +1007,30 @@ payments, sales, `ticketera-assets`, `ticketera-auth` y `ticketera-ui` pasan a 0
 - Ninguno al cerrar: desde un clon limpio de `dev`, `docker compose up --build --wait` levantó el
   sistema completo.
 
+## 2026-12-08 — etapa2-catalog-gestion-sectores-asientos (Etapa 2)
+
+**Resumen:** Catalog ahora modela la configuración comercial del evento con sectores y asientos
+numerados propios. El alta y la edición guardan metadatos, sectores y asientos en una única
+transacción; solo el dueño gestiona sectores en borradores; la publicación exige al menos un sector
+válido y la configuración comercial queda inmutable al publicar. La migración es aditiva y conserva
+los ids UUID5 de asientos que Sales ya usa. La UI de gestión incorpora sectores, previsualización y
+las correcciones de usabilidad y accesibilidad acordadas.
+
+**Decisiones:**
+- Los asientos viven en `catalog.asiento`, con ids UUID5 deterministas compatibles con
+  `sales.domain.listado`; Sales conserva su inventario y sus reglas de venta.
+- La edición es atómica por `PUT /api/v1/owner/events/{evento_id}` y los sectores son opcionales en
+  el alta. Un `admin` puede editar metadatos, pero no enviar `sectores`.
+- La migración es aditiva y la restricción transitoria de 10 asientos por fila se mantiene mientras
+  Sales no lea la configuración de Catalog.
+
+**Problemas:**
+- La verificación desde un clon limpio con `docker compose up --build` (antes tarea 7.4) queda
+  aplazada hasta el cierre de la Etapa II por limitaciones de espacio en disco. No se ejecutó ni se
+  registra como completada.
+- La regresión completa de Catalog se aprobó antes del último ajuste exclusivamente CSS; las
+  correcciones UX manuales se verificaron visualmente.
+
 ## 2026-12-09 — etapa2-notifications-cola-plantillas (Etapa 2)
 
 **Resumen:** notifications pasa a encolar todos los pedidos antes de entregarlos. La tabla
