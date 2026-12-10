@@ -9,7 +9,7 @@ del sistema se propone e implementa como changes de OpenSpec (`/opsx:propose`).
 
 ## Índice
 
-Estado al 2026-12-05. Cada archivo tiene su propia línea `Status:`, que es la que manda.
+Estado al 2026-12-09. Cada archivo tiene su propia línea `Status:`, que es la que manda.
 
 | Carpeta | Tema | Etapa | Estado |
 |---|---|---|---|
@@ -24,4 +24,5 @@ Estado al 2026-12-05. Cada archivo tiene su propia línea `Status:`, que es la q
 | [dashboard-de-estado](dashboard-de-estado/spec.md) | Dashboard de estado y estadísticas | II | ready-for-agent |
 | [entradas-de-cortesia](entradas-de-cortesia/spec.md) | Cortesías y transferencia | II | ready-for-agent |
 | [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent |
-| [simulador-stress](simulador-stress/spec.md) | Simulador y stress test | III | ready-for-agent |
+| [dataset-eventos-ar](dataset-eventos-ar/spec.md) | Dataset de eventos de Argentina (semillas y corpus de recomendaciones) | II | ready-for-agent |
+| [simulador-stress](simulador-stress/spec.md) | Simulador y stress test (informe en la III) | II | ready-for-agent |
