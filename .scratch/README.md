@@ -9,7 +9,7 @@ del sistema se propone e implementa como changes de OpenSpec (`/opsx:propose`).
 
 ## Índice
 
-Estado al 2026-12-05. Cada archivo tiene su propia línea `Status:`, que es la que manda.
+Estado al 2026-12-10. Cada archivo tiene su propia línea `Status:`, que es la que manda.
 
 | Carpeta | Tema | Etapa | Estado |
 |---|---|---|---|
@@ -23,5 +23,6 @@ Estado al 2026-12-05. Cada archivo tiene su propia línea `Status:`, que es la q
 | [solicitudes-de-roles](solicitudes-de-roles/spec.md) | Solicitudes de roles en identity | I | done (el change de catalog, `etapa2-catalog-solicitud-event-owner`, pasa a la Etapa II) |
 | [dashboard-de-estado](dashboard-de-estado/spec.md) | Dashboard de estado y estadísticas | II | ready-for-agent |
 | [entradas-de-cortesia](entradas-de-cortesia/spec.md) | Cortesías y transferencia | II | ready-for-agent |
-| [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent |
-| [simulador-stress](simulador-stress/spec.md) | Simulador y stress test | III | ready-for-agent |
+| [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent (servicio hecho con `etapa2-notifications-cola-plantillas`; faltan identity y sales) |
+| [dataset-eventos-ar](dataset-eventos-ar/spec.md) | Dataset de eventos de Argentina (semillas y corpus de recomendaciones) | II | fase 1 done (`etapa2-platform-dataset-eventos`); fase 2 ready-for-agent |
+| [simulador-stress](simulador-stress/spec.md) | Simulador y stress test (informe en la III) | II | ready-for-agent |

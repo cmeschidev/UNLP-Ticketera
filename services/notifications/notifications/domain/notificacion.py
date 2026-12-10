@@ -6,13 +6,19 @@ pendiente --(enviado)--> enviada (final)
     |  └--(falla transitoria con intentos disponibles: reintento con backoff)
     └--(falla definitiva, o intentos agotados)--> fallida (final)
 ```
+
+Toda notificación pasa por la cola (`pendiente`) antes de entregarse, sea de un evento o de un envío
+directo. Los parámetros secretos viajan cifrados en `secretos_cifrados` y se borran al llegar a un estado
+final (`enviada` o `fallida`).
 """
 
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
+from notifications.domain.canales import Canal
 from notifications.domain.errores import TransicionInvalida
 
 
@@ -34,12 +40,17 @@ def backoff(base_segundos: int, intentos: int) -> timedelta:
 
 @dataclass
 class Notificacion:
-    user_id: str
+    user_id: str | None
     plantilla: str
-    parametros: dict[str, str]
+    parametros: dict[str, Any]
     origen: Origen
     creada_en: datetime
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    canal: Canal = Canal.EMAIL
+    # email o teléfono del pedido directo; en los de evento es None (el email se resuelve en identity)
+    destino: str | None = None
+    plantilla_version: int | None = None
+    secretos_cifrados: bytes | None = None
     # origen evento
     stream: str | None = None
     event_id: str | None = None
@@ -58,11 +69,13 @@ class Notificacion:
         *,
         user_id: str,
         plantilla: str,
-        parametros: dict[str, str],
+        parametros: dict[str, Any],
         stream: str,
         event_id: str,
         event_type: str,
         ahora: datetime,
+        canal: Canal = Canal.EMAIL,
+        secretos_cifrados: bytes | None = None,
     ) -> "Notificacion":
         return cls(
             user_id=user_id,
@@ -70,6 +83,8 @@ class Notificacion:
             parametros=parametros,
             origen=Origen.EVENTO,
             creada_en=ahora,
+            canal=canal,
+            secretos_cifrados=secretos_cifrados,
             stream=stream,
             event_id=event_id,
             event_type=event_type,
@@ -78,7 +93,16 @@ class Notificacion:
 
     @classmethod
     def directa(
-        cls, *, user_id: str, plantilla: str, parametros: dict[str, str], cliente: str, ahora: datetime
+        cls,
+        *,
+        plantilla: str,
+        parametros: dict[str, Any],
+        cliente: str,
+        canal: Canal,
+        destino: str,
+        ahora: datetime,
+        user_id: str | None = None,
+        secretos_cifrados: bytes | None = None,
     ) -> "Notificacion":
         return cls(
             user_id=user_id,
@@ -86,6 +110,9 @@ class Notificacion:
             parametros=parametros,
             origen=Origen.DIRECTO,
             creada_en=ahora,
+            canal=canal,
+            destino=destino,
+            secretos_cifrados=secretos_cifrados,
             cliente=cliente,
             proximo_intento_en=ahora,
         )
@@ -98,13 +125,20 @@ class Notificacion:
         if self.final:
             raise TransicionInvalida(f"No se puede {accion} una notificación {self.estado.value}")
 
-    def marcar_enviada(self, ahora: datetime) -> None:
+    def _cerrar(self, estado: EstadoNotificacion) -> None:
+        """Pasa a un estado final: sin próximo intento y sin secretos guardados."""
+        self.estado = estado
+        self.proximo_intento_en = None
+        self.secretos_cifrados = None
+
+    def marcar_enviada(self, ahora: datetime, *, plantilla_version: int | None = None) -> None:
         self._exigir_pendiente("enviar")
         self.intentos += 1
-        self.estado = EstadoNotificacion.ENVIADA
         self.enviada_en = ahora
-        self.proximo_intento_en = None
         self.ultimo_error = None
+        if plantilla_version is not None:
+            self.plantilla_version = plantilla_version
+        self._cerrar(EstadoNotificacion.ENVIADA)
 
     def registrar_falla_transitoria(
         self, error: str, ahora: datetime, *, base_segundos: int, max_intentos: int
@@ -114,8 +148,7 @@ class Notificacion:
         self.intentos += 1
         self.ultimo_error = error
         if self.intentos >= max_intentos:
-            self.estado = EstadoNotificacion.FALLIDA
-            self.proximo_intento_en = None
+            self._cerrar(EstadoNotificacion.FALLIDA)
         else:
             self.proximo_intento_en = ahora + backoff(base_segundos, self.intentos)
 
@@ -123,5 +156,4 @@ class Notificacion:
         self._exigir_pendiente("marcar como fallida")
         self.intentos += 1
         self.ultimo_error = error
-        self.estado = EstadoNotificacion.FALLIDA
-        self.proximo_intento_en = None
+        self._cerrar(EstadoNotificacion.FALLIDA)

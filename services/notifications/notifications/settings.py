@@ -3,9 +3,15 @@
 Un valor inválido hace fallar el arranque con un `SettingsError` que nombra la variable.
 """
 
+import base64
+import binascii
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+
+# Clave Fernet SOLO para desarrollo (la usa el compose local): en otro entorno, definir
+# NOTIFICATIONS_CLAVE_CIFRADO con claves propias (`Fernet.generate_key()`).
+CLAVE_CIFRADO_DESARROLLO = "PWlAKk5zHZHWHrvkPnWpH7FT_O4nCO2y6sico1nu6t8="
 
 
 class SettingsError(ValueError):
@@ -37,6 +43,37 @@ def _int(env: Mapping[str, str], name: str, default: int, *, minimo: int = 1) ->
     return value
 
 
+def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
+    raw = (env.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "si", "sí", "yes"):
+        return True
+    if raw in ("0", "false", "no"):
+        return False
+    raise SettingsError(f"{name} debe ser true o false (valor recibido: {raw!r})")
+
+
+def _claves_fernet(env: Mapping[str, str], name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    """Una o varias claves Fernet separadas por coma: la primera cifra, todas descifran (rotación)."""
+    raw = (env.get(name) or "").strip()
+    if not raw:
+        return default
+    claves = tuple(c.strip() for c in raw.split(",") if c.strip())
+    if not claves:
+        raise SettingsError(f"{name} no tiene ninguna clave")
+    for clave in claves:
+        try:
+            ok = len(base64.urlsafe_b64decode(clave.encode())) == 32
+        except (binascii.Error, ValueError):
+            ok = False
+        if not ok:
+            raise SettingsError(
+                f"{name} debe tener claves Fernet válidas (base64 url-safe de 32 bytes), separadas por coma"
+            )
+    return claves
+
+
 @dataclass(frozen=True)
 class NotificationsSettings:
     database_url: str = "postgresql+psycopg://notifications:notifications@db:5432/ticketera"
@@ -56,6 +93,12 @@ class NotificationsSettings:
     max_intentos: int = 6
     reclamo_segundos: int = 60
     lote_entrega: int = 20
+    # Secretos de los envíos pendientes (MultiFernet)
+    claves_cifrado: tuple[str, ...] = (CLAVE_CIFRADO_DESARROLLO,)
+    # Canal SMS (en el compose, el gateway simulado del propio servicio)
+    sms_url: str = "http://localhost:8005/fake-sms/api"
+    sms_timeout_segundos: int = 3
+    sms_simulador: bool = True
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> NotificationsSettings:
@@ -76,4 +119,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> NotificationsSettings
         max_intentos=_int(env, "NOTIFICATIONS_MAX_INTENTOS", d.max_intentos),
         reclamo_segundos=_int(env, "NOTIFICATIONS_RECLAMO_SEGUNDOS", d.reclamo_segundos),
         lote_entrega=_int(env, "NOTIFICATIONS_LOTE_ENTREGA", d.lote_entrega),
+        claves_cifrado=_claves_fernet(env, "NOTIFICATIONS_CLAVE_CIFRADO", d.claves_cifrado),
+        sms_url=_url(env, "NOTIFICATIONS_SMS_URL", d.sms_url),
+        sms_timeout_segundos=_int(env, "NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS", d.sms_timeout_segundos),
+        sms_simulador=_bool(env, "NOTIFICATIONS_SMS_SIMULADOR", d.sms_simulador),
     )
