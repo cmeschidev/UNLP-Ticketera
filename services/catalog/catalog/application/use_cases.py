@@ -13,7 +13,7 @@ estricta con FastAPI en su bloque.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from catalog.application.alcance_owner import (
@@ -68,6 +68,8 @@ def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
         hora_inicio=evento.hora_inicio,
         inicio_venta=evento.inicio_venta,
         tipo=evento.tipo,
+        fecha_fin=evento.fecha_fin,
+        hora_fin=evento.hora_fin,
     )
 
 
@@ -130,6 +132,8 @@ class CrearEvento:
             owner_id=owner_id_para_alta(principal),
             tipo=datos.tipo,
             sectores=sectores,
+            fecha_fin=datos.fecha_fin,
+            hora_fin=datos.hora_fin,
         )
         self.repositorio.agregar(evento)
         return evento
@@ -179,6 +183,8 @@ class EditarEvento:
         evento_id: str,
         datos: DatosEdicionEvento,
         sectores: Sequence[DatosSector] | None = None,
+        *,
+        conservar_fin: bool = False,
     ) -> Evento:
         alcance = alcance_para_gestion(principal)
         evento = self.repositorio.obtener_por_id(evento_id, alcance)
@@ -186,6 +192,11 @@ class EditarEvento:
             raise EventoNoEncontrado()
         if sectores is not None and not _puede_gestionar_sectores(principal, evento):
             raise SinPermiso()
+        if conservar_fin:
+            # Un cliente anterior a `fecha_fin`/`hora_fin` no los envía: se conserva el fin
+            # guardado, validado contra el inicio nuevo por el agregado. Enviar ambos en
+            # `null` explícito sí lo quita.
+            datos = replace(datos, fecha_fin=evento.fecha_fin, hora_fin=evento.hora_fin)
 
         # El agregado valida y normaliza primero; la UPDATE recibe esos valores, no los crudos.
         evento.editar_basico(datos)
