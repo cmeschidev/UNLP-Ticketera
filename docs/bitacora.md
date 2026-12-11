@@ -977,3 +977,28 @@ los issues 02 y 10 de `.scratch/sales-integracion-catalog`. Se modificaron requi
 
 **Problemas:**
 - Para tener los ids fijos en una base local ya creada hay que recrear los volúmenes.
+
+## 2026-12-11 — etapa2-identity-customer-minimo (Etapa 2)
+
+**Resumen:** toda cuenta de identity conserva un rol de negocio (`admin`, `event_owner` o
+`customer`). Revocar `customer` responde 409, `/admin/usuarios` ya no ofrece quitarlo, y la migración
+`673363b0e71b` le asigna `customer` a las cuentas que habían quedado sin rol de negocio. Sale del issue
+04 de `.scratch/admin-sin-customer/`. Se modificó `identity/role-management`.
+
+**Decisiones:**
+- La regla vive en el agregado `Usuario`, con el error `CustomerObligatorio`, que la API ya traduce a
+  409; como `customer` nunca convive con `admin` ni `event_owner`, revocarlo siempre falla mientras la
+  cuenta lo tenga como único rol de negocio. Los permisos `<servicio>:<rol>` no cuentan.
+- Sin código de error propio: `ErrorOut` de identity solo tiene `detail`, y el 409 se distingue por el
+  mensaje.
+- La migración incluye cuentas desactivadas, no publica eventos y su downgrade no hace nada, igual que
+  la de roles excluyentes.
+- La concurrencia con una asignación de `event_owner` la resuelve el lock de la cuenta que ya existía.
+
+**Problemas:**
+- Se encontró en la prueba local de la compra sin sesión: `cliente@ticketera.local` estaba activo y
+  sin roles por cambios hechos antes de la regla de roles excluyentes.
+- Para la prueba local se levantó el stack desde el worktree de sales y solo identity desde este
+  worktree, porque `service/identity` trae el sales anterior, que no conoce la migración de sales que
+  ya tenía la base. Mientras esta rama no llegue a `dev`, un identity de otra rama no arranca sobre esa
+  base.

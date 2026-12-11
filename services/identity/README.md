@@ -95,17 +95,21 @@ máximo).
 
 ### Roles de negocio excluyentes
 
-Una cuenta es cliente (`customer`) o administra u organiza (`admin`, `event_owner`), nunca las dos cosas.
+Una cuenta es cliente (`customer`) o administra u organiza (`admin`, `event_owner`), nunca las dos cosas
+y nunca ninguna: siempre tiene un rol de negocio.
 La regla vive en el agregado `Usuario` (`identity/domain/usuario.py`) y la aplican la API, las páginas, las
 solicitudes de roles y la baja por un servicio:
 
 - Asignar o aprobar `admin` o `event_owner` quita `customer` en la misma transacción.
 - Revocar el último de los dos devuelve `customer`.
 - Asignar `customer` a una cuenta con `admin` o `event_owner` responde 409.
+- Revocar `customer` responde 409: solo se quita al asignar `admin` o `event_owner`. En `/admin/usuarios`
+  no tiene "Quitar".
 - Los roles `<servicio>:<permiso>` no cuentan para esta regla.
 
 El `customer` que se quita o se devuelve se publica como `RolRevocado` o `RolAsignado`. La migración
-`c4e1a7d2f905` normalizó las cuentas creadas antes de la regla, sin publicar eventos.
+`c4e1a7d2f905` normalizó las cuentas creadas antes de la regla, y `673363b0e71b` le asigna `customer` a
+toda cuenta que había quedado sin rol de negocio (activa o no); ninguna de las dos publica eventos.
 
 ## Solicitudes de roles
 
