@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, ResultadoDePago, Ticket
 from sales.domain.configuracion import ConfiguracionDeVenta
 from sales.domain.inventario import InventarioDeEvento
+from sales.domain.invitados import Dueño, TokenInvitado
 from sales.domain.reservas import EventoDeDominio, PlanDeReserva, Reserva
 from sales.domain.valores import EstadoReserva, ResultadoIntento
 
@@ -78,15 +79,32 @@ class Reloj(Protocol):
 # --- Reservas -------------------------------------------------------------------------------
 
 
-class RepositorioReservas(Protocol):
+class RepositorioDeInvitados(Protocol):
+    """Tokens de invitado (solo su hash) y reservas activas de cada uno (etapa2-sales-reserva-invitado)."""
+
+    def guardar_token(self, token: TokenInvitado) -> None: ...
+
+    def token_por_hash(self, hash_token: str) -> TokenInvitado | None: ...
+
+    def bloquear_invitado(self, invitado_id: uuid.UUID) -> None:
+        """Advisory lock transaccional del invitado: serializa sus reservas para contar las activas.
+        Se toma antes que el de la clave (design D5)."""
+        ...
+
+    def reservas_activas_de_invitado(self, invitado_id: uuid.UUID, ahora: datetime) -> int:
+        """`PENDIENTE` vigentes y `PROCESANDO_PAGO` del invitado."""
+        ...
+
+
+class RepositorioReservas(RepositorioDeInvitados, Protocol):
     """Operaciones de una transacción de reservas. El orden global de locks es: reserva →
     estado_venta_evento → inventario_asiento (por id) → inventario_sector (por id) (design D2)."""
 
-    def bloquear_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> None:
-        """Advisory lock transaccional `sales:reserva:<usuario>:<clave>`."""
+    def bloquear_clave(self, dueño: Dueño, clave: uuid.UUID) -> None:
+        """Advisory lock transaccional `sales:reserva:<u:usuario | i:invitado>:<clave>`."""
         ...
 
-    def buscar_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Reserva | None: ...
+    def buscar_por_clave(self, dueño: Dueño, clave: uuid.UUID) -> Reserva | None: ...
 
     def inventario_para_reservar(self, evento_id: str) -> InventarioDeEvento | None:
         """Inventario del evento con `FOR SHARE` sobre `estado_venta_evento`."""
@@ -154,16 +172,29 @@ class LocksRapidos(Protocol):
         ...
 
 
+class LimitadorDeInvitados(Protocol):
+    """Límites por IP de los invitados (design D5). Si el almacén no responde, deja pasar."""
+
+    def consumir(self, recurso: str, ip: str) -> None:
+        """Cuenta un pedido de `recurso` (`reservas` o `tokens`) para la IP. Por encima del límite de
+        su ventana lanza `DemasiadosPedidos` con los segundos que faltan."""
+        ...
+
+
 @dataclass(frozen=True)
 class IntentoDeReserva:
+    """Sin dueño (`usuario_id` e `invitado_id` nulos) si un invitado fue rechazado antes de tener
+    token. Nunca guarda el token ni la IP."""
+
     clave: uuid.UUID
     evento_id: str
-    usuario_id: uuid.UUID
+    usuario_id: uuid.UUID | None
     resultado: ResultadoIntento
     duracion_ms: int
     reserva_id: int | None = None
     codigo_error: str | None = None
     detalle_error: dict | None = None
+    invitado_id: uuid.UUID | None = None
 
 
 class RegistroDeIntentos(Protocol):

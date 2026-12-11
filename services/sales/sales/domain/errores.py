@@ -94,6 +94,22 @@ class CupoInsuficiente(ErrorDeSales):
         super().__init__(mensaje or f"cupo insuficiente en los sectores: {self.sectores}")
 
 
+class DemasiadasReservasActivas(ErrorDeSales):
+    """El token de invitado ya tiene el máximo de reservas sin pagar (`INVITADO_MAX_RESERVAS_ACTIVAS`)."""
+
+    code = "TOO_MANY_ACTIVE_RESERVATIONS"
+
+
+class DemasiadosPedidos(ErrorDeSales):
+    """Una IP superó el límite de reservas o de tokens de invitado de su ventana."""
+
+    code = "TOO_MANY_REQUESTS"
+
+    def __init__(self, segundos: int, mensaje: str | None = None) -> None:
+        self.segundos = max(1, int(segundos))
+        super().__init__(mensaje or f"demasiados pedidos; probá de nuevo en {self.segundos} segundos")
+
+
 class ReservaNoEncontrada(ErrorDeSales):
     """La reserva no existe o es de otro usuario (no se revela cuál de los dos)."""
 

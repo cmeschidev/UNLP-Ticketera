@@ -20,6 +20,10 @@ def test_valores_por_defecto_para_el_compose():
     assert s.payments_timeout_seconds == 5.0
     assert s.sales_ui_url == "http://localhost:3003"
     assert s.pagos_consulta_intervalo_segundos == 15
+    assert (s.invitado_token_ttl_horas, s.invitado_max_reservas_activas) == (24, 2)
+    assert (s.invitado_reservas_por_ip, s.invitado_reservas_ventana_minutos) == (10, 10)
+    assert (s.invitado_tokens_por_ip, s.invitado_tokens_ventana_minutos) == (5, 60)
+    assert (s.cookie_secure, s.cookie_domain) == (False, None)
 
 
 def test_variables_de_entorno():
@@ -41,6 +45,14 @@ def test_variables_de_entorno():
             "PAYMENTS_TIMEOUT_SECONDS": "1.5",
             "SALES_UI_URL": "https://ventas.example/",
             "PAGOS_CONSULTA_INTERVALO_SEGUNDOS": "5",
+            "INVITADO_TOKEN_TTL_HORAS": "48",
+            "INVITADO_MAX_RESERVAS_ACTIVAS": "3",
+            "INVITADO_RESERVAS_POR_IP": "1000",
+            "INVITADO_RESERVAS_VENTANA_MINUTOS": "5",
+            "INVITADO_TOKENS_POR_IP": "500",
+            "INVITADO_TOKENS_VENTANA_MINUTOS": "30",
+            "COOKIE_SECURE": "true",
+            "COOKIE_DOMAIN": " tiketear.example ",
         }
     )
     assert s.database_url == "postgresql+psycopg://x:y@h:1/d"
@@ -54,6 +66,10 @@ def test_variables_de_entorno():
     assert (s.payments_api_url, s.payments_timeout_seconds) == ("http://pay:9004", 1.5)
     assert s.sales_ui_url == "https://ventas.example"
     assert s.pagos_consulta_intervalo_segundos == 5
+    assert (s.invitado_token_ttl_horas, s.invitado_max_reservas_activas) == (48, 3)
+    assert (s.invitado_reservas_por_ip, s.invitado_reservas_ventana_minutos) == (1000, 5)
+    assert (s.invitado_tokens_por_ip, s.invitado_tokens_ventana_minutos) == (500, 30)
+    assert (s.cookie_secure, s.cookie_domain) == (True, "tiketear.example")
 
 
 @pytest.mark.parametrize(
@@ -79,6 +95,13 @@ def test_variables_de_entorno():
         ("SALES_UI_URL", "localhost:3003"),
         ("PAGOS_CONSULTA_INTERVALO_SEGUNDOS", "0"),
         ("PAGOS_CONSULTA_INTERVALO_SEGUNDOS", "2.5"),
+        ("INVITADO_TOKEN_TTL_HORAS", "0"),
+        ("INVITADO_MAX_RESERVAS_ACTIVAS", "-2"),
+        ("INVITADO_RESERVAS_POR_IP", "diez"),
+        ("INVITADO_RESERVAS_VENTANA_MINUTOS", "1.5"),
+        ("INVITADO_TOKENS_POR_IP", "0"),
+        ("INVITADO_TOKENS_VENTANA_MINUTOS", "-60"),
+        ("COOKIE_SECURE", "quizas"),
     ],
 )
 def test_valor_invalido_nombra_la_variable(variable, valor):
