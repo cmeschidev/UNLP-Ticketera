@@ -1130,6 +1130,32 @@ a Sales después de persistir la publicación.
 
 **Problemas:** Ninguno.
 
+## 2026-12-11 — etapa2-notifications-plantillas-compra (Etapa 2)
+
+**Resumen:** notifications suma dos plantillas del sistema para la compra sin sesión (ADR-0002):
+`verificacion-email`, solo por email, con el código de 6 dígitos que confirma el mail del comprador
+invitado, y `compra-confirmada`, por email y SMS, con el evento, las entradas, el código de compra y
+el link a "mi compra". Sales las va a usar por envío directo (`POST /api/v1/envios`). Se modificó
+`notifications/templates`.
+
+**Decisiones:**
+- Las plantillas se siembran con una migración nueva (`b7e4d2a9c513`) que congela su contenido y usa
+  `ON CONFLICT (nombre) DO NOTHING`, así una base ya migrada suma las dos sin tocar las existentes y
+  una plantilla con el mismo nombre creada antes por un admin se conserva.
+- El `downgrade` borra solo las plantillas que siguen siendo del sistema y en la versión 1: una
+  editada sobrevive.
+- `codigo`, `link` y `codigo_compra` son variables secretas: se redactan en el registro y no quedan en
+  la base.
+- `PLANTILLAS_SISTEMA` del dominio pasa a tener las cuatro; un test unitario compara cada migración
+  con esas constantes para que no se separen.
+
+**Problemas:**
+- Tres tests de integración tenían la lista de las dos plantillas del sistema escrita a mano; se
+  actualizaron a cuatro.
+- Al probar en local, levantar el stack desde otra carpeta sin la migración dejó a notifications sin
+  arrancar ("Can't locate revision"), porque la base ya estaba migrada. Se resolvió levantando desde
+  el worktree del change.
+
 ## 2026-12-11 — etapa2-platform-db-init-eventos (Etapa 2)
 
 **Resumen:** El dataset de eventos de Argentina se carga a demanda con

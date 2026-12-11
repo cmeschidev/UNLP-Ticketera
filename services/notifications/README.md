@@ -81,8 +81,12 @@ editor en `http://localhost:3005/plantillas`.
 |---|---|---|---|---|
 | `cortesia-emitida` | sí (regla de `sales.cortesia.emitida`) | email | `evento_nombre`, `inicio_evento`, `link_registro` | ninguna |
 | `completar-registro` | sí (la pide identity) | email, sms | `link`, `nombre` (opcional) | `link` |
+| `verificacion-email` | sí (la pide sales en la compra sin sesión) | email | `codigo`, `vigencia_minutos`, `nombre` (opcional) | `codigo` |
+| `compra-confirmada` | sí (la pide sales al aprobarse una compra) | email, sms | `evento_nombre`, `inicio_evento`, `cantidad_entradas`, `link`; opcionales `nombre`, `entradas` (lista de `{sector, asiento}`) y `codigo_compra` | `link`, `codigo_compra` |
 
-La migración las carga con `ON CONFLICT DO NOTHING`: no pisa lo que un admin haya editado.
+Las migraciones las cargan con `ON CONFLICT DO NOTHING`: no pisan lo que un admin haya editado
+(`9c3e5b7a2d41` las dos primeras, `b7e4d2a9c513` las de compra). Sales manda las variables ya
+formateadas: notifications no formatea fechas ni montos.
 
 | Método y ruta | Qué hace |
 |---|---|
