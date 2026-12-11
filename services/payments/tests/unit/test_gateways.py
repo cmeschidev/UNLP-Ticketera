@@ -234,3 +234,15 @@ def test_breaker_sin_redis_queda_en_memoria():
     )
 
     assert isinstance(breaker._state_storage, pybreaker.CircuitMemoryStorage)
+
+
+# --- etapa2-payments-checkout-invitado: la cancelación conserva el token del invitado ---------------
+
+
+def test_cancelar_vuelve_al_checkout_conservando_la_query():
+    from payments.presentation.pages.fake_gateway import _checkout_url
+
+    assert _checkout_url("http://localhost:3004/checkout/i-1/resultado?token=abc") == (
+        "http://localhost:3004/checkout/i-1?token=abc"
+    )
+    assert _checkout_url("http://localhost:3004/checkout/i-1/resultado") == "http://localhost:3004/checkout/i-1"

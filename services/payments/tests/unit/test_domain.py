@@ -117,6 +117,19 @@ def test_vence_en_en_el_pasado():
         intento(vence_en=AHORA - timedelta(minutes=1))
 
 
+def test_intento_de_un_comprador_invitado():
+    assert intento(cliente_id="invitado:orden-123").es_de_invitado
+    assert not intento().es_de_invitado
+    assert not intento(cliente_id="42").es_de_invitado
+
+
+@pytest.mark.parametrize("cliente_id", ["invitado:", "invitado:   "])
+def test_invitado_sin_orden(cliente_id):
+    with pytest.raises(DatoInvalido) as exc:
+        intento(cliente_id=cliente_id)
+    assert exc.value.campo == "cliente_id"
+
+
 def test_iniciar_cobro_y_doble_clic():
     i = intento()
 
