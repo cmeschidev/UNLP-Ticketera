@@ -1129,3 +1129,30 @@ a Sales después de persistir la publicación.
 - Reutilizar `PUT /inventory`; si falla la notificación, Sales reconcilia con el ciclo periódico.
 
 **Problemas:** Ninguno.
+
+## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
+
+**Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
+el mensaje `catalog.evento.publicado` en el stream `catalog.evento`, con outbox, y la consulta
+`GET /api/v1/events/{evento_id}` para servicios con `catalog:reader` y para `admin`. Es solo
+contrato: lo implementa un change posterior de catalog. Se creó `catalog/event-contract`.
+
+**Decisiones:**
+- El alcance se recortó a la publicación: reprogramar y cancelar pasan a la Etapa III (minuta del
+  2026-12-09) y llegarán como tipos de mensaje nuevos en el mismo stream, compatibles con este
+  contrato.
+- La ruta va en inglés, como el resto de la API de catalog, y no en español como proponía el
+  borrador.
+- Ids string; `inicio` y `fin` en UTC desde la hora de Argentina, con `fin` `null` si el evento no
+  tiene fecha de fin. En la Etapa II `estado` siempre es `publicado`.
+- `version_evento` entra ahora aunque en la Etapa II vale siempre 1: ordena los cambios de un evento
+  en la Etapa III sin cambiar `version` del contrato. El change que lo implemente agrega el contador
+  al evento.
+- El aviso HTTP a sales al publicar (`etapa2-catalog-layouts-y-publicacion`) sigue vigente; el
+  stream no lo reemplaza.
+
+**Problemas:**
+- El recorte estaba sin commitear en la rama de platform; se pasó a su propia rama desde
+  `service/catalog`.
+- Quedan desactualizados fuera de este change los issues 01 y 03 de `sales-integracion-catalog` y
+  `docs/sales/modelo-de-datos.md` §8; se corrigen en platform y en sales para no chocar con `dev`.
