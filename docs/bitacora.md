@@ -1108,3 +1108,24 @@ fechas por semanas, factor de precios, tope de numerados, registro por corrida y
 - Integrar Sales primero, antes de habilitar layouts variables en Catalog.
 
 **Problemas:** Ninguno.
+
+## 2026-12-10 — etapa2-platform-config-integracion-catalog-sales (Etapa 2)
+
+**Resumen:** Compose configura el cliente de servicio de Catalog para notificar a Sales.
+
+**Decisiones:**
+- Reutilizar el cliente `catalog` y su rol `sales:inventario`.
+- Mantener las filas de 10 asientos del dataset, independientemente de los tamaños admitidos por el dominio.
+
+**Problemas:** Ninguno.
+
+## 2026-12-10 — etapa2-catalog-layouts-y-publicacion (Etapa 2)
+
+**Resumen:** Catalog expone `asientos_por_fila`, permite configurar 1–100 en borradores y notifica
+a Sales después de persistir la publicación.
+
+**Decisiones:**
+- Conservar los UUID5 y la inmutabilidad de sectores publicados.
+- Reutilizar `PUT /inventory`; si falla la notificación, Sales reconcilia con el ciclo periódico.
+
+**Problemas:** Ninguno.

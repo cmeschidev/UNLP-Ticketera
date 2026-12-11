@@ -626,11 +626,10 @@ El `admin` sin `event_owner` SHALL conservar el acceso por id y ver la confirmac
 - **THEN** ve la confirmación en el detalle de solo lectura, conserva el `owner_id` original y no es redirigido a Mis eventos
 
 ### Requirement: Límites del change
-La gestión de eventos SHALL crear y persistir sectores y asientos de Catalog para borradores. Este
-change SHALL NOT introducir la publicación de mensajes en Redis Streams ni la escritura en outbox,
-SHALL NOT llamar a Sales ni a Payments, SHALL NOT modificar inventario/reservas/tickets de Sales, y
-SHALL NOT cargar ni editar las imágenes del evento, que en la Etapa I solo define la semilla de
-demo. La eventual publicación de eventos de dominio queda en un change independiente.
+Catalog SHALL persistir sectores y asientos de sus borradores. SHALL NOT publicar por Redis Streams
+ni escribir en outbox, cargar o editar imágenes del evento, llamar a Payments ni modificar
+directamente inventario, reservas o tickets de Sales. La única llamada a Sales SHALL ser la
+notificación de inventario posterior a una publicación exitosa.
 
 #### Scenario: Sin sectores ni imágenes
 - **GIVEN** un evento creado por un owner sin sectores
@@ -642,10 +641,25 @@ demo. La eventual publicación de eventos de dominio queda en un change independ
 - **WHEN** se inspecciona Redis y la tabla `outbox` de `catalog`
 - **THEN** no hay mensajes nuevos ni filas nuevas de outbox
 
-#### Scenario: Sin llamadas cross-service
+#### Scenario: Sin llamadas cross-service no relacionadas
 - **GIVEN** un owner crea, edita y publica un evento
 - **WHEN** se observan las comunicaciones de `catalog`
-- **THEN** no hay llamadas HTTP a Sales ni a Payments
+- **THEN** no hay llamadas HTTP a Payments y la única llamada a Sales es `PUT /api/v1/events/{evento_id}/inventory` tras la publicación
+
+### Requirement: Notificación de inventario tras publicar
+Tras persistir la publicación, Catalog SHALL enviar `PUT /api/v1/events/{evento_id}/inventory` a
+Sales con un token de servicio. Una falla de Sales o Identity SHALL preservar la publicación; el
+ciclo periódico de Sales reconcilia el inventario.
+
+#### Scenario: Notificación a Sales
+- **GIVEN** un borrador válido y Sales disponible
+- **WHEN** se publica
+- **THEN** Catalog envía `PUT /api/v1/events/{evento_id}/inventory` con token de servicio y Sales sincroniza sus butacas
+
+#### Scenario: Sales no disponible
+- **GIVEN** un borrador válido y Sales o Identity caídos
+- **WHEN** se publica
+- **THEN** responde 200 con `estado` `"publicado"` y el evento sigue publicado
 
 ### Requirement: Tipo del evento en la gestión
 `EventoGestionIn` SHALL aceptar `tipo` opcional, con un valor de la lista fija concierto, jazz,

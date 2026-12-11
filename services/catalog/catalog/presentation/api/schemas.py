@@ -70,6 +70,11 @@ class SectorOut(BaseModel):
     es_numerado: bool = Field(examples=[True])
     capacidad: int = Field(examples=[100])
     precio: str = Field(description="Decimal con dos decimales, como cadena", examples=["100.00"])
+    asientos_por_fila: int | None = Field(
+        default=None,
+        description="Asientos por fila de un sector numerado; null en uno general",
+        examples=[10],
+    )
 
     @classmethod
     def de(cls, sector: Sector) -> SectorOut:
@@ -79,6 +84,7 @@ class SectorOut(BaseModel):
             es_numerado=sector.es_numerado,
             capacidad=sector.capacidad,
             precio=_importe_como_cadena(sector.precio),
+            asientos_por_fila=sector.asientos_por_fila,
         )
 
 
@@ -144,7 +150,6 @@ class SectorGestionIn(BaseModel):
 class SectorGestionOut(SectorOut):
     """Sector del detalle de gestión, con totales y una previsualización acotada."""
 
-    asientos_por_fila: int | None = Field(default=None, examples=[10])
     cantidad_filas: int = Field(default=0, examples=[10])
     cantidad_asientos: int = Field(default=0, examples=[100])
     preview: list[FilaPreviewOut] = Field(default_factory=list)

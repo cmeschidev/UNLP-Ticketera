@@ -120,10 +120,22 @@ def eventos_gestion(engine):
             conn.execute(delete(EventoRow).where(EventoRow.id.in_([fila[0] for fila in filas])))
 
 
-def app_con_reloj(fabrica_contenedor_api, *, reloj=None, allowed_origins=None):
+class NotificadorSalesEspia:
+    """Doble del notificador de sales: registra los eventos publicados sin hacer HTTP."""
+
+    def __init__(self) -> None:
+        self.eventos: list[str] = []
+
+    async def notificar_publicacion(self, evento_id: str) -> bool:
+        self.eventos.append(evento_id)
+        return True
+
+
+def app_con_reloj(fabrica_contenedor_api, *, reloj=None, allowed_origins=None, notificador=None):
     app_container = fabrica_contenedor_api()
     if reloj is not None:
         app_container.reloj_publicacion = reloj
+    app_container.__dict__["notificador_sales"] = notificador or NotificadorSalesEspia()
     app = create_app(app_container, run_lifespan=False)
     if allowed_origins is not None:
         app.dependency_overrides[get_auth_config] = lambda: load_config({"AUTH_ALLOWED_ORIGINS": allowed_origins})
@@ -203,7 +215,8 @@ async def test_owner_ajeno_recibe_404(fabrica_contenedor_api, eventos_gestion, m
 
 
 async def test_borrador_es_privado_y_publicado_aparece_en_el_catalogo(fabrica_contenedor_api, eventos_gestion):
-    async with cliente(app_con_reloj(fabrica_contenedor_api, reloj=lambda: AHORA)) as c:
+    notificador = NotificadorSalesEspia()
+    async with cliente(app_con_reloj(fabrica_contenedor_api, reloj=lambda: AHORA, notificador=notificador)) as c:
         publico = await c.get("/api/v1/events")
         publicado = await c.post(
             f"/api/v1/owner/events/{ID_PROPIO}/publish",
@@ -218,6 +231,7 @@ async def test_borrador_es_privado_y_publicado_aparece_en_el_catalogo(fabrica_co
     assert publicado.json()["estado"] == "publicado"
     assert publicado.json()["precio_desde"] == "1500.00"
     assert ID_PROPIO in {item["id"] for item in despues.json()["items"]}
+    assert notificador.eventos == [ID_PROPIO]
 
 
 @pytest.mark.parametrize(
@@ -536,6 +550,32 @@ async def test_admin_con_sectores_da_403_y_no_muta(fabrica_contenedor_api, event
     assert ids_de_sectores(fabrica_contenedor_api().engine, ID_AJENO) == antes
 
 
+async def test_alta_con_layout_variable_persiste_y_genera_asientos(fabrica_contenedor_api):
+    async with cliente(app_con_reloj(fabrica_contenedor_api)) as c:
+        creado = await c.post(
+            "/api/v1/owner/events",
+            json={**CUERPO, "sectores": [{**SECTOR, "asientos_por_fila": 5}]},
+            headers=bearer(token(OWNER, ["event_owner"])),
+        )
+        detalle = await c.get(
+            f"/api/v1/owner/events/{creado.json()['id']}",
+            headers=bearer(token(OWNER, ["event_owner"])),
+        )
+
+    assert creado.status_code == 201
+    sector = detalle.json()["sectores"][0]
+    assert sector["asientos_por_fila"] == 5
+    assert sector["cantidad_filas"] == 5
+    assert sector["cantidad_asientos"] == 25
+    with fabrica_contenedor_api().engine.begin() as conn:
+        filas = conn.execute(
+            text("SELECT fila, numero FROM catalog.asiento WHERE sector_id = :id ORDER BY fila, numero"),
+            {"id": sector["id"]},
+        ).all()
+    assert len(filas) == 25
+    assert filas[0] == ("A", 1) and filas[-1] == ("E", 5)
+
+
 async def test_evento_publicado_no_permite_cambiar_sectores(fabrica_contenedor_api, eventos_gestion):
     antes = ids_de_sectores(fabrica_contenedor_api().engine, ID_PUBLICADO)
 
@@ -583,7 +623,6 @@ async def test_ids_duplicados_o_inexistentes_dan_422_sin_mutar(fabrica_contenedo
         {"precio": "-1"},
         {"precio": "NaN"},
         {"precio": "Infinity"},
-        {"asientos_por_fila": 20},
         {"asientos_por_fila": 0},
         {"id": "s-1'; DROP TABLE catalog.asiento; --"},
     ],
