@@ -1227,3 +1227,121 @@ Se modificaron `payments/payment-intents` y `payments/checkout`.
   corría el payments viejo, que manda todo al login. Se resolvió levantándolo desde el worktree.
 - Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
   sin arrancar; hubo que bajar esa migración antes de cambiar.
+
+## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
+
+**Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
+el mensaje `catalog.evento.publicado` en el stream `catalog.evento`, con outbox, y la consulta
+`GET /api/v1/events/{evento_id}` para servicios con `catalog:reader` y para `admin`. Es solo
+contrato: lo implementa un change posterior de catalog. Se creó `catalog/event-contract`.
+
+**Decisiones:**
+- El alcance se recortó a la publicación: reprogramar y cancelar pasan a la Etapa III (minuta del
+  2026-12-09) y llegarán como tipos de mensaje nuevos en el mismo stream, compatibles con este
+  contrato.
+- La ruta va en inglés, como el resto de la API de catalog, y no en español como proponía el
+  borrador.
+- Ids string; `inicio` y `fin` en UTC desde la hora de Argentina, con `fin` `null` si el evento no
+  tiene fecha de fin. En la Etapa II `estado` siempre es `publicado`.
+- `version_evento` entra ahora aunque en la Etapa II vale siempre 1: ordena los cambios de un evento
+  en la Etapa III sin cambiar `version` del contrato. El change que lo implemente agrega el contador
+  al evento.
+- El aviso HTTP a sales al publicar (`etapa2-catalog-layouts-y-publicacion`) sigue vigente; el
+  stream no lo reemplaza.
+
+**Problemas:**
+- El recorte estaba sin commitear en la rama de platform; se pasó a su propia rama desde
+  `service/catalog`.
+- Quedan desactualizados fuera de este change los issues 01 y 03 de `sales-integracion-catalog` y
+  `docs/sales/modelo-de-datos.md` §8; se corrigen en platform y en sales para no chocar con `dev`.
+
+## 2026-12-11 — etapa2-identity-customer-minimo (Etapa 2)
+
+**Resumen:** toda cuenta de identity conserva un rol de negocio (`admin`, `event_owner` o
+`customer`). Revocar `customer` responde 409, `/admin/usuarios` ya no ofrece quitarlo, y la migración
+`673363b0e71b` le asigna `customer` a las cuentas que habían quedado sin rol de negocio. Sale del issue
+04 de `.scratch/admin-sin-customer/`. Se modificó `identity/role-management`.
+
+**Decisiones:**
+- La regla vive en el agregado `Usuario`, con el error `CustomerObligatorio`, que la API ya traduce a
+  409; como `customer` nunca convive con `admin` ni `event_owner`, revocarlo siempre falla mientras la
+  cuenta lo tenga como único rol de negocio. Los permisos `<servicio>:<rol>` no cuentan.
+- Sin código de error propio: `ErrorOut` de identity solo tiene `detail`, y el 409 se distingue por el
+  mensaje.
+- La migración incluye cuentas desactivadas, no publica eventos y su downgrade no hace nada, igual que
+  la de roles excluyentes.
+- La concurrencia con una asignación de `event_owner` la resuelve el lock de la cuenta que ya existía.
+
+**Problemas:**
+- Se encontró en la prueba local de la compra sin sesión: `cliente@ticketera.local` estaba activo y
+  sin roles por cambios hechos antes de la regla de roles excluyentes.
+- Para la prueba local se levantó el stack desde el worktree de sales y solo identity desde este
+  worktree, porque `service/identity` trae el sales anterior, que no conoce la migración de sales que
+  ya tenía la base. Mientras esta rama no llegue a `dev`, un identity de otra rama no arranca sobre esa
+  base.
+
+## 2026-12-11 — etapa2-sales-checkout-invitado (Etapa 2)
+
+**Resumen:** un invitado ya puede pagar su reserva sin cuenta (issue 04 de `compra-sin-sesion`,
+parte 04a). La página de la reserva pide los datos del comprador, verifica el email con un código y
+recién después muestra "Pagar". La compra y sus entradas se ven sin sesión con la cookie del
+invitado. Se modificaron `sales/checkout`, `sales/guest-buyer`, `sales/reservations` y
+`sales/tickets`.
+
+**Decisiones:**
+- El código de verificación es de 6 dígitos, vence en 10 minutos, admite 5 intentos y se puede
+  reenviar cada 60 segundos. En la base se guarda solo su HMAC, y ni el código ni el token aparecen
+  en los logs. Lo manda notifications con la plantilla `verificacion-email`.
+- `SALES_VERIFICACION_EMAIL=false` apaga la verificación para desarrollo: alcanzan los datos del
+  comprador.
+- Checkout, órdenes y tickets aceptan la sesión o el token del invitado. Sin ninguno de los dos
+  responden 401. Un `admin` o `event_owner` recibe 403 aunque mande un token, y un invitado que paga
+  sin verificar su email recibe 409 `BUYER_NOT_VERIFIED`.
+- Un `customer` con sesión puede pagar una reserva hecha como invitado desde su mismo navegador. Un
+  token solo no alcanza para ver ni pagar una reserva de usuario: responde 404.
+- El acceso del invitado a su compra dura lo que el token, 24 h. El mail de compra confirmada, el
+  código de compra y `/mi-compra` quedan para 04b (`etapa2-sales-compra-confirmada`).
+
+**Problemas:**
+- El checkout sin credenciales respondía 400 por la clave de idempotencia antes de responder 401: se
+  verifica la identidad primero.
+- Los handlers de Reflex se prueban con `SimpleNamespace`, que no tiene los métodos auxiliares del
+  state: se pasaron a funciones del módulo.
+- En la prueba local el mail del código no llegó a la casilla real porque Mailpit lo atrapa (se ve
+  en `http://localhost:8025`). También quedó a la vista que, si el invitado cierra la ventana sin
+  guardar la URL de la compra, no tiene cómo volver: lo resuelve 04b.
+- Con `SALES_VERIFICACION_EMAIL=false` el formulario seguía diciendo "Enviar el código" y avisando
+  de un código que no se manda: el botón pasó a "Continuar", como dice la spec, y el aviso del
+  código sale solo con la verificación prendida.
+
+## 2026-12-11 — etapa2-sales-compra-confirmada (Etapa 2)
+
+**Resumen:** con el pago aprobado, el comprador recibe la confirmación por mail y, si cargó
+teléfono, por SMS (issue 04 de `compra-sin-sesion`, parte 04b). El invitado recibe además un código
+de compra con el que vuelve a ver su compra en `/mi-compra` desde cualquier dispositivo, sin sesión
+ni cookie. Se agregó `sales/purchase-confirmation` y se modificaron `sales/guest-buyer` y
+`sales/checkout`.
+
+**Decisiones:**
+- El código de compra se deriva con HMAC de `SALES_COMPRA_SECRET` y el id de la orden: no hace
+  falta guardarlo para reenviarlo, el mail y el SMS llevan el mismo y la orden guarda solo su hash.
+- Los envíos se encolan en `envio_confirmacion` en la misma transacción que aprueba el pago, y una
+  tarea los manda con reintentos y backoff hasta 20 intentos. Así la compra no depende de
+  notifications y un reintento no manda dos mails (`Idempotency-Key` `<orden_id>-<canal>`).
+- El email del `customer` se lee de identity en el checkout con su propio token. Si identity no
+  responde, la compra sigue y solo se pierde el mail.
+- "Ver mi compra" responde el mismo 404 para cualquier dato incorrecto y cuenta solo los intentos
+  fallidos por IP y por email u orden: suma antes de consultar y devuelve el intento si acierta.
+- El link del mail lleva el código en la URL, pero la página lo consulta al abrirse y redirige a
+  `/mi-compra` con `replace`, así no queda en el historial.
+
+**Problemas:**
+- `confirmaciones` y `puertos` se importaban entre sí: la vista de tickets se importa solo para los
+  tipos.
+- El asiento se armaba como "Fila A, asiento 1", pero la plantilla ya escribe ", asiento": se manda
+  "A1".
+- La prueba del limitador con Redis caído tardaba más de un minuto en esperar el timeout: se usa un
+  cliente falso que falla enseguida.
+- En la página de la compra, el botón "Ver" de cada entrada abre el detalle por el token o la
+  sesión, que no existen desde otro dispositivo: `/mi-compra` muestra sector, lugar y código sin ese
+  botón.

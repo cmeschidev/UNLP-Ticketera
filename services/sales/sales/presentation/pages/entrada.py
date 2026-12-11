@@ -2,8 +2,10 @@
 
 El código del ticket nunca va en la URL: la entrada se elige en "Mis entradas" o en la compra con
 `EntradaState.abrir(codigo)`, que guarda el código en el estado de la sesión (backend de Reflex) y
-navega a `/entradas`. Abrir `/entradas` sin una entrada elegida vuelve a "Mis entradas". Exige
-sesión; una entrada ajena o inexistente muestra "Entrada no encontrada" sin revelar si existe.
+navega a `/entradas`. Abrir `/entradas` sin una entrada elegida vuelve a "Mis entradas". La entrada
+de un comprador invitado se muestra con la cookie de su token, sin sesión y sin el link a "Mis
+entradas" (etapa2-sales-checkout-invitado, design D9); si no, exige sesión. Una entrada ajena o
+inexistente muestra "Entrada no encontrada" sin revelar si existe.
 """
 
 import asyncio
@@ -13,6 +15,7 @@ import reflex as rx
 
 from sales import container as container_module
 from sales.domain.errores import TicketNoEncontrado
+from sales.presentation.invitado import token_de_cookies
 from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
@@ -60,6 +63,7 @@ class EntradaState(rx.State):
     precio: str = ""
     codigo_mostrado: str = ""
     orden_id: int = 0
+    es_invitado: bool = False
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
@@ -75,6 +79,22 @@ class EntradaState(rx.State):
     async def on_load(self):
         await _cargar_sesion_header(self)
         c = container_module.get_container()
+        self.es_invitado = False
+        token = token_de_cookies(self.router.headers.cookie)
+        codigo = codigo_valido(self.codigo) if self.codigo else None
+        if token and codigo is not None:
+            try:
+                t = await asyncio.to_thread(c.consultar_tickets().por_codigo, codigo, None, False, token)
+            except TicketNoEncontrado:
+                t = None  # no es del invitado: sigue con la sesión
+            except Exception as exc:  # noqa: BLE001 - la base no responde (sin el código ni el token)
+                log.error("entrada_no_disponible", error_type=type(exc).__name__)
+                self.estado = "no_disponible"
+                return None
+            if t is not None:
+                mostrar(self, t)
+                self.es_invitado = True
+                return None
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
         )
@@ -151,7 +171,7 @@ def contenido() -> rx.Component:
             ),
             rx.hstack(
                 rx.link("Ver la compra →", href="/compra/" + E.orden_id.to_string()),
-                rx.link("Mis entradas →", href="/mis-entradas"),
+                rx.cond(E.es_invitado, rx.fragment(), rx.link("Mis entradas →", href="/mis-entradas")),
                 spacing="5",
             ),
             class_name="tk-tarjeta",

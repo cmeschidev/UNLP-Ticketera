@@ -13,11 +13,14 @@ import pybreaker
 import redis
 from sqlalchemy import Engine, create_engine
 
+from sales.application.comprador import ConsultarComprador, GuardarComprador, ReenviarCodigo, VerificarCodigo
 from sales.application.compras import (
     ActualizarCompra,
+    ConsultarCompraPorCodigo,
     ConsultarOrden,
     ConsultarPagosEnCurso,
     ConsultarTickets,
+    EnviarConfirmaciones,
     IniciarCheckout,
 )
 from sales.application.inventario import SincronizarCatalogo
@@ -28,18 +31,25 @@ from sales.application.reservas import (
     TokenParaEntregar,
     VencerReservas,
 )
+from sales.domain.codigo_compra import CodigosDeCompra
+from sales.domain.comprador import CodigosDeVerificacion
 from sales.domain.listado import ParametrosProvisorios
 from sales.domain.puertos import (
     CatalogoDeEventos,
+    CuentasDeIdentity,
+    LimitadorDeConsultas,
     LimitadorDeInvitados,
     ListadoDeEventos,
     LocksRapidos,
+    Notificador,
     PasarelaDePagos,
 )
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
-from sales.infrastructure.limitador_redis import LimitadorRedis, Limite
+from sales.infrastructure.identity_client import CuentasHttp
+from sales.infrastructure.limitador_redis import LimitadorMiCompra, LimitadorRedis, Limite
 from sales.infrastructure.locks_redis import LocksRedis
+from sales.infrastructure.notifications_client import NotificacionesHttp, NotificadorSinToken
 from sales.infrastructure.payments_client import PagosHttp, PagosResiliente, TokenDeServicio
 from sales.infrastructure.payments_client import crear_breaker as crear_breaker_pagos
 from sales.infrastructure.redis_client import crear_cliente_redis
@@ -48,11 +58,13 @@ from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
 from sales.settings import SalesSettings, load_settings
 from ticketera_auth import (
     AuthConfig,
+    AuthConfigError,
     JwksKeyProvider,
     JwtAuthenticator,
     KeyProvider,
     ServiceClientConfig,
     ServiceTokenProvider,
+    ServiceTokenUnavailable,
     TokenValidator,
     get_auth_config,
     load_service_client_config,
@@ -74,6 +86,9 @@ class Container:
         locks: LocksRapidos | None = None,
         pagos: PasarelaDePagos | None = None,
         limitador: LimitadorDeInvitados | None = None,
+        notificador: Notificador | None = None,
+        limitador_mi_compra: LimitadorDeConsultas | None = None,
+        cuentas: CuentasDeIdentity | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
@@ -86,6 +101,9 @@ class Container:
         self._locks = locks
         self._pagos = pagos
         self._limitador = limitador
+        self._notificador = notificador
+        self._limitador_mi_compra = limitador_mi_compra
+        self._cuentas = cuentas
 
     @cached_property
     def engine(self) -> Engine:
@@ -188,19 +206,77 @@ class Container:
         return LecturaDeComprasSql(self.engine)
 
     def iniciar_checkout(self) -> IniciarCheckout:
-        return IniciarCheckout(self.uow_compras, sales_ui_url=self.settings.sales_ui_url)
+        return IniciarCheckout(self.uow_compras, sales_ui_url=self.settings.sales_ui_url, cuentas=self.cuentas_identity)
+
+    @cached_property
+    def cuentas_identity(self) -> CuentasDeIdentity:
+        """Nombre y email de la cuenta para la confirmación (etapa2-sales-compra-confirmada, design D5)."""
+        if self._cuentas is not None:
+            return self._cuentas
+        return CuentasHttp(self.settings.identity_api_url)
+
+    @cached_property
+    def limitador_mi_compra(self) -> LimitadorDeConsultas:
+        """Intentos fallidos de "Ver mi compra" (design D6), con un cliente de Redis de timeout corto:
+        si Redis no responde, la consulta sigue sin límites."""
+        if self._limitador_mi_compra is not None:
+            return self._limitador_mi_compra
+        s = self.settings
+        return LimitadorMiCompra(
+            crear_cliente_redis(s.redis_url, timeout_seconds=0.2),
+            Limite(s.mi_compra_intentos, s.mi_compra_ventana_minutos * 60),
+        )
+
+    def consultar_compra_por_codigo(self) -> ConsultarCompraPorCodigo:
+        return ConsultarCompraPorCodigo(self.lectura_compras, self.limitador_mi_compra, self.codigos_compra)
 
     def consultar_pagos_en_curso(self) -> ConsultarPagosEnCurso:
-        return ConsultarPagosEnCurso(self.uow_compras, sales_ui_url=self.settings.sales_ui_url)
+        return ConsultarPagosEnCurso(
+            self.uow_compras, sales_ui_url=self.settings.sales_ui_url, codigos=self.codigos_compra
+        )
 
     def actualizar_compra(self) -> ActualizarCompra:
-        return ActualizarCompra(self.uow_compras, self.lectura_compras)
+        return ActualizarCompra(self.uow_compras, self.lectura_compras, codigos=self.codigos_compra)
+
+    @cached_property
+    def codigos_compra(self) -> CodigosDeCompra:
+        """Códigos de compra con `SALES_COMPRA_SECRET` (etapa2-sales-compra-confirmada, design D1)."""
+        return CodigosDeCompra(self.settings.compra_secret)
+
+    def enviar_confirmaciones(self) -> EnviarConfirmaciones:
+        return EnviarConfirmaciones(
+            self.uow_compras,
+            self.lectura_compras,
+            sales_ui_url=self.settings.sales_ui_url,
+            codigos=self.codigos_compra,
+        )
 
     def consultar_orden(self) -> ConsultarOrden:
         return ConsultarOrden(self.lectura_compras)
 
     def consultar_tickets(self) -> ConsultarTickets:
         return ConsultarTickets(self.lectura_compras)
+
+    # --- comprador invitado (etapa2-sales-checkout-invitado) -------------------------------------
+
+    @cached_property
+    def codigos(self) -> CodigosDeVerificacion:
+        return CodigosDeVerificacion(self.settings.verificacion_secret)
+
+    def _caso_comprador(self, cls):
+        return cls(self.uow_compras, self.codigos, verificacion_email=self.settings.verificacion_email)
+
+    def guardar_comprador(self) -> GuardarComprador:
+        return self._caso_comprador(GuardarComprador)
+
+    def reenviar_codigo(self) -> ReenviarCodigo:
+        return self._caso_comprador(ReenviarCodigo)
+
+    def verificar_codigo(self) -> VerificarCodigo:
+        return self._caso_comprador(VerificarCodigo)
+
+    def consultar_comprador(self) -> ConsultarComprador:
+        return self._caso_comprador(ConsultarComprador)
 
     @cached_property
     def _catalog_http_client(self) -> httpx.Client:
@@ -264,6 +340,27 @@ class Container:
         token = TokenDeServicio(await self.service_tokens.get_token(), self._renovar_token, asyncio.get_running_loop())
         http = PagosHttp(self.settings.payments_api_url, token=token, client=self._payments_http_client)
         return PagosResiliente(http, self.payments_breaker)
+
+    # --- notifications (etapa2-sales-checkout-invitado, design D5) --------------------------------
+
+    @cached_property
+    def _notifications_http_client(self) -> httpx.Client:
+        t = self.settings.notifications_timeout_seconds
+        return httpx.Client(timeout=httpx.Timeout(t, connect=min(2.0, t)))
+
+    async def notificador(self) -> Notificador:
+        """Adaptador de notifications para un caso de uso que corre en un hilo. Sin token de servicio
+        devuelve uno que siempre falla: el comprador ve "probá de nuevo"."""
+        if self._notificador is not None:
+            return self._notificador
+        try:
+            valor = await self.service_tokens.get_token()
+        except (ServiceTokenUnavailable, AuthConfigError):
+            return NotificadorSinToken()
+        token = TokenDeServicio(valor, self._renovar_token, asyncio.get_running_loop())
+        return NotificacionesHttp(
+            self.settings.notifications_api_url, token=token, client=self._notifications_http_client
+        )
 
 
 @lru_cache(maxsize=1)
