@@ -20,7 +20,7 @@ import catalog.container as container_module
 from catalog.application.errors import CatalogoNoDisponible, SinPermiso
 from catalog.container import Container
 from catalog.domain.errors import DatoInvalido
-from catalog.domain.evento import MENSAJE_VENTA_ANTERIOR, Evento
+from catalog.domain.evento import MENSAJE_FIN_INCOMPLETO, MENSAJE_FIN_POSTERIOR, MENSAJE_VENTA_ANTERIOR, Evento
 from catalog.domain.repositories import ResultadoPublicacion
 from catalog.domain.sector import Sector
 from catalog.presentation.api.schemas import EventoGestionOut
@@ -65,6 +65,8 @@ FORMULARIO = {
     "direccion": "Av. Colón 1234",
     "fecha_inicio": "2027-12-15",
     "hora_inicio": "20:00",
+    "fecha_fin": "2027-12-15",
+    "hora_fin": "23:00",
     "inicio_venta": "2027-11-01T12:30",
     "tipo": "concierto",
 }
@@ -127,6 +129,8 @@ def estado_formulario(url=f"{UI}/owner/events/nuevo", cookie_header="", listado=
         direccion="",
         fecha_inicio="",
         hora_inicio="",
+        fecha_fin="",
+        hora_fin="",
         inicio_venta="",
         tipo="",
         sectores=[],
@@ -200,6 +204,8 @@ def evento(evento_id="e-1", owner_id="u-1", publicado=False, nombre="Concierto d
         descripcion="Una noche de jazz",
         fecha_inicio=date(2027, 12, 15),
         hora_inicio=time(20, 0),
+        fecha_fin=date(2027, 12, 15),
+        hora_fin=time(23, 0),
         lugar="Teatro Argentino",
         direccion="Av. Colón 1234",
         inicio_venta=datetime(2027, 11, 1, tzinfo=UTC),
@@ -915,7 +921,17 @@ def test_formulario_expone_campos_y_confirmacion(usar_container):
     usar_container()
     render = str(nuevo_evento_page())
 
-    for campo in ("nombre", "descripcion", "lugar", "direccion", "fecha_inicio", "hora_inicio", "inicio_venta"):
+    for campo in (
+        "nombre",
+        "descripcion",
+        "lugar",
+        "direccion",
+        "fecha_inicio",
+        "hora_inicio",
+        "fecha_fin",
+        "hora_fin",
+        "inicio_venta",
+    ):
         assert f'"{campo}"' in render
     assert jsx("Publicar evento") in render
     assert jsx("Sin permiso") in render
@@ -1005,6 +1021,67 @@ async def test_formulario_acepta_venta_un_segundo_antes_del_inicio(usar_containe
     assert await FormularioEventoState.crear.fn(s, dict(FORMULARIO, inicio_venta="2027-12-15T19:59:59")) is not None
 
     assert s.errores == {} and len(repositorio.agregados) == 1
+
+
+@pytest.mark.parametrize(
+    "cambios,campo",
+    [
+        ({"fecha_fin": "", "hora_fin": ""}, "fecha_fin"),
+        ({"fecha_fin": ""}, "fecha_fin"),
+        ({"hora_fin": ""}, "hora_fin"),
+    ],
+)
+async def test_formulario_exige_un_fin_completo(usar_container, cambios, campo):
+    repositorio = RepositorioEventosEnMemoria()
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+
+    assert await FormularioEventoState.crear.fn(s, dict(FORMULARIO, **cambios)) is None
+
+    assert campo in s.errores
+    assert repositorio.agregados == []
+
+
+async def test_formulario_rechaza_un_fin_no_posterior_al_inicio(usar_container):
+    repositorio = RepositorioEventosEnMemoria()
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+
+    datos = dict(FORMULARIO, hora_fin=FORMULARIO["hora_inicio"])
+    assert await FormularioEventoState.crear.fn(s, datos) is None
+
+    assert s.errores["hora_fin"] == MENSAJE_FIN_POSTERIOR
+    assert repositorio.agregados == []
+
+
+def test_validar_formulario_compone_el_fin_valido():
+    datos, errores = _validar_formulario(dict(FORMULARIO, fecha_fin="2027-12-16", hora_fin="01:00"))
+
+    assert errores == {}
+    assert datos.fecha_fin == date(2027, 12, 16) and datos.hora_fin == time(1, 0)
+
+
+def test_validar_formulario_marca_el_fin_incompleto():
+    _, errores = _validar_formulario(dict(FORMULARIO, fecha_fin="", hora_fin=""))
+
+    assert errores["fecha_fin"] == MENSAJE_FIN_INCOMPLETO
+    assert errores["hora_fin"] == MENSAJE_FIN_INCOMPLETO
+
+
+def test_revalidacion_del_fin_depende_del_inicio(usar_container):
+    usar_container()
+    s = estado_formulario(cookie_header=cookie())
+    for campo, valor in FORMULARIO.items():
+        setattr(s, campo, valor)
+
+    FormularioEventoState.revalidar_campo.fn(s, "hora_fin", "20:00")
+    assert s.errores["hora_fin"] == MENSAJE_FIN_POSTERIOR
+
+    FormularioEventoState.revalidar_campo.fn(s, "hora_inicio", "21:00")
+    assert s.errores["hora_fin"] == MENSAJE_FIN_POSTERIOR
+
+    FormularioEventoState.revalidar_campo.fn(s, "hora_fin", "23:00")
+    assert "hora_fin" not in s.errores
 
 
 async def test_el_indicador_de_la_url_no_genera_confirmacion(usar_container):
