@@ -1129,3 +1129,19 @@ a Sales después de persistir la publicación.
 - Reutilizar `PUT /inventory`; si falla la notificación, Sales reconcilia con el ciclo periódico.
 
 **Problemas:** Ninguno.
+
+## 2026-12-11 — etapa2-platform-db-init-eventos (Etapa 2)
+
+**Resumen:** El dataset de eventos de Argentina se carga a demanda con
+`docker compose run --rm db-init cargar-eventos ...`: la imagen de `db-init` incluye el cargador, el
+servicio trae las URLs internas y las credenciales del admin, y el volumen `eventos-ar-estado` guarda los
+registros de las corridas.
+
+**Decisiones:**
+- Subcomando a demanda del contenedor de aprovisionamiento en lugar de un servicio nuevo o una carga
+  automática: `db-init` corre antes que identity y catalog, y la carga es opcional.
+- Volumen nombrado para los registros, así una corrida se reanuda entre contenedores y `down -v` la borra.
+  El lock `PID@host` de cada corrida evita duplicados entre dos contenedores simultáneos.
+- Una sola imagen: el paquete suma solo `httpx`, `tzdata` y un SQLite de unos cientos de KB.
+
+**Problemas:** Ninguno.
