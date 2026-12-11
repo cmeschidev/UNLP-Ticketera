@@ -21,11 +21,24 @@ from sales.application.compras import (
     IniciarCheckout,
 )
 from sales.application.inventario import SincronizarCatalogo
-from sales.application.reservas import ConsultarReserva, ListarReservasDelUsuario, ReservarEntradas, VencerReservas
+from sales.application.reservas import (
+    ConsultarReserva,
+    ListarReservasDelUsuario,
+    ReservarEntradas,
+    TokenParaEntregar,
+    VencerReservas,
+)
 from sales.domain.listado import ParametrosProvisorios
-from sales.domain.puertos import CatalogoDeEventos, ListadoDeEventos, LocksRapidos, PasarelaDePagos
+from sales.domain.puertos import (
+    CatalogoDeEventos,
+    LimitadorDeInvitados,
+    ListadoDeEventos,
+    LocksRapidos,
+    PasarelaDePagos,
+)
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
+from sales.infrastructure.limitador_redis import LimitadorRedis, Limite
 from sales.infrastructure.locks_redis import LocksRedis
 from sales.infrastructure.payments_client import PagosHttp, PagosResiliente, TokenDeServicio
 from sales.infrastructure.payments_client import crear_breaker as crear_breaker_pagos
@@ -60,6 +73,7 @@ class Container:
         catalogo: CatalogoResiliente | None = None,
         locks: LocksRapidos | None = None,
         pagos: PasarelaDePagos | None = None,
+        limitador: LimitadorDeInvitados | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
@@ -71,6 +85,7 @@ class Container:
         self._catalogo = catalogo
         self._locks = locks
         self._pagos = pagos
+        self._limitador = limitador
 
     @cached_property
     def engine(self) -> Engine:
@@ -117,6 +132,21 @@ class Container:
         return self._locks or LocksRedis(crear_cliente_redis(self.settings.redis_url, timeout_seconds=0.2))
 
     @cached_property
+    def limitador_invitados(self) -> LimitadorDeInvitados:
+        """Límites por IP de los invitados, con un cliente de Redis de timeout corto (design D5 de
+        etapa2-sales-reserva-invitado): si Redis no responde, la reserva sigue sin ellos."""
+        if self._limitador is not None:
+            return self._limitador
+        s = self.settings
+        return LimitadorRedis(
+            crear_cliente_redis(s.redis_url, timeout_seconds=0.2),
+            {
+                "reservas": Limite(s.invitado_reservas_por_ip, s.invitado_reservas_ventana_minutos * 60),
+                "tokens": Limite(s.invitado_tokens_por_ip, s.invitado_tokens_ventana_minutos * 60),
+            },
+        )
+
+    @cached_property
     def registro_intentos(self) -> RegistroDeIntentosSql:
         return RegistroDeIntentosSql(self.engine)
 
@@ -130,7 +160,13 @@ class Container:
             ttl_minutos=s.reserva_ttl_minutos,
             max_entradas=s.reserva_max_entradas,
             espera_lock_sector_ms=s.reserva_lock_espera_ms,
+            limitador=self.limitador_invitados,
+            max_reservas_activas_invitado=s.invitado_max_reservas_activas,
+            vigencia_token_horas=s.invitado_token_ttl_horas,
         )
+
+    def token_para_entregar(self) -> TokenParaEntregar:
+        return TokenParaEntregar(self.uow_reservas)
 
     def consultar_reserva(self) -> ConsultarReserva:
         return ConsultarReserva(self.uow_compras)

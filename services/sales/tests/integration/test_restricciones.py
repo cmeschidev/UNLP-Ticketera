@@ -417,3 +417,71 @@ def test_asiento_vendido_dos_veces(engine, orden_con_item, estado_previo):
 @pytest.mark.parametrize("cambio", [{"estado": "USADO"}, {"precio": "-1.00"}])
 def test_ticket_invalido(engine, orden_con_item, cambio):
     rechaza_ticket(engine, orden_con_item, **cambio)
+
+
+# --- comprador invitado (etapa2-sales-reserva-invitado) -------------------------------------------
+
+
+@pytest.fixture
+def invitado(engine, evento):
+    """Un token de invitado; se borra después de las reservas del evento."""
+    token_id = uuid.uuid4()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO token_invitado (id, hash_token, creado_en, vence_en)"
+                " VALUES (:i, :h, now(), now() + interval '1 day')"
+            ),
+            {"i": token_id, "h": uuid.uuid4().hex * 2},
+        )
+    yield token_id
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM reserva WHERE invitado_id = :i"), {"i": token_id})
+        conn.execute(text("DELETE FROM token_invitado WHERE id = :i"), {"i": token_id})
+
+
+def insertar_reserva_de(conn, usuario, invitado, clave):
+    return conn.execute(
+        text(
+            "INSERT INTO reserva (evento_id, usuario_id, invitado_id, estado, vence_en, clave_idempotencia,"
+            " hash_solicitud, creado_en, actualizado_en) VALUES (:e, :u, :i, 'PENDIENTE', now() + interval '10 minute',"
+            " :k, 'h', now(), now()) RETURNING id"
+        ),
+        {"e": EVENTO, "u": usuario, "i": invitado, "k": clave},
+    ).scalar()
+
+
+def test_reserva_de_un_invitado(engine, invitado):
+    with engine.begin() as conn:
+        assert insertar_reserva_de(conn, None, invitado, CLAVE)  # la misma clave que la del usuario
+
+
+def test_reserva_sin_dueno(engine, evento):
+    with pytest.raises(IntegrityError, match="ck_reserva_un_dueno"), engine.begin() as conn:
+        insertar_reserva_de(conn, None, None, uuid.uuid4())
+
+
+def test_reserva_con_dos_duenos(engine, invitado):
+    with pytest.raises(IntegrityError, match="ck_reserva_un_dueno"), engine.begin() as conn:
+        insertar_reserva_de(conn, USUARIO, invitado, uuid.uuid4())
+
+
+def test_misma_clave_en_el_mismo_invitado(engine, invitado):
+    with engine.begin() as conn:
+        insertar_reserva_de(conn, None, invitado, CLAVE)
+    with pytest.raises(IntegrityError, match="uq_reserva_invitado_clave"), engine.begin() as conn:
+        insertar_reserva_de(conn, None, invitado, CLAVE)
+
+
+def test_reserva_de_un_invitado_inexistente(engine, evento):
+    with pytest.raises(IntegrityError, match="fk_reserva_invitado"), engine.begin() as conn:
+        insertar_reserva_de(conn, None, uuid.uuid4(), uuid.uuid4())
+
+
+def test_hash_de_token_duplicado(engine, invitado):
+    rechaza(
+        engine,
+        "INSERT INTO token_invitado (id, hash_token, creado_en, vence_en)"
+        " SELECT gen_random_uuid(), hash_token, now(), now() + interval '1 day' FROM token_invitado WHERE id = :i",
+        i=invitado,
+    )

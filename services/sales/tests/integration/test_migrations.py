@@ -13,9 +13,11 @@ pytestmark = pytest.mark.integration
 INVENTARIO = {"estado_venta_evento", "inventario_sector", "inventario_asiento"}
 RESERVAS = {"reserva", "item_reserva", "intento_reserva", "outbox"}
 COMPRAS = {"orden", "ticket"}
+INVITADOS = {"token_invitado"}
 REVISION_INICIAL = "6cf94c69c60d"
 REVISION_RESERVAS = "2560b5bb9475"
 REVISION_COMPRAS = "b7d1c4e9a2f0"
+REVISION_IDS_TEXTO = "c3e8a5f1d6b2"
 
 
 def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
@@ -34,7 +36,7 @@ def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
 def test_migracion_en_el_schema_propio(engine):
     inspector = inspect(engine)
 
-    assert {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS | COMPRAS == set(
+    assert {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS | COMPRAS | INVITADOS == set(
         inspector.get_table_names(schema="sales")
     )
     assert inspector.get_table_names(schema="public") == []
@@ -156,6 +158,8 @@ def _vaciar(engine) -> None:
     # La base de la sesión es compartida: se vacían los datos para poder bajar y se vuelve a subir.
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE estado_venta_evento, intento_reserva, outbox CASCADE"))
+        if conn.execute(text("SELECT to_regclass('token_invitado')")).scalar() is not None:
+            conn.execute(text("DELETE FROM token_invitado"))
 
 
 def test_bajar_la_migracion_de_compras(engine, database_url):
@@ -359,5 +363,73 @@ def test_downgrade_rechaza_ids_de_texto(engine, database_url):
         assert _tipos(engine)[("estado_venta_evento", "evento_id")] == "character varying(36)"
         with engine.connect() as conn:
             assert conn.execute(text("SELECT count(*) FROM estado_venta_evento WHERE evento_id = 'e-1'")).scalar() == 1
+    finally:
+        _vaciar(engine)
+
+
+# --- etapa2-sales-reserva-invitado: comprador invitado --------------------------------------------
+
+
+def test_restricciones_e_indices_del_invitado(engine):
+    inspector = inspect(engine)
+    checks = {c["name"] for c in inspector.get_check_constraints("reserva", schema="sales")}
+    assert "ck_reserva_un_dueno" in checks
+    uniques = {
+        u["name"] for t in ("reserva", "token_invitado") for u in inspector.get_unique_constraints(t, schema="sales")
+    }
+    assert {"uq_reserva_usuario_clave", "uq_reserva_invitado_clave", "uq_token_invitado_hash"} <= uniques
+    fks = {fk["name"] for fk in inspector.get_foreign_keys("reserva", schema="sales")}
+    assert "fk_reserva_invitado" in fks
+    columnas = {
+        (t, c["name"]): c["nullable"]
+        for t in ("reserva", "intento_reserva")
+        for c in inspector.get_columns(t, schema="sales")
+    }
+    assert columnas[("reserva", "usuario_id")] and columnas[("reserva", "invitado_id")]
+    assert columnas[("intento_reserva", "usuario_id")] and columnas[("intento_reserva", "invitado_id")]
+    with engine.connect() as conn:
+        definicion = conn.execute(
+            text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_sales_reserva_invitado_activas'")
+        ).scalar()
+    assert "PENDIENTE" in definicion and "PROCESANDO_PAGO" in definicion
+
+
+def test_bajar_la_migracion_del_invitado_sin_invitados(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO token_invitado VALUES (gen_random_uuid(), repeat('a', 64), now(), now() + interval '1 day')"
+                )
+            )
+        result = alembic(database_url, "downgrade", REVISION_IDS_TEXTO)
+        assert result.returncode == 0, result.stdout + result.stderr
+        inspector = inspect(engine)
+        assert "token_invitado" not in inspector.get_table_names(schema="sales")
+        columnas = {c["name"]: c["nullable"] for c in inspector.get_columns("reserva", schema="sales")}
+        assert "invitado_id" not in columnas and columnas["usuario_id"] is False
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert "token_invitado" in inspect(engine).get_table_names(schema="sales")
+
+
+def test_downgrade_rechaza_reservas_de_invitados(engine, database_url):
+    _vaciar(engine)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO intento_reserva (clave_idempotencia, evento_id, resultado, creado_en)"
+                    " VALUES (gen_random_uuid(), 'e-1', 'RECHAZADO', now())"
+                )
+            )
+        result = alembic(database_url, "downgrade", REVISION_IDS_TEXTO)
+        assert result.returncode != 0
+        assert "intento_reserva" in result.stderr and "invitados" in result.stderr
+        assert "token_invitado" in inspect(engine).get_table_names(schema="sales")
     finally:
         _vaciar(engine)
