@@ -978,27 +978,252 @@ los issues 02 y 10 de `.scratch/sales-integracion-catalog`. Se modificaron requi
 **Problemas:**
 - Para tener los ids fijos en una base local ya creada hay que recrear los volúmenes.
 
-## 2026-12-11 — etapa2-identity-customer-minimo (Etapa 2)
+## 2026-12-05 — Cierre de la Etapa 1
 
-**Resumen:** toda cuenta de identity conserva un rol de negocio (`admin`, `event_owner` o
-`customer`). Revocar `customer` responde 409, `/admin/usuarios` ya no ofrece quitarlo, y la migración
-`673363b0e71b` le asigna `customer` a las cuentas que habían quedado sin rol de negocio. Sale del issue
-04 de `.scratch/admin-sin-customer/`. Se modificó `identity/role-management`.
+**Resumen:** la Etapa I cierra con el tag `etapa-1` sobre `main`. Incluye 37 changes archivados:
+
+- platform: `base`, `dev-branch`, `lint`, `auth`, `service-tokens`, `assets`, `brand`, `background`,
+  `fondo-logo`, `menu-usuario`, `menu-ajustes` y `navegacion`;
+- identity: `auth`, `brand`, `service-clients`, `solicitudes-roles`, `roles-excluyentes` e
+  `ids-demo`;
+- catalog: `base`, `listar-eventos`, `gestion-eventos`, `landing` y `owner-moneda`;
+- sales: `base`, `inventario`, `reservas`, `checkout`, `tickets`, `ids-catalog`,
+  `eventos-catalog`, `restriccion-compra`, `header-limpieza`, `historial-admin` y `owner-catalog`;
+- payments: `base` y `core`;
+- notifications: `service`.
+
+Todos con el prefijo `etapa1-<servicio>-`. Con la release, catalog, identity, notifications,
+payments, sales, `ticketera-assets`, `ticketera-auth` y `ticketera-ui` pasan a 0.2.0, con sus tags
+`<componente>-v0.2.0`. `ticketera-dbtools` y `ticketera-logging` siguen en 0.1.0.
 
 **Decisiones:**
-- La regla vive en el agregado `Usuario`, con el error `CustomerObligatorio`, que la API ya traduce a
-  409; como `customer` nunca convive con `admin` ni `event_owner`, revocarlo siempre falla mientras la
-  cuenta lo tenga como único rol de negocio. Los permisos `<servicio>:<rol>` no cuentan.
-- Sin código de error propio: `ErrorOut` de identity solo tiene `detail`, y el 409 se distingue por el
-  mensaje.
-- La migración incluye cuentas desactivadas, no publica eventos y su downgrade no hace nada, igual que
-  la de roles excluyentes.
-- La concurrencia con una asignación de `event_owner` la resuelve el lock de la cuenta que ya existía.
+- Pasan a la Etapa II: el contrato de eventos de catalog (`etapa2-catalog-contrato-eventos`) y la
+  solicitud del rol `event_owner` desde catalog (`etapa2-catalog-solicitud-event-owner`). Hasta
+  entonces, un administrador asigna `event_owner` desde identity.
+- Fuera del contrato de eventos, sales sigue con datos provisorios: fin del evento = inicio + 3 h, y
+  owner provisorio solo si el listado no trae `owner_id`.
 
 **Problemas:**
-- Se encontró en la prueba local de la compra sin sesión: `cliente@ticketera.local` estaba activo y
-  sin roles por cambios hechos antes de la regla de roles excluyentes.
-- Para la prueba local se levantó el stack desde el worktree de sales y solo identity desde este
-  worktree, porque `service/identity` trae el sales anterior, que no conoce la migración de sales que
-  ya tenía la base. Mientras esta rama no llegue a `dev`, un identity de otra rama no arranca sobre esa
-  base.
+- Ninguno al cerrar: desde un clon limpio de `dev`, `docker compose up --build --wait` levantó el
+  sistema completo.
+
+## 2026-12-08 — etapa2-catalog-gestion-sectores-asientos (Etapa 2)
+
+**Resumen:** Catalog ahora modela la configuración comercial del evento con sectores y asientos
+numerados propios. El alta y la edición guardan metadatos, sectores y asientos en una única
+transacción; solo el dueño gestiona sectores en borradores; la publicación exige al menos un sector
+válido y la configuración comercial queda inmutable al publicar. La migración es aditiva y conserva
+los ids UUID5 de asientos que Sales ya usa. La UI de gestión incorpora sectores, previsualización y
+las correcciones de usabilidad y accesibilidad acordadas.
+
+**Decisiones:**
+- Los asientos viven en `catalog.asiento`, con ids UUID5 deterministas compatibles con
+  `sales.domain.listado`; Sales conserva su inventario y sus reglas de venta.
+- La edición es atómica por `PUT /api/v1/owner/events/{evento_id}` y los sectores son opcionales en
+  el alta. Un `admin` puede editar metadatos, pero no enviar `sectores`.
+- La migración es aditiva y la restricción transitoria de 10 asientos por fila se mantiene mientras
+  Sales no lea la configuración de Catalog.
+
+**Problemas:**
+- La verificación desde un clon limpio con `docker compose up --build` (antes tarea 7.4) queda
+  aplazada hasta el cierre de la Etapa II por limitaciones de espacio en disco. No se ejecutó ni se
+  registra como completada.
+- La regresión completa de Catalog se aprobó antes del último ajuste exclusivamente CSS; las
+  correcciones UX manuales se verificaron visualmente.
+
+## 2026-12-09 — etapa2-notifications-cola-plantillas (Etapa 2)
+
+**Resumen:** notifications pasa a encolar todos los pedidos antes de entregarlos. La tabla
+`notificacion` es la cola; tras el commit, un aviso en el stream de Redis `notifications.cola`
+despierta al worker, que toma filas con `FOR UPDATE SKIP LOCKED`; sin Redis, sondea. El envío
+directo responde 202 y no 201. Sus secretos se guardan cifrados con Fernet y se borran al llegar a un
+estado final. Las plantillas pasan de constantes Python a la base: Jinja2 en sandbox, una variante
+de email (asunto, HTML y texto) y otra de SMS, y las variables llegan en un diccionario. Se
+administran con `/api/v1/plantillas` y con un editor en `/plantillas`, al que se llega con un botón
+desde `/envios`. Los mails llevan el logo de tiketeAR embebido. El canal SMS usa un gateway HTTP que
+en local es un simulador con bandeja en `/fake-sms`. Se modificaron `notifications/delivery` y
+`notifications/direct-send`, y se crearon `notifications/sms` y `notifications/templates`.
+
+**Decisiones:**
+- La cola vive en PostgreSQL, no en Redis, para que un pedido aceptado no se pierda si Redis se cae.
+  El stream solo acorta la espera; se recorta a unos mil avisos.
+- La clave de cifrado admite varias claves separadas por coma (`MultiFernet`) para rotar. Un secreto
+  que no se puede descifrar termina en `secreto_ilegible`, sin reintentos.
+- Las plantillas tienen versión optimista: un `PUT` con una versión vieja responde 409, y el editor
+  ofrece ver la versión actual o mantener lo escrito. Cada envío guarda la versión que usó.
+- Las plantillas del sistema se siembran desde un literal congelado en la migración, con
+  `ON CONFLICT DO NOTHING`, para que volver a migrar no pise lo editado. No se pueden desactivar ni
+  perder las variantes o variables que usan las reglas de eventos.
+- El teléfono llega en el pedido (E.164). Los SMS van con el prefijo `tiketeAR: `, hasta 480
+  caracteres. Un 4xx del gateway es un rechazo definitivo; un 5xx o un timeout se reintenta, con un
+  circuit breaker propio.
+- El logo va como parte `multipart/related` (CID `logo-tiketear`). La vista previa lo reemplaza por
+  un `data:` URI.
+- La sesión vencida en el editor sigue la ADR-0001: el borrador se guarda en el backend y se
+  recupera solo para el mismo usuario y la misma operación, durante una hora.
+
+**Problemas:**
+- Con psycopg, `rowcount` vale -1 en `INSERT … ON CONFLICT`: el alta usa `RETURNING`.
+- Un test de punta a punta de SMS fallaba a veces porque compartía el transporte de un `TestClient`
+  entre hilos: usa un cliente propio.
+- Dos builds de Docker fallaron por cortes de red al bajar paquetes de PyPI; el tercero levantó todo.
+- El endpoint de contacto de identity todavía no existe: los envíos por `user_id` siguen dependiendo
+  de él, y el README lo aclara.
+
+## 2026-12-10 — etapa2-platform-dataset-eventos (Etapa 2)
+
+**Resumen:** fase 1 de la semilla de eventos. Se creó el paquete `ticketera-eventos-ar` con un
+SQLite versionado de espectáculos de Argentina que se ensambla sin red desde instantáneas en texto:
+31 eventos, 18 lugares y 29 artistas reales con referencia a Wikidata, 10 productoras y 30 personas
+ficticias. Incluye una API de lectura en solo lectura y el comando `cargar-eventos`, que carga
+eventos por las APIs de identity y catalog con un owner por productora, borradores, corrimiento de
+fechas por semanas, factor de precios, tope de numerados, registro por corrida y reanudación.
+
+**Decisiones:**
+- El contenido curado tiene como mucho 3.000 asientos numerados por evento, verificado por un test,
+  porque catalog crea cada asiento en la transacción del alta y un evento de 18.000 numerados superó
+  el timeout de 10 s del cargador.
+- `--concurrencia` vale 1 por defecto, no 8: medido contra catalog real, un alta tarda 0,35 s en
+  serie y unos 13 s con 8 en paralelo. Queda para revisar en catalog.
+- El test de reconstrucción compara solo el contenido del SQLite (tablas y filas), porque con otra
+  versión de SQLite (3.46.1 en Linux contra 3.53.1 en Windows) los bytes cambian con el mismo
+  contenido. La igualdad de bytes se prueba entre dos ensamblados en el mismo entorno.
+- El lock de una corrida guarda `PID@hostname`: entre contenedores los PID se repiten, así que un
+  lock de otro host pide `--forzar`.
+
+**Problemas:**
+- El tag de uv con versión fijada y Debian bookworm no existe; el README usa
+  `ghcr.io/astral-sh/uv:0.13.5-python3.12-trixie-slim`.
+- En Git Bash, `$PWD` puede ser una ruta de MSYS que Docker no monta; el README indica
+  `MSYS_NO_PATHCONV=1` y `"$(pwd -W)"`.
+- La verificación desde un clon limpio corrió con otro nombre de proyecto (`ticketera-clon`) y con
+  los cambios sin commitear copiados sobre el clon.
+
+## 2026-12-10 — etapa2-sales-layout-catalog (Etapa 2)
+
+**Resumen:** Sales genera los asientos numerados según `asientos_por_fila` del listado de Catalog.
+
+**Decisiones:**
+- Mantener 10 cuando el campo falta o es `null` y conservar el UUID5 para no alterar el inventario existente.
+- Integrar Sales primero, antes de habilitar layouts variables en Catalog.
+
+**Problemas:** Ninguno.
+
+## 2026-12-10 — etapa2-platform-config-integracion-catalog-sales (Etapa 2)
+
+**Resumen:** Compose configura el cliente de servicio de Catalog para notificar a Sales.
+
+**Decisiones:**
+- Reutilizar el cliente `catalog` y su rol `sales:inventario`.
+- Mantener las filas de 10 asientos del dataset, independientemente de los tamaños admitidos por el dominio.
+
+**Problemas:** Ninguno.
+
+## 2026-12-10 — etapa2-catalog-layouts-y-publicacion (Etapa 2)
+
+**Resumen:** Catalog expone `asientos_por_fila`, permite configurar 1–100 en borradores y notifica
+a Sales después de persistir la publicación.
+
+**Decisiones:**
+- Conservar los UUID5 y la inmutabilidad de sectores publicados.
+- Reutilizar `PUT /inventory`; si falla la notificación, Sales reconcilia con el ciclo periódico.
+
+**Problemas:** Ninguno.
+
+## 2026-12-11 — etapa2-sales-reserva-invitado (Etapa 2)
+
+**Resumen:** sales permite reservar sin sesión (ADR-0002, issue 03 de `compra-sin-sesion`). Un
+comprador sin cuenta se identifica con un token de invitado opaco que sales emite en su primera
+reserva, y con él ve sus reservas. El pago sin cuenta queda para el issue 04: por ahora la página de
+la reserva muestra un aviso en lugar de "Pagar". Se creó `sales/guest-buyer` y se modificó
+`sales/reservations`.
+
+**Decisiones:**
+- Una reserva tiene un solo dueño, usuario o invitado (`ck_reserva_un_dueno`). La idempotencia, los
+  locks y el registro de intentos usan la clave del dueño (`u:<id>` o `i:<id>`).
+- El token es `secrets.token_urlsafe(32)`, vence en 24 h y en la base se guarda solo su sha256. Viaja
+  en el header `X-Guest-Token` o en la cookie `tiketear_invitado` (`HttpOnly`, `SameSite=Lax`), y el
+  header manda. No aparece en ningún log.
+- Una sesión siempre manda sobre el token, y una cuenta que no puede comprar (admin, event_owner o sin
+  roles) recibe 403 aunque mande un token.
+- El websocket de Reflex no puede escribir una cookie `HttpOnly`: la página reserva primero y después
+  pasa por `GET /api/v1/invitado/sesion`, que escribe la cookie solo si el token tiene menos de 2
+  minutos y redirige a una ruta relativa de sales.
+- Límites: 2 reservas activas por token (lock por invitado y conteo, 409
+  `TOO_MANY_ACTIVE_RESERVATIONS`), y por IP 10 reservas cada 10 minutos y 5 tokens por hora en Redis
+  (429 con `Retry-After`; si Redis no responde, deja pasar). Un reintento idempotente no consume
+  límites.
+
+**Problemas:**
+- Los tests de logs pasaban en falso porque no configuraban el logging del servicio; al corregirlos,
+  el token aparecía solo en el logger de httpx del cliente de pruebas, que se excluye.
+- En la prueba local, `cliente@ticketera.local` no podía entrar: en una base del 2026-11-30 estaba
+  desactivado y sin roles, por cambios de roles hechos antes de la regla de roles excluyentes. Se
+  le asignó `customer` a mano y quedó anotado como issue 04 de `admin-sin-customer`.
+## 2026-12-11 — etapa2-notifications-plantillas-compra (Etapa 2)
+
+**Resumen:** notifications suma dos plantillas del sistema para la compra sin sesión (ADR-0002):
+`verificacion-email`, solo por email, con el código de 6 dígitos que confirma el mail del comprador
+invitado, y `compra-confirmada`, por email y SMS, con el evento, las entradas, el código de compra y
+el link a "mi compra". Sales las va a usar por envío directo (`POST /api/v1/envios`). Se modificó
+`notifications/templates`.
+
+**Decisiones:**
+- Las plantillas se siembran con una migración nueva (`b7e4d2a9c513`) que congela su contenido y usa
+  `ON CONFLICT (nombre) DO NOTHING`, así una base ya migrada suma las dos sin tocar las existentes y
+  una plantilla con el mismo nombre creada antes por un admin se conserva.
+- El `downgrade` borra solo las plantillas que siguen siendo del sistema y en la versión 1: una
+  editada sobrevive.
+- `codigo`, `link` y `codigo_compra` son variables secretas: se redactan en el registro y no quedan en
+  la base.
+- `PLANTILLAS_SISTEMA` del dominio pasa a tener las cuatro; un test unitario compara cada migración
+  con esas constantes para que no se separen.
+
+**Problemas:**
+- Tres tests de integración tenían la lista de las dos plantillas del sistema escrita a mano; se
+  actualizaron a cuatro.
+- Al probar en local, levantar el stack desde otra carpeta sin la migración dejó a notifications sin
+  arrancar ("Can't locate revision"), porque la base ya estaba migrada. Se resolvió levantando desde
+  el worktree del change.
+
+## 2026-12-11 — etapa2-platform-db-init-eventos (Etapa 2)
+
+**Resumen:** El dataset de eventos de Argentina se carga a demanda con
+`docker compose run --rm db-init cargar-eventos ...`: la imagen de `db-init` incluye el cargador, el
+servicio trae las URLs internas y las credenciales del admin, y el volumen `eventos-ar-estado` guarda los
+registros de las corridas.
+
+**Decisiones:**
+- Subcomando a demanda del contenedor de aprovisionamiento en lugar de un servicio nuevo o una carga
+  automática: `db-init` corre antes que identity y catalog, y la carga es opcional.
+- Volumen nombrado para los registros, así una corrida se reanuda entre contenedores y `down -v` la borra.
+  El lock `PID@host` de cada corrida evita duplicados entre dos contenedores simultáneos.
+- Una sola imagen: el paquete suma solo `httpx`, `tzdata` y un SQLite de unos cientos de KB.
+
+**Problemas:** Ninguno.
+
+## 2026-12-11 — etapa2-payments-checkout-invitado (Etapa 2)
+
+**Resumen:** payments acepta intentos de pago de compradores invitados (ADR-0002), con
+`cliente_id = invitado:<orden_id>`. La `checkout_url` de esos intentos lleva un token de checkout, y
+con él el invitado ve el checkout y paga sin sesión; los intentos de usuario siguen pidiendo login.
+Se modificaron `payments/payment-intents` y `payments/checkout`.
+
+**Decisiones:**
+- El token es determinístico y no se guarda: HMAC-SHA256 del id del intento con
+  `PAYMENTS_CHECKOUT_TOKEN_SECRET` (mínimo 32 caracteres), en base64url recortado a 32, y se compara
+  con `compare_digest`. La respuesta de idempotencia se guarda sin token y se completa al responder,
+  así el token no llega a ninguna tabla.
+- Sin token válido, el checkout de un invitado responde "Pago no encontrado" y no redirige al login,
+  para no revelar que el pago existe. Una sesión abierta no autoriza el intento de un invitado.
+- El parámetro se llama `token` para que el log de pedidos lo enmascare.
+- La `return_url` del cobro y la URL de cancelación del gateway simulado conservan el token, para que
+  el invitado vuelva a su checkout.
+- La rama sale de `dev` porque `service/payments` estaba 287 commits atrás; el PR también la
+  sincroniza.
+
+**Problemas:**
+- Al probar en local, el stack se levantó desde la carpeta principal del repo y no desde el worktree:
+  corría el payments viejo, que manda todo al login. Se resolvió levantándolo desde el worktree.
+- Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
+  sin arrancar; hubo que bajar esa migración antes de cambiar.

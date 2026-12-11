@@ -27,7 +27,7 @@ la base.
 |---|---|---|
 | `PUT /api/v1/events/{event_id}/inventory` | token de servicio con el rol `sales:inventario` (cliente `catalog`) | "Sincronizá ya" de un evento: sales lo busca en el listado de catalog y lo aplica, igual que el ciclo periódico. 200 (`creado`, `actualizado`, `sin_cambios`), 401, 403, 404 `EVENT_NOT_FOUND`, 409 `IMMUTABLE_CONFIGURATION`, 422, 502 `CATALOG_INVALID_CONFIGURATION` / `CATALOG_REJECTED`, 503 `CATALOG_UNAVAILABLE` |
 | `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, con `Cache-Control: no-store`. 200, 404, 422 |
-| Página `/eventos/[evento_id]` | pública (reservar exige `customer`) | La misma disponibilidad con el plano de asientos y, si el evento está a la venta, la selección y la reserva ([mockups](../../docs/mockups/sales/README.md)) |
+| Página `/eventos/[evento_id]` | pública (reserva un `customer` o, sin sesión, un comprador invitado) | La misma disponibilidad con el plano de asientos y, si el evento está a la venta, la selección y la reserva ([mockups](../../docs/mockups/sales/README.md)) |
 
 - **Sincronización desde el listado de catalog (`etapa1-sales-eventos-catalog`).** Al arrancar y
   cada `CATALOG_SYNC_INTERVALO_SEGUNDOS`, sales lee todas las páginas de `GET /api/v1/events` de
@@ -35,8 +35,10 @@ la base.
   deja de publicarse pasa a `SUSPENDIDO` (solo si el listado se leyó completo); un cambio comercial
   en un evento ya sincronizado no se aplica y deja un aviso. Datos **provisorios** hasta que catalog
   los publique: inicio en hora de Argentina (UTC−3), fin = inicio + `SALES_DURACION_EVENTO_HORAS`,
-  venta hasta el inicio, owner `SALES_OWNER_PROVISORIO_ID` y asientos generados desde la capacidad
-  (filas de 10, ids `uuid5`). Es un desvío deliberado del patrón de eventos del proyecto: el
+  venta hasta el inicio y asientos generados desde la capacidad
+  (filas de 10, ids `uuid5`). El owner sale del `owner_id` del listado; `SALES_OWNER_PROVISORIO_ID`
+  queda solo para un catalog que no lo traiga. Sales cobra en `ARS` y saltea un evento con otra
+  `moneda`. Es un desvío deliberado del patrón de eventos del proyecto: el
   contrato definitivo con catalog (y sus eventos) queda para `etapa1-sales-contrato-catalog`.
 - Cada sincronización es todo o nada y se serializa por evento con un advisory lock de
   PostgreSQL, desde la consulta a catalog hasta la escritura. Las llamadas a catalog tienen
@@ -56,7 +58,7 @@ la base.
 | `AUTH_TOKEN_URL` | `http://identity:8001/api/v1/oauth/token` | Endpoint de tokens de servicio |
 | `CATALOG_SYNC_INTERVALO_SEGUNDOS` | `60` | Cada cuánto se sincroniza el listado de catalog |
 | `SALES_DURACION_EVENTO_HORAS` | `3` | Duración provisoria de un evento (su fin = inicio + duración) |
-| `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner provisorio de los eventos de catalog (lo recibe payments) |
+| `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner de respaldo si el listado de catalog no trae `owner_id` (lo recibe payments) |
 | `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets |
 
 ## Reservas (Etapa I)
@@ -67,22 +69,26 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
-| `POST /api/v1/reservations` | rol `customer` sin `admin` ni `event_owner`, header `Idempotency-Key` (UUID) | Reserva atómica e idempotente. 201 nueva, 200 reintento con la misma clave y el mismo contenido, 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`, 401, 403, 404 `EVENT_NOT_FOUND`, 409 `SEATS_NOT_AVAILABLE` / `INSUFFICIENT_CAPACITY` / `IDEMPOTENCY_KEY_REUSED` / `EVENT_NOT_ON_SALE`, 422 `INVALID_ITEMS` / `TOO_MANY_TICKETS`, 503 `RESERVATION_BUSY` con `Retry-After` |
-| `GET /api/v1/reservations/{reservation_id}` | dueño o `admin` | Estado (una `PENDIENTE` vencida se informa `VENCIDA`), ítems, total y vencimiento. Una ajena responde 404 `RESERVATION_NOT_FOUND`, igual que una inexistente |
-| Página `/reservas/[reserva_id]` | sesión; dueño o `admin` | Detalle con la cuenta regresiva; el pago llega con el change de checkout |
+| `POST /api/v1/reservations` | rol `customer` sin `admin` ni `event_owner`, o sin sesión (comprador invitado); header `Idempotency-Key` (UUID) | Reserva atómica e idempotente por dueño. 201 nueva (con `X-Guest-Token` y la cookie si emitió un token de invitado), 200 reintento con la misma clave y el mismo contenido, 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`, 401 (access token inválido: nunca pasa a invitado), 403, 404 `EVENT_NOT_FOUND`, 409 `SEATS_NOT_AVAILABLE` / `INSUFFICIENT_CAPACITY` / `IDEMPOTENCY_KEY_REUSED` / `EVENT_NOT_ON_SALE` / `TOO_MANY_ACTIVE_RESERVATIONS`, 422 `INVALID_ITEMS` / `TOO_MANY_TICKETS`, 429 `TOO_MANY_REQUESTS` con `Retry-After`, 503 `RESERVATION_BUSY` con `Retry-After` |
+| `GET /api/v1/reservations/{reservation_id}` | dueño (por sesión o por token de invitado) o `admin` | Estado (una `PENDIENTE` vencida se informa `VENCIDA`), ítems, total y vencimiento. Una ajena responde 404 `RESERVATION_NOT_FOUND`, igual que una inexistente; sin ninguna credencial, 401 |
+| `GET /api/v1/invitado/sesion?token=&next=` | pública | Entrega la cookie del invitado a la página: con un token emitido hace menos de 2 minutos la guarda y redirige con 303 a `next` en la interfaz de sales; si no, redirige sin guardarla. `next` externo o `//…` → `/` |
+| Página `/reservas/[reserva_id]` | dueño (por sesión o por la cookie de invitado) o `admin`; sin sesión y sin ser el dueño, login | Detalle con la cuenta regresiva. Una reserva de invitado muestra "El pago sin cuenta todavía no está disponible." en lugar de "Pagar" (el pago sin cuenta llega con el issue 04 de `.scratch/compra-sin-sesion/`) |
 
 - **Sin sobreventa.** Locks cortos en Redis (`sales:lock:asiento:*` falla rápido; `sales:lock:sector:*`
   espera hasta `RESERVA_LOCK_ESPERA_MS` y, si se agota, sigue sin el lock) para no cargar la base;
   la garantía la dan `SELECT ... FOR UPDATE` de los asientos, el `UPDATE` condicional del cupo y
   los `CHECK` de la base. Si Redis no responde, se reserva solo con PostgreSQL.
-- **Idempotencia.** Advisory lock por usuario y clave + `UNIQUE(usuario_id, clave_idempotencia)` +
-  `hash_solicitud`. Un rechazo no consume la clave.
+- **Idempotencia.** Advisory lock por dueño y clave + `UNIQUE(usuario_id, clave_idempotencia)` y
+  `UNIQUE(invitado_id, clave_idempotencia)` + `hash_solicitud`. Un rechazo no consume la clave. La
+  clave de un dueño no afecta a otro (un usuario y un invitado tampoco chocan).
 - **Vencimiento.** Solo la tarea periódica (`RESERVA_JOB_INTERVALO_SEGUNDOS`, lanzada en el
   `lifespan`) vence las reservas y libera el inventario; hasta entonces los lugares siguen
   apartados. Con varias réplicas, cada reserva se vence una vez (`FOR UPDATE SKIP LOCKED` + recheck).
-- **Monitoreo y eventos.** Cada solicitud autenticada queda en `intento_reserva` (`EXITO`,
-  `REPETIDA`, `RECHAZADO`, `ERROR`), en una transacción aparte. `ReservaCreada` y `ReservaVencida`
-  se registran en `outbox` en la misma transacción que el cambio; se publican desde la Etapa III.
+- **Monitoreo y eventos.** Cada solicitud con clave válida, de un usuario o de un invitado, queda en
+  `intento_reserva` (`EXITO`, `REPETIDA`, `RECHAZADO`, `ERROR`), en una transacción aparte, sin el
+  token ni la IP. `ReservaCreada` (con `invitado: true` y `usuario_id` nulo para un invitado) y
+  `ReservaVencida` se registran en `outbox` en la misma transacción que el cambio; se publican desde
+  la Etapa III.
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -90,6 +96,39 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 | `RESERVA_JOB_INTERVALO_SEGUNDOS` | `5` | Intervalo de la tarea de vencimiento |
 | `RESERVA_MAX_ENTRADAS` | `10` | Máximo de entradas por reserva (y por compra) |
 | `RESERVA_LOCK_ESPERA_MS` | `1000` | Espera máxima del lock de Redis de un sector general |
+
+### Comprador invitado (Etapa II)
+
+Sin sesión se reserva como comprador invitado (`etapa2-sales-reserva-invitado`, ADR-0002). La
+reserva tiene un dueño fijo: un usuario (`usuario_id`) o un token de invitado (`invitado_id`, FK a
+`token_invitado`), nunca los dos (`ck_reserva_un_dueno`).
+
+- **Token.** `secrets.token_urlsafe(32)`; la base guarda solo su SHA-256 (`token_invitado`). Vale
+  `INVITADO_TOKEN_TTL_HORAS` desde que se emite, sin renovarse. Se lee de `X-Guest-Token` o de la
+  cookie `tiketear_invitado` (el header manda); uno desconocido, vencido o mal formado se trata como
+  ausente. Nunca va a los logs, al outbox ni a `intento_reserva`.
+- **Cookie.** `HttpOnly`, `SameSite=Lax`, `Path=/`, con la vigencia del token y `Secure` y `Domain`
+  de `COOKIE_SECURE` y `COOKIE_DOMAIN` (los de identity). La escribe la API: en la respuesta de la
+  reserva o, desde la página del evento (que corre sobre el websocket de Reflex y no puede
+  escribirla), pasando por `GET /api/v1/invitado/sesion`.
+- **Con sesión manda la sesión**, aunque el navegador tenga una cookie de invitado. Un `admin` o un
+  `event_owner` no reserva ni con un token de invitado. Una reserva que se hizo como invitado se
+  sigue viendo después de iniciar sesión en el mismo navegador, pero no pasa a la cuenta.
+- **Límites.** Un token tiene hasta `INVITADO_MAX_RESERVAS_ACTIVAS` reservas sin pagar (advisory lock
+  del invitado + conteo en la transacción; se aplica aunque Redis no responda): por encima, 409
+  `TOO_MANY_ACTIVE_RESERVATIONS`. Por IP, en Redis con ventana fija
+  (`sales:ratelimit:invitado:reservas|tokens:ip:<ip>`, `INCR` + `EXPIRE NX`): reservas y tokens
+  nuevos; por encima, 429 `TOO_MANY_REQUESTS` con `Retry-After`. Si Redis no responde, los límites
+  por IP no se aplican. Un reintento idempotente no consume límites. La IP es la del cliente
+  directo: detrás de un proxy habrá que leer `X-Forwarded-For` de proxies confiables.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `INVITADO_TOKEN_TTL_HORAS` | `24` | Vigencia del token de invitado (y de su cookie) |
+| `INVITADO_MAX_RESERVAS_ACTIVAS` | `2` | Reservas sin pagar por token (`PENDIENTE` vigentes y `PROCESANDO_PAGO`) |
+| `INVITADO_RESERVAS_POR_IP` / `INVITADO_RESERVAS_VENTANA_MINUTOS` | `10` / `10` | Reservas de invitados por IP en cada ventana |
+| `INVITADO_TOKENS_POR_IP` / `INVITADO_TOKENS_VENTANA_MINUTOS` | `5` / `60` | Tokens nuevos por IP en cada ventana (el stress test los sube: sus usuarios salen de una IP) |
+| `COOKIE_SECURE` / `COOKIE_DOMAIN` | `false` / vacío | Atributos `Secure` y `Domain` de la cookie del invitado (los mismos que identity) |
 
 ## Compras y tickets (Etapa I)
 

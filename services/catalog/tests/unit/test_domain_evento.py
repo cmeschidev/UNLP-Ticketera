@@ -7,16 +7,24 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from catalog.domain.errors import DatoInvalido, EventoYaPublicado, PublicacionInvalida
+from catalog.domain.errors import (
+    DatoInvalido,
+    EventoYaPublicado,
+    PublicacionInvalida,
+    SectorDuplicado,
+    SectorNoPertenece,
+)
 from catalog.domain.evento import (
     DESCRIPCION_MAX,
+    MENSAJE_FIN_INCOMPLETO,
+    MENSAJE_FIN_POSTERIOR,
     MENSAJE_VENTA_ANTERIOR,
     ZONA_REFERENCIA,
     DatosEdicionEvento,
     Evento,
     normalizar_texto_obligatorio,
 )
-from catalog.domain.sector import Sector
+from catalog.domain.sector import DatosSector, Sector
 
 FECHA = date(2026, 12, 15)
 HORA = time(20, 0)
@@ -30,6 +38,7 @@ def sector(**kwargs):
         "es_numerado": True,
         "capacidad": 100,
         "precio": Decimal("100.00"),
+        "asientos_por_fila": 10,
     }
     datos.update(kwargs)
     return Sector(**datos)
@@ -233,6 +242,18 @@ def datos_edicion(**kwargs):
     return DatosEdicionEvento(**datos)
 
 
+def datos_sector(**kwargs):
+    datos = {
+        "nombre": "Platea",
+        "es_numerado": True,
+        "capacidad": 100,
+        "precio": Decimal("100.00"),
+        "asientos_por_fila": 10,
+    }
+    datos.update(kwargs)
+    return DatosSector(**datos)
+
+
 def test_crear_borrador_genera_identidad_y_estado_inicial():
     e = Evento.crear_borrador(**datos_creacion())
 
@@ -298,12 +319,81 @@ def test_editar_basico_no_deja_estado_parcial_si_falla_una_validacion():
     assert e.lugar == "Teatro Argentino"
 
 
+# ---------------------------------------------------------------------------
+# Fin del evento: opcional por compatibilidad, completo y posterior al inicio.
+# ---------------------------------------------------------------------------
+
+
+def test_crear_borrador_sin_fin_conserva_la_compatibilidad():
+    e = Evento.crear_borrador(**datos_creacion())
+
+    assert e.fecha_fin is None and e.hora_fin is None
+
+
+def test_crear_borrador_acepta_un_fin_posterior_al_inicio():
+    e = Evento.crear_borrador(**datos_creacion(fecha_fin=date(2026, 12, 15), hora_fin=time(23, 0)))
+
+    assert e.fecha_fin == date(2026, 12, 15)
+    assert e.hora_fin == time(23, 0)
+
+
+@pytest.mark.parametrize(
+    "cambios",
+    [
+        {"fecha_fin": date(2026, 12, 15)},
+        {"hora_fin": time(23, 0)},
+    ],
+)
+def test_crear_borrador_rechaza_un_fin_incompleto(cambios):
+    with pytest.raises(DatoInvalido) as exc:
+        Evento.crear_borrador(**datos_creacion(**cambios))
+
+    assert exc.value.campo == "fecha_fin"
+    assert exc.value.mensaje == MENSAJE_FIN_INCOMPLETO
+
+
+@pytest.mark.parametrize(
+    "fecha_fin,hora_fin",
+    [
+        (date(2026, 12, 15), time(20, 0)),
+        (date(2026, 12, 15), time(19, 59, 59)),
+        (date(2026, 12, 14), time(23, 0)),
+    ],
+)
+def test_crear_borrador_rechaza_un_fin_no_posterior(fecha_fin, hora_fin):
+    with pytest.raises(DatoInvalido) as exc:
+        Evento.crear_borrador(**datos_creacion(fecha_fin=fecha_fin, hora_fin=hora_fin))
+
+    assert exc.value.campo == "hora_fin"
+    assert exc.value.mensaje == MENSAJE_FIN_POSTERIOR
+
+
+def test_editar_basico_actualiza_y_quita_el_fin():
+    e = evento(publicado=False, fecha_fin=date(2026, 12, 15), hora_fin=time(23, 0))
+
+    e.editar_basico(datos_edicion(fecha_fin=date(2026, 12, 17), hora_fin=time(1, 0)))
+    assert (e.fecha_fin, e.hora_fin) == (date(2026, 12, 17), time(1, 0))
+
+    e.editar_basico(datos_edicion())
+    assert e.fecha_fin is None and e.hora_fin is None
+
+
+def test_editar_basico_no_muta_el_fin_si_la_validacion_falla():
+    e = evento(publicado=False, fecha_fin=date(2026, 12, 15), hora_fin=time(23, 0))
+
+    with pytest.raises(DatoInvalido):
+        e.editar_basico(datos_edicion(fecha_fin=date(2026, 12, 16), hora_fin=time(20, 30)))
+
+    assert (e.fecha_fin, e.hora_fin) == (date(2026, 12, 15), time(23, 0))
+
+
 def test_validar_publicacion_acepta_fecha_y_hora_futura():
     e = Evento.crear_borrador(
         **datos_creacion(
             fecha_inicio=date(2026, 11, 23),
             hora_inicio=time(14, 0),
             inicio_venta=datetime(2026, 11, 23, 16, tzinfo=UTC),
+            sectores=[datos_sector()],
         )
     )
 
@@ -341,7 +431,7 @@ def test_validar_publicacion_acepta_fecha_y_hora_futura():
     ],
 )
 def test_validar_publicacion_rechaza_instante_invalido(cambios, campo):
-    e = Evento.crear_borrador(**{**datos_creacion(**cambios), "inicio_venta": VENTA})
+    e = Evento.crear_borrador(**{**datos_creacion(**cambios), "inicio_venta": VENTA, "sectores": [datos_sector()]})
     if "inicio_venta" in cambios:
         object.__setattr__(e, "inicio_venta", cambios["inicio_venta"])
 
@@ -385,6 +475,7 @@ def test_validar_publicacion_rechaza_venta_igual_o_posterior_al_inicio(venta):
             fecha_inicio=date(2026, 11, 23),
             hora_inicio=time(20, 0),
             inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+            sectores=[datos_sector()],
         )
     )
     object.__setattr__(e, "inicio_venta", venta)
@@ -402,6 +493,7 @@ def test_validar_publicacion_acepta_venta_un_segundo_antes_del_inicio():
             fecha_inicio=date(2026, 11, 23),
             hora_inicio=time(20, 0),
             inicio_venta=datetime(2026, 11, 23, 22, 59, 59, tzinfo=UTC),
+            sectores=[datos_sector()],
         )
     )
 
@@ -427,7 +519,7 @@ def test_editar_basico_rechaza_venta_igual_o_posterior_al_inicio(venta):
 
 
 def test_validar_publicacion_rechaza_texto_vacio():
-    e = Evento.crear_borrador(**datos_creacion())
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
     object.__setattr__(e, "nombre", "   ")
 
     with pytest.raises(PublicacionInvalida) as exc:
@@ -436,13 +528,23 @@ def test_validar_publicacion_rechaza_texto_vacio():
     assert exc.value.campo == "nombre"
 
 
-def test_publicar_sin_sectores_cambia_estado_una_sola_vez():
+def test_publicar_sin_sectores_es_invalido():
     e = Evento.crear_borrador(**datos_creacion())
+
+    with pytest.raises(PublicacionInvalida) as exc:
+        e.publicar(ahora=AHORA)
+
+    assert exc.value.campo == "sectores"
+    assert e.publicado is False
+
+
+def test_publicar_con_sectores_cambia_estado_una_sola_vez():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
 
     e.publicar(ahora=AHORA)
 
     assert e.publicado is True
-    assert e.sectores == []
+    assert len(e.sectores) == 1
 
     with pytest.raises(EventoYaPublicado):
         e.publicar(ahora=AHORA)
@@ -455,6 +557,7 @@ def test_validar_publicacion_rechaza_hora_inexistente_por_cambio_de_horario(monk
             fecha_inicio=date(2026, 3, 8),
             hora_inicio=time(2, 30),
             inicio_venta=datetime(2026, 3, 8, 7, tzinfo=UTC),
+            sectores=[datos_sector()],
         )
     )
 
@@ -471,10 +574,125 @@ def test_validar_publicacion_usa_primera_ocurrencia_en_hora_ambigua(monkeypatch)
             fecha_inicio=date(2026, 11, 1),
             hora_inicio=time(1, 30),
             inicio_venta=datetime(2026, 11, 1, 5, tzinfo=UTC),
+            sectores=[datos_sector()],
         )
     )
 
     e.validar_publicacion(ahora=datetime(2026, 10, 31, 12, tzinfo=UTC))
+
+
+# --- Gestión de sectores del agregado (change etapa2) ------------------------------------
+
+
+def test_crear_borrador_con_sectores_genera_ids_y_conserva_los_datos():
+    e = Evento.crear_borrador(
+        **datos_creacion(
+            sectores=[
+                datos_sector(nombre="VIP", precio=Decimal("2000.00")),
+                datos_sector(nombre="Campo", es_numerado=False, capacidad=500, asientos_por_fila=None),
+            ]
+        )
+    )
+
+    assert [sector.nombre for sector in e.sectores] == ["VIP", "Campo"]
+    assert all(len(sector.id) == 36 and UUID(sector.id).version == 4 for sector in e.sectores)
+    assert e.sectores[0].asientos_por_fila == 10
+    assert e.sectores[1].asientos_por_fila is None
+
+
+def test_reemplazar_sectores_conserva_los_ids_existentes_y_elimina_los_omitidos():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector(nombre="VIP")]))
+    id_existente = e.sectores[0].id
+
+    e.reemplazar_sectores(
+        [
+            datos_sector(id=id_existente, nombre="VIP renombrado", capacidad=50),
+            datos_sector(nombre="Nuevo"),
+        ]
+    )
+
+    assert [sector.id for sector in e.sectores][0] == id_existente
+    assert [sector.nombre for sector in e.sectores] == ["VIP renombrado", "Nuevo"]
+    assert e.sectores[0].capacidad == 50
+
+
+def test_reemplazar_sectores_con_lista_vacia_los_elimina():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
+
+    e.reemplazar_sectores([])
+
+    assert e.sectores == []
+
+
+def test_reemplazar_sectores_rechaza_ids_duplicados_sin_mutar():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
+    id_existente = e.sectores[0].id
+    originales = list(e.sectores)
+
+    with pytest.raises(SectorDuplicado) as exc:
+        e.reemplazar_sectores(
+            [
+                datos_sector(id=id_existente, nombre="Uno"),
+                datos_sector(id=id_existente, nombre="Dos"),
+            ]
+        )
+
+    assert exc.value.campo == "sectores"
+    assert e.sectores == originales
+
+
+def test_reemplazar_sectores_rechaza_un_id_ajeno_sin_mutar():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
+    originales = list(e.sectores)
+
+    with pytest.raises(SectorNoPertenece) as exc:
+        e.reemplazar_sectores([datos_sector(id="s-de-otro-evento")])
+
+    assert exc.value.campo == "sectores"
+    assert e.sectores == originales
+
+
+def test_reemplazar_sectores_rechaza_entradas_que_no_son_datos_de_sector():
+    e = Evento.crear_borrador(**datos_creacion())
+    originales = list(e.sectores)
+
+    with pytest.raises(DatoInvalido) as exc:
+        e.reemplazar_sectores(["s-1"])
+
+    assert exc.value.campo == "sectores"
+    assert e.sectores == originales
+
+
+def test_reemplazar_sectores_rechaza_una_lista_invalida_sin_mutar():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
+    originales = list(e.sectores)
+
+    with pytest.raises(DatoInvalido) as exc:
+        e.reemplazar_sectores("no-es-lista")
+
+    assert exc.value.campo == "sectores"
+    assert e.sectores == originales
+
+
+def test_reemplazar_sectores_rechaza_un_sector_con_datos_invalidos_sin_mutar():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
+    originales = list(e.sectores)
+
+    with pytest.raises(DatoInvalido) as exc:
+        e.reemplazar_sectores([datos_sector(capacidad=0)])
+
+    assert exc.value.campo == "capacidad"
+    assert e.sectores == originales
+
+
+def test_reemplazar_sectores_rechaza_un_evento_publicado():
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
+    object.__setattr__(e, "publicado", True)
+
+    with pytest.raises(EventoYaPublicado):
+        e.reemplazar_sectores([datos_sector(nombre="Nuevo")])
+
+    assert len(e.sectores) == 1
 
 
 # --- Validación de contenido compartida (tarea 8.4) ---------------------------------------
@@ -529,7 +747,7 @@ def test_editar_basico_valida_contenido_de_texto(campo, valor):
 
 @pytest.mark.parametrize("campo,valor", [("descripcion", "\x00"), ("direccion", "###")])
 def test_validar_publicacion_valida_el_contenido_almacenado(campo, valor):
-    e = Evento.crear_borrador(**datos_creacion())
+    e = Evento.crear_borrador(**datos_creacion(sectores=[datos_sector()]))
     object.__setattr__(e, campo, valor)
 
     with pytest.raises(PublicacionInvalida) as exc:

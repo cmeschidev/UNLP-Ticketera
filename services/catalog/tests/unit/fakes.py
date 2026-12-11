@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from catalog.domain.evento import DatosEdicionEvento, Evento
 from catalog.domain.repositories import FiltroEventos, ResultadoPublicacion
+from catalog.domain.sector import Sector
 
 
 class RepositorioEventosEnMemoria:
@@ -74,18 +75,22 @@ class RepositorioEventosEnMemoria:
         self.llamadas_owner.append((owner_id, page, size))
         self._comprobar_error()
         propios = [evento for evento in self._eventos if evento.owner_id == owner_id]
-        ordenados = sorted(propios, key=lambda evento: (evento.fecha_inicio, evento.id))
+        ordenados = sorted(propios, key=lambda evento: (evento.publicado, evento.fecha_inicio, evento.id))
         inicio = (page - 1) * size
         return tuple(deepcopy(ordenados[inicio : inicio + size])), len(propios)
 
     def agregar(self, evento: Evento) -> None:
         self._comprobar_error()
-        if evento.sectores:
-            raise ValueError("Los borradores de este change se crean sin sectores")
         self._eventos.append(deepcopy(evento))
         self.agregados.append(deepcopy(evento))
 
-    def editar(self, evento_id: str, owner_id: str | None, datos: DatosEdicionEvento) -> bool:
+    def editar(
+        self,
+        evento_id: str,
+        owner_id: str | None,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[Sector] | None = None,
+    ) -> bool:
         self.escrituras.append((evento_id, owner_id))
         self.datos_edicion.append((evento_id, owner_id, deepcopy(datos)))
         self._comprobar_error()
@@ -97,6 +102,8 @@ class RepositorioEventosEnMemoria:
         if evento.publicado:
             return False
         evento.editar_basico(datos)
+        if sectores is not None:
+            evento.sectores = deepcopy(list(sectores))
         return True
 
     def publicar(self, evento_id: str, owner_id: str | None) -> bool:
@@ -131,6 +138,18 @@ class RepositorioEventosEnMemoria:
         validar(deepcopy(evento))
         evento.publicado = True
         return ResultadoPublicacion.PUBLICADO
+
+
+class NotificadorSalesFalso:
+    """Doble de `NotificadorSales`: registra los eventos notificados y puede simular una caída."""
+
+    def __init__(self, responde: bool = True) -> None:
+        self.responde = responde
+        self.eventos: list[str] = []
+
+    async def notificar_publicacion(self, evento_id: str) -> bool:
+        self.eventos.append(evento_id)
+        return self.responde
 
 
 def _cumple(evento: Evento, filtro: FiltroEventos | None) -> bool:

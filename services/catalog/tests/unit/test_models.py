@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import create_engine, exc, inspect, text
 
-from catalog.infrastructure.models import EventoRow, SectorRow
+from catalog.infrastructure.models import AsientoRow, EventoRow, SectorRow
 
 EVENTO_COLUMNS = {
     "id",
@@ -14,6 +14,8 @@ EVENTO_COLUMNS = {
     "descripcion",
     "fecha_inicio",
     "hora_inicio",
+    "fecha_fin",
+    "hora_fin",
     "lugar",
     "direccion",
     "inicio_venta",
@@ -24,7 +26,16 @@ EVENTO_COLUMNS = {
     "imagen_tile",
 }
 
-SECTOR_COLUMNS = {"id", "evento_id", "nombre", "es_numerado", "capacidad", "precio"}
+SECTOR_COLUMNS = {
+    "id",
+    "evento_id",
+    "nombre",
+    "es_numerado",
+    "capacidad",
+    "precio",
+    "asientos_por_fila",
+    "orden",
+}
 
 EVENTO_VALUES = {
     "id": "e-1",
@@ -45,6 +56,7 @@ def db():
     engine = create_engine("sqlite://")
     EventoRow.__table__.create(engine)
     SectorRow.__table__.create(engine)
+    AsientoRow.__table__.create(engine)
     with engine.connect() as conn:
         conn.execute(text("PRAGMA foreign_keys = ON"))
         yield conn
@@ -65,6 +77,8 @@ def insertar_sector(conn, id="s-1", nombre="Platea Este", capacidad=100, precio=
             es_numerado=True,
             capacidad=capacidad,
             precio=precio,
+            asientos_por_fila=10,
+            orden=0,
         )
     )
     conn.commit()
@@ -85,6 +99,28 @@ def test_columnas_y_longitudes_del_diseno():
     assert EventoRow.__table__.c.direccion.nullable is True
     assert EventoRow.__table__.c.owner_id.nullable is False
     assert EventoRow.__table__.c.publicado.nullable is False
+
+
+def test_fin_opcional_y_coherente(db):
+    assert EventoRow.__table__.c.fecha_fin.nullable is True
+    assert EventoRow.__table__.c.hora_fin.nullable is True
+    insertar_evento(db)
+
+    with pytest.raises(exc.IntegrityError):
+        db.execute(EventoRow.__table__.insert().values({**EVENTO_VALUES, "id": "e-2", "fecha_fin": date(2026, 12, 16)}))
+    db.rollback()
+
+    with pytest.raises(exc.IntegrityError):
+        db.execute(EventoRow.__table__.insert().values({**EVENTO_VALUES, "id": "e-3", "hora_fin": time(23, 0)}))
+    db.rollback()
+
+    db.execute(
+        EventoRow.__table__.insert().values(
+            {**EVENTO_VALUES, "id": "e-4", "fecha_fin": date(2026, 12, 16), "hora_fin": time(1, 0)}
+        )
+    )
+    db.commit()
+    assert db.execute(text("SELECT count(*) FROM evento WHERE fecha_fin IS NOT NULL")).scalar() == 1
 
 
 def test_indice_compuesto_de_evento(db):

@@ -29,6 +29,7 @@ def sector(**kwargs):
         "es_numerado": True,
         "capacidad": 100,
         "precio": Decimal("100.00"),
+        "asientos_por_fila": 10,
     }
     datos.update(kwargs)
     return Sector(**datos)
@@ -107,6 +108,8 @@ async def test_respuesta_ejemplo_del_contrato():
                 "nombre": "Concierto de primavera",
                 "fecha_inicio": "2026-12-15",
                 "hora_inicio": "20:00:00",
+                "fecha_fin": None,
+                "hora_fin": None,
                 "lugar": "Teatro Argentino",
                 "direccion": None,
                 "inicio_venta": "2026-11-01T00:00:00Z",
@@ -114,6 +117,8 @@ async def test_respuesta_ejemplo_del_contrato():
                 "tipo": None,
                 "imagen_hero": None,
                 "imagen_tile": None,
+                "owner_id": "o-1",
+                "moneda": "ARS",
                 "sectores": [
                     {
                         "id": "s-1",
@@ -121,6 +126,7 @@ async def test_respuesta_ejemplo_del_contrato():
                         "es_numerado": True,
                         "capacidad": 100,
                         "precio": "100.00",
+                        "asientos_por_fila": 10,
                     }
                 ],
             }
@@ -134,8 +140,8 @@ async def test_respuesta_ejemplo_del_contrato():
 
 async def test_importes_se_serializan_con_dos_decimales():
     sectores = [
-        sector(id="s-a", nombre="Campo", es_numerado=False, precio=Decimal("7.5")),
-        sector(id="s-b", nombre="Platea", precio=Decimal("12")),
+        sector(id="s-a", nombre="Campo", es_numerado=False, precio=Decimal("7.5"), asientos_por_fila=None),
+        sector(id="s-b", nombre="Platea", precio=Decimal("12"), asientos_por_fila=10),
     ]
     repositorio = RepositorioEventosEnMemoria([evento(sectores=sectores)])
 
@@ -188,6 +194,26 @@ async def test_no_expone_campos_internos_del_dominio():
 
     assert respuesta.status_code == 200
     campos = set(respuesta.json()["items"][0])
-    assert "owner_id" not in campos
     assert "publicado" not in campos
     assert "descripcion" not in campos
+
+
+async def test_expone_el_owner_y_la_moneda():
+    """Sales necesita el owner para que payments le liquide la venta, y la moneda de los precios."""
+    repositorio = RepositorioEventosEnMemoria([evento(owner_id="00000000-0000-4000-8000-000000000101")])
+
+    async with client(contenedor(repositorio)) as c:
+        respuesta = await c.get("/api/v1/events")
+
+    item = respuesta.json()["items"][0]
+    assert item["owner_id"] == "00000000-0000-4000-8000-000000000101"
+    assert item["moneda"] == "ARS"
+
+
+def test_openapi_documenta_owner_y_moneda():
+    spec = TestClient(create_app(contenedor(), run_lifespan=False)).get("/openapi.json").json()
+
+    evento_out = spec["components"]["schemas"]["EventoOut"]
+    assert "owner_id" in evento_out["required"]
+    assert evento_out["properties"]["moneda"]["const"] == "ARS"
+    assert "pesos" in evento_out["properties"]["moneda"]["description"]

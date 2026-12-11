@@ -114,7 +114,7 @@ def test_listado_propio_enlaza_owner_y_orden():
     pagina = compilar(RepositorioEventosSQL._consulta_pagina_owner("o-1", 2, 4))
 
     assert FILTRO_OWNER in total and FILTRO_OWNER in pagina
-    assert "ORDER BY evento.fecha_inicio, evento.id" in pagina
+    assert "ORDER BY evento.publicado ASC, evento.fecha_inicio, evento.id" in pagina
     assert "LIMIT %(param_1)s" in pagina and "OFFSET %(param_2)s" in pagina
 
 

@@ -62,8 +62,17 @@ services:
       SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
       NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications}
+      # Carga opcional del dataset de eventos, a demanda y con el sistema levantado:
+      #   docker compose run --rm db-init cargar-eventos --todos
+      TICKETERA_IDENTITY_URL: http://identity:8001
+      TICKETERA_CATALOG_URL: http://catalog:8002
+      TICKETERA_ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ticketera.local}
+      TICKETERA_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
     command: ["ticketera-db", "provision-all"]
     restart: "no"
+    volumes:
+      # Registros de las corridas de cargar-eventos, para poder reanudarlas
+      - eventos-ar-estado:/root/.cache/ticketera-eventos-ar
     depends_on:
       db:
         condition: service_healthy
@@ -152,6 +161,12 @@ services:
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      # Publicación: notifica a sales con `PUT /api/v1/events/{id}/inventory` usando un token de
+      # servicio. Si sales no responde, la publicación sigue válida y el ciclo periódico reconcilia.
+      SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      SERVICE_CLIENT_ID: catalog
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -213,6 +228,16 @@ services:
       RESERVA_JOB_INTERVALO_SEGUNDOS: ${RESERVA_JOB_INTERVALO_SEGUNDOS:-5}
       RESERVA_MAX_ENTRADAS: ${RESERVA_MAX_ENTRADAS:-10}
       RESERVA_LOCK_ESPERA_MS: ${RESERVA_LOCK_ESPERA_MS:-1000}
+      # Comprador invitado: vigencia del token, reservas activas por token y límites por IP
+      # (el stress test sube los límites por IP: todos sus usuarios salen de la misma IP)
+      INVITADO_TOKEN_TTL_HORAS: ${INVITADO_TOKEN_TTL_HORAS:-24}
+      INVITADO_MAX_RESERVAS_ACTIVAS: ${INVITADO_MAX_RESERVAS_ACTIVAS:-2}
+      INVITADO_RESERVAS_POR_IP: ${INVITADO_RESERVAS_POR_IP:-10}
+      INVITADO_RESERVAS_VENTANA_MINUTOS: ${INVITADO_RESERVAS_VENTANA_MINUTOS:-10}
+      INVITADO_TOKENS_POR_IP: ${INVITADO_TOKENS_POR_IP:-5}
+      INVITADO_TOKENS_VENTANA_MINUTOS: ${INVITADO_TOKENS_VENTANA_MINUTOS:-60}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -267,6 +292,7 @@ services:
       # Gateways simulados: secretos de los webhooks (solo de desarrollo) y fallas iniciales
       FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET: ${FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET:-dev-mercadopago-webhook-secret-change-me}
       FAKE_GW_MODO_WEBHOOK_SECRET: ${FAKE_GW_MODO_WEBHOOK_SECRET:-dev-modo-webhook-secret-change-me}
+      PAYMENTS_CHECKOUT_TOKEN_SECRET: ${PAYMENTS_CHECKOUT_TOKEN_SECRET:-dev-checkout-token-secret-change-me-0123456789}
       FAKE_GW_MERCADOPAGO_CAIDO: ${FAKE_GW_MERCADOPAGO_CAIDO:-false}
       FAKE_GW_MODO_CAIDO: ${FAKE_GW_MODO_CAIDO:-false}
       # Simulador de compras (/simulador) y su cliente de servicio en identity
@@ -329,6 +355,13 @@ services:
       NOTIFICATIONS_BACKOFF_SEGUNDOS: ${NOTIFICATIONS_BACKOFF_SEGUNDOS:-30}
       NOTIFICATIONS_MAX_INTENTOS: ${NOTIFICATIONS_MAX_INTENTOS:-6}
       NOTIFICATIONS_RECLAMO_SEGUNDOS: ${NOTIFICATIONS_RECLAMO_SEGUNDOS:-60}
+      # Secretos de los envíos pendientes (Fernet; varias claves separadas por coma para rotar).
+      # El valor por defecto es SOLO para desarrollo.
+      NOTIFICATIONS_CLAVE_CIFRADO: ${NOTIFICATIONS_CLAVE_CIFRADO:-PWlAKk5zHZHWHrvkPnWpH7FT_O4nCO2y6sico1nu6t8=}
+      # Canal SMS: por defecto, el gateway simulado del propio servicio (bandeja en http://localhost:3005/fake-sms)
+      NOTIFICATIONS_SMS_URL: ${NOTIFICATIONS_SMS_URL:-http://localhost:8005/fake-sms/api}
+      NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS: ${NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS:-3}
+      NOTIFICATIONS_SMS_SIMULADOR: ${NOTIFICATIONS_SMS_SIMULADOR:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -367,3 +400,4 @@ volumes:
   pgdata:
   redisdata:
   identity-keys:
+  eventos-ar-estado:

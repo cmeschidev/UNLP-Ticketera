@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
@@ -21,8 +22,14 @@ from enum import StrEnum
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from catalog.domain.errors import DatoInvalido, EventoYaPublicado, PublicacionInvalida
-from catalog.domain.sector import Sector
+from catalog.domain.errors import (
+    DatoInvalido,
+    EventoYaPublicado,
+    PublicacionInvalida,
+    SectorDuplicado,
+    SectorNoPertenece,
+)
+from catalog.domain.sector import DatosSector, Sector
 
 ZONA_REFERENCIA = ZoneInfo("America/Argentina/Buenos_Aires")
 
@@ -32,7 +39,10 @@ DESCRIPCION_MAX = 1000
 DIRECCION_MAX = 300
 
 MENSAJE_VENTA_ANTERIOR = "El inicio de venta debe ser anterior a la fecha y hora del evento"
+MENSAJE_FIN_INCOMPLETO = "Completá la fecha y la hora de fin del evento"
+MENSAJE_FIN_POSTERIOR = "El fin del evento debe ser posterior a su inicio"
 MENSAJE_TIPO_OBLIGATORIO = "Elegí el tipo del evento antes de publicarlo"
+MENSAJE_SECTORES_OBLIGATORIOS = "El evento debe tener al menos un sector válido para publicarse"
 
 IMAGEN_MAX = 200
 # Segmentos en minúscula separados por "/", con extensión de imagen: sin esquema, sin "/" inicial,
@@ -85,6 +95,30 @@ def _validar_venta_anterior(
     """Exige `inicio_venta < inicio`; se rechazan la igualdad y la venta posterior."""
     if inicio_venta >= inicio_utc_de(fecha_inicio, hora_inicio):
         raise error("inicio_venta", MENSAJE_VENTA_ANTERIOR)
+
+
+def _validar_fin(
+    fecha_fin: date | None,
+    hora_fin: time | None,
+    fecha_inicio: date,
+    hora_inicio: time,
+) -> tuple[date | None, time | None]:
+    """Exige que el fin esté completo y sea estrictamente posterior al inicio.
+
+    Ambos campos son opcionales para conservar los eventos anteriores al fin; si uno está, el otro
+    también. El fin se compone en `America/Argentina/Buenos_Aires`, como el inicio.
+    """
+    if fecha_fin is None and hora_fin is None:
+        return None, None
+    if fecha_fin is None or hora_fin is None:
+        raise DatoInvalido("fecha_fin", MENSAJE_FIN_INCOMPLETO)
+    if not isinstance(fecha_fin, date) or isinstance(fecha_fin, datetime):
+        raise DatoInvalido("fecha_fin", "Debe ser una fecha")
+    if not isinstance(hora_fin, time):
+        raise DatoInvalido("hora_fin", "Debe ser una hora")
+    if inicio_utc_de(fecha_fin, hora_fin) <= inicio_utc_de(fecha_inicio, hora_inicio):
+        raise DatoInvalido("hora_fin", MENSAJE_FIN_POSTERIOR)
+    return fecha_fin, hora_fin
 
 
 def normalizar_texto_obligatorio(
@@ -160,6 +194,8 @@ class DatosEdicionEvento:
     hora_inicio: time
     inicio_venta: datetime
     tipo: TipoEvento | str | None = None
+    fecha_fin: date | None = None
+    hora_fin: time | None = None
 
 
 @dataclass
@@ -180,6 +216,8 @@ class Evento:
     tipo: TipoEvento | None = None
     imagen_hero: str | None = None
     imagen_tile: str | None = None
+    fecha_fin: date | None = None
+    hora_fin: time | None = None
 
     def __post_init__(self) -> None:
         self.id = _validar_id(self.id, "id")
@@ -192,6 +230,7 @@ class Evento:
             raise DatoInvalido("fecha_inicio", "Debe ser una fecha")
         if not isinstance(self.hora_inicio, time):
             raise DatoInvalido("hora_inicio", "Debe ser una hora")
+        self.fecha_fin, self.hora_fin = _validar_fin(self.fecha_fin, self.hora_fin, self.fecha_inicio, self.hora_inicio)
         self.inicio_venta = _validar_inicio_venta(self.inicio_venta)
         if not isinstance(self.publicado, bool):
             raise DatoInvalido("publicado", "Debe ser booleano")
@@ -218,8 +257,11 @@ class Evento:
         inicio_venta: datetime,
         owner_id: str,
         tipo: TipoEvento | str | None = None,
+        sectores: Sequence[DatosSector] | None = None,
+        fecha_fin: date | None = None,
+        hora_fin: time | None = None,
     ) -> Evento:
-        """Crea un borrador completo, sin sectores y con un ID UUID4 nuevo."""
+        """Crea un borrador completo, con un ID UUID4 nuevo y los sectores indicados."""
         evento = cls(
             id=str(uuid4()),
             nombre=normalizar_texto_obligatorio(nombre, "nombre", NOMBRE_MAX),
@@ -233,9 +275,50 @@ class Evento:
             publicado=False,
             sectores=[],
             tipo=tipo,
+            fecha_fin=fecha_fin,
+            hora_fin=hora_fin,
         )
         _validar_venta_anterior(evento.inicio_venta, fecha_inicio, hora_inicio, DatoInvalido)
+        if sectores:
+            evento.reemplazar_sectores(sectores)
         return evento
+
+    def reemplazar_sectores(self, datos: Sequence[DatosSector]) -> None:
+        """Reemplaza la configuración de sectores de un borrador.
+
+        Un `id` ausente crea un sector nuevo; un `id` presente solo se conserva si pertenece al
+        evento. Los ids repetidos o ajenos se rechazan antes de mutar el agregado, de modo que una
+        lista inválida no deja el evento a medio actualizar.
+        """
+        if self.publicado:
+            raise EventoYaPublicado()
+        if not isinstance(datos, (list, tuple)):
+            raise DatoInvalido("sectores", "Debe ser una lista de sectores")
+
+        ids = [dato.id for dato in datos if isinstance(dato, DatosSector) and dato.id is not None]
+        if len(ids) != len(set(ids)):
+            raise SectorDuplicado()
+        existentes = {sector.id for sector in self.sectores}
+        for dato in datos:
+            if not isinstance(dato, DatosSector):
+                raise DatoInvalido("sectores", "Cada sector debe tener datos válidos")
+            if dato.id is not None and dato.id not in existentes:
+                raise SectorNoPertenece()
+
+        nuevos: list[Sector] = []
+        for dato in datos:
+            nuevo_id = str(uuid4()) if dato.id is None else dato.id
+            nuevos.append(
+                Sector(
+                    id=nuevo_id,
+                    nombre=dato.nombre,
+                    es_numerado=dato.es_numerado,
+                    capacidad=dato.capacidad,
+                    precio=dato.precio,
+                    asientos_por_fila=dato.asientos_por_fila,
+                )
+            )
+        self.sectores = nuevos
 
     def editar_basico(self, datos: DatosEdicionEvento) -> None:
         """Reemplaza los campos editables de un borrador, conservando su identidad."""
@@ -254,6 +337,7 @@ class Evento:
             raise DatoInvalido("hora_inicio", "Debe ser una hora")
         inicio_venta = _validar_inicio_venta(datos.inicio_venta)
         _validar_venta_anterior(inicio_venta, datos.fecha_inicio, datos.hora_inicio, DatoInvalido)
+        fecha_fin, hora_fin = _validar_fin(datos.fecha_fin, datos.hora_fin, datos.fecha_inicio, datos.hora_inicio)
         tipo = validar_tipo(datos.tipo)
 
         self.nombre = nombre
@@ -264,6 +348,8 @@ class Evento:
         self.hora_inicio = datos.hora_inicio
         self.inicio_venta = inicio_venta
         self.tipo = tipo
+        self.fecha_fin = fecha_fin
+        self.hora_fin = hora_fin
 
     def _inicio_local(self) -> datetime:
         """Compone el instante local y detecta horas inexistentes por cambio de horario."""
@@ -293,6 +379,8 @@ class Evento:
                 raise PublicacionInvalida(campo, exc.mensaje) from exc
         if self.tipo is None:
             raise PublicacionInvalida("tipo", MENSAJE_TIPO_OBLIGATORIO)
+        if not self.sectores:
+            raise PublicacionInvalida("sectores", MENSAJE_SECTORES_OBLIGATORIOS)
 
         inicio_local = self._inicio_local()
         referencia = ahora if ahora is not None else datetime.now(ZONA_REFERENCIA)

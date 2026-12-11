@@ -139,6 +139,56 @@ async def test_cinco_pedidos_simultaneos_con_la_misma_clave(api, c):
     assert count(c.engine, IntentoPagoRow) == 1
 
 
+# --- etapa2-payments-checkout-invitado: intento de un comprador invitado ---------------------------
+
+INVITADO = "invitado:orden-123"
+
+
+def _volcado(engine) -> str:
+    with engine.connect() as conn:
+        filas = []
+        for tabla in ("intento_pago", "idempotencia", "bitacora_intento", "outbox"):
+            filas += conn.exec_driver_sql(f"SELECT row_to_json(t) FROM {tabla} t").all()
+    return str(filas)
+
+
+async def test_intento_de_invitado_con_token(api, c):
+    r = await crear(api, clave="inv-1", cliente_id=INVITADO)
+
+    assert r.status_code == 201, r.text
+    intento_id = r.json()["intento_id"]
+    url = r.json()["checkout_url"]
+    assert url.startswith(f"http://localhost:3004/checkout/{intento_id}?token=")
+    token = url.split("?token=", 1)[1]
+    assert len(token) == 32
+
+    consulta = await api.get(f"{INTENTOS}/{intento_id}", headers=servicio())
+    assert consulta.json()["checkout_url"] == url
+    assert token not in _volcado(c.engine)
+
+
+async def test_intento_de_usuario_sin_token(api):
+    r = await crear(api, clave="usr-1")
+    assert r.status_code == 201 and "token" not in r.json()["checkout_url"]
+
+
+async def test_invitado_sin_orden_es_422(api, c):
+    r = await crear(api, clave="inv-vacio", cliente_id="invitado:")
+
+    assert r.status_code == 422 and "cliente_id" in r.text
+    assert count(c.engine, IntentoPagoRow) == 0
+
+
+async def test_cinco_pedidos_simultaneos_de_un_invitado(api, c):
+    responses = await asyncio.gather(*(crear(api, clave="inv-5", cliente_id=INVITADO) for _ in range(5)))
+
+    assert {r.status_code for r in responses} == {201}
+    assert len({r.json()["intento_id"] for r in responses}) == 1
+    assert len({r.json()["checkout_url"] for r in responses}) == 1
+    assert count(c.engine, IntentoPagoRow) == 1
+    assert "token=" not in _volcado(c.engine)
+
+
 # --- 6.2: webhooks ---------------------------------------------------------------------------------
 
 

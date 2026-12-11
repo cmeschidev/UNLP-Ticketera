@@ -21,16 +21,31 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from sqlalchemy import ColumnElement, Engine, String, and_, bindparam, false, func, insert, or_, select, true, update
+from sqlalchemy import (
+    ColumnElement,
+    Engine,
+    String,
+    and_,
+    bindparam,
+    delete,
+    false,
+    func,
+    insert,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select, Update
 
 from catalog.application.errors import CatalogoNoDisponible
+from catalog.domain.errors import SectorDuplicado, SectorNoPertenece
 from catalog.domain.evento import DatosEdicionEvento, Evento
 from catalog.domain.repositories import FiltroEventos, ResultadoPublicacion
 from catalog.domain.sector import Sector
-from catalog.infrastructure.models import EventoRow, SectorRow
+from catalog.infrastructure.models import AsientoRow, EventoRow, SectorRow
 
 FALLOS_CONEXION = (InterfaceError, OperationalError, TimeoutError)
 
@@ -93,7 +108,7 @@ class RepositorioEventosSQL:
         return (
             select(EventoRow)
             .where(RepositorioEventosSQL._filtro_owner(owner_id))
-            .order_by(EventoRow.fecha_inicio, EventoRow.id)
+            .order_by(EventoRow.publicado.asc(), EventoRow.fecha_inicio, EventoRow.id)
             .limit(size)
             .offset(offset)
         )
@@ -110,6 +125,8 @@ class RepositorioEventosSQL:
             "descripcion": evento.descripcion,
             "fecha_inicio": evento.fecha_inicio,
             "hora_inicio": evento.hora_inicio,
+            "fecha_fin": evento.fecha_fin,
+            "hora_fin": evento.hora_fin,
             "lugar": evento.lugar,
             "direccion": evento.direccion,
             "inicio_venta": evento.inicio_venta,
@@ -134,6 +151,8 @@ class RepositorioEventosSQL:
                 descripcion=datos.descripcion,
                 fecha_inicio=datos.fecha_inicio,
                 hora_inicio=datos.hora_inicio,
+                fecha_fin=datos.fecha_fin,
+                hora_fin=datos.hora_fin,
                 lugar=datos.lugar,
                 direccion=datos.direccion,
                 inicio_venta=datos.inicio_venta,
@@ -152,6 +171,81 @@ class RepositorioEventosSQL:
             )
             .values(publicado=true())
         )
+
+    @staticmethod
+    def _valores_sector(sector: Sector, evento_id: str, orden: int) -> dict[str, object]:
+        return {
+            "id": sector.id,
+            "evento_id": evento_id,
+            "nombre": sector.nombre,
+            "es_numerado": sector.es_numerado,
+            "capacidad": sector.capacidad,
+            "precio": sector.precio,
+            "asientos_por_fila": sector.asientos_por_fila,
+            "orden": orden,
+        }
+
+    @staticmethod
+    def _insertar_sectores(session: Session, evento: Evento) -> None:
+        """Inserta los sectores del evento y los asientos generados para los numerados."""
+        if not evento.sectores:
+            return
+        session.execute(
+            insert(SectorRow),
+            [
+                RepositorioEventosSQL._valores_sector(sector, evento.id, orden)
+                for orden, sector in enumerate(evento.sectores)
+            ],
+        )
+        asientos = [
+            {"id": asiento.id, "sector_id": sector.id, "fila": asiento.fila, "numero": asiento.numero}
+            for sector in evento.sectores
+            for asiento in sector.generar_asientos()
+        ]
+        if asientos:
+            session.execute(insert(AsientoRow), asientos)
+
+    @staticmethod
+    def _reemplazar_sectores(session: Session, evento_id: str, sectores: Sequence[Sector]) -> None:
+        """Reemplaza todos los sectores del evento y regenera sus asientos en la misma transacción.
+
+        Bajo el lock del evento se rechazan ids repetidos o que no pertenezcan al evento; así una
+        petición directa no puede apropiarse de un sector ajeno ni moverlo de evento.
+        """
+        ids = [sector.id for sector in sectores]
+        if len(ids) != len(set(ids)):
+            raise SectorDuplicado()
+        # Un id nuevo (UUID4 generado por el dominio) es válido; uno ya existente solo si pertenece
+        # al evento. Así una petición directa no puede apropiarse del sector de otro evento.
+        ajenos = set(
+            session.execute(select(SectorRow.id).where(SectorRow.id.in_(ids), SectorRow.evento_id != evento_id))
+            .scalars()
+            .all()
+        )
+        if ajenos:
+            raise SectorNoPertenece()
+
+        session.execute(
+            delete(AsientoRow).where(
+                AsientoRow.sector_id.in_(select(SectorRow.id).where(SectorRow.evento_id == evento_id))
+            )
+        )
+        session.execute(delete(SectorRow).where(SectorRow.evento_id == evento_id))
+        if sectores:
+            session.execute(
+                insert(SectorRow),
+                [
+                    RepositorioEventosSQL._valores_sector(sector, evento_id, orden)
+                    for orden, sector in enumerate(sectores)
+                ],
+            )
+            asientos = [
+                {"id": asiento.id, "sector_id": sector.id, "fila": asiento.fila, "numero": asiento.numero}
+                for sector in sectores
+                for asiento in sector.generar_asientos()
+            ]
+            if asientos:
+                session.execute(insert(AsientoRow), asientos)
 
     def listar_publicados(
         self, page: int, size: int, filtro: FiltroEventos | None = None
@@ -194,25 +288,36 @@ class RepositorioEventosSQL:
         return [self._a_evento(fila, sectores.get(fila.id, ())) for fila in filas], total
 
     def agregar(self, evento: Evento) -> None:
-        if evento.sectores:
-            raise ValueError("Los borradores de este change se crean sin sectores")
         try:
-            with Session(self.engine) as session:
+            with Session(self.engine) as session, session.begin():
                 session.execute(insert(EventoRow).values(**self._valores_evento(evento)))
-                session.commit()
+                self._insertar_sectores(session, evento)
         except FALLOS_CONEXION as exc:
             raise CatalogoNoDisponible() from exc
 
-    def editar(self, evento_id: str, owner_id: str | None, datos: DatosEdicionEvento) -> bool:
+    def editar(
+        self,
+        evento_id: str,
+        owner_id: str | None,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[Sector] | None = None,
+    ) -> bool:
         try:
-            with Session(self.engine) as session:
+            with Session(self.engine) as session, session.begin():
+                consulta = self._consulta_por_id(evento_id, owner_id).with_for_update()
+                fila = session.execute(consulta).scalars().first()
+                if fila is None or fila.publicado:
+                    return False
+
                 resultado = session.execute(self._sentencia_edicion(evento_id, owner_id, datos))
-                filas = resultado.rowcount
-                session.commit()
+                if resultado.rowcount != 1:
+                    return False
+                if sectores is not None:
+                    self._reemplazar_sectores(session, evento_id, sectores)
         except FALLOS_CONEXION as exc:
             raise CatalogoNoDisponible() from exc
 
-        return filas == 1
+        return True
 
     def publicar(self, evento_id: str, owner_id: str | None) -> bool:
         try:
@@ -258,7 +363,9 @@ class RepositorioEventosSQL:
         if not evento_ids:
             return {}
         filas = (
-            session.execute(select(SectorRow).where(SectorRow.evento_id.in_(evento_ids)).order_by(SectorRow.id))
+            session.execute(
+                select(SectorRow).where(SectorRow.evento_id.in_(evento_ids)).order_by(SectorRow.orden, SectorRow.id)
+            )
             .scalars()
             .all()
         )
@@ -270,6 +377,7 @@ class RepositorioEventosSQL:
                 es_numerado=fila.es_numerado,
                 capacidad=fila.capacidad,
                 precio=fila.precio,
+                asientos_por_fila=fila.asientos_por_fila,
             )
             agrupados.setdefault(fila.evento_id, []).append(sector)
         return agrupados
@@ -282,6 +390,8 @@ class RepositorioEventosSQL:
             descripcion=fila.descripcion,
             fecha_inicio=fila.fecha_inicio,
             hora_inicio=fila.hora_inicio,
+            fecha_fin=fila.fecha_fin,
+            hora_fin=fila.hora_fin,
             lugar=fila.lugar,
             direccion=fila.direccion,
             inicio_venta=fila.inicio_venta,

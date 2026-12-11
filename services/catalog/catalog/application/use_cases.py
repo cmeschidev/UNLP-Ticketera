@@ -13,18 +13,20 @@ estricta con FastAPI en su bloque.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from catalog.application.alcance_owner import (
     alcance_para_gestion,
+    es_event_owner,
     owner_id_para_alta,
     owner_id_para_listado,
 )
-from catalog.application.errors import FiltroInvalido
+from catalog.application.errors import FiltroInvalido, SinPermiso
 from catalog.domain.errors import EventoNoEncontrado, EventoYaPublicado
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.repositories import FiltroEventos, RepositorioEventos, ResultadoPublicacion
+from catalog.domain.sector import DatosSector
 from ticketera_auth import Principal
 
 PAGINA_POR_DEFECTO = 1
@@ -50,6 +52,11 @@ def _normalizar_paginacion(page: int, size: int) -> tuple[int, int]:
     return max(1, page), min(max(1, size), TAMANIO_MAXIMO_PAGINA)
 
 
+def _puede_gestionar_sectores(principal: Principal, evento: Evento) -> bool:
+    """Solo el dueño `event_owner` del evento gestiona sectores; un admin ajeno recibe 403."""
+    return es_event_owner(principal) and evento.owner_id == principal.user_id
+
+
 def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
     """Copia los campos ya validados y normalizados por el agregado, no los del request."""
     return DatosEdicionEvento(
@@ -61,6 +68,8 @@ def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
         hora_inicio=evento.hora_inicio,
         inicio_venta=evento.inicio_venta,
         tipo=evento.tipo,
+        fecha_fin=evento.fecha_fin,
+        hora_fin=evento.hora_fin,
     )
 
 
@@ -106,7 +115,12 @@ class CrearEvento:
     def __init__(self, repositorio: RepositorioEventos) -> None:
         self.repositorio = repositorio
 
-    def __call__(self, principal: Principal, datos: DatosEdicionEvento) -> Evento:
+    def __call__(
+        self,
+        principal: Principal,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[DatosSector] | None = None,
+    ) -> Evento:
         evento = Evento.crear_borrador(
             nombre=datos.nombre,
             descripcion=datos.descripcion,
@@ -117,6 +131,9 @@ class CrearEvento:
             inicio_venta=datos.inicio_venta,
             owner_id=owner_id_para_alta(principal),
             tipo=datos.tipo,
+            sectores=sectores,
+            fecha_fin=datos.fecha_fin,
+            hora_fin=datos.hora_fin,
         )
         self.repositorio.agregar(evento)
         return evento
@@ -160,15 +177,39 @@ class EditarEvento:
     def __init__(self, repositorio: RepositorioEventos) -> None:
         self.repositorio = repositorio
 
-    def __call__(self, principal: Principal, evento_id: str, datos: DatosEdicionEvento) -> Evento:
+    def __call__(
+        self,
+        principal: Principal,
+        evento_id: str,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[DatosSector] | None = None,
+        *,
+        conservar_fin: bool = False,
+    ) -> Evento:
         alcance = alcance_para_gestion(principal)
         evento = self.repositorio.obtener_por_id(evento_id, alcance)
         if evento is None:
             raise EventoNoEncontrado()
+        if sectores is not None and not _puede_gestionar_sectores(principal, evento):
+            raise SinPermiso()
+        if conservar_fin:
+            # Un cliente anterior a `fecha_fin`/`hora_fin` no los envía: se conserva el fin
+            # guardado, validado contra el inicio nuevo por el agregado. Enviar ambos en
+            # `null` explícito sí lo quita.
+            datos = replace(datos, fecha_fin=evento.fecha_fin, hora_fin=evento.hora_fin)
 
         # El agregado valida y normaliza primero; la UPDATE recibe esos valores, no los crudos.
         evento.editar_basico(datos)
-        if not self.repositorio.editar(evento_id, alcance, _datos_guardados(evento)):
+        nuevos_sectores = None
+        if sectores is not None:
+            evento.reemplazar_sectores(sectores)
+            nuevos_sectores = evento.sectores
+        if not self.repositorio.editar(
+            evento_id,
+            alcance,
+            _datos_guardados(evento),
+            sectores=nuevos_sectores,
+        ):
             raise EventoYaPublicado()
 
         guardado = self.repositorio.obtener_por_id(evento_id, alcance)

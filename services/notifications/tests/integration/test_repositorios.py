@@ -1,18 +1,29 @@
-"""Repositorios SQL contra PostgreSQL real: unicidad por evento, toma concurrente de pendientes e
-idempotencia del envío directo con pedidos simultáneos."""
+"""Repositorios SQL contra PostgreSQL real: unicidad por evento, toma concurrente de pendientes,
+idempotencia del envío directo con pedidos simultáneos y plantillas con control de versión."""
 
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fakes import CanalFake, DirectorioFake, RelojFijo
+from fakes import AvisoFake, DirectorioFake, RelojFijo, canales_fake
 
 from notifications.application import casos as uc
+from notifications.domain.canales import Canal
 from notifications.domain.eventos import ContextoReglas
 from notifications.domain.notificacion import EstadoNotificacion, Notificacion
-from notifications.domain.puertos import EventoDuplicado, FiltroEnvios
+from notifications.domain.plantillas import COMPLETAR_REGISTRO, PLANTILLAS_SISTEMA, Plantilla, Variable, VarianteSms
+from notifications.domain.puertos import (
+    EventoDuplicado,
+    FiltroEnvios,
+    FiltroPlantillas,
+    PlantillaDuplicada,
+    VersionDesactualizada,
+)
+from notifications.infrastructure.cifrado import CifradorFernet
 from notifications.infrastructure.sql import SqlUnitOfWork
+from notifications.settings import CLAVE_CIFRADO_DESARROLLO
 
 pytestmark = pytest.mark.integration
 
@@ -55,16 +66,49 @@ def test_evento_duplicado_se_rechaza_y_no_deja_nada_a_medias(db):
     assert len(items) == 1
 
 
+def directa(canal=Canal.SMS, destino="+5492215550101", **kw) -> Notificacion:
+    return Notificacion.directa(
+        plantilla="completar-registro",
+        parametros={"link": "[redactado]"},
+        cliente="identity",
+        canal=canal,
+        destino=destino,
+        ahora=AHORA,
+        **kw,
+    )
+
+
 def test_directas_con_event_id_nulo_no_chocan(db):
     with SqlUnitOfWork(db) as uow:
         for _ in range(2):
-            uow.notificaciones.agregar(
-                Notificacion.directa(
-                    user_id="u", plantilla="completar-registro", parametros={}, cliente="identity", ahora=AHORA
-                )
-            )
+            uow.notificaciones.agregar(directa())
     with SqlUnitOfWork(db) as uow:
         assert len(uow.notificaciones.listar(FiltroEnvios())[0]) == 2
+
+
+def test_campos_de_canal_destino_version_y_secretos(db):
+    n = directa(secretos_cifrados=b"\x00cifrado\xff")
+    with SqlUnitOfWork(db) as uow:
+        uow.notificaciones.agregar(n)
+    with SqlUnitOfWork(db) as uow:
+        leida = uow.notificaciones.por_id(n.id)
+        assert (leida.canal, leida.destino, leida.user_id) == (Canal.SMS, "+5492215550101", None)
+        assert leida.secretos_cifrados == b"\x00cifrado\xff"
+        leida.marcar_enviada(AHORA, plantilla_version=3)
+        uow.notificaciones.guardar(leida)
+    with SqlUnitOfWork(db) as uow:
+        final = uow.notificaciones.por_id(n.id)
+    assert final.secretos_cifrados is None and final.plantilla_version == 3
+
+
+def test_filtro_por_canal(db):
+    with SqlUnitOfWork(db) as uow:
+        uow.notificaciones.agregar(evento("e-1"))
+        uow.notificaciones.agregar(directa())
+    with SqlUnitOfWork(db) as uow:
+        [sms] = uow.notificaciones.listar(FiltroEnvios(canal=Canal.SMS))[0]
+        [mail] = uow.notificaciones.listar(FiltroEnvios(canal=Canal.EMAIL))[0]
+    assert sms.destino == "+5492215550101" and mail.event_id == "e-1"
 
 
 def test_tomas_concurrentes_no_se_pisan(db):
@@ -114,28 +158,31 @@ def test_listado_con_filtros_y_cursor(db):
         assert uow.notificaciones.listar(FiltroEnvios(estado=EstadoNotificacion.FALLIDA))[0] == []
 
 
-class CanalLento(CanalFake):
-    def enviar(self, destinatario, mail):
-        time.sleep(0.5)
-        super().enviar(destinatario, mail)
+class AvisoLento(AvisoFake):
+    def avisar(self, envio_id):
+        time.sleep(0.3)
+        super().avisar(envio_id)
 
 
 def test_envios_directos_simultaneos_con_la_misma_clave(db):
     deps = uc.Dependencias(
         uow=lambda: SqlUnitOfWork(db),
-        canal=CanalLento(),
+        canales=canales_fake(),
         directorio=DirectorioFake(),
         reloj=RelojFijo(),
         contexto_reglas=ContextoReglas("http://localhost:3001"),
+        cifrador=CifradorFernet([CLAVE_CIFRADO_DESARROLLO]),
+        aviso=AvisoLento(),
     )
     respuestas: list[dict] = []
 
     def pedir():
         respuestas.append(
-            uc.EnviarDirecto(deps)(
+            uc.EncolarEnvioDirecto(deps)(
                 cliente="identity",
                 clave="k-1",
                 plantilla_nombre="completar-registro",
+                canal=Canal.EMAIL,
                 user_id="u-1",
                 email="p@x.com",
                 parametros={"link": "http://l/t/abc"},
@@ -147,8 +194,123 @@ def test_envios_directos_simultaneos_con_la_misma_clave(db):
         h.start()
     for h in hilos:
         h.join(timeout=10)
-    assert len(deps.canal.enviados) == 1
     assert len(respuestas) == 2 and respuestas[0]["envio_id"] == respuestas[1]["envio_id"]
     with SqlUnitOfWork(db) as uow:
         [n] = uow.notificaciones.listar(FiltroEnvios())[0]
-    assert n.parametros == {"link": "[redactado]"}
+    assert n.parametros == {"link": "[redactado]"} and deps.cifrador.descifrar(n.secretos_cifrados) == {
+        "link": "http://l/t/abc"
+    }
+
+
+# --- plantillas ---
+
+
+NUEVA = Plantilla(
+    nombre="recordatorio",
+    descripcion="Recordatorio",
+    variables=(Variable("evento"),),
+    sms=VarianteSms("Mañana es {{ evento }}"),
+    actualizada_en=AHORA,
+    actualizada_por="admin-1",
+    creada_en=AHORA,
+)
+
+
+def test_plantillas_del_sistema_sembradas(db):
+    with SqlUnitOfWork(db) as uow:
+        guardadas = uow.plantillas.listar(FiltroPlantillas())
+    assert [p.nombre for p in guardadas] == [
+        "completar-registro",
+        "compra-confirmada",
+        "cortesia-emitida",
+        "verificacion-email",
+    ]
+    for p in guardadas:
+        esperada = next(x for x in PLANTILLAS_SISTEMA if x.nombre == p.nombre)
+        assert (p.variables, p.email, p.sms, p.sistema, p.version) == (
+            esperada.variables,
+            esperada.email,
+            esperada.sms,
+            True,
+            1,
+        )
+
+
+def test_alta_lectura_y_filtros(db):
+    with SqlUnitOfWork(db) as uow:
+        uow.plantillas.agregar(NUEVA)
+    with SqlUnitOfWork(db) as uow:
+        leida = uow.plantillas.por_nombre("recordatorio")
+        solo_sms = [p.nombre for p in uow.plantillas.listar(FiltroPlantillas(canal=Canal.SMS))]
+        inactivas = uow.plantillas.listar(FiltroPlantillas(activa=False))
+    assert leida == NUEVA and leida.creada_en == AHORA
+    assert solo_sms == ["completar-registro", "compra-confirmada", "recordatorio"] and inactivas == []
+    with SqlUnitOfWork(db) as uow:
+        assert uow.plantillas.por_nombre("no-existe") is None
+
+
+def test_alta_duplicada(db):
+    with SqlUnitOfWork(db) as uow:
+        uow.plantillas.agregar(NUEVA)
+    with pytest.raises(PlantillaDuplicada), SqlUnitOfWork(db) as uow:
+        uow.plantillas.agregar(NUEVA)
+
+
+def test_altas_simultaneas_una_sola_gana(db):
+    resultados: list[str] = []
+    barrera = threading.Barrier(2)
+
+    def alta():
+        try:
+            with SqlUnitOfWork(db) as uow:
+                barrera.wait(timeout=5)
+                uow.plantillas.agregar(NUEVA)
+            resultados.append("ok")
+        except PlantillaDuplicada:
+            resultados.append("duplicada")
+
+    hilos = [threading.Thread(target=alta) for _ in range(2)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=10)
+    assert sorted(resultados) == ["duplicada", "ok"]
+
+
+def test_modificacion_optimista(db):
+    with SqlUnitOfWork(db) as uow:
+        p = uow.plantillas.por_nombre("completar-registro")
+    v2 = replace(p, descripcion="cambio", version=2, actualizada_por="admin-2")
+    with SqlUnitOfWork(db) as uow:
+        uow.plantillas.actualizar(v2, 1)
+    with pytest.raises(VersionDesactualizada), SqlUnitOfWork(db) as uow:
+        uow.plantillas.actualizar(replace(p, descripcion="otro", version=2), 1)
+    with SqlUnitOfWork(db) as uow:
+        final = uow.plantillas.por_nombre("completar-registro")
+    assert (final.descripcion, final.version, final.actualizada_por) == ("cambio", 2, "admin-2")
+    assert final.sms == COMPLETAR_REGISTRO.sms
+
+
+def test_modificaciones_simultaneas_una_sola_gana(db):
+    with SqlUnitOfWork(db) as uow:
+        p = uow.plantillas.por_nombre("completar-registro")
+    resultados: list[str] = []
+    barrera = threading.Barrier(2)
+
+    def modificar(descripcion: str):
+        barrera.wait(timeout=5)
+        try:
+            with SqlUnitOfWork(db) as uow:
+                uow.plantillas.actualizar(replace(p, descripcion=descripcion, version=2), 1)
+            resultados.append(descripcion)
+        except VersionDesactualizada:
+            resultados.append("conflicto")
+
+    hilos = [threading.Thread(target=modificar, args=(d,)) for d in ("a", "b")]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=10)
+    assert resultados.count("conflicto") == 1
+    with SqlUnitOfWork(db) as uow:
+        assert uow.plantillas.por_nombre("completar-registro").descripcion in resultados

@@ -22,12 +22,13 @@ levanta completo con Docker.
 │   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
-│   └── notifications/        # avisos por email (interfaz :3005, API :8005)
+│   └── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
+│   ├── ticketera-eventos-ar/ # dataset de espectáculos de Argentina y comando cargar-eventos
 │   ├── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
 │   └── ticketera-ui/         # logo, menú de usuario y navegación compartidos por las interfaces
 ├── docker/platform-tools/    # imagen del contenedor db-init
@@ -225,7 +226,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
       ```
 
       Devuelve `{"items":[...],"page":1,"size":20,"total":9}` con los eventos ordenados por
-      `fecha_inicio` e `id`; cada uno trae `tipo`, `imagen_hero` e `imagen_tile`. `q` busca en el
+      `fecha_inicio` e `id`; cada uno trae `tipo`, `imagen_hero`, `imagen_tile`, `owner_id` (el id del
+      organizador en identity) y `moneda` (siempre `ARS`). `q` busca en el
       nombre y el lugar sin distinguir mayúsculas, y `desde`/`hasta` filtran por fecha de inicio
       (inclusive); `desde` posterior a `hasta` responde 422. `GET /api/v1/events` es la ruta real;
       `/api/v1/eventos` no existe.
@@ -244,8 +246,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     1. Entrar con `owner@ticketera.local` / `demo1234` en `http://localhost:3001` y abrir
        `http://localhost:3002/owner/events` (también desde "Mis eventos" del menú de usuario): se ve
        "Mis eventos", el listado paginado de los eventos
-       propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Las semillas demo
-       pertenecen a otros owners, así que el listado arranca vacío.
+       propios con su estado "Borrador" o "Publicado" y el botón "Nuevo evento". Los nueve eventos
+       demo son de este usuario, así que el listado arranca con ellos, publicados.
     2. En `http://localhost:3002/owner/events/nuevo`, completar nombre, descripción, tipo de evento,
        lugar, dirección, fecha y hora de inicio e inicio de la venta, y guardar como borrador. El
        tipo se puede dejar vacío en el borrador, pero publicar sin tipo muestra "Elegí el tipo del
@@ -302,10 +304,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
 13. Inventario y disponibilidad (`sales`). Al arrancar, y después cada 60 s
     (`CATALOG_SYNC_INTERVALO_SEGUNDOS`), sales lee el listado público de catalog y sincroniza sus
-    eventos `e-1`, `e-2` y `e-3`. Mientras catalog no los publique, sales completa datos
-    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio, el owner
-    (`SALES_OWNER_PROVISORIO_ID`) y los asientos de los sectores numerados, generados desde la
-    capacidad en filas de 10.
+    eventos demo. El owner de cada evento sale del listado (`owner_id`, el organizador en identity), y
+    es el que recibe payments para liquidar. Mientras catalog no los publique, sales completa datos
+    **provisorios**: el fin del evento (inicio + 3 h), la venta hasta el inicio y los asientos de los
+    sectores numerados, generados desde la capacidad en filas de 10.
     1. Abrir `http://localhost:3003/eventos/e-1`, sin necesidad de iniciar sesión: muestra
        "Concierto de primavera" "A la venta", "Platea numerada" ($ 100,00) con el plano de 100
        asientos disponibles en las filas A a J y "Campo no numerado" ($ 50,00) con "200 disponibles
@@ -455,21 +457,33 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     `docker compose down -v` deja todo como al principio.
 
-17. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+17. Notificaciones por email y SMS (`notifications`, Mailpit y el gateway SMS simulado):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
-       servicio del cliente `identity` y enviar un mail de prueba:
+       servicio del cliente `identity` y encolar un mail y un SMS de prueba:
 
        ```bash
        TOKEN=$(curl -s -u identity:dev-identity-secret-change-me -d grant_type=client_credentials          http://localhost:8001/api/v1/oauth/token | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
-       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "destinatario": {"user_id": "u-prueba", "email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "email", "destinatario": {"email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc", "nombre": "Ana"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-2" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "sms", "destinatario": {"telefono": "+5492215550101"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
        ```
 
-       Responde 201 con `"estado": "enviada"`, y el mail "Completá tu registro en tiketeAR" aparece en
-       `http://localhost:8025`. Repetir el pedido con la misma `Idempotency-Key` devuelve el mismo
-       `envio_id` sin mandar otro mail.
-    2. Con el admin logueado, `http://localhost:3005/envios` lista el envío como `enviada`, con el
-       parámetro `link` como `[redactado]`: el link no se guarda.
-    3. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
+       Cada pedido responde 202 con `"estado": "pendiente"`. En un par de segundos el mail "Completá tu
+       registro en tiketeAR", con el logo, aparece en `http://localhost:8025`, y el SMS en
+       `http://localhost:3005/fake-sms`. Repetir un pedido con la misma `Idempotency-Key` devuelve el
+       mismo `envio_id` sin mandar otro mensaje.
+    2. Con el admin logueado, `http://localhost:3005/envios` lista los dos envíos como `enviada`, con
+       su canal y el parámetro `link` como `[redactado]`: el link no queda en claro.
+    3. Resiliencia: `docker compose stop mailpit`, encolar otro mail (responde 202 igual) y ver en
+       `/envios` que queda `pendiente` con el error del SMTP y los intentos. `docker compose start
+       mailpit`: en el próximo reintento pasa a `enviada`. En `/fake-sms`, marcar "Caído (503)" y
+       guardar tiene el mismo efecto sobre los SMS, sin frenar los mails.
+    4. Plantillas: `http://localhost:3005/plantillas` lista `completar-registro`, `cortesia-emitida`,
+       `verificacion-email` y `compra-confirmada` (del sistema). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
+       variable `evento` y una variante SMS `Mañana es {{ evento }}`, previsualizarla y guardarla en
+       la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
+       declarada se marca junto al campo y no se guarda. Lo mismo está en la API
+       (`/api/v1/plantillas`, ver Swagger).
+    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
@@ -535,6 +549,21 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     3. Desde otra página, por ejemplo `http://localhost:3003/eventos/e-1`, después de ingresar o de
        registrarse se vuelve a esa página.
     4. Con sesión, `http://localhost:3001/login` lleva a la página de inicio.
+
+21. Carga del dataset de eventos ([`ticketera-eventos-ar`](packages/ticketera-eventos-ar/README.md)).
+    Es opcional y se pide aparte, con el sistema levantado. Lo corre el contenedor `db-init`:
+
+    ```bash
+    docker compose run --rm db-init cargar-eventos --eventos 10 --corrida demo1
+    ```
+
+    Para cargar los 31 eventos del dataset, `--todos` en lugar de `--eventos 10`.
+
+    1. El resumen informa 9 publicados y 1 borrador (5 % por defecto, redondeado), 0 fallidos y la ruta del
+       registro. Los publicados aparecen en `http://localhost:3002/events`, en las próximas semanas.
+    2. Repetir el mismo comando informa `salteados: 10` y no crea nada nuevo.
+    3. En `packages/ticketera-eventos-ar`, `uv run pytest -k versionado` pasa: el SQLite versionado tiene
+       el mismo contenido que el que se ensambla de las instantáneas.
 
 ### Detener y resetear
 

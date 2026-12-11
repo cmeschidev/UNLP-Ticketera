@@ -1,6 +1,7 @@
 """Casos de uso de gestión: autorización, propiedad, transiciones y propagación de errores."""
 
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -14,9 +15,16 @@ from catalog.application.use_cases import (
     ObtenerEvento,
     PublicarEvento,
 )
-from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado, PublicacionInvalida
+from catalog.domain.errors import (
+    DatoInvalido,
+    EventoNoEncontrado,
+    EventoYaPublicado,
+    PublicacionInvalida,
+    SectorNoPertenece,
+)
 from catalog.domain.evento import MENSAJE_VENTA_ANTERIOR, ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.repositories import ResultadoPublicacion
+from catalog.domain.sector import DatosSector, Sector
 from ticketera_auth import Principal, PrincipalKind, TokenSource
 
 AHORA = datetime(2026, 11, 10, 12, 0, tzinfo=ZONA_REFERENCIA)
@@ -65,7 +73,16 @@ def evento(**kwargs):
         "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
         "owner_id": "o-1",
         "publicado": False,
-        "sectores": [],
+        "sectores": [
+            Sector(
+                id="s-1",
+                nombre="Platea",
+                es_numerado=True,
+                capacidad=100,
+                precio=Decimal("1500.00"),
+                asientos_por_fila=10,
+            )
+        ],
         "tipo": "concierto",
     }
     values.update(kwargs)
@@ -145,8 +162,8 @@ def test_listar_propios_incluye_ambos_estados_y_pagina():
     primera = ListarEventosPropios(repositorio)(OWNER, page=1, size=2)
     segunda = ListarEventosPropios(repositorio)(OWNER, page=2, size=2)
 
-    assert ids(primera) == ["e-1", "e-2"] and primera.total == 3
-    assert ids(segunda) == ["e-3"] and segunda.total == 3
+    assert ids(primera) == ["e-2", "e-3"] and primera.total == 3
+    assert ids(segunda) == ["e-1"] and segunda.total == 3
     assert repositorio.llamadas_owner == [("o-1", 1, 2), ("o-1", 2, 2)]
     assert all(alcance == "o-1" for _, alcance, _ in repositorio.escrituras)
 
@@ -325,6 +342,128 @@ def test_editar_rechaza_roles_no_autorizados_sin_consultar(principal):
         EditarEvento(repositorio)(principal, "e-1", datos())
 
     assert repositorio.lecturas == [] and repositorio.escrituras == []
+
+
+# --- Sectores en alta y edición (change etapa2) ------------------------------------------
+
+
+def datos_sector(**kwargs):
+    values = {
+        "nombre": "VIP",
+        "es_numerado": True,
+        "capacidad": 100,
+        "precio": Decimal("2000.00"),
+        "asientos_por_fila": 10,
+    }
+    values.update(kwargs)
+    return DatosSector(**values)
+
+
+def test_crear_evento_con_sectores_los_persiste_en_la_misma_operacion():
+    repositorio = RepositorioEventosEnMemoria()
+
+    creado = CrearEvento(repositorio)(
+        OWNER,
+        datos(),
+        [
+            datos_sector(),
+            datos_sector(nombre="Campo", es_numerado=False, capacidad=500, asientos_por_fila=None),
+        ],
+    )
+
+    assert [sector.nombre for sector in creado.sectores] == ["VIP", "Campo"]
+    assert [sector.nombre for sector in repositorio.agregados[0].sectores] == ["VIP", "Campo"]
+    assert creado.sectores[0].asientos_por_fila == 10
+
+
+def test_crear_evento_acepta_layouts_entre_uno_y_cien():
+    repositorio = RepositorioEventosEnMemoria()
+
+    creado = CrearEvento(repositorio)(OWNER, datos(), [datos_sector(asientos_por_fila=20)])
+
+    assert creado.sectores[0].asientos_por_fila == 20
+    assert repositorio.agregados[0].sectores[0].asientos_por_fila == 20
+
+
+def test_crear_evento_permite_un_general_sin_asientos_por_fila():
+    repositorio = RepositorioEventosEnMemoria()
+
+    creado = CrearEvento(repositorio)(
+        OWNER,
+        datos(),
+        [datos_sector(es_numerado=False, capacidad=500, asientos_por_fila=None)],
+    )
+
+    assert creado.sectores[0].es_numerado is False
+    assert creado.sectores[0].asientos_por_fila is None
+
+
+def test_editar_con_sectores_reemplaza_y_conserva_el_id():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    id_existente = evento().sectores[0].id
+
+    editado = EditarEvento(repositorio)(
+        OWNER,
+        "e-1",
+        datos(nombre="Editado"),
+        [datos_sector(id=id_existente, nombre="Platea renovada")],
+    )
+
+    assert editado.nombre == "Editado"
+    assert [(sector.id, sector.nombre) for sector in editado.sectores] == [(id_existente, "Platea renovada")]
+
+
+def test_editar_sin_sectores_conserva_la_configuracion_actual():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    editado = EditarEvento(repositorio)(OWNER, "e-1", datos(nombre="Editado"))
+
+    assert [sector.nombre for sector in editado.sectores] == ["Platea"]
+    assert repositorio.datos_edicion[-1][0] == "e-1"
+
+
+def test_editar_con_lista_vacia_elimina_los_sectores():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    editado = EditarEvento(repositorio)(OWNER, "e-1", datos(), [])
+
+    assert editado.sectores == []
+
+
+def test_editar_con_un_sector_ajeno_no_escribe():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    with pytest.raises(SectorNoPertenece):
+        EditarEvento(repositorio)(OWNER, "e-1", datos(), [datos_sector(id="s-ajeno")])
+
+    assert repositorio.escrituras == []
+
+
+def test_admin_con_sectores_recibe_403_y_no_escribe():
+    repositorio = RepositorioEventosEnMemoria([evento(owner_id="o-2")])
+
+    with pytest.raises(SinPermiso):
+        EditarEvento(repositorio)(ADMIN, "e-1", datos(), [datos_sector()])
+
+    assert repositorio.escrituras == []
+
+
+def test_admin_owner_solo_gestiona_sectores_de_sus_propios_eventos():
+    repositorio = RepositorioEventosEnMemoria([evento(owner_id="o-2")])
+
+    with pytest.raises(SinPermiso):
+        EditarEvento(repositorio)(ADMIN_OWNER, "e-1", datos(), [datos_sector()])
+
+    assert repositorio.escrituras == []
+
+
+def test_admin_sin_sectores_edita_metadatos_de_un_evento_ajeno():
+    repositorio = RepositorioEventosEnMemoria([evento(owner_id="o-2")])
+
+    editado = EditarEvento(repositorio)(ADMIN, "e-1", datos(nombre="Edición admin"))
+
+    assert editado.nombre == "Edición admin"
+    assert [sector.nombre for sector in editado.sectores] == ["Platea"]
 
 
 # ---------------------------------------------------------------------------
