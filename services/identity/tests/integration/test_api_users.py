@@ -205,6 +205,41 @@ async def test_revocar_rol_que_no_tiene(client, admin, db):
     assert response.status_code == 200 and eventos(db, "RolRevocado") == []
 
 
+async def test_revocar_customer_da_409(client, admin, db):
+    usuario_id = await id_de(client, admin, "cliente@")
+
+    response = await client.delete(f"/api/v1/users/{usuario_id}/roles/customer", headers=admin)
+
+    assert response.status_code == 409
+    assert "customer solo se quita" in response.json()["detail"]
+    assert (await client.get(f"/api/v1/users/{usuario_id}", headers=admin)).json()["roles"] == ["customer"]
+    assert eventos(db, "RolRevocado") == []
+
+
+async def test_revocar_customer_a_un_owner_no_cambia_nada(client, admin, db):
+    usuario_id = await id_de(client, admin, "owner@")
+
+    response = await client.delete(f"/api/v1/users/{usuario_id}/roles/customer", headers=admin)
+
+    assert response.status_code == 200 and response.json()["roles"] == ["event_owner"]
+    assert eventos(db, "RolRevocado") == []
+
+
+async def test_revocar_customer_y_asignar_event_owner_a_la_vez(client, admin, db):
+    usuario_id = await id_de(client, admin, "cliente@")
+
+    revocacion, asignacion = await asyncio.gather(
+        client.delete(f"/api/v1/users/{usuario_id}/roles/customer", headers=admin),
+        client.put(f"/api/v1/users/{usuario_id}/roles/event_owner", headers=admin),
+    )
+
+    assert asignacion.status_code == 200 and revocacion.status_code in (200, 409)
+    assert (await client.get(f"/api/v1/users/{usuario_id}", headers=admin)).json()["roles"] == ["event_owner"]
+    # el customer se quita una sola vez, por la asignación de event_owner
+    revocados = [e["data"] for e in eventos(db, "RolRevocado") if e["data"]["user_id"] == usuario_id]
+    assert revocados == [{"user_id": usuario_id, "rol": "customer", "revocado_por": sub(admin)}]
+
+
 async def test_admin_se_quita_su_propio_admin(client, admin):
     response = await client.delete(f"/api/v1/users/{sub(admin)}/roles/admin", headers=admin)
 

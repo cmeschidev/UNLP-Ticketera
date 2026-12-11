@@ -15,12 +15,13 @@ from datetime import datetime
 from identity.domain import events
 from identity.domain.errors import DatoInvalido, OperacionNoPermitida
 from identity.domain.events import EventoDominio
-from identity.domain.values import ADMIN, CUSTOMER, EVENT_OWNER, Email, Rol
+from identity.domain.values import ADMIN, CUSTOMER, EVENT_OWNER, ROLES_NEGOCIO, Email, Rol
 
 NOMBRE_MAX = 100
 # `customer` no se combina con estos roles: una cuenta es cliente, o administra u organiza.
 ROLES_EXCLUYENTES = frozenset({ADMIN, EVENT_OWNER})
 MENSAJE_CUSTOMER_EXCLUIDO = "Una cuenta con admin o event_owner no puede tener customer"
+MENSAJE_CUSTOMER_OBLIGATORIO = "customer solo se quita al asignar admin o event_owner"
 
 
 class RolIncompatible(OperacionNoPermitida):
@@ -28,6 +29,13 @@ class RolIncompatible(OperacionNoPermitida):
 
     def __init__(self) -> None:
         super().__init__(MENSAJE_CUSTOMER_EXCLUIDO)
+
+
+class CustomerObligatorio(OperacionNoPermitida):
+    """Se pidió quitar `customer` a una cuenta que no tiene otro rol de negocio: quedaría sin ninguno."""
+
+    def __init__(self) -> None:
+        super().__init__(MENSAJE_CUSTOMER_OBLIGATORIO)
 
 
 @dataclass(frozen=True)
@@ -108,11 +116,16 @@ class Usuario:
         return cambios
 
     def revocar_rol(self, rol: Rol, *, por: str, ahora: datetime) -> list[CambioRol]:
-        """Quita el rol; si era el último de `admin` y `event_owner`, devuelve `customer`."""
+        """Quita el rol; si era el último de `admin` y `event_owner`, devuelve `customer`.
+
+        `customer` no se quita si es el único rol de negocio: la cuenta quedaría sin ninguno.
+        """
         if rol.valor == ADMIN and por == self.id:
             raise OperacionNoPermitida("Un admin no puede quitarse a sí mismo el rol admin")
         if rol.valor not in self.roles:
             return []
+        if rol.valor == CUSTOMER and not (self.roles & ROLES_NEGOCIO) - {CUSTOMER}:
+            raise CustomerObligatorio()
         cambios = [self._quitar(rol.valor, por, ahora)]
         if rol.valor in ROLES_EXCLUYENTES and not self.roles & ROLES_EXCLUYENTES and CUSTOMER not in self.roles:
             cambios.append(self._agregar(CUSTOMER, por, ahora))

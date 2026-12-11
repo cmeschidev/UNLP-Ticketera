@@ -143,6 +143,49 @@ def test_roles_excluyentes_normaliza_las_cuentas_y_es_idempotente(engine, databa
     assert result.returncode == 0, result.stderr
 
 
+def test_customer_minimo_repara_las_cuentas_sin_rol_de_negocio(engine, database_url):
+    """La migración asigna `customer` a toda cuenta sin rol de negocio, activa o no, sin publicar eventos."""
+    from conftest import run_migrations
+
+    cuentas = {"u-sin": (True, ()), "u-inactiva": (False, ()), "u-mod": (True, ("catalog:moderator",))}
+    result = run_migrations(database_url, "downgrade", "c4e1a7d2f905")
+    assert result.returncode == 0, result.stderr
+    with engine.begin() as conn:
+        for uid, (activo, roles) in cuentas.items():
+            conn.execute(text("DELETE FROM usuario WHERE id = :id"), {"id": uid})
+            conn.execute(
+                text(
+                    "INSERT INTO usuario (id, email, nombre, password_hash, activo, creado_en, version)"
+                    " VALUES (:id, :email, 'm', 'h', :activo, now(), 0)"
+                ),
+                {"id": uid, "email": f"{uid}@x.com", "activo": activo},
+            )
+            for rol in roles:
+                conn.execute(
+                    text("INSERT INTO usuario_rol (usuario_id, rol) VALUES (:id, :rol)"), {"id": uid, "rol": rol}
+                )
+
+    def roles_de(uid):
+        with engine.connect() as conn:
+            filas = conn.execute(text("SELECT rol FROM usuario_rol WHERE usuario_id = :id ORDER BY rol"), {"id": uid})
+            return [r for (r,) in filas]
+
+    def eventos():
+        with engine.connect() as conn:
+            return conn.execute(text("SELECT count(*) FROM outbox")).scalar_one()
+
+    antes = eventos()
+    for _ in range(2):  # la segunda vez no cambia nada
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        assert roles_de("u-sin") == ["customer"] and roles_de("u-inactiva") == ["customer"]
+        assert roles_de("u-mod") == ["catalog:moderator", "customer"]
+        assert eventos() == antes
+        run_migrations(database_url, "downgrade", "c4e1a7d2f905")
+    result = run_migrations(database_url, "upgrade", "head")
+    assert result.returncode == 0, result.stderr
+
+
 def test_el_modelo_coincide_con_las_migraciones(database_url):
     from conftest import run_migrations
 
