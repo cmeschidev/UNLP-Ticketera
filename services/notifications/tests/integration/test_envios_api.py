@@ -222,3 +222,94 @@ async def test_consulta_requiere_admin(api):
 
 async def test_envio_inexistente(api):
     assert (await api.get("/api/v1/envios/no-existe", headers=usuario("admin"))).status_code == 404
+
+
+# --- plantillas de compra (etapa2-notifications-plantillas-compra) ---
+
+CODIGO_VERIFICACION = "482913"
+CODIGO_COMPRA = "K7QF-M2XP-9R"
+LINK_COMPRA = f"http://localhost:3003/mi-compra?orden=o-1&codigo={CODIGO_COMPRA}"
+VERIFICACION = {
+    "plantilla": "verificacion-email",
+    "canal": "email",
+    "destinatario": {"email": "ana@example.com"},
+    "parametros": {"codigo": CODIGO_VERIFICACION, "vigencia_minutos": 10, "nombre": "Ana"},
+}
+COMPRA = {
+    "plantilla": "compra-confirmada",
+    "canal": "email",
+    "destinatario": {"email": "ana@example.com"},
+    "parametros": {
+        "evento_nombre": "Recital X",
+        "inicio_evento": "sáb 21/12 21:00",
+        "cantidad_entradas": 2,
+        "entradas": [{"sector": "Platea", "asiento": "F12"}, {"sector": "Campo"}],
+        "link": LINK_COMPRA,
+        "codigo_compra": CODIGO_COMPRA,
+    },
+}
+COMPRA_SMS = {**COMPRA, "canal": "sms", "destinatario": {"telefono": "+5492215550101"}}
+
+
+def _volcado(db) -> str:
+    with db.connect() as conn:
+        filas = conn.exec_driver_sql("SELECT row_to_json(n) FROM notificacion n").all()
+        filas += conn.exec_driver_sql("SELECT row_to_json(i) FROM idempotencia_envio i").all()
+    return str(filas)
+
+
+async def test_verificacion_email_se_entrega_y_no_guarda_el_codigo(api, contenedor, canales, db):
+    r = await enviar(api, servicio(client_id="sales"), clave="v-1", cuerpo=VERIFICACION)
+    assert r.status_code == 202, r.text
+    assert CODIGO_VERIFICACION not in _volcado(db)
+    detalle = (await api.get(f"/api/v1/envios/{r.json()['envio_id']}", headers=usuario("admin"))).json()
+    assert detalle["parametros"]["codigo"] == "[redactado]"
+    assert entregar(contenedor) == 1
+    [enviado] = canales[Canal.EMAIL].enviados
+    assert enviado.destino == "ana@example.com" and CODIGO_VERIFICACION in enviado.mensaje.texto
+    assert "10 minutos" in enviado.mensaje.html
+    assert CODIGO_VERIFICACION not in _volcado(db)
+
+
+async def test_compra_confirmada_por_email_y_sms(api, contenedor, canales, db):
+    r_email = await enviar(api, servicio(client_id="sales"), clave="o-1-email", cuerpo=COMPRA)
+    r_sms = await enviar(api, servicio(client_id="sales"), clave="o-1-sms", cuerpo=COMPRA_SMS)
+    assert (r_email.status_code, r_sms.status_code) == (202, 202), r_email.text + r_sms.text
+    texto = _volcado(db)
+    assert CODIGO_COMPRA not in texto and "mi-compra" not in texto
+    detalle = (await api.get(f"/api/v1/envios/{r_email.json()['envio_id']}", headers=usuario("admin"))).json()
+    assert detalle["parametros"]["link"] == "[redactado]" and detalle["parametros"]["codigo_compra"] == "[redactado]"
+    assert entregar(contenedor) == 2
+    [mail] = canales[Canal.EMAIL].enviados
+    assert "Recital X" in mail.mensaje.asunto and CODIGO_COMPRA in mail.mensaje.html and "Platea" in mail.mensaje.html
+    [sms] = canales[Canal.SMS].enviados
+    assert sms.mensaje.texto.startswith("tiketeAR: ") and CODIGO_COMPRA in sms.mensaje.texto
+    assert LINK_COMPRA in sms.mensaje.texto
+
+
+@pytest.mark.parametrize(
+    ("cuerpo", "falta"),
+    [
+        ({**VERIFICACION, "parametros": {"vigencia_minutos": 10}}, "codigo"),
+        ({**COMPRA, "parametros": {k: v for k, v in COMPRA["parametros"].items() if k != "link"}}, "link"),
+    ],
+)
+async def test_plantillas_de_compra_sin_un_parametro_requerido(api, contenedor, canales, cuerpo, falta):
+    r = await enviar(api, servicio(client_id="sales"), clave="falta-1", cuerpo=cuerpo)
+    assert r.status_code == 422 and falta in r.text
+    assert entregar(contenedor) == 0
+
+
+async def test_verificacion_email_por_sms_se_rechaza(api, contenedor):
+    sms = {**VERIFICACION, "canal": "sms", "destinatario": {"telefono": "+5492215550101"}}
+    r = await enviar(api, servicio(client_id="sales"), clave="v-sms", cuerpo=sms)
+    assert r.status_code == 422 and "sms" in r.text
+    assert entregar(contenedor) == 0
+
+
+async def test_compra_confirmada_reintento_con_la_misma_clave(api, contenedor, canales):
+    primero = await enviar(api, servicio(client_id="sales"), clave="o-2-email", cuerpo=COMPRA)
+    segundo = await enviar(api, servicio(client_id="sales"), clave="o-2-email", cuerpo=COMPRA)
+    assert primero.status_code == segundo.status_code == 202
+    assert primero.json()["envio_id"] == segundo.json()["envio_id"]
+    assert entregar(contenedor) == 1 and len(canales[Canal.EMAIL].enviados) == 1
