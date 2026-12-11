@@ -1,0 +1,25 @@
+[project]
+name = "ticketera-eventos-ar"
+version = "0.1.0"
+description = "Dataset de eventos de Argentina (semillas de carga y corpus de recomendaciones) y su cargador por API"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.27",
+    "tzdata>=2024.1",
+]
+
+[project.scripts]
+ensamblar-eventos = "ticketera_eventos_ar.ensamblado:main"
+cargar-eventos = "ticketera_eventos_ar.carga.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: requiere Docker (identity y catalog reales con docker compose); excluir con -m \"not integration\"",
+]

@@ -13,7 +13,7 @@ estricta con FastAPI en su bloque.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from catalog.application.alcance_owner import (
@@ -23,10 +23,10 @@ from catalog.application.alcance_owner import (
     owner_id_para_listado,
 )
 from catalog.application.errors import FiltroInvalido, SinPermiso
-from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado
+from catalog.domain.errors import EventoNoEncontrado, EventoYaPublicado
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.repositories import FiltroEventos, RepositorioEventos, ResultadoPublicacion
-from catalog.domain.sector import ASIENTOS_POR_FILA_TRANSITORIO, DatosSector
+from catalog.domain.sector import DatosSector
 from ticketera_auth import Principal
 
 PAGINA_POR_DEFECTO = 1
@@ -52,16 +52,6 @@ def _normalizar_paginacion(page: int, size: int) -> tuple[int, int]:
     return max(1, page), min(max(1, size), TAMANIO_MAXIMO_PAGINA)
 
 
-def _validar_restriccion_transitoria(sectores: Sequence[DatosSector]) -> None:
-    """Mientras Sales no lea la configuración de Catalog, los numerados usan 10 asientos por fila."""
-    for sector in sectores:
-        if sector.es_numerado and sector.asientos_por_fila != ASIENTOS_POR_FILA_TRANSITORIO:
-            raise DatoInvalido(
-                "asientos_por_fila",
-                f"Por ahora los sectores numerados usan {ASIENTOS_POR_FILA_TRANSITORIO} asientos por fila",
-            )
-
-
 def _puede_gestionar_sectores(principal: Principal, evento: Evento) -> bool:
     """Solo el dueño `event_owner` del evento gestiona sectores; un admin ajeno recibe 403."""
     return es_event_owner(principal) and evento.owner_id == principal.user_id
@@ -78,6 +68,8 @@ def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
         hora_inicio=evento.hora_inicio,
         inicio_venta=evento.inicio_venta,
         tipo=evento.tipo,
+        fecha_fin=evento.fecha_fin,
+        hora_fin=evento.hora_fin,
     )
 
 
@@ -129,8 +121,6 @@ class CrearEvento:
         datos: DatosEdicionEvento,
         sectores: Sequence[DatosSector] | None = None,
     ) -> Evento:
-        if sectores is not None:
-            _validar_restriccion_transitoria(sectores)
         evento = Evento.crear_borrador(
             nombre=datos.nombre,
             descripcion=datos.descripcion,
@@ -142,6 +132,8 @@ class CrearEvento:
             owner_id=owner_id_para_alta(principal),
             tipo=datos.tipo,
             sectores=sectores,
+            fecha_fin=datos.fecha_fin,
+            hora_fin=datos.hora_fin,
         )
         self.repositorio.agregar(evento)
         return evento
@@ -191,15 +183,20 @@ class EditarEvento:
         evento_id: str,
         datos: DatosEdicionEvento,
         sectores: Sequence[DatosSector] | None = None,
+        *,
+        conservar_fin: bool = False,
     ) -> Evento:
         alcance = alcance_para_gestion(principal)
         evento = self.repositorio.obtener_por_id(evento_id, alcance)
         if evento is None:
             raise EventoNoEncontrado()
-        if sectores is not None:
-            if not _puede_gestionar_sectores(principal, evento):
-                raise SinPermiso()
-            _validar_restriccion_transitoria(sectores)
+        if sectores is not None and not _puede_gestionar_sectores(principal, evento):
+            raise SinPermiso()
+        if conservar_fin:
+            # Un cliente anterior a `fecha_fin`/`hora_fin` no los envía: se conserva el fin
+            # guardado, validado contra el inicio nuevo por el agregado. Enviar ambos en
+            # `null` explícito sí lo quita.
+            datos = replace(datos, fecha_fin=evento.fecha_fin, hora_fin=evento.hora_fin)
 
         # El agregado valida y normaliza primero; la UPDATE recibe esos valores, no los crudos.
         evento.editar_basico(datos)

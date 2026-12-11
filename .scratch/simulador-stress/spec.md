@@ -2,8 +2,8 @@
 
 Status: ready-for-agent
 
-Etapa III (el enunciado pide el stress test en esa etapa). Surge de una entrevista con `/grill-me`
-del 2026-11-22. Depende de APIs que todavía no existen: la creación de eventos en catalog y la compra
+Etapa II (adelantada el 2026-12-09; el enunciado pide el informe del stress test en la Etapa III, que
+se presenta ahí). Surge de una entrevista con `/grill-me` del 2026-11-22. Depende de APIs que todavía no existen: la creación de eventos en catalog y la compra
 de entradas en sales.
 
 ## Problem Statement
@@ -85,6 +85,23 @@ Al terminar, se verifica que ninguna entrada se haya vendido dos veces.
 
 ## Further Notes
 
-- Entregable de la Etapa III de `docs/requerimientos.pdf` ("stress test"), con escenarios y resultados documentados según `openspec/config.yaml`.
+- Entregable de la Etapa III de `docs/requerimientos.pdf` ("stress test"): el simulador se construye en la Etapa II y el informe con escenarios y resultados se presenta en la Etapa III, actualizado con las colas de venta, según `openspec/config.yaml`.
 - Orden sugerido: la base del servicio con los escenarios de usuarios y pagos, el estado para el dashboard y el entorno separado; después los escenarios de eventos y compras cuando catalog y sales tengan sus APIs.
 - Se relaciona con la spec del dashboard (`.scratch/dashboard-de-estado/spec.md`), que define el contrato genérico de estadísticas.
+
+## Comments
+
+- 2026-12-09: pasa a la Etapa II, en dos fases (entrevista `/grill-me` del dataset de eventos).
+  - **Fase 1, catálogo y navegación:** la carga de eventos con el cargador de
+    `.scratch/dataset-eventos-ar/`, y escenarios de Locust de lectura (landing, búsqueda, detalle) y
+    de alta de usuarios.
+  - **Fase 2, compras:** compras según las personas del dataset, con competencia por butacas y la
+    verificación de que no hay doble venta.
+
+  Los bloqueos abiertos se resuelven en este trabajo, con decisiones propias: el límite de login de
+  identity (30 por minuto por IP), la falta de una API de pago en payments y los datos de sales para la
+  competencia por butacas. El dataset (`etapa2-platform-dataset-eventos`) va antes y por separado.
+  Con eso quedan resueltas dos preguntas de "A definir":
+  - **Eventos:** los aporta el dataset, con un `event_owner` por productora que crea el cargador con la
+    cuenta admin del entorno.
+  - **Compras coherentes:** las aportan las personas del dataset.

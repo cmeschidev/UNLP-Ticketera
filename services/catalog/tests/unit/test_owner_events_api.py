@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from fakes import RepositorioEventosEnMemoria
+from fakes import NotificadorSalesFalso, RepositorioEventosEnMemoria
 from fastapi.testclient import TestClient
 
 from catalog.application.errors import CatalogoNoDisponible
@@ -70,7 +70,9 @@ def evento(**kwargs):
     return Evento(**datos)
 
 
-def contenedor(repositorio=None, *, reloj=None, allowed_origins=None) -> tuple[Container, object]:
+def contenedor(
+    repositorio=None, *, reloj=None, allowed_origins=None, notificador_sales=None
+) -> tuple[Container, object]:
     app_container = Container(
         CatalogSettings(),
         load_config({}),
@@ -80,6 +82,7 @@ def contenedor(repositorio=None, *, reloj=None, allowed_origins=None) -> tuple[C
         app_container.repositorio_eventos = repositorio
     if reloj is not None:
         app_container.reloj_publicacion = reloj
+    app_container.__dict__["notificador_sales"] = notificador_sales or NotificadorSalesFalso()
     app = create_app(app_container, run_lifespan=False)
     if allowed_origins is not None:
         app.dependency_overrides[get_auth_config] = lambda: load_config({"AUTH_ALLOWED_ORIGINS": allowed_origins})
@@ -146,6 +149,8 @@ async def test_respuesta_ejemplo_del_contrato():
         "descripcion",
         "fecha_inicio",
         "hora_inicio",
+        "fecha_fin",
+        "hora_fin",
         "lugar",
         "direccion",
         "inicio_venta",
@@ -274,8 +279,10 @@ async def test_edicion_de_publicado_da_409_con_campo():
 
 async def test_publicacion_valida_con_reloj_fijo_y_actualiza_estado():
     repositorio = RepositorioEventosEnMemoria([evento()])
+    notificador = NotificadorSalesFalso()
+    _, app = contenedor(repositorio, reloj=lambda: AHORA, notificador_sales=notificador)
 
-    async with cliente(contenedor(repositorio, reloj=lambda: AHORA)[1]) as c:
+    async with cliente(app) as c:
         respuesta = await c.post(f"/api/v1/owner/events/{ID_BORRADOR}/publish", headers=bearer(token_owner()))
         listado = await c.get("/api/v1/events")
 
@@ -283,6 +290,32 @@ async def test_publicacion_valida_con_reloj_fijo_y_actualiza_estado():
     assert respuesta.json()["estado"] == "publicado"
     assert [item["id"] for item in listado.json()["items"]] == [ID_BORRADOR]
     assert repositorio.publicaciones_atomicas == [(ID_BORRADOR, OWNER)]
+    assert notificador.eventos == [ID_BORRADOR]
+
+
+async def test_publicacion_notifica_a_sales_aunque_sales_no_responda():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    notificador = NotificadorSalesFalso(responde=False)
+    _, app = contenedor(repositorio, reloj=lambda: AHORA, notificador_sales=notificador)
+
+    async with cliente(app) as c:
+        respuesta = await c.post(f"/api/v1/owner/events/{ID_BORRADOR}/publish", headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["estado"] == "publicado"
+    assert notificador.eventos == [ID_BORRADOR]
+
+
+async def test_publicacion_invalida_no_notifica_a_sales():
+    repositorio = RepositorioEventosEnMemoria([evento(sectores=[])])
+    notificador = NotificadorSalesFalso()
+    _, app = contenedor(repositorio, reloj=lambda: AHORA, notificador_sales=notificador)
+
+    async with cliente(app) as c:
+        respuesta = await c.post(f"/api/v1/owner/events/{ID_BORRADOR}/publish", headers=bearer(token_owner()))
+
+    assert respuesta.status_code == 409
+    assert notificador.eventos == []
 
 
 @pytest.mark.parametrize(
@@ -510,11 +543,30 @@ async def test_alta_con_sectores_devuelve_totales_y_preview():
     assert [sector.nombre for sector in repositorio.agregados[0].sectores] == ["VIP", "Campo"]
 
 
+async def test_alta_con_layout_variable_devuelve_preview_y_persiste_el_layout():
+    repositorio = RepositorioEventosEnMemoria()
+    sector = {**SECTOR, "capacidad": 50, "asientos_por_fila": 20}
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        respuesta = await c.post(
+            "/api/v1/owner/events",
+            json={**CUERPO, "sectores": [sector]},
+            headers=bearer(token_owner()),
+        )
+
+    assert respuesta.status_code == 201
+    vip = respuesta.json()["sectores"][0]
+    assert vip["asientos_por_fila"] == 20
+    assert vip["cantidad_filas"] == 3 and vip["cantidad_asientos"] == 50
+    assert len(vip["preview"][0]["asientos"]) == 10  # la preview acota a 10 por fila
+    assert repositorio.agregados[0].sectores[0].asientos_por_fila == 20
+
+
 @pytest.mark.parametrize(
     "cambio",
     [
-        {"asientos_por_fila": 20},
         {"asientos_por_fila": None},
+        {"asientos_por_fila": 0},
         {"asientos_por_fila": 101},
         {"capacidad": 0},
         {"precio": "-1"},
@@ -547,6 +599,37 @@ async def test_edicion_sin_sectores_conserva_los_actuales():
 
     assert respuesta.status_code == 200
     assert [sector["nombre"] for sector in respuesta.json()["sectores"]] == ["Platea"]
+
+
+async def test_edicion_de_un_cliente_antiguo_conserva_el_fin_y_null_explicito_lo_quita():
+    repositorio = RepositorioEventosEnMemoria(
+        [
+            evento(
+                fecha_inicio=date(2026, 12, 15),
+                hora_inicio=time(20, 0),
+                fecha_fin=date(2026, 12, 16),
+                hora_fin=time(1, 30),
+            )
+        ]
+    )
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        antiguo = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "nombre": "Nombre editado por cliente antiguo"},
+            headers=bearer(token_owner()),
+        )
+        quita = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "fecha_fin": None, "hora_fin": None},
+            headers=bearer(token_owner()),
+        )
+
+    assert antiguo.status_code == 200
+    assert antiguo.json()["nombre"] == "Nombre editado por cliente antiguo"
+    assert (antiguo.json()["fecha_fin"], antiguo.json()["hora_fin"]) == ("2026-12-16", "01:30:00")
+    assert quita.status_code == 200
+    assert (quita.json()["fecha_fin"], quita.json()["hora_fin"]) == (None, None)
 
 
 async def test_edicion_con_lista_reemplaza_y_con_id_conserva():

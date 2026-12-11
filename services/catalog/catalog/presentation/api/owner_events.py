@@ -5,6 +5,8 @@ los casos de uso desde el `Principal` verificado. Ningún parámetro del request
 Los tokens de servicio quedan fuera porque `require_roles` no admite `servicios=True`.
 """
 
+import asyncio
+
 from fastapi import APIRouter, Depends, Query, Request, status
 
 from catalog.application.use_cases import (
@@ -112,7 +114,8 @@ def obtener_evento(
     summary="Editar un borrador",
     description="Solo edita borradores visibles para el solicitante; no modifica id, propietario "
     "ni estado. Los metadatos y los sectores se guardan en una sola transacción. Un organizador "
-    "ajeno recibe 404 y un administrador que envía `sectores` recibe 403.",
+    "ajeno recibe 404 y un administrador que envía `sectores` recibe 403. Omitir `fecha_fin` y "
+    "`hora_fin` conserva el fin guardado; enviarlos en null lo quita.",
     response_model=EventoGestionOut,
     responses=RESPUESTAS_EDICION,
 )
@@ -123,7 +126,9 @@ def editar_evento(
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    evento = EditarEvento(contenedor.repositorio_eventos)(principal, evento_id, datos.a_datos(), datos.a_sectores())
+    evento = EditarEvento(contenedor.repositorio_eventos)(
+        principal, evento_id, datos.a_datos(), datos.a_sectores(), conservar_fin=not datos.incluye_fin()
+    )
     return EventoGestionOut.de(evento)
 
 
@@ -135,11 +140,13 @@ def editar_evento(
     response_model=EventoGestionOut,
     responses=RESPUESTAS_PUBLICACION,
 )
-def publicar_evento(
+async def publicar_evento(
     evento_id: str,
     request: Request,
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
     caso_de_uso = PublicarEvento(contenedor.repositorio_eventos, reloj=contenedor.reloj_publicacion)
-    return EventoGestionOut.de(caso_de_uso(principal, evento_id))
+    evento = await asyncio.to_thread(caso_de_uso, principal, evento_id)
+    await contenedor.notificador_sales.notificar_publicacion(evento.id)
+    return EventoGestionOut.de(evento)

@@ -143,12 +143,13 @@ Fuentes: `services/catalog/catalog/infrastructure/models.py:25-91`,
 `services/catalog/alembic/versions/a63b5652060a_initial_revision.py:25-41`,
 `services/catalog/alembic/versions/2f647bd02629_eventos_y_sectores.py:22-55`,
 `services/catalog/alembic/versions/e5b2c8d1f7a3_tipo_e_imagenes_del_evento.py:22-29`,
-`services/catalog/alembic/versions/c7f3a91d6e20_indice_owner_publicado_fecha_inicio_id.py` y
-`services/catalog/alembic/versions/b7e4c2a9d1f6_sectores_con_asientos.py:65-115`.
+`services/catalog/alembic/versions/c7f3a91d6e20_indice_owner_publicado_fecha_inicio_id.py`,
+`services/catalog/alembic/versions/b7e4c2a9d1f6_sectores_con_asientos.py:65-115` y
+`services/catalog/alembic/versions/a8d3f1c5e7b2_fin_del_evento.py`.
 
 El schema contiene `log_entry`, `alembic_version`, las tablas de negocio `evento`, `sector` y
 `asiento`, y las semillas demo de eventos (`5759f691b78e`, `d4e8f1a2b3c4`, `f1c9a4e6b2d8`). La
-migración `b7e4c2a9d1f6` es la cabeza actual.
+migración `a8d3f1c5e7b2` es la cabeza actual.
 
 ### `evento`
 
@@ -159,6 +160,8 @@ migración `b7e4c2a9d1f6` es la cabeza actual.
 | `descripcion` | `TEXT` | SÍ | — | sin `server_default` | — |
 | `fecha_inicio` | `DATE` | NO | — | sin `server_default` | compuesto (ver abajo) |
 | `hora_inicio` | `TIME` | NO | — | sin `server_default` | — |
+| `fecha_fin` | `DATE` | SÍ | CHECK `ck_evento_fin_completo`: junto con `hora_fin`, ambos `NULL` o ambos no nulos | sin `server_default` | — |
+| `hora_fin` | `TIME` | SÍ | CHECK `ck_evento_fin_completo` | sin `server_default` | — |
 | `lugar` | `VARCHAR(200)` | NO | — | sin `server_default` | — |
 | `direccion` | `VARCHAR(300)` | SÍ | — | sin `server_default` | — |
 | `inicio_venta` | `TIMESTAMPTZ` | NO | — | sin `server_default` | — |
@@ -185,9 +188,9 @@ de `owner_id` a identity no existe porque son bounded contexts distintos.
 | `asientos_por_fila` | `INTEGER` | SÍ | CHECK `ck_sector_asientos_por_fila`: numerado exige `NOT NULL` y 1..100; general exige `NULL` |
 | `orden` | `INTEGER` | NO | CHECK `ck_sector_orden_no_negativo`: `>= 0`; posición dentro del evento |
 
-La FK es intra-schema. No se modelan categorías de sector y `nombre` no es única. En la práctica el
-backend exige 10 asientos por fila para los sectores numerados durante el rollout de la Etapa II,
-mientras el dominio admite 1..100; los sectores generales guardan `NULL`. El orden de los sectores
+La FK es intra-schema. No se modelan categorías de sector y `nombre` no es única. El dominio admite
+1..100 asientos por fila en los sectores numerados; el dataset versionado usa 10. Los sectores
+generales guardan `NULL`. El orden de los sectores
 se persiste en `orden` y refleja el orden de creación o la posición enviada al reemplazar la lista;
 el backfill de la Etapa II asigna ese orden por `id` para los sectores que ya existían.
 

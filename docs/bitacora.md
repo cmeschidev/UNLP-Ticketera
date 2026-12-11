@@ -1070,6 +1070,66 @@ en local es un simulador con bandeja en `/fake-sms`. Se modificaron `notificatio
 - El endpoint de contacto de identity todavía no existe: los envíos por `user_id` siguen dependiendo
   de él, y el README lo aclara.
 
+## 2026-12-10 — etapa2-platform-dataset-eventos (Etapa 2)
+
+**Resumen:** fase 1 de la semilla de eventos. Se creó el paquete `ticketera-eventos-ar` con un
+SQLite versionado de espectáculos de Argentina que se ensambla sin red desde instantáneas en texto:
+31 eventos, 18 lugares y 29 artistas reales con referencia a Wikidata, 10 productoras y 30 personas
+ficticias. Incluye una API de lectura en solo lectura y el comando `cargar-eventos`, que carga
+eventos por las APIs de identity y catalog con un owner por productora, borradores, corrimiento de
+fechas por semanas, factor de precios, tope de numerados, registro por corrida y reanudación.
+
+**Decisiones:**
+- El contenido curado tiene como mucho 3.000 asientos numerados por evento, verificado por un test,
+  porque catalog crea cada asiento en la transacción del alta y un evento de 18.000 numerados superó
+  el timeout de 10 s del cargador.
+- `--concurrencia` vale 1 por defecto, no 8: medido contra catalog real, un alta tarda 0,35 s en
+  serie y unos 13 s con 8 en paralelo. Queda para revisar en catalog.
+- El test de reconstrucción compara solo el contenido del SQLite (tablas y filas), porque con otra
+  versión de SQLite (3.46.1 en Linux contra 3.53.1 en Windows) los bytes cambian con el mismo
+  contenido. La igualdad de bytes se prueba entre dos ensamblados en el mismo entorno.
+- El lock de una corrida guarda `PID@hostname`: entre contenedores los PID se repiten, así que un
+  lock de otro host pide `--forzar`.
+
+**Problemas:**
+- El tag de uv con versión fijada y Debian bookworm no existe; el README usa
+  `ghcr.io/astral-sh/uv:0.13.5-python3.12-trixie-slim`.
+- En Git Bash, `$PWD` puede ser una ruta de MSYS que Docker no monta; el README indica
+  `MSYS_NO_PATHCONV=1` y `"$(pwd -W)"`.
+- La verificación desde un clon limpio corrió con otro nombre de proyecto (`ticketera-clon`) y con
+  los cambios sin commitear copiados sobre el clon.
+
+## 2026-12-10 — etapa2-sales-layout-catalog (Etapa 2)
+
+**Resumen:** Sales genera los asientos numerados según `asientos_por_fila` del listado de Catalog.
+
+**Decisiones:**
+- Mantener 10 cuando el campo falta o es `null` y conservar el UUID5 para no alterar el inventario existente.
+- Integrar Sales primero, antes de habilitar layouts variables en Catalog.
+
+**Problemas:** Ninguno.
+
+## 2026-12-10 — etapa2-platform-config-integracion-catalog-sales (Etapa 2)
+
+**Resumen:** Compose configura el cliente de servicio de Catalog para notificar a Sales.
+
+**Decisiones:**
+- Reutilizar el cliente `catalog` y su rol `sales:inventario`.
+- Mantener las filas de 10 asientos del dataset, independientemente de los tamaños admitidos por el dominio.
+
+**Problemas:** Ninguno.
+
+## 2026-12-10 — etapa2-catalog-layouts-y-publicacion (Etapa 2)
+
+**Resumen:** Catalog expone `asientos_por_fila`, permite configurar 1–100 en borradores y notifica
+a Sales después de persistir la publicación.
+
+**Decisiones:**
+- Conservar los UUID5 y la inmutabilidad de sectores publicados.
+- Reutilizar `PUT /inventory`; si falla la notificación, Sales reconcilia con el ciclo periódico.
+
+**Problemas:** Ninguno.
+
 ## 2026-12-11 — etapa2-notifications-plantillas-compra (Etapa 2)
 
 **Resumen:** notifications suma dos plantillas del sistema para la compra sin sesión (ADR-0002):

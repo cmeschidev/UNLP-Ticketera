@@ -61,4 +61,5 @@ extend-immutable-calls = [
 known-first-party = [
     "identity", "catalog", "sales", "payments", "notifications",
     "ticketera_auth", "ticketera_logging", "ticketera_dbtools", "ticketera_assets", "ticketera_ui",
+    "ticketera_eventos_ar",
 ]

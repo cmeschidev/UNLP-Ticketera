@@ -141,28 +141,34 @@ evento por separado: todo o nada por evento, serializado por evento y sin frenar
 - **THEN** el evento queda con una sola fila por sector y por asiento
 
 ### Requirement: Datos provisorios del listado
-Mientras catalog no los publique, sales SHALL completar: el inicio en hora de Argentina (UTC−3);
-el fin, inicio + `SALES_DURACION_EVENTO_HORAS`; la venta, de `inicio_venta` al inicio; y los asientos
-de un sector numerado, generados desde su capacidad. El owner SHALL ser el `owner_id` del listado, o
-`SALES_OWNER_PROVISORIO_ID` si falta. Un evento con `moneda` distinta de `ARS` SHALL saltearse como
-inválido.
+Sales SHALL interpretar el inicio en UTC−3 y la venta desde `inicio_venta` hasta el inicio. SHALL usar
+`fecha_fin` + `hora_fin` del listado como fin cuando ambas vienen; si faltan ambas, SHALL calcular el
+fin sumando `SALES_DURACION_EVENTO_HORAS` al inicio. Un fin a medias o no posterior al inicio SHALL
+rechazar el evento. SHALL usar `owner_id` o `SALES_OWNER_PROVISORIO_ID` si falta, y rechazar una
+`moneda` distinta de `ARS`.
 
-#### Scenario: Fechas del evento
+#### Scenario: Fechas del evento sin fin en el listado
 - **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00 e `inicio_venta`
-  2026-11-01T00:00:00Z
+  2026-11-01T00:00:00Z, sin `fecha_fin` ni `hora_fin`
 - **WHEN** se sincroniza
 - **THEN** sales guarda el inicio 2026-12-15T23:00Z, el fin 2026-12-16T02:00Z y la venta desde
   2026-11-01T00:00Z hasta el inicio
 
-#### Scenario: Asientos generados
-- **GIVEN** un sector numerado de capacidad 25
+#### Scenario: Fin real del listado
+- **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00, `fecha_fin` 2026-12-16 y
+  `hora_fin` 01:30
 - **WHEN** se sincroniza
-- **THEN** sales tiene 25 asientos: A1..A10, B1..B10 y C1..C5, todos `DISPONIBLE`
+- **THEN** sales guarda el fin real 2026-12-16T04:30Z en lugar de la duración provisoria
 
-#### Scenario: Ids de asiento estables
-- **GIVEN** un evento ya sincronizado
-- **WHEN** se vuelve a sincronizar sin cambios
-- **THEN** cada asiento conserva su id y el resultado es `sin_cambios`
+#### Scenario: Fin a medias en el listado
+- **GIVEN** un evento que trae solo `fecha_fin` o solo `hora_fin`
+- **WHEN** se sincroniza
+- **THEN** sales lo saltea como inválido y sincroniza los demás
+
+#### Scenario: Fin no posterior al inicio
+- **GIVEN** un evento cuyo fin real es igual o anterior a su inicio
+- **WHEN** se sincroniza
+- **THEN** sales lo saltea como inválido y sincroniza los demás
 
 #### Scenario: Owner del listado
 - **GIVEN** un evento del listado con `owner_id` `00000000-0000-4000-8000-000000000101`
@@ -188,6 +194,37 @@ inválido.
 - **GIVEN** un evento del listado sin `moneda`, de un catalog anterior a ese campo
 - **WHEN** se sincroniza
 - **THEN** sales asume `ARS` y lo sincroniza
+
+### Requirement: Distribución de asientos desde el listado
+Sales SHALL generar los asientos de cada sector numerado a partir de su capacidad y
+`asientos_por_fila`. Si el campo falta o es `null`, SHALL usar 10. Un valor no nulo que no sea un
+entero de 1 a 100 SHALL invalidar la configuración del evento. Sales SHALL ignorar el campo en los
+sectores generales.
+
+#### Scenario: Asientos generados con el layout del listado
+- **GIVEN** un sector numerado de capacidad 25 y `asientos_por_fila` 5
+- **WHEN** se sincroniza
+- **THEN** sales tiene 25 asientos: A1..A5, B1..B5, C1..C5, D1..D5 y E1..E5, todos `DISPONIBLE`
+
+#### Scenario: Sector sin asientos por fila
+- **GIVEN** un sector numerado de capacidad 25 con `asientos_por_fila` ausente o `null`
+- **WHEN** se sincroniza
+- **THEN** sales asume 10 asientos por fila y genera A1..A10, B1..B10 y C1..C5, todos `DISPONIBLE`
+
+#### Scenario: Layout inválido
+- **GIVEN** un sector numerado con `asientos_por_fila` 0, 101 o de otro tipo
+- **WHEN** se sincroniza
+- **THEN** sales marca la configuración del evento como inválida y no crea filas para ese evento
+
+#### Scenario: Sector general ignora el layout
+- **GIVEN** un sector general con `asientos_por_fila` 20
+- **WHEN** se sincroniza
+- **THEN** sales no genera asientos para ese sector
+
+#### Scenario: Ids de asiento estables
+- **GIVEN** un evento ya sincronizado
+- **WHEN** se vuelve a sincronizar sin cambios
+- **THEN** cada asiento conserva su id y el resultado es `sin_cambios`
 
 ### Requirement: Evento que deja de publicarse
 Si un ciclo leyó el listado completo y un evento `HABILITADO` de sales no está en él, sales SHALL
