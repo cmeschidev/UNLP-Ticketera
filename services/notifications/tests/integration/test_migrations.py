@@ -109,6 +109,101 @@ def test_downgrade_y_upgrade_en_una_base_aparte(postgres):
             assert conn.execute(text("SELECT count(*) FROM notificacion")).scalar() == 0
         assert run_migrations(url).returncode == 0
         with engine.connect() as conn:
-            assert conn.execute(text("SELECT count(*) FROM plantilla WHERE sistema")).scalar() == 2
+            assert conn.execute(text("SELECT count(*) FROM plantilla WHERE sistema")).scalar() == 4
+    finally:
+        engine.dispose()
+
+
+PLANTILLAS_DE_COMPRA = ("verificacion-email", "compra-confirmada")
+
+
+def _base_aparte(postgres, nombre: str) -> str:
+    from ticketera_dbtools import build_database_url, provision
+    from ticketera_dbtools.provision import connect_admin
+
+    admin_url = postgres.get_connection_url().replace("postgresql+psycopg://", "postgresql://")
+    with connect_admin(admin_url) as conn:
+        provision(conn, nombre, nombre)
+    return build_database_url(admin_url, nombre, nombre)
+
+
+def _plantillas(engine) -> dict[str, tuple]:
+    with engine.connect() as conn:
+        filas = conn.execute(text("SELECT nombre, sistema, version, descripcion FROM plantilla")).all()
+    return {f.nombre: (f.sistema, f.version, f.descripcion) for f in filas}
+
+
+def test_base_nueva_con_las_cuatro_plantillas_del_sistema(db):
+    plantillas = _plantillas(db)
+    assert set(plantillas) == {"cortesia-emitida", "completar-registro", *PLANTILLAS_DE_COMPRA}
+    assert all(sistema and version == 1 for sistema, version, _ in plantillas.values())
+
+
+def test_base_migrada_antes_suma_las_plantillas_de_compra(postgres):
+    from sqlalchemy import create_engine
+
+    url = _base_aparte(postgres, "notif_compra")
+    engine = create_engine(url)
+    try:
+        assert _alembic(url, "upgrade", "9c3e5b7a2d41").returncode == 0
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE plantilla SET version = 3 WHERE nombre = 'cortesia-emitida'"))
+        assert set(_plantillas(engine)) == {"cortesia-emitida", "completar-registro"}
+
+        r = _alembic(url, "upgrade", "head")
+        assert r.returncode == 0, r.stdout + r.stderr
+        plantillas = _plantillas(engine)
+        assert {n: plantillas[n][:2] for n in PLANTILLAS_DE_COMPRA} == {n: (True, 1) for n in PLANTILLAS_DE_COMPRA}
+        assert plantillas["cortesia-emitida"][1] == 3
+    finally:
+        engine.dispose()
+
+
+def test_no_pisa_una_plantilla_de_compra_creada_por_un_admin(postgres):
+    from sqlalchemy import create_engine
+
+    url = _base_aparte(postgres, "notif_admin")
+    engine = create_engine(url)
+    try:
+        assert _alembic(url, "upgrade", "9c3e5b7a2d41").returncode == 0
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO plantilla (nombre, descripcion, variables, variantes, activa, sistema, version,"
+                    " creada_en, actualizada_en) VALUES ('compra-confirmada', 'del admin', '[]',"
+                    ' \'{"sms": {"texto": "hola"}}\', true, false, 2, now(), now())'
+                )
+            )
+        assert _alembic(url, "upgrade", "head").returncode == 0
+        assert _plantillas(engine)["compra-confirmada"] == (False, 2, "del admin")
+
+        r = _alembic(url, "downgrade", "9c3e5b7a2d41")
+        assert r.returncode == 0, r.stdout + r.stderr
+        plantillas = _plantillas(engine)
+        assert plantillas["compra-confirmada"] == (False, 2, "del admin")
+        assert "verificacion-email" not in plantillas
+    finally:
+        engine.dispose()
+
+
+def test_downgrade_conserva_las_plantillas_de_compra_editadas(postgres):
+    from sqlalchemy import create_engine
+
+    url = _base_aparte(postgres, "notif_down")
+    engine = create_engine(url)
+    try:
+        assert _alembic(url, "upgrade", "head").returncode == 0
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE plantilla SET version = 2 WHERE nombre = 'verificacion-email'"))
+
+        r = _alembic(url, "downgrade", "9c3e5b7a2d41")
+        assert r.returncode == 0, r.stdout + r.stderr
+        plantillas = _plantillas(engine)
+        assert plantillas["verificacion-email"][1] == 2
+        assert "compra-confirmada" not in plantillas
+        assert {"cortesia-emitida", "completar-registro"} <= set(plantillas)
+
+        assert _alembic(url, "upgrade", "head").returncode == 0
+        assert set(PLANTILLAS_DE_COMPRA) <= set(_plantillas(engine))
     finally:
         engine.dispose()

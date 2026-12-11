@@ -146,6 +146,22 @@ class InventarioAsientoRow(SQLModel, table=True):
 ESTADOS_RESERVA = "('PENDIENTE', 'PROCESANDO_PAGO', 'CONFIRMADA', 'VENCIDA', 'CANCELADA')"
 
 
+class TokenInvitadoRow(SQLModel, table=True):
+    """Token de un comprador invitado (etapa2-sales-reserva-invitado, design D1 y D2): solo el
+    SHA-256 del token, nunca el token."""
+
+    __tablename__ = "token_invitado"
+    __table_args__ = (
+        UniqueConstraint("hash_token", name="uq_token_invitado_hash"),
+        CheckConstraint("vence_en > creado_en", name="ck_token_invitado_vencimiento"),
+    )
+
+    id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), primary_key=True))
+    hash_token: str = Field(sa_column=Column(String(64), nullable=False))
+    creado_en: datetime = _ts()
+    vence_en: datetime = _ts()
+
+
 class ReservaRow(SQLModel, table=True):
     __tablename__ = "reserva"
     __table_args__ = (
@@ -153,6 +169,13 @@ class ReservaRow(SQLModel, table=True):
         CheckConstraint("vence_en > creado_en", name="ck_reserva_vencimiento"),
         CheckConstraint("(estado = 'CONFIRMADA') = (confirmada_en IS NOT NULL)", name="ck_reserva_confirmada_en"),
         UniqueConstraint("usuario_id", "clave_idempotencia", name="uq_reserva_usuario_clave"),
+        UniqueConstraint("invitado_id", "clave_idempotencia", name="uq_reserva_invitado_clave"),
+        CheckConstraint("num_nonnulls(usuario_id, invitado_id) = 1", name="ck_reserva_un_dueno"),
+        Index(
+            "ix_sales_reserva_invitado_activas",
+            "invitado_id",
+            postgresql_where=text("estado IN ('PENDIENTE', 'PROCESANDO_PAGO')"),
+        ),
         Index("ix_sales_reserva_vencimiento", "vence_en", postgresql_where=text("estado = 'PENDIENTE'")),
         Index("ix_sales_reserva_procesando_pago", "vence_en", postgresql_where=text("estado = 'PROCESANDO_PAGO'")),
         Index("ix_sales_reserva_usuario", "usuario_id", text("creado_en DESC")),
@@ -160,7 +183,14 @@ class ReservaRow(SQLModel, table=True):
 
     id: int | None = _identity()
     evento_id: str = _evento_fk()
-    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    # Dueño: un usuario o un comprador invitado, exactamente uno (ck_reserva_un_dueno).
+    usuario_id: uuid.UUID | None = Field(default=None, sa_column=Column(UUID(as_uuid=True), nullable=True))
+    invitado_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            UUID(as_uuid=True), ForeignKey("token_invitado.id", name="fk_reserva_invitado"), nullable=True
+        ),
+    )
     estado: str = Field(sa_column=Column(String(25), nullable=False))
     vence_en: datetime = _ts()
     clave_idempotencia: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
@@ -210,7 +240,10 @@ class IntentoReservaRow(SQLModel, table=True):
     id: int | None = _identity()
     clave_idempotencia: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
     evento_id: str = _id_catalogo()
-    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    # Sin dueño si un invitado fue rechazado antes de tener token. `invitado_id` sin FK: es un
+    # registro y no frena el borrado de tokens.
+    usuario_id: uuid.UUID | None = Field(default=None, sa_column=Column(UUID(as_uuid=True), nullable=True))
+    invitado_id: uuid.UUID | None = Field(default=None, sa_column=Column(UUID(as_uuid=True), nullable=True))
     reserva_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, ForeignKey("reserva.id", ondelete="SET NULL"), nullable=True)
     )

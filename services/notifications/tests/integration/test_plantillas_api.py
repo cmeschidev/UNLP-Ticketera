@@ -73,10 +73,12 @@ async def test_listar_y_ver_las_del_sistema(api):
     items = (await api.get("/api/v1/plantillas", headers=ADMIN)).json()["items"]
     assert [(p["nombre"], p["canales"], p["sistema"]) for p in items] == [
         ("completar-registro", ["email", "sms"], True),
+        ("compra-confirmada", ["email", "sms"], True),
         ("cortesia-emitida", ["email"], True),
+        ("verificacion-email", ["email"], True),
     ]
     sms = (await api.get("/api/v1/plantillas?canal=sms", headers=ADMIN)).json()["items"]
-    assert [p["nombre"] for p in sms] == ["completar-registro"]
+    assert [p["nombre"] for p in sms] == ["completar-registro", "compra-confirmada"]
     p = (await api.get("/api/v1/plantillas/completar-registro", headers=ADMIN)).json()
     assert p["variables"][0] == {
         "nombre": "link",

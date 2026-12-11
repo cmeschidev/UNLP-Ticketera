@@ -1,7 +1,9 @@
 """Página `/reservas/[reserva_id]`: detalle de la reserva con el tiempo restante (design D10).
 
-Exige sesión. Solo la ven su dueño o un `admin`; una ajena, inexistente o con id no numérico
-muestra "Reserva no encontrada" sin revelar si existe. El pago todavía no está disponible (llega con
+La ven su dueño, por la sesión o por la cookie de su token de invitado, o un `admin`. Sin sesión y
+sin ser el dueño, lleva al login; con sesión, una ajena, inexistente o con id no numérico muestra
+"Reserva no encontrada" sin revelar si existe. Una reserva de invitado todavía no se puede pagar:
+muestra un aviso en lugar de "Pagar" (etapa2-sales-reserva-invitado; el pago llega con el issue 04). El pago todavía no está disponible (llega con
 el change de checkout). La cuenta regresiva se recalcula cada segundo en el servidor a partir de
 `vence_en`, sin consultar la base; el estado real lo decide siempre el backend.
 """
@@ -18,12 +20,15 @@ from sales import container as container_module
 from sales.domain.errores import ErrorDeSales, ReservaNoEncontrada
 from sales.domain.reservas import ClaveIdempotencia, Reserva
 from sales.domain.valores import EstadoReserva
+from sales.presentation.invitado import token_de_cookies
 from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
 from sales.presentation.roles import puede_comprar
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.reserva")
+
+AVISO_PAGO_INVITADO = "El pago sin cuenta todavía no está disponible."
 
 TEXTOS_ESTADO = {
     EstadoReserva.PENDIENTE: ("Pendiente de pago", "orange"),
@@ -111,6 +116,7 @@ class ReservaState(rx.State):
     clave_checkout_reserva_id: int = 0  # la reserva de `clave_checkout`: el State sobrevive a la navegación
     enviando: bool = False
     pago_mensaje: str = ""
+    es_de_invitado: bool = False
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
@@ -122,23 +128,31 @@ class ReservaState(rx.State):
         session = await resolve_page_session(
             self.router.headers.cookie, str(self.router.url), config=c.auth_config, validator=c.validator
         )
-        if session.redirect_to:
-            return rx.redirect(session.redirect_to)
-        if session.unavailable:
+        # El dueño se resuelve con la sesión y con la cookie del invitado (design D7).
+        token = token_de_cookies(self.router.headers.cookie)
+        principal = session.principal
+        if principal is None and not token:
+            if session.redirect_to:
+                return rx.redirect(session.redirect_to)
             self.estado = "no_disponible"
             return None
         reserva_id = reserva_id_de_url(self.router.url)
         if reserva_id is None:
             self.estado = "no_encontrada"
             return None
+        usuario = None
+        if principal is not None:
+            try:
+                usuario = uuid.UUID(principal.user_id)
+            except ValueError:
+                usuario = None
+        es_admin = principal is not None and principal.has_any_role(frozenset({"admin"}))
         try:
-            usuario = uuid.UUID(session.principal.user_id)
-        except ValueError:
-            usuario = None
-        es_admin = session.principal.has_any_role(frozenset({"admin"}))
-        try:
-            vista = await asyncio.to_thread(c.consultar_reserva().ejecutar, reserva_id, usuario, es_admin)
+            vista = await asyncio.to_thread(c.consultar_reserva().ejecutar, reserva_id, usuario, es_admin, token)
         except ReservaNoEncontrada:
+            if principal is None and session.redirect_to:
+                # Sin sesión y sin ser el dueño: puede ser la reserva de un usuario que perdió su sesión.
+                return rx.redirect(session.redirect_to)
             self.estado = "no_encontrada"
             return None
         except Exception as exc:  # noqa: BLE001 - la base no responde: aviso, no error 500
@@ -149,6 +163,7 @@ class ReservaState(rx.State):
         mostrar(self, vista.reserva, EstadoReserva(vista.estado_efectivo), datetime.now(UTC), nombre, fecha)
         self.orden_id = vista.orden_id or 0
         self.checkout_url = vista.checkout_url or ""
+        self.es_de_invitado = vista.reserva.invitado_id is not None
         if self.estado_reserva == EstadoReserva.PENDIENTE.value:
             self.reservas_pendientes = max(self.reservas_pendientes, 1)
             return ReservaState.cuenta_regresiva
@@ -156,7 +171,7 @@ class ReservaState(rx.State):
 
     @rx.event
     async def pagar(self):
-        if self.enviando:
+        if self.enviando or getattr(self, "es_de_invitado", False):
             return None
         self.enviando = True
         self.pago_mensaje = ""
@@ -320,22 +335,26 @@ def contenido() -> rx.Component:
         rx.cond(
             pendiente,
             rx.el.div(
-                rx.hstack(
-                    rx.button(
-                        "Pagar",
-                        on_click=R.pagar,
-                        disabled=R.enviando,
-                        loading=R.enviando,
-                        size="3",
+                rx.cond(
+                    R.es_de_invitado,
+                    rx.callout(AVISO_PAGO_INVITADO, icon="info", color_scheme="blue", role="status", width="100%"),
+                    rx.hstack(
+                        rx.button(
+                            "Pagar",
+                            on_click=R.pagar,
+                            disabled=R.enviando,
+                            loading=R.enviando,
+                            size="3",
+                        ),
+                        rx.cond(
+                            R.pago_mensaje != "",
+                            rx.text(R.pago_mensaje, color="var(--tk-color-aviso)"),
+                            rx.text("Ingresá al checkout seguro de pagos", color="var(--tk-color-texto-suave)"),
+                        ),
+                        align="center",
+                        spacing="4",
+                        wrap="wrap",
                     ),
-                    rx.cond(
-                        R.pago_mensaje != "",
-                        rx.text(R.pago_mensaje, color="var(--tk-color-aviso)"),
-                        rx.text("Ingresá al checkout seguro de pagos", color="var(--tk-color-texto-suave)"),
-                    ),
-                    align="center",
-                    spacing="4",
-                    wrap="wrap",
                 ),
                 class_name="tk-tarjeta",
                 width="100%",

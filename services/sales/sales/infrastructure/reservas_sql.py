@@ -12,13 +12,14 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 
-from sqlalchemy import Engine, insert, select, text, update
+from sqlalchemy import Engine, and_, func, insert, or_, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from structlog.contextvars import get_contextvars
 
 from sales.domain.errores import AsientosNoDisponibles, CupoInsuficiente, ReservaOcupada
 from sales.domain.inventario import InventarioDeEvento
+from sales.domain.invitados import Dueño, TokenInvitado
 from sales.domain.puertos import IntentoDeReserva
 from sales.domain.reservas import EventoDeDominio, ItemReserva, PlanDeReserva, Reserva
 from sales.domain.valores import EstadoAsiento, EstadoReserva, Precio, TipoSector
@@ -30,6 +31,7 @@ from sales.infrastructure.models import (
     ItemReservaRow,
     OutboxRow,
     ReservaRow,
+    TokenInvitadoRow,
 )
 from sales.infrastructure.sql import SqlInventario
 from ticketera_logging import get_logger
@@ -37,6 +39,7 @@ from ticketera_logging import get_logger
 log = get_logger("sales.reservas.sql")
 
 LOCK_PREFIX = "sales:reserva:"
+LOCK_INVITADO_PREFIX = "sales:invitado:"
 LOCK_TIMEOUT_MS = 5_000
 # lock_not_available (lock_timeout) y deadlock_detected.
 SQLSTATES_REINTENTABLES = {"55P03", "40P01"}
@@ -54,16 +57,54 @@ class SqlReservas:
 
     # --- creación ------------------------------------------------------------------------------
 
-    def bloquear_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> None:
-        self.s.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"{LOCK_PREFIX}{usuario_id}:{clave}"}
-        )
+    def _advisory_lock(self, clave: str) -> None:
+        self.s.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": clave})
 
-    def buscar_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Reserva | None:
+    def bloquear_clave(self, dueño: Dueño, clave: uuid.UUID) -> None:
+        self._advisory_lock(f"{LOCK_PREFIX}{dueño.clave}:{clave}")
+
+    def buscar_por_clave(self, dueño: Dueño, clave: uuid.UUID) -> Reserva | None:
+        de_dueño = (
+            ReservaRow.invitado_id == dueño.invitado_id
+            if dueño.es_invitado
+            else ReservaRow.usuario_id == dueño.usuario_id
+        )
         row = self.s.execute(
-            select(ReservaRow).where(ReservaRow.usuario_id == usuario_id, ReservaRow.clave_idempotencia == clave)
+            select(ReservaRow).where(de_dueño, ReservaRow.clave_idempotencia == clave)
         ).scalar_one_or_none()
         return self._reserva(row) if row else None
+
+    # --- invitados (etapa2-sales-reserva-invitado) ----------------------------------------------
+
+    def guardar_token(self, token: TokenInvitado) -> None:
+        self.s.execute(
+            insert(TokenInvitadoRow).values(
+                id=token.id, hash_token=token.hash, creado_en=token.creado_en, vence_en=token.vence_en
+            )
+        )
+
+    def token_por_hash(self, hash_token: str) -> TokenInvitado | None:
+        row = self.s.execute(
+            select(TokenInvitadoRow).where(TokenInvitadoRow.hash_token == hash_token)
+        ).scalar_one_or_none()
+        return TokenInvitado(row.id, row.hash_token, row.creado_en, row.vence_en) if row else None
+
+    def bloquear_invitado(self, invitado_id: uuid.UUID) -> None:
+        self._advisory_lock(f"{LOCK_INVITADO_PREFIX}{invitado_id}")
+
+    def reservas_activas_de_invitado(self, invitado_id: uuid.UUID, ahora: datetime) -> int:
+        """Usa el índice parcial `ix_sales_reserva_invitado_activas`."""
+        return self.s.execute(
+            select(func.count())
+            .select_from(ReservaRow)
+            .where(
+                ReservaRow.invitado_id == invitado_id,
+                or_(
+                    and_(ReservaRow.estado == EstadoReserva.PENDIENTE.value, ReservaRow.vence_en > ahora),
+                    ReservaRow.estado == EstadoReserva.PROCESANDO_PAGO.value,
+                ),
+            )
+        ).scalar_one()
 
     def inventario_para_reservar(self, evento_id: str) -> InventarioDeEvento | None:
         encontrado = self.s.execute(
@@ -120,6 +161,7 @@ class SqlReservas:
                 .values(
                     evento_id=reserva.evento_id,
                     usuario_id=reserva.usuario_id,
+                    invitado_id=reserva.invitado_id,
                     estado=reserva.estado.value,
                     vence_en=reserva.vence_en,
                     clave_idempotencia=reserva.clave,
@@ -292,6 +334,7 @@ class SqlReservas:
             clave=row.clave_idempotencia,
             hash_solicitud=row.hash_solicitud,
             confirmada_en=row.confirmada_en,
+            invitado_id=row.invitado_id,
             items=tuple(
                 ItemReserva(
                     sector_evento_id=f.sector_evento_id,
@@ -346,6 +389,7 @@ class RegistroDeIntentosSql:
                         clave_idempotencia=intento.clave,
                         evento_id=intento.evento_id,
                         usuario_id=intento.usuario_id,
+                        invitado_id=intento.invitado_id,
                         reserva_id=intento.reserva_id,
                         resultado=intento.resultado.value,
                         codigo_error=intento.codigo_error,

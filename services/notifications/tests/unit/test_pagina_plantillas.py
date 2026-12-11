@@ -111,7 +111,12 @@ async def test_lista_y_filtro(datos):
     d = datos()
     s = lista()
     assert await PlantillasState.on_load.fn(s) is None
-    assert s.estado == "ok" and [f["nombre"] for f in s.filas] == ["completar-registro", "cortesia-emitida"]
+    assert s.estado == "ok" and [f["nombre"] for f in s.filas] == [
+        "completar-registro",
+        "compra-confirmada",
+        "cortesia-emitida",
+        "verificacion-email",
+    ]
     assert s.filas[0]["canales"] == "email, sms" and s.filas[0]["sistema"] == "sí"
     d.plantillas["completar-registro"].activa = False
     await PlantillasState.cambiar_filtro.fn(s, "inactivas")

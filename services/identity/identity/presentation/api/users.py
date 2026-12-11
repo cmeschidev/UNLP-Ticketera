@@ -13,6 +13,12 @@ router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
 E404 = {404: {"model": ErrorOut, "description": "No existe el usuario"}}
 E409 = {409: {"model": ErrorOut, "description": "Un admin no puede quitarse su rol admin ni desactivarse"}}
+E409_REVOCAR = {
+    409: {
+        "model": ErrorOut,
+        "description": "Un admin no puede quitarse su rol admin, y customer solo se quita al asignar admin o event_owner",
+    }
+}
 E403_ROL = {403: {"model": ErrorOut, "description": "Sin permiso, o el rol o la cuenta exigen ser admin"}}
 admin = require_roles("admin")
 administrador = require_roles(*ADMINISTRADORES)
@@ -69,10 +75,12 @@ def asignar_rol(usuario_id: str, rol: str, request: Request, actor: Principal = 
     summary="Revocar un rol",
     description=(
         "Quita el rol. Si era el último de `admin` y `event_owner`, la cuenta vuelve a tener `customer`."
-        " Un admin no puede quitarse su propio `admin` (409)."
+        " Un admin no puede quitarse su propio `admin` (409). `customer` no se revoca: toda cuenta tiene un rol"
+        " de negocio, y `customer` solo se quita al asignar `admin` o `event_owner` (409). Revocar un rol que la"
+        " cuenta no tiene responde 200 sin cambios."
     ),
     response_model=UsuarioOut,
-    responses={**AUTH_RESPONSES, **E403_ROL, **E404, **E409},
+    responses={**AUTH_RESPONSES, **E403_ROL, **E404, **E409_REVOCAR},
 )
 def revocar_rol(usuario_id: str, rol: str, request: Request, actor: Principal = Depends(administrador)) -> UsuarioOut:
     return UsuarioOut.de(_c(request).caso(uc.RevocarRol)(actor=_actor(actor), usuario_id=usuario_id, rol=rol))
