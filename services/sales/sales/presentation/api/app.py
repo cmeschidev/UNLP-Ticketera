@@ -12,7 +12,7 @@ from fastapi import FastAPI
 
 from sales.container import Container, get_container
 from sales.infrastructure.tareas import TareaPeriodica
-from sales.presentation.api import compras, health, inventario, invitado, reservas, sesion
+from sales.presentation.api import comprador, compras, health, inventario, invitado, reservas, sesion
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("sales.api")
@@ -55,12 +55,20 @@ def tareas(container: Container) -> list[TareaPeriodica]:
     ]
 
 
+def avisar_verificacion_apagada(settings) -> None:
+    """Con la verificación del email apagada (solo fuera de producción), el arranque lo deja en el log
+    (design D6 de etapa2-sales-checkout-invitado)."""
+    if not settings.verificacion_email:
+        log.warning("verificacion_email_desactivada", entorno=settings.entorno)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     container = app.state.container
     stop = asyncio.Event()
     corriendo = [asyncio.create_task(t.run(stop)) for t in tareas(container)]
     log.info("sales_iniciado")
+    avisar_verificacion_apagada(container.settings)
     try:
         yield
     finally:
@@ -82,6 +90,7 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(inventario.router)
     app.include_router(reservas.router)
     app.include_router(invitado.router)
+    app.include_router(comprador.router)
     app.include_router(compras.router)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app

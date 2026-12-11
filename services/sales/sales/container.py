@@ -13,6 +13,7 @@ import pybreaker
 import redis
 from sqlalchemy import Engine, create_engine
 
+from sales.application.comprador import ConsultarComprador, GuardarComprador, ReenviarCodigo, VerificarCodigo
 from sales.application.compras import (
     ActualizarCompra,
     ConsultarOrden,
@@ -28,18 +29,21 @@ from sales.application.reservas import (
     TokenParaEntregar,
     VencerReservas,
 )
+from sales.domain.comprador import CodigosDeVerificacion
 from sales.domain.listado import ParametrosProvisorios
 from sales.domain.puertos import (
     CatalogoDeEventos,
     LimitadorDeInvitados,
     ListadoDeEventos,
     LocksRapidos,
+    Notificador,
     PasarelaDePagos,
 )
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
 from sales.infrastructure.limitador_redis import LimitadorRedis, Limite
 from sales.infrastructure.locks_redis import LocksRedis
+from sales.infrastructure.notifications_client import NotificacionesHttp, NotificadorSinToken
 from sales.infrastructure.payments_client import PagosHttp, PagosResiliente, TokenDeServicio
 from sales.infrastructure.payments_client import crear_breaker as crear_breaker_pagos
 from sales.infrastructure.redis_client import crear_cliente_redis
@@ -48,11 +52,13 @@ from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
 from sales.settings import SalesSettings, load_settings
 from ticketera_auth import (
     AuthConfig,
+    AuthConfigError,
     JwksKeyProvider,
     JwtAuthenticator,
     KeyProvider,
     ServiceClientConfig,
     ServiceTokenProvider,
+    ServiceTokenUnavailable,
     TokenValidator,
     get_auth_config,
     load_service_client_config,
@@ -74,6 +80,7 @@ class Container:
         locks: LocksRapidos | None = None,
         pagos: PasarelaDePagos | None = None,
         limitador: LimitadorDeInvitados | None = None,
+        notificador: Notificador | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
@@ -86,6 +93,7 @@ class Container:
         self._locks = locks
         self._pagos = pagos
         self._limitador = limitador
+        self._notificador = notificador
 
     @cached_property
     def engine(self) -> Engine:
@@ -202,6 +210,27 @@ class Container:
     def consultar_tickets(self) -> ConsultarTickets:
         return ConsultarTickets(self.lectura_compras)
 
+    # --- comprador invitado (etapa2-sales-checkout-invitado) -------------------------------------
+
+    @cached_property
+    def codigos(self) -> CodigosDeVerificacion:
+        return CodigosDeVerificacion(self.settings.verificacion_secret)
+
+    def _caso_comprador(self, cls):
+        return cls(self.uow_compras, self.codigos, verificacion_email=self.settings.verificacion_email)
+
+    def guardar_comprador(self) -> GuardarComprador:
+        return self._caso_comprador(GuardarComprador)
+
+    def reenviar_codigo(self) -> ReenviarCodigo:
+        return self._caso_comprador(ReenviarCodigo)
+
+    def verificar_codigo(self) -> VerificarCodigo:
+        return self._caso_comprador(VerificarCodigo)
+
+    def consultar_comprador(self) -> ConsultarComprador:
+        return self._caso_comprador(ConsultarComprador)
+
     @cached_property
     def _catalog_http_client(self) -> httpx.Client:
         t = self.settings.catalog_timeout_seconds
@@ -264,6 +293,27 @@ class Container:
         token = TokenDeServicio(await self.service_tokens.get_token(), self._renovar_token, asyncio.get_running_loop())
         http = PagosHttp(self.settings.payments_api_url, token=token, client=self._payments_http_client)
         return PagosResiliente(http, self.payments_breaker)
+
+    # --- notifications (etapa2-sales-checkout-invitado, design D5) --------------------------------
+
+    @cached_property
+    def _notifications_http_client(self) -> httpx.Client:
+        t = self.settings.notifications_timeout_seconds
+        return httpx.Client(timeout=httpx.Timeout(t, connect=min(2.0, t)))
+
+    async def notificador(self) -> Notificador:
+        """Adaptador de notifications para un caso de uso que corre en un hilo. Sin token de servicio
+        devuelve uno que siempre falla: el comprador ve "probá de nuevo"."""
+        if self._notificador is not None:
+            return self._notificador
+        try:
+            valor = await self.service_tokens.get_token()
+        except (ServiceTokenUnavailable, AuthConfigError):
+            return NotificadorSinToken()
+        token = TokenDeServicio(valor, self._renovar_token, asyncio.get_running_loop())
+        return NotificacionesHttp(
+            self.settings.notifications_api_url, token=token, client=self._notifications_http_client
+        )
 
 
 @lru_cache(maxsize=1)

@@ -8,10 +8,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fabricas import config, sector_general, sector_numerado
 from sqlalchemy import text
-from test_repositorio_reservas import USUARIO, campo, reservar, seat
+from test_repositorio_reservas import USUARIO, campo, nuevo_invitado, reservar, seat
 
+from sales.domain.comprador import CodigosDeVerificacion, DatosDeComprador, VerificacionComprador
 from sales.domain.compras import EmisorDeTickets, EstadoOrden, Orden, SolicitudDeCheckout
 from sales.domain.errores import ClaveIdempotenciaReutilizada
+from sales.domain.invitados import Dueño
 from sales.domain.reservas import ClaveIdempotencia
 from sales.domain.valores import EstadoReserva, EstadoVenta, VentanaDeVentas
 from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
@@ -43,13 +45,13 @@ def evento(engine):
         conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = :e"), {"e": eid})
 
 
-def crear_orden(engine, reserva, *, clave=None, ahora=None):
+def crear_orden(engine, reserva, *, clave=None, ahora=None, comprador=None):
     """Lo que hace la transacción A del checkout, paso a paso."""
     ahora = ahora or datetime.now(UTC)
     clave = clave or ClaveIdempotencia(uuid.uuid4())
     with UnidadDeTrabajoComprasSql(engine)() as repo:
         r = repo.bloquear_reserva(reserva.id)
-        orden = repo.guardar_orden_nueva(Orden.para(r, SolicitudDeCheckout(r.id, clave), ahora))
+        orden = repo.guardar_orden_nueva(Orden.para(r, SolicitudDeCheckout(r.id, clave), ahora, comprador))
         repo.guardar_estado(r.iniciar_pago(ahora), ahora)
     return orden
 
@@ -90,10 +92,11 @@ def test_crear_y_buscar_una_orden(engine, evento):
     o = crear_orden(engine, r, clave=clave)
     assert o.id is not None and o.estado is EstadoOrden.PENDIENTE
     with UnidadDeTrabajoComprasSql(engine)() as repo:
-        por_clave = repo.orden_por_clave(USUARIO, clave.valor)
+        por_clave = repo.orden_por_clave(Dueño.de_usuario(USUARIO), clave.valor)
         por_reserva = repo.orden_de_reserva(r.id)
         assert repo.bloquear_reserva(r.id).estado is EstadoReserva.PROCESANDO_PAGO
-        assert repo.orden_por_clave(uuid.uuid4(), clave.valor) is None
+        assert repo.orden_por_clave(Dueño.de_usuario(uuid.uuid4()), clave.valor) is None
+        assert repo.orden_por_clave(Dueño.de_invitado(USUARIO), clave.valor) is None
     assert por_clave == por_reserva
     assert (por_clave.evento_id, str(por_clave.monto_total), por_clave.moneda) == (evento["id"], "39000.00", "ARS")
 
@@ -258,3 +261,71 @@ def test_ticket_por_codigo(engine, evento):
     assert (g.asiento_evento_id, g.fila, g.numero, g.sector_nombre) == (None, None, None, "Campo")
     assert {t.codigo for t in lista_orden} == {t.codigo for t in lista_usuario} == {t.codigo for t in emitidos}
     assert all(t.usuario_id == USUARIO and t.evento_finaliza_en for t in lista_orden)
+
+
+# --- comprador invitado (etapa2-sales-checkout-invitado, tareas 3.2 y 3.3) -------------------------
+
+ANA = DatosDeComprador.crear("Ana", "Pérez", "ana@example.com", "+5492215550101")
+
+
+def test_orden_y_tickets_de_un_invitado(engine, evento):
+    invitado = Dueño.de_invitado(nuevo_invitado(engine).fila.id)
+    clave = ClaveIdempotencia(uuid.uuid4())
+    r = reservar(engine, evento, [seat(evento, 0), campo(evento, 1)], usuario=invitado)
+    o = crear_orden(engine, r, clave=clave, comprador=ANA)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        por_clave = repo.orden_por_clave(invitado, clave.valor)
+        assert repo.orden_por_clave(Dueño.de_usuario(invitado.invitado_id), clave.valor) is None
+    assert por_clave == o
+    assert (por_clave.usuario_id, por_clave.invitado_id, por_clave.comprador) == (None, invitado.invitado_id, ANA)
+    emitidos = confirmar(engine, r.id, o.id)
+    assert all(t.invitado_id == invitado.invitado_id and t.usuario_id is None for t in emitidos)
+    with LecturaDeComprasSql(engine)() as repo:
+        assert repo.obtener_orden(o.id).comprador == ANA
+        tickets = repo.tickets_de_orden(o.id)
+        uno = repo.ticket_por_codigo(emitidos[0].codigo)
+    assert {(t.usuario_id, t.invitado_id) for t in tickets} == {(None, invitado.invitado_id)}
+    assert uno.invitado_id == invitado.invitado_id
+
+
+def test_misma_clave_en_dos_reservas_de_un_invitado(engine, evento):
+    invitado = Dueño.de_invitado(nuevo_invitado(engine).fila.id)
+    clave = ClaveIdempotencia(uuid.uuid4())
+    crear_orden(engine, reservar(engine, evento, [seat(evento, 0)], usuario=invitado), clave=clave, comprador=ANA)
+    otra = reservar(engine, evento, [seat(evento, 1)], usuario=invitado)
+    with pytest.raises(ClaveIdempotenciaReutilizada):
+        crear_orden(engine, otra, clave=clave, comprador=ANA)
+
+
+def test_token_por_hash_en_la_lectura(engine):
+    emitido = nuevo_invitado(engine)
+    with LecturaDeComprasSql(engine)() as repo:
+        assert repo.token_por_hash(emitido.fila.hash) == emitido.fila
+        assert repo.token_por_hash("0" * 64) is None
+
+
+def test_guardar_y_leer_la_verificacion(engine, evento):
+    invitado = Dueño.de_invitado(nuevo_invitado(engine).fila.id)
+    r = reservar(engine, evento, [seat(evento, 0)], usuario=invitado)
+    ahora = datetime.now(UTC)
+    codigos = CodigosDeVerificacion("x")
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        assert repo.bloquear_reserva(r.id) is not None
+        assert repo.verificacion(r.id) is None
+        v = VerificacionComprador.nueva(r.id, ANA, ahora).con_codigo(codigos.hash(r.id, "123456"), ahora, r.vence_en)
+        repo.guardar_verificacion(v)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        leida = repo.verificacion(r.id)
+        assert leida == v
+        verificada, error = leida.verificar("123456", codigos, ahora)
+        assert error is None
+        repo.guardar_verificacion(verificada)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        assert repo.verificacion(r.id).verificada
+    with engine.connect() as conn:
+        fila = (
+            conn.execute(text("SELECT * FROM verificacion_comprador WHERE reserva_id = :r"), {"r": r.id})
+            .mappings()
+            .one()
+        )
+    assert "123456" not in str(dict(fila))

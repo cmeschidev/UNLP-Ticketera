@@ -102,7 +102,7 @@ services:
       # Clientes de servicio (client credentials); secretos solo de desarrollo
       SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
-      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader}
+      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader,notifications:send}
       SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
       SERVICE_CLIENT_CATALOG_ROLES: ${SERVICE_CLIENT_CATALOG_ROLES:-sales:inventario,identity:role_manager}
       # Roles que catalog puede pedir (con aprobación de un administrador) y quitar a un usuario
@@ -238,6 +238,14 @@ services:
       INVITADO_TOKENS_VENTANA_MINUTOS: ${INVITADO_TOKENS_VENTANA_MINUTOS:-60}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      # Compra de invitados: código de verificación del email por notifications (envío directo).
+      # SALES_VERIFICACION_EMAIL=false lo apaga para el stress test; con SALES_ENTORNO=produccion
+      # no se acepta apagado ni el secreto de desarrollo
+      SALES_ENTORNO: ${SALES_ENTORNO:-desarrollo}
+      SALES_VERIFICACION_EMAIL: ${SALES_VERIFICACION_EMAIL:-true}
+      SALES_VERIFICACION_SECRET: ${SALES_VERIFICACION_SECRET:-sales-verificacion-solo-desarrollo}
+      NOTIFICATIONS_API_URL: ${NOTIFICATIONS_API_URL:-http://notifications:8005}
+      NOTIFICATIONS_TIMEOUT_SECONDS: ${NOTIFICATIONS_TIMEOUT_SECONDS:-3}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:

@@ -72,7 +72,7 @@ nada, asientos numerados y cantidades de sectores generales por `RESERVA_TTL_MIN
 | `POST /api/v1/reservations` | rol `customer` sin `admin` ni `event_owner`, o sin sesión (comprador invitado); header `Idempotency-Key` (UUID) | Reserva atómica e idempotente por dueño. 201 nueva (con `X-Guest-Token` y la cookie si emitió un token de invitado), 200 reintento con la misma clave y el mismo contenido, 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID`, 401 (access token inválido: nunca pasa a invitado), 403, 404 `EVENT_NOT_FOUND`, 409 `SEATS_NOT_AVAILABLE` / `INSUFFICIENT_CAPACITY` / `IDEMPOTENCY_KEY_REUSED` / `EVENT_NOT_ON_SALE` / `TOO_MANY_ACTIVE_RESERVATIONS`, 422 `INVALID_ITEMS` / `TOO_MANY_TICKETS`, 429 `TOO_MANY_REQUESTS` con `Retry-After`, 503 `RESERVATION_BUSY` con `Retry-After` |
 | `GET /api/v1/reservations/{reservation_id}` | dueño (por sesión o por token de invitado) o `admin` | Estado (una `PENDIENTE` vencida se informa `VENCIDA`), ítems, total y vencimiento. Una ajena responde 404 `RESERVATION_NOT_FOUND`, igual que una inexistente; sin ninguna credencial, 401 |
 | `GET /api/v1/invitado/sesion?token=&next=` | pública | Entrega la cookie del invitado a la página: con un token emitido hace menos de 2 minutos la guarda y redirige con 303 a `next` en la interfaz de sales; si no, redirige sin guardarla. `next` externo o `//…` → `/` |
-| Página `/reservas/[reserva_id]` | dueño (por sesión o por la cookie de invitado) o `admin`; sin sesión y sin ser el dueño, login | Detalle con la cuenta regresiva. Una reserva de invitado muestra "El pago sin cuenta todavía no está disponible." en lugar de "Pagar" (el pago sin cuenta llega con el issue 04 de `.scratch/compra-sin-sesion/`) |
+| Página `/reservas/[reserva_id]` | dueño (por sesión o por la cookie de invitado) o `admin`; sin sesión y sin ser el dueño, login | Detalle con la cuenta regresiva y "Pagar". Una reserva de invitado `PENDIENTE` se paga en tres pasos: datos del comprador, código de verificación y "Pagar" (ver [Pago del comprador invitado](#pago-del-comprador-invitado-etapa-ii)) |
 
 - **Sin sobreventa.** Locks cortos en Redis (`sales:lock:asiento:*` falla rápido; `sales:lock:sector:*`
   espera hasta `RESERVA_LOCK_ESPERA_MS` y, si se agota, sigue sin el lock) para no cargar la base;
@@ -130,15 +130,57 @@ reserva tiene un dueño fijo: un usuario (`usuario_id`) o un token de invitado (
 | `INVITADO_TOKENS_POR_IP` / `INVITADO_TOKENS_VENTANA_MINUTOS` | `5` / `60` | Tokens nuevos por IP en cada ventana (el stress test los sube: sus usuarios salen de una IP) |
 | `COOKIE_SECURE` / `COOKIE_DOMAIN` | `false` / vacío | Atributos `Secure` y `Domain` de la cookie del invitado (los mismos que identity) |
 
+### Pago del comprador invitado (Etapa II)
+
+El invitado paga su reserva sin crear una cuenta (`etapa2-sales-checkout-invitado`): carga sus datos,
+confirma su email con un código y paga. El recorrido en local, con `docker compose up --build`:
+
+1. Sin sesión, en `http://localhost:3003/eventos/<id>`, elegir entradas y "Reservar".
+2. En `/reservas/<id>`, cargar nombre, apellido, el email dos veces y, si se quiere, el teléfono
+   (E.164). "Continuar" manda un código de 6 dígitos con la plantilla `verificacion-email`.
+3. Abrir el mail en Mailpit (`http://localhost:8025`) y escribir el código. Con el email verificado
+   aparece "Pagar".
+4. "Pagar" lleva al simulador de payments; al aprobar, vuelve a `/compra/<id>` con la cookie del
+   invitado y muestra la compra y sus entradas (`/entradas` también, sin el link a "Mis entradas").
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `PUT /api/v1/reservations/{reservation_id}/comprador` | token de invitado dueño | Guarda `{nombre, apellido, email, telefono?}` y manda un código. Los mismos datos no mandan otro; datos nuevos invalidan la verificación. 200 `CompradorOut`, 401, 404 `RESERVATION_NOT_FOUND`, 409 `RESERVATION_NOT_PAYABLE`, 422, 429 `VERIFICATION_RESEND_TOO_SOON` con `Retry-After`, 503 `NOTIFICATIONS_UNAVAILABLE` con `Retry-After` |
+| `POST /api/v1/reservations/{reservation_id}/comprador/codigo` | token de invitado dueño | Reenvía un código nuevo (el anterior deja de valer y los intentos vuelven a 5). 202 `CompradorOut`, 401, 404, 409 `RESERVATION_NOT_PAYABLE` / `BUYER_DATA_REQUIRED`, 429, 503 |
+| `POST /api/v1/reservations/{reservation_id}/comprador/verificacion` | token de invitado dueño | Verifica `{codigo}`. 200 `CompradorOut`, 401, 404, 409 `RESERVATION_NOT_PAYABLE` / `BUYER_DATA_REQUIRED` / `VERIFICATION_CODE_EXPIRED` / `VERIFICATION_ATTEMPTS_EXCEEDED`, 422 `VERIFICATION_CODE_INVALID` con `intentos_restantes` |
+
+- **Código.** 6 dígitos; la base guarda solo su HMAC-SHA256 con `SALES_VERIFICACION_SECRET`
+  (`verificacion_comprador`, una fila por reserva). Vale 10 minutos, nunca más que la reserva, y
+  admite 5 intentos. Entre dos envíos pasan al menos 60 segundos; un envío que notifications no
+  acepta no consume ese turno. El código solo viaja en el cuerpo: no va a la URL, a los logs ni al
+  outbox, y tampoco el token.
+- **Envío.** `POST /api/v1/envios` de notifications con un token de servicio de sales
+  (`notifications:send`) e `Idempotency-Key` por envío; un timeout o un 5xx se reintenta una vez.
+- **Checkout.** Una reserva de invitado la paga quien trae su token, con o sin sesión (el dueño se
+  fija al reservar), y solo con el email verificado: si no, 409 `BUYER_NOT_VERIFIED`. Un `admin` o
+  un `event_owner` con sesión recibe 403. La orden guarda los datos del comprador y se identifica
+  ante payments como `invitado:<orden_id>`.
+- **Acceso.** La orden, sus tickets y el detalle de un ticket se consultan con el token durante su
+  vigencia (`INVITADO_TOKEN_TTL_HORAS`, 24 h). Pasado ese plazo el invitado no ve su compra desde la
+  web: el acceso permanente por el mail de confirmación llega con el issue 04b.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `SALES_VERIFICACION_EMAIL` | `true` | Con `false` el email queda verificado al guardar los datos, sin código: para el stress test (Locust), que no lee mails. En `produccion` no se puede apagar |
+| `SALES_VERIFICACION_SECRET` | valor de desarrollo | Clave del HMAC de los códigos. En `produccion` es obligatoria y distinta del valor de desarrollo |
+| `SALES_ENTORNO` | `desarrollo` | `desarrollo` o `produccion`: en producción el servicio no arranca con la verificación apagada o la clave de desarrollo |
+| `NOTIFICATIONS_API_URL` | `http://notifications:8005` | API interna de notifications |
+| `NOTIFICATIONS_TIMEOUT_SECONDS` | `3` | Timeout de cada envío |
+
 ## Compras y tickets (Etapa I)
 
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
-| `POST /api/v1/reservations/{reservation_id}/checkout` | rol `customer` sin `admin` ni `event_owner`, header `Idempotency-Key` (UUID) | Crea o recupera una sola orden y crea el intento en payments. 201 nueva, 200 repetida, 400 clave inválida, 404 reserva ajena, 409 reserva no pagable o clave reutilizada, 502 rechazo de payments, 503 payments no disponible |
-| `GET /api/v1/orders/{order_id}` | dueño o `admin` | Consulta el estado de la orden sin llamar a payments |
-| `GET /api/v1/orders/{order_id}/tickets` | dueño o `admin` | Lista los tickets emitidos por una orden |
+| `POST /api/v1/reservations/{reservation_id}/checkout` | reserva de usuario: su dueño con rol `customer` sin `admin` ni `event_owner`; reserva de invitado: su token, con el email verificado. Header `Idempotency-Key` (UUID) | Crea o recupera una sola orden y crea el intento en payments. 201 nueva, 200 repetida, 400 clave inválida, 401 sin sesión ni token, 403, 404 reserva ajena, 409 reserva no pagable, clave reutilizada o `BUYER_NOT_VERIFIED`, 502 rechazo de payments, 503 payments no disponible |
+| `GET /api/v1/orders/{order_id}` | dueño (por sesión o por token de invitado) o `admin` | Consulta el estado de la orden sin llamar a payments |
+| `GET /api/v1/orders/{order_id}/tickets` | dueño (por sesión o por token de invitado) o `admin` | Lista los tickets emitidos por una orden |
 | `GET /api/v1/tickets` | rol `customer` | Lista las entradas del usuario, más recientes primero |
-| `POST /api/v1/tickets/consulta` | dueño o `admin` | Detalle de un ticket, con `{"codigo_ticket": "<uuid>"}` en el cuerpo. 200, 401, 403, 404 `TICKET_NOT_FOUND` (ajeno o inexistente, misma respuesta), 422 cuerpo inválido |
+| `POST /api/v1/tickets/consulta` | dueño (por sesión o por token de invitado) o `admin` | Detalle de un ticket, con `{"codigo_ticket": "<uuid>"}` en el cuerpo. 200, 401, 403, 404 `TICKET_NOT_FOUND` (ajeno o inexistente, misma respuesta), 422 cuerpo inválido |
 
 - Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]`, `/mis-entradas` y `/entradas` (detalle
   de una entrada).

@@ -30,6 +30,7 @@ from sales.domain.errores import (
     ReservaNoPagable,
     TicketNoEncontrado,
 )
+from sales.domain.invitados import TokenInvitado, hash_token
 from sales.domain.puertos import TicketVista
 from sales.domain.reservas import ClaveIdempotencia, ItemReserva, Reserva
 from sales.domain.valores import EstadoReserva, EstadoVenta, Precio, TipoSector
@@ -60,6 +61,8 @@ class Estado:
     liberadas: list = field(default_factory=list)
     vendidas: list = field(default_factory=list)
     evento: DatosDeEvento | None = None
+    tokens: dict = field(default_factory=dict)  # hash → TokenInvitado
+    verificaciones: dict = field(default_factory=dict)  # reserva_id → VerificacionComprador
 
 
 class Repo:
@@ -85,8 +88,18 @@ class Repo:
     def datos_evento(self, evento_id):
         return self.e.evento if self.e.evento and self.e.evento.evento_id == evento_id else None
 
-    def orden_por_clave(self, usuario_id, clave):
-        return next((o for o in self.e.ordenes.values() if (o.usuario_id, o.clave) == (usuario_id, clave)), None)
+    def orden_por_clave(self, dueño, clave):
+        return next((o for o in self.e.ordenes.values() if (o.dueño, o.clave) == (dueño, clave)), None)
+
+    # invitados y verificación del comprador
+    def token_por_hash(self, hash_token):
+        return self.e.tokens.get(hash_token)
+
+    def verificacion(self, reserva_id):
+        return self.e.verificaciones.get(reserva_id)
+
+    def guardar_verificacion(self, verificacion):
+        self.e.verificaciones[verificacion.reserva_id] = verificacion
 
     def orden_de_reserva(self, reserva_id):
         return next((o for o in self.e.ordenes.values() if o.reserva_id == reserva_id), None)
@@ -97,7 +110,7 @@ class Repo:
     bloquear_orden = orden
 
     def guardar_orden_nueva(self, orden):
-        if self.orden_por_clave(orden.usuario_id, orden.clave):
+        if self.orden_por_clave(orden.dueño, orden.clave):
             raise ClaveIdempotenciaReutilizada("clave")
         orden = replace(orden, id=900 + len(self.e.ordenes))
         self.e.ordenes[orden.id] = orden
@@ -143,6 +156,9 @@ class Lectura:
     def ticket_por_codigo(self, codigo):
         return next((_vista(t) for t in self.e.tickets if t.codigo == codigo), None)
 
+    def token_por_hash(self, hash_token):
+        return self.e.tokens.get(hash_token)
+
 
 def _vista(t) -> TicketVista:
     return TicketVista(
@@ -160,6 +176,7 @@ def _vista(t) -> TicketVista:
         str(t.precio_pagado),
         t.creado_en,
         usuario_id=t.usuario_id,
+        invitado_id=t.invitado_id,
     )
 
 
@@ -192,6 +209,19 @@ class Mundo:
     @contextmanager
     def lectura(self):
         yield Lectura(self.e)
+
+    def invitado(self, token="token-de-ana") -> uuid.UUID:
+        """Un token de invitado vigente (24 h); devuelve el id de su fila."""
+        fila = TokenInvitado(
+            uuid.uuid4(), hash_token(token), self.reloj.ahora(), self.reloj.ahora() + timedelta(hours=24)
+        )
+        self.e.tokens[fila.hash] = fila
+        return fila.id
+
+    def reserva_de_invitado(self, invitado_id, **kw) -> Reserva:
+        r = replace(self.reserva(**kw), usuario_id=None, invitado_id=invitado_id)
+        self.e.reservas[r.id] = r
+        return r
 
     def reserva(self, *, usuario=U1, creada=None, reserva_id=None, estado=EstadoReserva.PENDIENTE) -> Reserva:
         creada = creada or self.reloj.ahora()
@@ -586,3 +616,155 @@ def test_ticket_por_codigo(m):
     with pytest.raises(TicketNoEncontrado):
         tickets.por_codigo(codigo, None, False)
     assert str(ajeno.value) == str(inexistente.value) and str(codigo) not in str(ajeno.value)
+
+
+# --- etapa2-sales-checkout-invitado: checkout y consultas de un invitado (tareas 5.2–5.4) ---------
+
+TOKEN = "token-de-ana"
+
+
+def _verificado(m, reserva, email="ana@example.com"):
+    from sales.domain.comprador import DatosDeComprador, VerificacionComprador
+
+    datos = DatosDeComprador.crear("Ana", "Pérez", email, "+5492215550101")
+    v = VerificacionComprador.nueva(reserva.id, datos, m.reloj.ahora()).verificada_sin_codigo(m.reloj.ahora())
+    m.e.verificaciones[reserva.id] = v
+    return datos
+
+
+def _invitado_con_reserva(m, verificado=True):
+    r = m.reserva_de_invitado(m.invitado(TOKEN))
+    datos = _verificado(m, r) if verificado else None
+    return r, datos
+
+
+def _como_invitado(token=TOKEN, usuario=None, puede=True):
+    from sales.application.compras import QuienPaga
+
+    return QuienPaga(usuario_id=usuario, puede_comprar=puede, token_invitado=token)
+
+
+def test_checkout_de_un_invitado_verificado(m):
+    r, datos = _invitado_con_reserva(m)
+    pagos = Pagos()
+    res = m.checkout().ejecutar(_como_invitado(), r.id, clave(), pagos)
+    assert res.nueva and res.orden.usuario_id is None and res.orden.invitado_id == r.invitado_id
+    assert res.orden.comprador == datos
+    ((pedido, _),) = pagos.pedidos
+    assert pedido.cliente_id == f"invitado:{res.orden.id}"
+    assert pedido.return_url == f"{UI}/compra/{res.orden.id}"
+    assert m.e.reservas[r.id].estado is EstadoReserva.PROCESANDO_PAGO
+
+
+def test_checkout_de_un_invitado_sin_verificar_o_sin_datos(m):
+    from sales.domain.comprador import DatosDeComprador, VerificacionComprador
+    from sales.domain.errores import CompradorNoVerificado
+
+    r, _ = _invitado_con_reserva(m, verificado=False)
+    with pytest.raises(CompradorNoVerificado):
+        m.checkout().ejecutar(_como_invitado(), r.id, clave(), Pagos())
+    datos = DatosDeComprador.crear("Ana", "Pérez", "ana@example.com")
+    m.e.verificaciones[r.id] = VerificacionComprador.nueva(r.id, datos, m.reloj.ahora())
+    with pytest.raises(CompradorNoVerificado):
+        m.checkout().ejecutar(_como_invitado(), r.id, clave(), Pagos())
+    assert not m.e.ordenes and m.e.reservas[r.id].estado is EstadoReserva.PENDIENTE
+
+
+def test_checkout_con_token_ajeno_o_sin_credenciales(m):
+    from sales.domain.errores import InvitadoNoIdentificado
+
+    r, _ = _invitado_con_reserva(m)
+    m.invitado("token-de-otro")
+    with pytest.raises(ReservaNoEncontrada):
+        m.checkout().ejecutar(_como_invitado("token-de-otro"), r.id, clave(), Pagos())
+    for token in (None, "desconocido"):
+        with pytest.raises(InvitadoNoIdentificado):
+            m.checkout().ejecutar(_como_invitado(token), r.id, clave(), Pagos())
+    assert not m.e.ordenes
+
+
+def test_reserva_de_usuario_con_solo_un_token(m):
+    m.invitado(TOKEN)
+    r = m.reserva(usuario=U1)
+    with pytest.raises(ReservaNoEncontrada):
+        m.checkout().ejecutar(_como_invitado(), r.id, clave(), Pagos())
+
+
+def test_usuario_sin_customer_no_paga_su_reserva(m):
+    from sales.domain.errores import CompraNoPermitida
+
+    r = m.reserva(usuario=U1)
+    with pytest.raises(CompraNoPermitida):
+        m.checkout().ejecutar(_como_invitado(None, usuario=U1, puede=False), r.id, clave(), Pagos())
+
+
+def test_sesion_de_customer_paga_como_invitado(m):
+    r, _ = _invitado_con_reserva(m)
+    pagos = Pagos()
+    res = m.checkout().ejecutar(_como_invitado(usuario=U2), r.id, clave(), pagos)
+    assert res.orden.usuario_id is None and res.orden.invitado_id == r.invitado_id
+    assert pagos.pedidos[0][0].cliente_id == f"invitado:{res.orden.id}"
+
+
+def test_misma_clave_en_dos_reservas_del_invitado(m):
+    invitado = m.invitado(TOKEN)
+    r1, r2 = m.reserva_de_invitado(invitado), m.reserva_de_invitado(invitado)
+    _verificado(m, r1)
+    _verificado(m, r2)
+    k = clave()
+    m.checkout().ejecutar(_como_invitado(), r1.id, k, Pagos())
+    with pytest.raises(ClaveIdempotenciaReutilizada):
+        m.checkout().ejecutar(_como_invitado(), r2.id, k, Pagos())
+
+
+def test_checkout_repetido_del_invitado_devuelve_la_misma_orden(m):
+    r, _ = _invitado_con_reserva(m)
+    pagos = Pagos()
+    primera = m.checkout().ejecutar(_como_invitado(), r.id, clave(), pagos).orden
+    otra = m.checkout().ejecutar(_como_invitado(), r.id, clave(), pagos)
+    assert not otra.nueva and otra.orden.id == primera.id and len(pagos.pedidos) == 1
+
+
+def _compra_de_invitado_pagada(m):
+    r, _ = _invitado_con_reserva(m)
+    pagos = Pagos()
+    orden = m.checkout().ejecutar(_como_invitado(), r.id, clave(), pagos).orden
+    pagos.poner(orden.intento_pago_id, "aprobado", aprobado_en=AHORA)
+    assert AplicarResultadoDePago(m.uow, m.reloj).ejecutar(orden, pagos.consultar_intento(orden.intento_pago_id)) == (
+        "pagada"
+    )
+    return r, orden, pagos
+
+
+def test_pago_aprobado_de_un_invitado(m):
+    r, orden, _ = _compra_de_invitado_pagada(m)
+    assert len(m.e.tickets) == 4
+    assert all(t.usuario_id is None and t.invitado_id == r.invitado_id for t in m.e.tickets)
+    confirmada = next(e for e in m.e.outbox if e.tipo == "CompraConfirmada")
+    assert confirmada.datos["invitado"] is True and confirmada.datos["usuario_id"] is None
+
+
+def test_consultas_de_un_invitado(m):
+    _, orden, pagos = _compra_de_invitado_pagada(m)
+    assert ConsultarOrden(m.lectura, m.reloj).ejecutar(orden.id, None, False, TOKEN).id == orden.id
+    tickets = ConsultarTickets(m.lectura, reloj=m.reloj).de_orden(orden.id, None, False, TOKEN)
+    assert len(tickets) == 4
+    uno = ConsultarTickets(m.lectura, reloj=m.reloj).por_codigo(tickets[0].codigo, None, False, TOKEN)
+    assert uno.codigo == tickets[0].codigo
+    vista = ActualizarCompra(m.uow, m.lectura, m.reloj).ejecutar(orden.id, None, False, pagos, TOKEN)
+    assert vista.orden.estado is EstadoOrden.PAGADA and len(vista.tickets) == 4
+    # Admin, sí; otro token, un usuario cualquiera o el token vencido, no.
+    assert ConsultarOrden(m.lectura, m.reloj).ejecutar(orden.id, U1, True).id == orden.id
+    m.invitado("token-de-otro")
+    for usuario, token in ((None, "token-de-otro"), (U1, None), (None, None)):
+        with pytest.raises(OrdenNoEncontrada):
+            ConsultarOrden(m.lectura, m.reloj).ejecutar(orden.id, usuario, False, token)
+        with pytest.raises(OrdenNoEncontrada):
+            ConsultarTickets(m.lectura, reloj=m.reloj).de_orden(orden.id, usuario, False, token)
+        with pytest.raises(TicketNoEncontrado):
+            ConsultarTickets(m.lectura, reloj=m.reloj).por_codigo(tickets[0].codigo, usuario, False, token)
+        with pytest.raises(OrdenNoEncontrada):
+            ActualizarCompra(m.uow, m.lectura, m.reloj).ejecutar(orden.id, usuario, False, pagos, token)
+    m.reloj.valor += timedelta(hours=25)
+    with pytest.raises(OrdenNoEncontrada):
+        ConsultarOrden(m.lectura, m.reloj).ejecutar(orden.id, None, False, TOKEN)

@@ -32,12 +32,14 @@ class PagosFalsos:
         self.lock = threading.Lock()
         self.intentos: dict[uuid.UUID, ResultadoDePago] = {}
         self.llamadas: list[uuid.UUID] = []
+        self.pedidos: list = []
         self.demora = demora
 
     def crear_intento(self, pedido, clave):
         time.sleep(self.demora)
         with self.lock:
             self.llamadas.append(clave)
+            self.pedidos.append(pedido)
             if clave not in self.intentos:
                 iid = f"int-{uuid.uuid4().hex[:8]}"
                 self.intentos[clave] = ResultadoDePago(
@@ -225,3 +227,81 @@ def test_reserva_en_pago_no_la_vence_la_tarea(container, engine, evento):
         == "RESERVADO"
     )
     assert contar(engine, "SELECT vence_en < now() FROM reserva WHERE id = :r", r=r.id) is True
+
+
+# --- comprador invitado (etapa2-sales-checkout-invitado, tarea 5.5) ------------------------------
+
+
+class NotificacionesFalsas:
+    """Notifications en memoria, seguro entre hilos, con una demora para que los pedidos se crucen."""
+
+    def __init__(self, demora: float = 0.05):
+        self.lock = threading.Lock()
+        self.envios = []
+        self.demora = demora
+
+    def enviar_codigo(self, envio):
+        time.sleep(self.demora)
+        with self.lock:
+            self.envios.append(envio)
+
+
+def invitado_con_reserva(container, ev, asiento=0):
+    from test_reservas_concurrencia import reservar_invitado
+
+    r = reservar_invitado(container, ev, [ItemSolicitado(ev["platea"], asiento_evento_id=ev["asientos"][asiento])])
+    return r.reserva, r.token_emitido
+
+
+def ana():
+    from sales.domain.comprador import DatosDeComprador
+
+    return DatosDeComprador.crear("Ana", "Pérez", "ana@example.com")
+
+
+def test_verificaciones_erroneas_simultaneas_cuentan_como_maximo_cinco(container, engine, evento):
+    from sales.domain.errores import CodigoInvalido, IntentosAgotados
+
+    r, token = invitado_con_reserva(container, evento)
+    n = NotificacionesFalsas(demora=0)
+    container.guardar_comprador().ejecutar(r.id, token, ana(), n)
+    erroneo = "000000" if n.envios[0].codigo != "000000" else "111111"
+    resultados = en_paralelo(10, lambda i: container.verificar_codigo().ejecutar(r.id, token, erroneo))
+    assert sum(isinstance(x, CodigoInvalido) for x in resultados) == 5
+    assert sum(isinstance(x, IntentosAgotados) for x in resultados) == 5
+    assert contar(engine, "SELECT intentos_fallidos FROM verificacion_comprador WHERE reserva_id = :r", r=r.id) == 5
+
+
+def test_reenvios_simultaneos_mandan_un_solo_codigo(container, engine, evento):
+    from sales.application.comprador import ReenviarCodigo
+    from sales.domain.errores import ReenvioDemasiadoPronto
+
+    r, token = invitado_con_reserva(container, evento)
+    n = NotificacionesFalsas(demora=0)
+    container.guardar_comprador().ejecutar(r.id, token, ana(), n)
+    despues = RelojFijo(datetime.now(UTC) + timedelta(seconds=61))
+    caso = ReenviarCodigo(container.uow_compras, container.codigos, reloj=despues)
+    lento = NotificacionesFalsas()
+    resultados = en_paralelo(3, lambda i: caso.ejecutar(r.id, token, lento))
+    assert sum(isinstance(x, ReenvioDemasiadoPronto) for x in resultados) == 2, resultados
+    assert len(lento.envios) == 1
+
+
+def test_cinco_checkouts_simultaneos_de_un_invitado(container, engine, evento):
+    from sales.application.compras import QuienPaga
+    from sales.domain.comprador import VerificacionComprador
+
+    r, token = invitado_con_reserva(container, evento)
+    ahora = datetime.now(UTC)
+    with container.uow_compras() as repo:
+        repo.guardar_verificacion(VerificacionComprador.nueva(r.id, ana(), ahora).verificada_sin_codigo(ahora))
+    pagos = PagosFalsos(demora=0.05)
+    quien = QuienPaga(token_invitado=token)
+    resultados = en_paralelo(
+        5, lambda i: container.iniciar_checkout().ejecutar(quien, r.id, ClaveIdempotencia(uuid.uuid4()), pagos)
+    )
+    assert all(not isinstance(x, Exception) for x in resultados), resultados
+    assert sum(x.nueva for x in resultados) == 1 and len({x.orden.id for x in resultados}) == 1
+    assert len(pagos.intentos) == 1
+    assert contar(engine, "SELECT count(*) FROM orden WHERE reserva_id = :r", r=r.id) == 1
+    assert contar(engine, "SELECT count(*) FROM orden WHERE reserva_id = :r AND invitado_id IS NOT NULL", r=r.id) == 1

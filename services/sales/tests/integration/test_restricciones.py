@@ -485,3 +485,89 @@ def test_hash_de_token_duplicado(engine, invitado):
         " SELECT gen_random_uuid(), hash_token, now(), now() + interval '1 day' FROM token_invitado WHERE id = :i",
         i=invitado,
     )
+
+
+# --- órdenes y tickets de invitados, verificación del comprador (etapa2-sales-checkout-invitado) ---
+
+
+def insertar_token(conn) -> uuid.UUID:
+    return conn.execute(
+        text(
+            "INSERT INTO token_invitado VALUES (gen_random_uuid(), md5(random()::text) || md5(random()::text), now(),"
+            " now() + interval '1 day') RETURNING id"
+        )
+    ).scalar()
+
+
+def insertar_orden_de_invitado(conn, reserva_id, invitado, *, clave=None, usuario=None, email="ana@example.com"):
+    return conn.execute(
+        text(
+            "INSERT INTO orden (reserva_id, usuario_id, invitado_id, comprador_nombre, comprador_apellido,"
+            " comprador_email, estado, monto_total, moneda, clave_idempotencia, hash_solicitud, creado_en,"
+            " actualizado_en) VALUES (:r, :u, :i, 'Ana', 'Pérez', :email, 'PENDIENTE', 100, 'ARS', :k, 'h', now(),"
+            " now()) RETURNING id"
+        ),
+        {"r": reserva_id, "u": usuario, "i": invitado, "email": email, "k": clave or uuid.uuid4()},
+    ).scalar()
+
+
+def test_orden_de_invitado_valida(engine, evento):
+    with engine.begin() as conn:
+        assert insertar_orden_de_invitado(conn, evento["reserva"], insertar_token(conn))
+
+
+@pytest.mark.parametrize("caso", ["dos_duenos", "sin_dueno", "sin_email"])
+def test_orden_de_invitado_invalida(engine, evento, caso):
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        token = insertar_token(conn)
+        if caso == "dos_duenos":
+            insertar_orden_de_invitado(conn, evento["reserva"], token, usuario=USUARIO)
+        elif caso == "sin_dueno":
+            insertar_orden_de_invitado(conn, evento["reserva"], None)
+        else:
+            insertar_orden_de_invitado(conn, evento["reserva"], token, email=None)
+
+
+def test_misma_clave_de_orden_en_el_mismo_invitado(engine, evento):
+    with engine.begin() as conn:
+        token = insertar_token(conn)
+        insertar_orden_de_invitado(conn, evento["reserva"], token, clave=K2)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_orden_de_invitado(conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), token, clave=K2)
+
+
+@pytest.mark.parametrize("caso", ["dos_duenos", "sin_dueno"])
+def test_ticket_con_dos_duenos_o_sin_dueno(engine, orden_con_item, caso):
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        ticket = insertar_ticket(conn, *orden_con_item)
+        if caso == "dos_duenos":
+            conn.execute(
+                text("UPDATE ticket SET invitado_id = :t WHERE id = :id"), {"t": insertar_token(conn), "id": ticket}
+            )
+        else:
+            conn.execute(text("UPDATE ticket SET usuario_id = NULL WHERE id = :id"), {"id": ticket})
+
+
+def insertar_verificacion(conn, reserva_id, *, intentos=0, hash_codigo=None, vence=False):
+    conn.execute(
+        text(
+            "INSERT INTO verificacion_comprador (reserva_id, nombre, apellido, email, hash_codigo, codigo_vence_en,"
+            " intentos_fallidos, actualizado_en) VALUES (:r, 'Ana', 'Pérez', 'ana@example.com', :h,"
+            " CASE WHEN :v THEN now() END, :n, now())"
+        ),
+        {"r": reserva_id, "h": hash_codigo, "v": vence, "n": intentos},
+    )
+
+
+def test_verificacion_valida(engine, evento):
+    with engine.begin() as conn:
+        insertar_verificacion(conn, evento["reserva"], intentos=5, hash_codigo="a" * 64, vence=True)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"intentos": 6}, {"intentos": -1}, {"hash_codigo": "a" * 64, "vence": False}, {"vence": True}],
+)
+def test_verificacion_invalida(engine, evento, cambio):
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_verificacion(conn, evento["reserva"], **cambio)

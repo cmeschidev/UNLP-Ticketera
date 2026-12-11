@@ -21,6 +21,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     UniqueConstraint,
     text,
@@ -283,13 +284,31 @@ class OrdenRow(SQLModel, table=True):
         CheckConstraint("(estado = 'PAGADA') = (pagada_en IS NOT NULL)", name="ck_orden_pagada_en"),
         UniqueConstraint("reserva_id", name="uq_orden_reserva"),
         UniqueConstraint("usuario_id", "clave_idempotencia", name="uq_orden_usuario_clave"),
+        UniqueConstraint("invitado_id", "clave_idempotencia", name="uq_orden_invitado_clave"),
         UniqueConstraint("intento_pago_id", name="uq_orden_intento_pago"),
+        CheckConstraint("num_nonnulls(usuario_id, invitado_id) = 1", name="ck_orden_un_dueno"),
+        CheckConstraint(
+            "invitado_id IS NULL OR (comprador_nombre IS NOT NULL AND comprador_apellido IS NOT NULL "
+            "AND comprador_email IS NOT NULL)",
+            name="ck_orden_comprador_invitado",
+        ),
         Index("ix_sales_orden_usuario", "usuario_id", text("creado_en DESC")),
+        Index("ix_sales_orden_invitado", "invitado_id", text("creado_en DESC")),
     )
 
     id: int | None = _identity()
     reserva_id: int = Field(sa_column=Column(BigInteger, ForeignKey("reserva.id", ondelete="CASCADE"), nullable=False))
-    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    # Dueño: el de la reserva, un usuario o un comprador invitado (etapa2-sales-checkout-invitado, D1).
+    usuario_id: uuid.UUID | None = Field(default=None, sa_column=Column(UUID(as_uuid=True), nullable=True))
+    invitado_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(UUID(as_uuid=True), ForeignKey("token_invitado.id", name="fk_orden_invitado"), nullable=True),
+    )
+    # Datos del comprador invitado, verificados antes del checkout (design D2).
+    comprador_nombre: str | None = Field(default=None, sa_column=Column(String(100), nullable=True))
+    comprador_apellido: str | None = Field(default=None, sa_column=Column(String(100), nullable=True))
+    comprador_email: str | None = Field(default=None, sa_column=Column(String(320), nullable=True))
+    comprador_telefono: str | None = Field(default=None, sa_column=Column(String(32), nullable=True))
     estado: str = Field(sa_column=Column(String(20), nullable=False))
     monto_total: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
     moneda: str = Field(sa_column=Column(String(3), nullable=False))
@@ -320,6 +339,8 @@ class TicketRow(SQLModel, table=True):
         Index("ix_sales_ticket_orden", "orden_id"),
         Index("ix_sales_ticket_item_reserva", "item_reserva_id"),
         Index("ix_sales_ticket_usuario", "usuario_id", text("creado_en DESC")),
+        Index("ix_sales_ticket_invitado", "invitado_id"),
+        CheckConstraint("num_nonnulls(usuario_id, invitado_id) = 1", name="ck_ticket_un_dueno"),
     )
 
     id: int | None = _identity()
@@ -330,9 +351,39 @@ class TicketRow(SQLModel, table=True):
     evento_id: str = _id_catalogo()
     sector_evento_id: str = _id_catalogo()
     asiento_evento_id: str | None = _id_catalogo(nullable=True)
-    usuario_id: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
+    usuario_id: uuid.UUID | None = Field(default=None, sa_column=Column(UUID(as_uuid=True), nullable=True))
+    invitado_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(UUID(as_uuid=True), ForeignKey("token_invitado.id", name="fk_ticket_invitado"), nullable=True),
+    )
     codigo_ticket: uuid.UUID = Field(sa_column=Column(UUID(as_uuid=True), nullable=False))
     estado: str = Field(sa_column=Column(String(20), nullable=False))
     precio_pagado: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
     creado_en: datetime = _ts()
+    actualizado_en: datetime = _ts()
+
+
+class VerificacionCompradorRow(SQLModel, table=True):
+    """Datos del comprador de una reserva de invitado y verificación de su email (etapa2-sales-checkout-
+    invitado, design D2 y D3): del código solo se guarda su HMAC. Se lee y escribe bajo el lock de la
+    reserva."""
+
+    __tablename__ = "verificacion_comprador"
+    __table_args__ = (
+        CheckConstraint("intentos_fallidos BETWEEN 0 AND 5", name="ck_verificacion_comprador_intentos"),
+        CheckConstraint("(hash_codigo IS NULL) = (codigo_vence_en IS NULL)", name="ck_verificacion_comprador_codigo"),
+    )
+
+    reserva_id: int = Field(
+        sa_column=Column(BigInteger, ForeignKey("reserva.id", ondelete="CASCADE"), primary_key=True)
+    )
+    nombre: str = Field(sa_column=Column(String(100), nullable=False))
+    apellido: str = Field(sa_column=Column(String(100), nullable=False))
+    email: str = Field(sa_column=Column(String(320), nullable=False))
+    telefono: str | None = Field(default=None, sa_column=Column(String(32), nullable=True))
+    hash_codigo: str | None = Field(default=None, sa_column=Column(String(64), nullable=True))
+    codigo_vence_en: datetime | None = _ts(nullable=True)
+    intentos_fallidos: int = Field(default=0, sa_column=Column(SmallInteger, nullable=False))
+    enviado_en: datetime | None = _ts(nullable=True)
+    verificado_en: datetime | None = _ts(nullable=True)
     actualizado_en: datetime = _ts()

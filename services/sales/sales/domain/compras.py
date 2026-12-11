@@ -7,6 +7,10 @@
   `payments/payment-intents`).
 - `EmisorDeTickets`: un ticket por asiento y `cantidad` tickets por ítem general.
 - Eventos de dominio `OrdenCreada` y `CompraConfirmada`.
+
+La orden y el ticket tienen el mismo dueño que la reserva: un usuario o un comprador invitado
+(design D1 de etapa2-sales-checkout-invitado). La orden de un invitado guarda los datos del
+comprador, que nunca van en los eventos.
 """
 
 import hashlib
@@ -17,12 +21,16 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sales.domain.errores import ReservaNoPagable, TransicionInvalida
+from sales.domain.comprador import DatosDeComprador
+from sales.domain.errores import CompradorNoVerificado, ReservaNoPagable, TransicionInvalida
+from sales.domain.invitados import Dueño
 from sales.domain.reservas import ClaveIdempotencia, EventoDeDominio, Reserva
 from sales.domain.valores import EstadoVenta, Precio
 
 MONEDA = "ARS"
 MAX_DESCRIPCION = 300
+# Payments reconoce un intento de invitado por este prefijo del `cliente_id` (design D8).
+PREFIJO_CLIENTE_INVITADO = "invitado:"
 
 
 class EstadoOrden(StrEnum):
@@ -81,7 +89,7 @@ class Orden:
     id: int | None
     reserva_id: int
     evento_id: str
-    usuario_id: uuid.UUID
+    usuario_id: uuid.UUID | None
     estado: EstadoOrden
     monto_total: Precio
     clave: uuid.UUID
@@ -91,9 +99,32 @@ class Orden:
     intento_pago_id: str | None = None
     checkout_url: str | None = None
     pagada_en: datetime | None = None
+    invitado_id: uuid.UUID | None = None
+    comprador: DatosDeComprador | None = None
+
+    def __post_init__(self) -> None:
+        Dueño(self.usuario_id, self.invitado_id)  # exactamente un dueño
+        if self.invitado_id is not None and self.comprador is None:
+            raise CompradorNoVerificado("la orden de un invitado lleva los datos del comprador")
+
+    @property
+    def dueño(self) -> Dueño:
+        return Dueño(self.usuario_id, self.invitado_id)
+
+    @property
+    def es_de_invitado(self) -> bool:
+        return self.invitado_id is not None
 
     @classmethod
-    def para(cls, reserva: Reserva, solicitud: SolicitudDeCheckout, ahora: datetime) -> "Orden":
+    def para(
+        cls,
+        reserva: Reserva,
+        solicitud: SolicitudDeCheckout,
+        ahora: datetime,
+        comprador: DatosDeComprador | None = None,
+    ) -> "Orden":
+        """La orden copia el dueño de la reserva. La de un invitado exige los datos del comprador ya
+        verificados (los de una reserva de usuario se ignoran)."""
         if reserva.id != solicitud.reserva_id:
             raise TransicionInvalida("la solicitud de checkout es de otra reserva")
         if reserva.total <= 0:
@@ -109,6 +140,8 @@ class Orden:
             clave=solicitud.clave.valor,
             hash_solicitud=solicitud.hash,
             creada_en=ahora,
+            invitado_id=reserva.invitado_id,
+            comprador=comprador if reserva.invitado_id is not None else None,
         )
 
     @property
@@ -169,7 +202,7 @@ class PedidoDeIntento:
     def para(cls, orden: Orden, reserva: Reserva, evento: DatosDeEvento, sales_ui_url: str) -> "PedidoDeIntento":
         return cls(
             orden_id=str(orden.id),
-            cliente_id=str(orden.usuario_id),
+            cliente_id=cliente_id(orden),
             monto=str(orden.monto_total),
             moneda=orden.moneda,
             evento_id=str(evento.evento_id),
@@ -180,6 +213,14 @@ class PedidoDeIntento:
             return_url=f"{sales_ui_url.rstrip('/')}/compra/{orden.id}",
             vence_en=reserva.vence_en,
         )
+
+
+def cliente_id(orden: Orden) -> str:
+    """El usuario, o `invitado:<orden_id>` para un comprador invitado (payments exige el token de
+    checkout para esos intentos)."""
+    if orden.es_de_invitado:
+        return f"{PREFIJO_CLIENTE_INVITADO}{orden.id}"
+    return str(orden.usuario_id)
 
 
 def descripcion_de_items(reserva: Reserva) -> str:
@@ -199,10 +240,14 @@ class Ticket:
     evento_id: str
     sector_evento_id: str
     asiento_evento_id: str | None
-    usuario_id: uuid.UUID
+    usuario_id: uuid.UUID | None
     estado: EstadoTicket
     precio_pagado: Precio
     creado_en: datetime
+    invitado_id: uuid.UUID | None = None
+
+    def __post_init__(self) -> None:
+        Dueño(self.usuario_id, self.invitado_id)  # exactamente un dueño
 
 
 class EmisorDeTickets:
@@ -233,9 +278,15 @@ class EmisorDeTickets:
                         estado=EstadoTicket.VALIDO,
                         precio_pagado=item.precio_unitario,
                         creado_en=ahora,
+                        invitado_id=orden.invitado_id,
                     )
                 )
         return tuple(tickets)
+
+
+def _usuario(orden: Orden) -> str | None:
+    """Los eventos solo dicen si el dueño es un invitado: ni su id interno ni sus datos."""
+    return str(orden.usuario_id) if orden.usuario_id is not None else None
 
 
 def orden_creada(orden: Orden, ahora: datetime) -> EventoDeDominio:
@@ -246,7 +297,8 @@ def orden_creada(orden: Orden, ahora: datetime) -> EventoDeDominio:
             "orden_id": orden.id,
             "reserva_id": orden.reserva_id,
             "evento_id": orden.evento_id,
-            "usuario_id": str(orden.usuario_id),
+            "usuario_id": _usuario(orden),
+            "invitado": orden.es_de_invitado,
             "monto_total": str(orden.monto_total),
             "moneda": orden.moneda,
         },
@@ -260,7 +312,8 @@ def compra_confirmada(orden: Orden, tickets: tuple[Ticket, ...], ahora: datetime
         datos={
             "orden_id": orden.id,
             "reserva_id": orden.reserva_id,
-            "usuario_id": str(orden.usuario_id),
+            "usuario_id": _usuario(orden),
+            "invitado": orden.es_de_invitado,
             "evento_id": orden.evento_id,
             "monto_total": str(orden.monto_total),
             "codigos_ticket": [str(t.codigo) for t in tickets],

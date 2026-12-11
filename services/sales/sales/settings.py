@@ -74,6 +74,18 @@ def _entero_positivo(env: Mapping[str, str], name: str, default: int) -> int:
 # etapa1-sales-eventos-catalog). Es el que usaba el evento demo.
 OWNER_PROVISORIO_ID = "00000000-0000-4000-8000-000000000001"
 
+# Clave de desarrollo del hash del código de verificación (design D3 de etapa2-sales-checkout-invitado).
+# En producción no se acepta.
+VERIFICACION_SECRET_DESARROLLO = "sales-verificacion-solo-desarrollo"
+ENTORNOS = ("desarrollo", "produccion")
+
+
+def _entorno(env: Mapping[str, str], name: str, default: str) -> str:
+    raw = _str(env, name, default).lower()
+    if raw not in ENTORNOS:
+        raise SettingsError(f"{name} debe ser desarrollo o produccion (valor recibido: {raw!r})")
+    return raw
+
 
 @dataclass(frozen=True)
 class SalesSettings:
@@ -106,12 +118,18 @@ class SalesSettings:
     # Atributos de la cookie del invitado, con los mismos nombres que identity.
     cookie_secure: bool = False
     cookie_domain: str | None = None
+    # Compra de invitados (design D5 y D6 de etapa2-sales-checkout-invitado).
+    entorno: str = "desarrollo"
+    verificacion_email: bool = True
+    verificacion_secret: str = VERIFICACION_SECRET_DESARROLLO
+    notifications_api_url: str = "http://notifications:8005"
+    notifications_timeout_seconds: float = 3.0
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
     env = os.environ if env is None else env
     d = SalesSettings()
-    return SalesSettings(
+    s = SalesSettings(
         database_url=_str(env, "DATABASE_URL", d.database_url),
         redis_url=_str(env, "REDIS_URL", d.redis_url),
         catalog_api_url=_url(env, "CATALOG_API_URL", d.catalog_api_url),
@@ -148,4 +166,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
         ),
         cookie_secure=_bool(env, "COOKIE_SECURE", d.cookie_secure),
         cookie_domain=(env.get("COOKIE_DOMAIN") or "").strip() or None,
+        entorno=_entorno(env, "SALES_ENTORNO", d.entorno),
+        verificacion_email=_bool(env, "SALES_VERIFICACION_EMAIL", d.verificacion_email),
+        verificacion_secret=(env.get("SALES_VERIFICACION_SECRET") or "").strip() or d.verificacion_secret,
+        notifications_api_url=_url(env, "NOTIFICATIONS_API_URL", d.notifications_api_url),
+        notifications_timeout_seconds=_positivo(env, "NOTIFICATIONS_TIMEOUT_SECONDS", d.notifications_timeout_seconds),
     )
+    if s.entorno == "produccion":
+        if not s.verificacion_email:
+            raise SettingsError("SALES_VERIFICACION_EMAIL=false no se acepta con SALES_ENTORNO=produccion")
+        if s.verificacion_secret == VERIFICACION_SECRET_DESARROLLO:
+            raise SettingsError("SALES_VERIFICACION_SECRET debe definirse con SALES_ENTORNO=produccion")
+    return s

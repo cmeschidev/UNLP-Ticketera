@@ -40,7 +40,7 @@ arrancar: crea los nuevos, actualiza roles y secretos y desactiva los que ya no 
 ```bash
 SERVICE_CLIENTS=sales,payments-simulador
 SERVICE_CLIENT_SALES_SECRET=dev-sales-secret-change-me     # 16 caracteres o más
-SERVICE_CLIENT_SALES_ROLES=payments:client,catalog:reader  # solo roles <servicio>:<rol>
+SERVICE_CLIENT_SALES_ROLES=payments:client,catalog:reader,notifications:send  # solo roles <servicio>:<rol>
 SERVICE_TOKEN_TTL_SECONDS=300
 ```
 
