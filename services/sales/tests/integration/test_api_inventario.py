@@ -6,7 +6,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -353,6 +353,17 @@ async def test_disponibilidad_publica(api, evento_id, engine):
     assert [(a["fila"], a["numero"]) for a in platea["asientos"]] == [(f, n) for f in "AB" for n in range(1, 6)]
     assert all(a["estado"] == "DISPONIBLE" for a in platea["asientos"])
     assert campo["asientos"] is None and campo["disponibles"] == 100 and campo["precio"] == "8000.00"
+
+
+async def test_disponibilidad_cerrada_en_la_ultima_hora(api, evento_id):
+    """El cierre fijo es una hora antes del inicio: a 30 minutos del inicio ya no está a la venta."""
+    inicia = datetime.now(UTC) + timedelta(minutes=30)
+    async with api(CatalogoFalso(cfg(evento_id, inicia_en=inicia))) as c:
+        await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
+        d = (await c.get(f"/api/v1/events/{evento_id}/availability")).json()
+
+    assert d["a_la_venta"] is False
+    assert datetime.fromisoformat(d["ventas_hasta"].replace("Z", "+00:00")) == inicia - timedelta(hours=1)
 
 
 async def test_cambio_de_asiento_se_ve_enseguida(api, evento_id, engine):

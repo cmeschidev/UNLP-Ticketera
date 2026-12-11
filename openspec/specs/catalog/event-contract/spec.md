@@ -5,7 +5,9 @@
 Define el contrato que catalog ofrece a los demás servicios sobre un evento publicado: el evento de
 dominio que publica cuando un evento se publica y el endpoint para consultar un evento, de modo que
 payments y sales conozcan fechas, owner y estado sin leer la base de catalog. La reprogramación y la
-cancelación quedan para la Etapa III.
+cancelación quedan fuera del alcance de la entrega final: no habrá Etapa III. Podrán incorporarse en
+una evolución futura del sistema, orientada a un entorno productivo o a necesidades reales de negocio,
+como tipos de mensaje nuevos y compatibles.
 
 ## Requirements
 
@@ -100,7 +102,7 @@ Agregar campos a `data` o tipos de mensaje nuevos al stream SHALL considerarse c
 cambia `version`; los consumidores SHALL ignorar los campos y los tipos que no conocen. Quitar o
 renombrar un campo, o cambiar su tipo o significado, SHALL publicarse con un `version` nuevo. Hoy
 `estado` siempre es `publicado`; un valor nuevo de `estado` SHALL llegar junto con su tipo de
-mensaje nuevo (por ejemplo, en la Etapa III) y es compatible.
+mensaje nuevo (por ejemplo, en una evolución futura) y es compatible.
 
 #### Scenario: Campo agregado
 - **GIVEN** consumidores de `version` 1
@@ -109,7 +111,7 @@ mensaje nuevo (por ejemplo, en la Etapa III) y es compatible.
 
 #### Scenario: Tipo de mensaje nuevo
 - **GIVEN** consumidores de `version` 1 que solo conocen `catalog.evento.publicado`
-- **WHEN** catalog empieza a publicar otro tipo en el stream (por ejemplo, en la Etapa III)
+- **WHEN** catalog empieza a publicar otro tipo en el stream (por ejemplo, en una evolución futura)
 - **THEN** los consumidores existentes lo ignoran y siguen procesando `catalog.evento.publicado`
 
 #### Scenario: Campo renombrado

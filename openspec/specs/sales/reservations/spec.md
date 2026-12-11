@@ -235,9 +235,10 @@ responder 422 `TOO_MANY_TICKETS`.
 - **THEN** responde 200 con la misma reserva, sin reservar de nuevo
 
 ### Requirement: Solo eventos a la venta
-Sales SHALL reservar solo entradas de eventos `HABILITADO` dentro de su ventana de ventas
-`[ventas_desde, ventas_hasta)`. Un evento desconocido SHALL responder 404 `EVENT_NOT_FOUND`, y
-uno que no está a la venta, 409 `EVENT_NOT_ON_SALE`.
+Sales SHALL reservar solo entradas de eventos `HABILITADO` dentro de su ventana de ventas efectiva
+`[ventas_desde, ventas_hasta)`, con el cierre fijo una hora antes del inicio (sin campo en catalog).
+Un evento desconocido SHALL responder 404 `EVENT_NOT_FOUND`, y uno que no está a la venta, 409
+`EVENT_NOT_ON_SALE`.
 
 #### Scenario: Evento inexistente
 - **WHEN** un `customer` reserva en el evento 999999
@@ -251,6 +252,21 @@ uno que no está a la venta, 409 `EVENT_NOT_ON_SALE`.
 #### Scenario: Venta cerrada
 - **WHEN** un `customer` reserva exactamente en `ventas_hasta`
 - **THEN** responde 409 `EVENT_NOT_ON_SALE`
+
+#### Scenario: Cierre fijo una hora antes del inicio
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un `customer` reserva a las 19:00
+- **THEN** responde 409 `EVENT_NOT_ON_SALE` y no se crea ninguna reserva
+
+#### Scenario: Un minuto antes del cierre fijo
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un `customer` reserva a las 18:59
+- **THEN** responde 201 con la reserva creada
+
+#### Scenario: Invitado en el cierre fijo
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un visitante sin sesión reserva a las 19:30
+- **THEN** responde 409 `EVENT_NOT_ON_SALE`, sin crear la reserva ni emitir token de invitado
 
 #### Scenario: Cancelación durante una reserva
 - **GIVEN** una sincronización que cancela el evento y una reserva del mismo evento en curso

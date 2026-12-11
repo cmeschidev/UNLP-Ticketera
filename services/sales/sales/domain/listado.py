@@ -8,7 +8,9 @@ sectores con `id`, `nombre`, `es_numerado`, `capacidad` y `precio`. Los eventos 
 
 - el inicio en hora de Argentina (UTC−3 fijo: Argentina no usa horario de verano);
 - el fin, `fecha_fin` + `hora_fin` si catalog los trae; si no, inicio + la duración provisoria;
-  la venta, de `inicio_venta` al inicio;
+  la venta, de `inicio_venta` al inicio del evento en la ventana persistida. El cierre efectivo
+  (una hora antes del inicio) es una regla fija de sales que se aplica al informar la
+  disponibilidad y al reservar; no es un campo de catalog;
 - el estado `HABILITADO` (el listado solo trae eventos publicados);
 - el owner provisorio, solo si el listado no trae `owner_id` (un catalog anterior a
   etapa1-catalog-owner-moneda);
