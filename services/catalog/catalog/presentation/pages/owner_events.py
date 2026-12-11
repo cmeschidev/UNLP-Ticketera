@@ -34,7 +34,7 @@ from catalog.domain.evento import (
     validar_tipo,
 )
 from catalog.domain.sector import (
-    ASIENTOS_POR_FILA_TRANSITORIO,
+    ASIENTOS_POR_FILA_DEFECTO,
     DatosSector,
     Sector,
     preview_asientos,
@@ -312,11 +312,15 @@ AYUDA_SECTORES = (
 SUGERENCIA_VIP = "VIP"
 
 
-def _preview_de(capacidad: int, es_numerado: bool) -> dict:
-    """Previsualización acotada para el estado del formulario; vacía para sectores generales."""
+def _preview_de(capacidad: int, es_numerado: bool, asientos_por_fila: int = ASIENTOS_POR_FILA_DEFECTO) -> dict:
+    """Previsualización acotada para el estado del formulario; vacía para sectores generales o layouts inválidos."""
+    vacia = {"filas": [], "cantidad_filas": 0, "cantidad_asientos": 0, "filas_adicionales": 0}
     if not es_numerado or capacidad <= 0:
-        return {"filas": [], "cantidad_filas": 0, "cantidad_asientos": 0, "filas_adicionales": 0}
-    vista = preview_asientos("nuevo", capacidad, ASIENTOS_POR_FILA_TRANSITORIO)
+        return vacia
+    try:
+        vista = preview_asientos("nuevo", capacidad, asientos_por_fila)
+    except ValueError:
+        return vacia
     return {
         "filas": [
             {"fila": fila.fila, "asientos": [asiento.numero for asiento in fila.asientos]} for fila in vista.filas
@@ -327,6 +331,13 @@ def _preview_de(capacidad: int, es_numerado: bool) -> dict:
     }
 
 
+def _entero(valor: object, defecto: int = 0) -> int:
+    try:
+        return int(str(valor).strip())
+    except (TypeError, ValueError):
+        return defecto
+
+
 def _sector_estado(
     *,
     sector_id: str = "",
@@ -334,24 +345,22 @@ def _sector_estado(
     es_numerado: bool = True,
     capacidad: str = "",
     precio: str = "",
+    asientos_por_fila: str = str(ASIENTOS_POR_FILA_DEFECTO),
     sugerido: bool = False,
 ) -> dict:
     """Sector editable del formulario, con la previsualización ya calculada."""
-    try:
-        capacidad_numero = int(str(capacidad).strip())
-    except (TypeError, ValueError):
-        capacidad_numero = 0
+    capacidad_numero = _entero(capacidad)
     datos = {
         "id": sector_id,
         "nombre": nombre,
         "es_numerado": es_numerado,
         "capacidad": capacidad,
         "precio": precio,
-        "asientos_por_fila": ASIENTOS_POR_FILA_TRANSITORIO if es_numerado else None,
+        "asientos_por_fila": asientos_por_fila if es_numerado else None,
         "sugerido": sugerido,
         "error": "",
     }
-    datos.update(_preview_de(capacidad_numero, es_numerado))
+    datos.update(_preview_de(capacidad_numero, es_numerado, _entero(asientos_por_fila)))
     return datos
 
 
@@ -369,7 +378,7 @@ def _vista_sector_de_evento(sector: Sector) -> dict:
         "es_numerado": sector.es_numerado,
         "capacidad": str(sector.capacidad),
         "precio": f"{sector.precio:.2f}",
-        "asientos_por_fila": sector.asientos_por_fila,
+        "asientos_por_fila": None if sector.asientos_por_fila is None else str(sector.asientos_por_fila),
         "sugerido": False,
         "error": "",
         "filas": []
@@ -416,13 +425,14 @@ def _sectores_para_guardar(sectores: list[dict]) -> tuple[list[DatosSector], boo
             vista.append(item)
             continue
         try:
+            es_numerado = bool(item.get("es_numerado", True))
             sector = Sector(
                 id=str(item.get("id") or "nuevo"),
                 nombre=str(item.get("nombre") or ""),
-                es_numerado=bool(item.get("es_numerado", True)),
+                es_numerado=es_numerado,
                 capacidad=capacidad,
                 precio=precio,
-                asientos_por_fila=(ASIENTOS_POR_FILA_TRANSITORIO if item.get("es_numerado", True) else None),
+                asientos_por_fila=(_entero(item.get("asientos_por_fila"), defecto=0) if es_numerado else None),
             )
         except DatoInvalido as exc:
             item["error"] = exc.mensaje
@@ -442,7 +452,10 @@ def _sectores_para_guardar(sectores: list[dict]) -> tuple[list[DatosSector], boo
         item["nombre"] = sector.nombre
         item["capacidad"] = str(sector.capacidad)
         item["precio"] = f"{sector.precio:.2f}"
-        item.update(_preview_de(sector.capacidad, sector.es_numerado))
+        item["asientos_por_fila"] = None if sector.asientos_por_fila is None else str(sector.asientos_por_fila)
+        item.update(
+            _preview_de(sector.capacidad, sector.es_numerado, sector.asientos_por_fila or ASIENTOS_POR_FILA_DEFECTO)
+        )
         vista.append(item)
     return datos, valido, vista
 
@@ -880,21 +893,27 @@ class FormularioEventoState(rx.State):
         """Actualiza un sector conservando el orden de creación y recalculando la preview."""
         if not (0 <= indice < len(self.sectores)):
             return None
-        if campo not in {"nombre", "capacidad", "precio", "es_numerado"}:
+        if campo not in {"nombre", "capacidad", "precio", "es_numerado", "asientos_por_fila"}:
             return None
         item = dict(self.sectores[indice])
         if campo == "es_numerado":
             item["es_numerado"] = str(valor) == "numerado"
-            item["asientos_por_fila"] = ASIENTOS_POR_FILA_TRANSITORIO if item["es_numerado"] else None
+            if item["es_numerado"]:
+                item["asientos_por_fila"] = str(item.get("asientos_por_fila") or ASIENTOS_POR_FILA_DEFECTO)
+            else:
+                item["asientos_por_fila"] = None
         else:
             item[campo] = str(valor)
         item["sugerido"] = False
         item["error"] = ""
-        try:
-            capacidad_numero = int(str(item.get("capacidad") or "").strip())
-        except (TypeError, ValueError):
-            capacidad_numero = 0
-        item.update(_preview_de(capacidad_numero, item["es_numerado"]))
+        capacidad_numero = _entero(item.get("capacidad"))
+        item.update(
+            _preview_de(
+                capacidad_numero,
+                item["es_numerado"],
+                _entero(item.get("asientos_por_fila")),
+            )
+        )
         self.sectores = [item if posicion == indice else sector for posicion, sector in enumerate(self.sectores)]
         FormularioEventoState._recalcular_cambios(self)
         return None
@@ -1053,6 +1072,7 @@ class FormularioEventoState(rx.State):
             self.confirmando = False
         FormularioEventoState._desde_evento(self, publicado)
         FormularioEventoState._descartar_borrador(self)
+        await c.notificador_sales.notificar_publicacion(publicado.id)
         self.confirmando = False
         self.alerta_publicacion = ""
         if "event_owner" in self.roles:
@@ -1631,8 +1651,7 @@ def _sector_editor(sector: rx.Var, indice: rx.Var) -> rx.Component:
                     "asientos_por_fila",
                     sector,
                     tipo="number",
-                    ayuda="Por ahora se generan filas de 10 butacas.",
-                    deshabilitado=True,
+                    ayuda="Cantidad de butacas por fila, entre 1 y 100.",
                 ),
             ),
         ),

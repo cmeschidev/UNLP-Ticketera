@@ -7,9 +7,9 @@ import pytest
 
 from catalog.domain.errors import DatoInvalido
 from catalog.domain.sector import (
+    ASIENTOS_POR_FILA_DEFECTO,
     ASIENTOS_POR_FILA_MAX,
     ASIENTOS_POR_FILA_MIN,
-    ASIENTOS_POR_FILA_TRANSITORIO,
     CAPACIDAD_GENERAL_MAX,
     CAPACIDAD_NUMERADO_MAX,
     FILAS_PREVIEW,
@@ -51,7 +51,7 @@ def test_namespace_y_nombre_de_fila_coinciden_con_sales():
 
 def test_id_de_asiento_coincide_con_sales_para_todos_los_asientos():
     for capacidad in (1, 9, 10, 11, 25, 100, 101):
-        propios = generar_asientos("sector-compat", capacidad, ASIENTOS_POR_FILA_TRANSITORIO)
+        propios = generar_asientos("sector-compat", capacidad, ASIENTOS_POR_FILA_DEFECTO)
         de_sales = sales_listado.asientos_generados("sector-compat", capacidad)
 
         assert [(a.id, a.fila, a.numero) for a in propios] == [
@@ -59,10 +59,20 @@ def test_id_de_asiento_coincide_con_sales_para_todos_los_asientos():
         ]
 
 
+@pytest.mark.parametrize("asientos_por_fila", [1, 5, 10, 25, 100])
+@pytest.mark.parametrize("capacidad", [1, 17, 100, 263])
+def test_layouts_variables_coinciden_con_sales(asientos_por_fila, capacidad):
+    """Con el layout publicado, Catalog y Sales generan los mismos ids, filas y números."""
+    propios = generar_asientos("sector-variable", capacidad, asientos_por_fila)
+    de_sales = sales_listado.asientos_generados("sector-variable", capacidad, asientos_por_fila)
+
+    assert [(a.id, a.fila, a.numero) for a in propios] == [(a.asiento_evento_id, a.fila, a.numero) for a in de_sales]
+
+
 def test_generar_270_asientos_cruza_de_z_a_aa_y_coincide_con_sales():
     """270 asientos con 10 por fila: A..Z + AA completas, numeración reiniciada y UUID5 de Sales."""
     capacidad = 270
-    propios = generar_asientos("sector-270", capacidad, ASIENTOS_POR_FILA_TRANSITORIO)
+    propios = generar_asientos("sector-270", capacidad, ASIENTOS_POR_FILA_DEFECTO)
     de_sales = sales_listado.asientos_generados("sector-270", capacidad)
 
     assert len(propios) == capacidad
@@ -154,7 +164,7 @@ def test_sector_numerado_exige_un_layout_entre_uno_y_cien():
             sector(asientos_por_fila=invalido)
         assert exc.value.campo == "asientos_por_fila"
 
-    for valido in (ASIENTOS_POR_FILA_MIN, ASIENTOS_POR_FILA_TRANSITORIO, ASIENTOS_POR_FILA_MAX):
+    for valido in (ASIENTOS_POR_FILA_MIN, ASIENTOS_POR_FILA_DEFECTO, ASIENTOS_POR_FILA_MAX):
         assert sector(asientos_por_fila=valido).asientos_por_fila == valido
 
 

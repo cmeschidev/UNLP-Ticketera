@@ -141,16 +141,34 @@ evento por separado: todo o nada por evento, serializado por evento y sin frenar
 - **THEN** el evento queda con una sola fila por sector y por asiento
 
 ### Requirement: Datos provisorios del listado
-Sales SHALL interpretar el inicio en UTC−3, calcular el fin sumando `SALES_DURACION_EVENTO_HORAS`
-y la venta desde `inicio_venta` hasta el inicio. SHALL usar `owner_id` o `SALES_OWNER_PROVISORIO_ID`
-si falta, y rechazar una `moneda` distinta de `ARS`.
+Sales SHALL interpretar el inicio en UTC−3 y la venta desde `inicio_venta` hasta el inicio. SHALL usar
+`fecha_fin` + `hora_fin` del listado como fin cuando ambas vienen; si faltan ambas, SHALL calcular el
+fin sumando `SALES_DURACION_EVENTO_HORAS` al inicio. Un fin a medias o no posterior al inicio SHALL
+rechazar el evento. SHALL usar `owner_id` o `SALES_OWNER_PROVISORIO_ID` si falta, y rechazar una
+`moneda` distinta de `ARS`.
 
-#### Scenario: Fechas del evento
+#### Scenario: Fechas del evento sin fin en el listado
 - **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00 e `inicio_venta`
-  2026-11-01T00:00:00Z
+  2026-11-01T00:00:00Z, sin `fecha_fin` ni `hora_fin`
 - **WHEN** se sincroniza
 - **THEN** sales guarda el inicio 2026-12-15T23:00Z, el fin 2026-12-16T02:00Z y la venta desde
   2026-11-01T00:00Z hasta el inicio
+
+#### Scenario: Fin real del listado
+- **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00, `fecha_fin` 2026-12-16 y
+  `hora_fin` 01:30
+- **WHEN** se sincroniza
+- **THEN** sales guarda el fin real 2026-12-16T04:30Z en lugar de la duración provisoria
+
+#### Scenario: Fin a medias en el listado
+- **GIVEN** un evento que trae solo `fecha_fin` o solo `hora_fin`
+- **WHEN** se sincroniza
+- **THEN** sales lo saltea como inválido y sincroniza los demás
+
+#### Scenario: Fin no posterior al inicio
+- **GIVEN** un evento cuyo fin real es igual o anterior a su inicio
+- **WHEN** se sincroniza
+- **THEN** sales lo saltea como inválido y sincroniza los demás
 
 #### Scenario: Owner del listado
 - **GIVEN** un evento del listado con `owner_id` `00000000-0000-4000-8000-000000000101`

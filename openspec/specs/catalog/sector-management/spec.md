@@ -13,7 +13,7 @@ sectores.
 ### Requirement: Modelo de sector
 Catalog SHALL modelar cada sector de un evento con `id`, `nombre`, `es_numerado`, `capacidad`,
 `precio`, `asientos_por_fila` y `orden`. Un sector numerado SHALL exigir `asientos_por_fila` entero
-mayor a 0. Un sector general SHALL exigir `asientos_por_fila = null` y SHALL NOT tener asientos. El
+entre 1 y 100. Un sector general SHALL exigir `asientos_por_fila = null` y SHALL NOT tener asientos. El
 precio SHALL ser un decimal finito mayor o igual a 0.
 
 #### Scenario: Sector numerado válido
@@ -69,9 +69,14 @@ en cada fila. La última fila MAY quedar incompleta.
 - **THEN** crea filas A hasta Z y luego AA, con numeración 1 a 10 en cada fila
 
 #### Scenario: Cantidad igual a la capacidad
-- **GIVEN** un sector numerado con cualquier capacidad válida y 10 asientos por fila
+- **GIVEN** un sector numerado con cualquier capacidad válida y cualquier `asientos_por_fila` entre 1 y 100
 - **WHEN** Catalog genera sus asientos
 - **THEN** la cantidad de asientos generados es exactamente la capacidad del sector
+
+#### Scenario: Generación con filas de un asiento
+- **GIVEN** un sector numerado con `capacidad = 3` y `asientos_por_fila = 1`
+- **WHEN** Catalog genera sus asientos
+- **THEN** crea los asientos A1, B1 y C1
 
 ### Requirement: Identificador determinista de asiento
 Cada asiento SHALL tener un identificador determinista y estable calculado como UUID5 del namespace
@@ -88,26 +93,30 @@ generaciones con el mismo sector y layout SHALL producir los mismos identificado
 - **WHEN** Catalog genera sus asientos
 - **THEN** los ids coinciden con los que `sales.domain.listado` genera para ese mismo sector
 
-### Requirement: Restricción transitoria de asientos por fila
-Mientras Sales no consuma la configuración real de asientos de Catalog, el backend SHALL rechazar
-sectores numerados con `asientos_por_fila` distinto de 10 y la UI SHALL mostrar el valor 10 como
-deshabilitado. El modelo de datos SHALL soportar valores de `asientos_por_fila` entre 1 y 100,
-aunque la restricción transitoria exija 10.
+### Requirement: Asientos por fila configurables
+Catalog SHALL aceptar para los sectores numerados cualquier `asientos_por_fila` entero entre 1 y 100,
+tanto en el alta como en la edición, y SHALL persistirlo junto con el sector. La UI SHALL permitir
+editar el valor en ese rango. Sales SHALL consumir el valor publicado para generar sus butacas.
 
-#### Scenario: Valor distinto de 10 rechazado
+#### Scenario: Valor variable aceptado
 - **GIVEN** un borrador válido
-- **WHEN** el dueño intenta guardar un sector numerado con `asientos_por_fila = 8`
-- **THEN** responde 422 con el campo `asientos_por_fila` y no se persiste el cambio
+- **WHEN** el dueño guarda un sector numerado con `capacidad = 25` y `asientos_por_fila = 5`
+- **THEN** responde 200, el sector persiste `asientos_por_fila = 5` y genera 5 filas de 5 asientos
+
+#### Scenario: Valores límite aceptados
+- **GIVEN** un borrador válido
+- **WHEN** el dueño guarda sectores numerados con `asientos_por_fila = 1` y con `asientos_por_fila = 100`
+- **THEN** ambos se persisten y generan sus asientos con esa distribución
 
 #### Scenario: Valor fuera del rango de dominio
 - **GIVEN** un borrador válido
-- **WHEN** se intenta guardar un sector numerado con `asientos_por_fila = 101`
+- **WHEN** se intenta guardar un sector numerado con `asientos_por_fila = 0` o `101`
 - **THEN** responde 422 con el campo `asientos_por_fila` y no se persiste el cambio
 
-#### Scenario: UI muestra valor fijo
+#### Scenario: UI editable
 - **GIVEN** el formulario de alta o edición de un borrador
 - **WHEN** el dueño configura un sector numerado
-- **THEN** el campo de asientos por fila muestra 10, está deshabilitado y no puede cambiarse
+- **THEN** el campo de asientos por fila muestra el valor actual, está habilitado y acepta enteros de 1 a 100
 
 ### Requirement: Gestión de sectores solo en borrador
 Solo el dueño del evento SHALL poder agregar, modificar o eliminar sectores de sus propios eventos.
@@ -187,13 +196,13 @@ incluir la lista completa de asientos.
 La interfaz de alta y edición SHALL incluir una sección de sectores en español y referirse al
 usuario como dueño o creador del evento. En el alta SHALL ofrecer un sector `VIP` numerado como
 sugerencia editable y eliminable, sin comportamiento especial. SHALL permitir agregar, editar y
-eliminar sectores, mostrar el campo de asientos por fila en 10 deshabilitado y mantener el orden de
+eliminar sectores, editar el campo de asientos por fila entre 1 y 100 y mantener el orden de
 creación sin reordenamiento.
 
 #### Scenario: Sector VIP inicial
 - **GIVEN** el formulario de alta
 - **WHEN** se renderiza la sección de sectores
-- **THEN** muestra un sector `VIP` numerado con capacidad y precio vacíos y 10 asientos por fila deshabilitado, y permite renombrarlo o eliminarlo
+- **THEN** muestra un sector `VIP` numerado con capacidad y precio vacíos y 10 asientos por fila editable, y permite renombrarlo o eliminarlo
 
 #### Scenario: Agregar, editar y eliminar sectores
 - **GIVEN** un borrador con un sector
@@ -206,8 +215,9 @@ creación sin reordenamiento.
 - **THEN** no muestra asientos por fila ni previsualización de butacas
 
 ### Requirement: Previsualización y guardado en la interfaz
-La previsualización SHALL mostrar las primeras 3 filas con hasta 10 asientos por fila e indicar los
-totales de filas y asientos y las filas no representadas. El formulario SHALL usar un único
+La previsualización SHALL mostrar las primeras 3 filas con hasta 10 asientos por fila (o la cantidad
+real cuando el layout tenga menos) e indicar los totales de filas y asientos y las filas no
+representadas. El formulario SHALL usar un único
 guardado; ante un error SHALL NOT mostrar éxito parcial y SHALL conservar los valores editados. El
 borrador backend-only SHALL incluir los sectores. Un evento publicado o un `admin` SHALL ver la
 sección en solo lectura.
@@ -277,8 +287,9 @@ ni detalles internos.
 ### Requirement: Previsualización informativa de asientos
 La respuesta de gestión de un borrador SHALL incluir, por cada sector numerado, la cantidad de
 filas, la cantidad de asientos y una previsualización de las primeras 3 filas con hasta 10 asientos
-por fila. La previsualización SHALL ser informativa y SHALL NOT exponer un mecanismo de selección
-de asientos. Los sectores generales SHALL NOT incluir previsualización de asientos.
+por fila (o la cantidad real cuando el layout tenga menos). La previsualización SHALL ser informativa
+y SHALL NOT exponer un mecanismo de selección de asientos. Los sectores generales SHALL NOT incluir
+previsualización de asientos.
 
 #### Scenario: Preview de sector numerado
 - **GIVEN** un sector numerado con 50 filas y 500 asientos
@@ -294,7 +305,7 @@ de asientos. Los sectores generales SHALL NOT incluir previsualización de asien
 La migración SHALL preservar eventos, sectores, reservas, órdenes, tickets e inventario existentes.
 Los asientos backfilleados para sectores numerados existentes SHALL reproducir exactamente los
 identificadores deterministas ya generados por Sales para el mismo `sector_id`, capacidad y
-distribución de 10 asientos por fila.
+distribución de asientos por fila.
 
 #### Scenario: Backfill compatible con Sales
 - **GIVEN** sectores numerados existentes con ids `s-1` a `s-6`
