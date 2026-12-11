@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sales.domain.errores import ConfiguracionInvalida
+from sales.domain.inventario import InventarioDeEvento
 from sales.domain.listado import (
     ParametrosProvisorios,
     asientos_generados,
@@ -41,6 +42,17 @@ def test_fechas_del_evento():
     assert c.inicia_en == datetime(2026, 12, 15, 23, 0, tzinfo=UTC)  # 20:00 en Argentina (UTC−3)
     assert c.finaliza_en == datetime(2026, 12, 16, 2, 0, tzinfo=UTC)
     assert (c.ventas.desde, c.ventas.hasta) == (datetime(2026, 11, 1, tzinfo=UTC), c.inicia_en)
+
+
+def test_el_cierre_de_venta_es_fijo_una_hora_antes_del_inicio():
+    c = configuracion_desde_listado(item(), PROVISORIOS)
+    inv = InventarioDeEvento.desde_configuracion(c)
+
+    # La ventana persistida sigue siendo [inicio_venta, inicio); el cierre efectivo lo deriva sales.
+    assert c.ventas.hasta == c.inicia_en
+    assert inv.cierra_venta_en == c.inicia_en - timedelta(hours=1)
+    assert inv.a_la_venta(c.inicia_en - timedelta(hours=1, seconds=1))
+    assert not inv.a_la_venta(c.inicia_en - timedelta(minutes=30))
 
 
 def test_fin_real_del_evento_tiene_prioridad_sobre_la_duracion_provisoria():

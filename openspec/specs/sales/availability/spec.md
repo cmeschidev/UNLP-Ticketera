@@ -63,8 +63,9 @@ sector numerado SHALL coincidir con la cantidad de asientos `DISPONIBLE`.
 
 ### Requirement: Indicador de venta abierta
 La respuesta SHALL indicar `a_la_venta` verdadero solo si el evento está `HABILITADO` y el momento
-de la consulta está dentro de `[ventas_desde, ventas_hasta)`. La disponibilidad de un evento que
-no está a la venta SHALL igualmente informarse.
+de la consulta está dentro de `[ventas_desde, ventas_hasta)`, donde `ventas_hasta` es el cierre
+efectivo: como máximo, una hora antes de `inicia_en` (regla fija de sales, sin campo en catalog).
+La disponibilidad de un evento que no está a la venta SHALL igualmente informarse.
 
 #### Scenario: Venta abierta
 - **GIVEN** un evento `HABILITADO` cuya venta empezó ayer y termina mañana
@@ -79,6 +80,16 @@ no está a la venta SHALL igualmente informarse.
 #### Scenario: Límite exclusivo
 - **WHEN** se consulta exactamente en `ventas_hasta`
 - **THEN** `a_la_venta` es falso
+
+#### Scenario: Cierre fijo una hora antes del inicio
+- **GIVEN** un evento `HABILITADO` que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** se consulta a las 19:00
+- **THEN** `a_la_venta` es falso y `ventas_hasta` informa las 19:00
+
+#### Scenario: Un minuto antes del cierre fijo
+- **GIVEN** un evento `HABILITADO` que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** se consulta a las 18:59
+- **THEN** `a_la_venta` es verdadero
 
 #### Scenario: Evento cancelado
 - **GIVEN** un evento `CANCELADO` con la ventana de ventas abierta
