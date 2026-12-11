@@ -14,6 +14,7 @@ import sales.container as container_module
 from sales.application.reservas import ConsultarReserva
 from sales.container import Container
 from sales.domain.inventario import InventarioDeEvento
+from sales.domain.invitados import Dueño, emitir_token
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado, Reserva, SolicitudDeReserva, ValidadorDeSolicitud
 from sales.presentation.pages.reserva import ReservaState, formatear_restante, reserva_id_de_url, reserva_page
 from sales.settings import SalesSettings
@@ -40,11 +41,15 @@ def reserva(creada: datetime) -> Reserva:
 
 @pytest.fixture
 def usar(monkeypatch):
-    def _usar(r: Reserva | None, inv: InventarioDeEvento | None = None):
+    def _usar(r: Reserva | None, inv: InventarioDeEvento | None = None, tokens=()):
+        por_hash = {e.fila.hash: e.fila for e in tokens}
+
         @contextmanager
         def uow():
             yield SimpleNamespace(
-                obtener=lambda rid: r if r and rid == r.id else None, orden_de_reserva=lambda rid: None
+                obtener=lambda rid: r if r and rid == r.id else None,
+                orden_de_reserva=lambda rid: None,
+                token_por_hash=por_hash.get,
             )
 
         @contextmanager
@@ -59,8 +64,10 @@ def usar(monkeypatch):
     return _usar
 
 
-def state(url: str, sub: str | None = DUENO, roles=("customer",)):
+def state(url: str, sub: str | None = DUENO, roles=("customer",), invitado: str | None = None):
     cookie = f"access_token={issue_token(KEYPAIR, sub=sub, roles=list(roles))}" if sub else ""
+    if invitado:
+        cookie = f"{cookie}; tiketear_invitado={invitado}" if cookie else f"tiketear_invitado={invitado}"
     s = SimpleNamespace(
         estado="cargando",
         reserva_id=0,
@@ -199,3 +206,54 @@ async def test_un_admin_no_paga(monkeypatch, roles):
 
     assert await ReservaState.pagar.fn(s) is None
     assert s.pago_mensaje == "Tu usuario no puede comprar entradas." and s.enviando is False and llamadas == []
+
+
+# --- comprador invitado (etapa2-sales-reserva-invitado, design D7) ---------------------------------
+
+
+def de_invitado(creada: datetime):
+    r, inv = reserva(creada)
+    emitido = emitir_token(creada, timedelta(hours=24))
+    r = r.__class__(**{**r.__dict__, "usuario_id": None, "invitado_id": emitido.fila.id})
+    assert r.dueño == Dueño.de_invitado(emitido.fila.id)
+    return r, inv, emitido
+
+
+async def test_invitado_ve_su_reserva_sin_pagar(usar):
+    r, inv, emitido = de_invitado(datetime.now(UTC) - timedelta(minutes=1))
+    usar(r, inv, tokens=[emitido])
+    s = state(f"{UI}/reservas/7", sub=None, invitado=emitido.token)
+    assert await ReservaState.on_load.fn(s) is ReservaState.cuenta_regresiva
+    assert s.estado == "ok" and s.estado_reserva == "PENDIENTE" and s.es_de_invitado is True
+    assert s.total == "$ 31.000,00"
+    # "Pagar" no hace nada para una reserva de invitado (el pago llega con el issue 04).
+    s.enviando, s.clave_checkout, s.clave_checkout_reserva_id, s.pago_mensaje = False, "", 0, ""
+    assert await ReservaState.pagar.fn(s) is None and s.clave_checkout == ""
+
+
+async def test_otro_invitado_va_al_login(usar):
+    r, inv, emitido = de_invitado(datetime.now(UTC))
+    otro = emitir_token(datetime.now(UTC), timedelta(hours=24))
+    usar(r, inv, tokens=[emitido, otro])
+    evento = await ReservaState.on_load.fn(state(f"{UI}/reservas/7", sub=None, invitado=otro.token))
+    assert redirect_url(evento).startswith("http://localhost:8001/api/v1/auth/refresh?next=")
+
+
+async def test_usuario_con_la_reserva_de_su_navegador_como_invitado(usar):
+    r, inv, emitido = de_invitado(datetime.now(UTC))
+    usar(r, inv, tokens=[emitido])
+    s = state(f"{UI}/reservas/7", invitado=emitido.token)  # con sesión del usuario y la cookie
+    await ReservaState.on_load.fn(s)
+    assert s.estado == "ok" and s.es_de_invitado is True
+
+
+async def test_con_sesion_la_reserva_de_un_invitado_ajeno_no_existe(usar):
+    r, inv, _ = de_invitado(datetime.now(UTC))
+    usar(r, inv)
+    s = state(f"{UI}/reservas/7")
+    assert await ReservaState.on_load.fn(s) is None and s.estado == "no_encontrada"
+
+
+def test_la_pagina_tiene_el_aviso_del_pago_sin_cuenta():
+    render = json.dumps(reserva_page().render(), default=str, ensure_ascii=False)
+    assert "El pago sin cuenta todav" in render and "es_de_invitado" in render  # Reflex escapa los acentos

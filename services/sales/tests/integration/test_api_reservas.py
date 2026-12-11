@@ -99,9 +99,11 @@ async def test_clave_ausente_o_invalida(client, ev, clave, codigo):
     assert r.status_code == 400 and r.json()["code"] == codigo
 
 
-async def test_sin_token(client, ev):
+async def test_sin_token_reserva_como_invitado(client, ev):
+    """Sin access token reserva un comprador invitado (etapa2-sales-reserva-invitado; más casos en
+    `test_api_invitado.py`)."""
     r = await client.post("/api/v1/reservations", json=cuerpo(ev), headers={"Idempotency-Key": str(uuid.uuid4())})
-    assert r.status_code == 401
+    assert r.status_code == 201 and r.headers["x-guest-token"]
 
 
 async def test_sin_rol_customer_y_token_de_servicio(client, ev):
