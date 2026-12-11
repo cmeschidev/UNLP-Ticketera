@@ -54,9 +54,15 @@ def test_crear_y_consultar(entorno):
     assert (p.version, p.sistema, p.activa, p.actualizada_por) == (1, False, True, "admin-1")
     assert up.VerPlantilla(deps)("recordatorio") == p
     nombres = [x.nombre for x in up.ListarPlantillas(deps)()]
-    assert nombres == ["completar-registro", "cortesia-emitida", "recordatorio"]
+    assert nombres == [
+        "completar-registro",
+        "compra-confirmada",
+        "cortesia-emitida",
+        "recordatorio",
+        "verificacion-email",
+    ]
     solo_sms = [x.nombre for x in up.ListarPlantillas(deps)(FiltroPlantillas(canal=Canal.SMS))]
-    assert solo_sms == ["completar-registro", "recordatorio"]
+    assert solo_sms == ["completar-registro", "compra-confirmada", "recordatorio"]
     with pytest.raises(NoEncontrado):
         up.VerPlantilla(deps)("no-existe")
 
@@ -205,7 +211,7 @@ def test_vista_previa_del_borrador_sin_guardar(entorno):
     datos, deps = entorno
     m = up.PrevisualizarBorrador(deps)("", BORRADOR, Canal.EMAIL, {"evento": "Recital X"})
     assert "<strong>Recital X</strong>" in m.html
-    assert "borrador" not in datos.plantillas and len(datos.plantillas) == 2
+    assert "borrador" not in datos.plantillas and len(datos.plantillas) == 4
 
 
 def test_vista_previa_del_borrador_con_errores(entorno):

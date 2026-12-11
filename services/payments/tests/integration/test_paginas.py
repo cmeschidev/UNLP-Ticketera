@@ -22,7 +22,7 @@ pytestmark = pytest.mark.integration
 
 UI = "http://localhost:3004"
 FIN = datetime.now(UTC) + timedelta(days=10)
-METODOS = ("_id_de_url", "_mostrar", "_cargar", "_entrar", "_paso")
+METODOS = ("_id_de_url", "_token_de_url", "_mostrar", "_cargar", "_entrar", "_paso")
 
 
 def cookie(sub="c-42", roles=("customer",)) -> str:
@@ -43,7 +43,9 @@ def estado(cls, path: str, cookie_header: str = ""):
         medios=[],
         mensaje="",
         hay_disponibles=True,
+        reintentar="",
         _usuario_id="",
+        _token="",
         retenido="",
         disponible="",
         liquidado="",
@@ -216,6 +218,100 @@ async def test_pendiente_que_se_aprueba_sin_recargar(c):
     seguir = await r._paso()
 
     assert not seguir and r.intento_estado == "aprobado"
+
+
+# --- etapa2-payments-checkout-invitado: comprador invitado -----------------------------------------
+
+
+async def crear_invitado(c, orden_id="orden-inv") -> tuple[str, str]:
+    """Crea un intento de invitado y devuelve su id y el token de su `checkout_url`."""
+    intento_id = await crear(c, orden_id, cliente=f"invitado:{orden_id}")
+    url = (await asyncio.to_thread(c.caso(uc.ConsultarIntento), intento_id))["checkout_url"]
+    return intento_id, url.split("?token=", 1)[1]
+
+
+async def abrir_invitado(c, intento_id, token, cookie_header=""):
+    query = f"?token={token}" if token is not None else ""
+    s = estado(CheckoutState, f"/checkout/{intento_id}{query}", cookie_header)
+    return s, await CheckoutState.on_load.fn(s)
+
+
+async def test_invitado_sin_sesion_ve_su_checkout(c):
+    intento_id, token = await crear_invitado(c)
+    s, evento = await abrir_invitado(c, intento_id, token)
+
+    assert evento is None and s.estado == "ok"
+    assert s.evento_nombre == "Recital X" and s.monto_texto == "$ 15.000,00" and s.hay_disponibles
+    assert s.reintentar == f"/checkout/{intento_id}?token={token}"
+
+
+@pytest.mark.parametrize("token", [None, "", "token-falso"])
+async def test_invitado_sin_token_valido_no_encuentra_el_pago(c, token):
+    intento_id, _ = await crear_invitado(c)
+    s, evento = await abrir_invitado(c, intento_id, token)
+
+    assert evento is None  # no manda al login
+    assert s.estado == "no_encontrado" and s.monto_texto == ""
+    assert await CheckoutState.elegir.fn(s, "mercadopago") is None
+    assert (await asyncio.to_thread(c.caso(uc.ConsultarIntento), intento_id))["estado"] == "pendiente"
+
+
+async def test_token_de_otro_intento(c):
+    a, _ = await crear_invitado(c, "orden-a")
+    _, token_b = await crear_invitado(c, "orden-b")
+    s, _ = await abrir_invitado(c, a, token_b)
+
+    assert s.estado == "no_encontrado"
+
+
+async def test_cliente_con_sesion_puede_pagar_el_link_de_un_invitado(c):
+    intento_id, token = await crear_invitado(c)
+    s, _ = await abrir_invitado(c, intento_id, token, cookie("c-77"))
+
+    assert s.estado == "ok"
+    assert redirect_a(await CheckoutState.elegir.fn(s, "modo")).startswith(f"{UI}/fake-gw/modo/pagar/")
+
+
+async def test_intento_de_usuario_sigue_pidiendo_sesion_aunque_traiga_token(c):
+    intento_id = await crear(c, "orden-u")
+    s = estado(CheckoutState, f"/checkout/{intento_id}?token=cualquiera", "")
+    evento = await CheckoutState.on_load.fn(s)
+
+    assert redirect_a(evento).startswith("http://localhost:8001/api/v1/auth/refresh?next=")
+
+
+async def test_invitado_paga_vuelve_del_gateway_y_reintenta(c):
+    intento_id, token = await crear_invitado(c)
+    s, _ = await abrir_invitado(c, intento_id, token)
+    primero = await CheckoutState.elegir.fn(s, "mercadopago")
+    segundo = await CheckoutState.elegir.fn(s, "mercadopago")
+    assert redirect_a(primero) == redirect_a(segundo)  # doble clic: un solo cobro
+    ref = redirect_a(primero).rsplit("/", 1)[1]
+
+    cobro, _ = await asyncio.to_thread(c.fake_gateways.resolver, "mercadopago", ref, "rechazar")
+    assert cobro.return_url == f"{UI}/checkout/{intento_id}/resultado?token={token}"
+
+    r = estado(ResultadoState, f"/checkout/{intento_id}/resultado?token={token}")
+    assert await ResultadoState.on_load.fn(r) is None
+    assert r.ultimo_cobro_estado == "rechazado" and r.reintentar == f"/checkout/{intento_id}?token={token}"
+
+    s, _ = await abrir_invitado(c, intento_id, token)
+    ref = redirect_a(await CheckoutState.elegir.fn(s, "modo")).rsplit("/", 1)[1]
+    await asyncio.to_thread(c.fake_gateways.resolver, "modo", ref, "aprobar")
+    r = estado(ResultadoState, f"/checkout/{intento_id}/resultado?token={token}")
+    evento = await ResultadoState.on_load.fn(r)
+    assert r.intento_estado == "aprobado" and evento is ResultadoState.seguir
+    assert r.volver == f"http://localhost:3003/compra/orden-1?intento_id={intento_id}&estado=aprobado"
+
+
+async def test_resultado_del_invitado_sin_token(c):
+    intento_id, token = await crear_invitado(c)
+    s, _ = await abrir_invitado(c, intento_id, token)
+    await CheckoutState.elegir.fn(s, "mercadopago")
+
+    r = estado(ResultadoState, f"/checkout/{intento_id}/resultado")
+    assert await ResultadoState.on_load.fn(r) is None
+    assert r.estado == "no_encontrado"
 
 
 # --- 8.3: saldo del owner -------------------------------------------------------------------------
