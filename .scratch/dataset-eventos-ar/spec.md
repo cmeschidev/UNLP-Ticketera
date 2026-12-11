@@ -309,3 +309,10 @@ paquete del workspace. Ningún servicio lo usa en producción: es un dataset fue
   - el SQLite versionado se compara por contenido, no por bytes.
 
   El motivo de cada cambio está en el design archivado.
+- **2026-12-11:** aunque por decisiones académicas no habrá Etapa III, la fase 2 (fuentes reales,
+  generación de unos 5.000 eventos y descripciones con el LLM) sigue dentro de los pendientes de
+  Etapa II, junto con las recomendaciones, la caché y las pruebas de rendimiento asociadas al
+  dataset y al simulador. La decisión sobre la Etapa III no los cancela; su priorización queda en
+  manos de la Etapa II. Lo único que queda fuera de la entrega final es lo exclusivamente previsto
+  para la Etapa III, que podrá incorporarse en una evolución futura del sistema orientada a un
+  entorno productivo o a necesidades reales de negocio.

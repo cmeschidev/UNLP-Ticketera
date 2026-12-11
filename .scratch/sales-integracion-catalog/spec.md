@@ -1,6 +1,6 @@
 # Spec: integración de sales con los eventos de catalog
 
-Status: blocked
+Status: en curso — quedan los issues 01 (solo la semilla demo), 03 y 05; el 04 ya está terminado y el 07 quedó fuera de alcance (ver Comments del 2026-12-11)
 
 Etapa I. Surge de la revisión de sales contra catalog del 2026-11-23 (ver `docs/sales/modelo-de-datos.md`,
 puntos abiertos 1 a 3).
@@ -37,16 +37,16 @@ tiene. El evento demo de sales desaparece. Cuando catalog publique los datos que
 4. **Etapa 3, `etapa1-sales-contrato-catalog`:** depende de catalog. Reemplaza los datos
    provisorios por los reales a medida que catalog cierre sus pendientes.
 
-## Datos provisorios de sales (Etapa 2)
+## Datos de catalog en sales (estado al 2026-12-11)
 
-| Dato | Provisorio | Se reemplaza con |
+| Dato | Estado actual | Referencia |
 |---|---|---|
-| Fin del evento | inicio + `SALES_DURACION_EVENTO_HORAS` (3 h por defecto) | issue 04 |
-| Asientos de un sector numerado | generados desde la capacidad, filas de 10 (A1..A10, B1..B10, ...) | issue 06 |
-| Ventana de venta | de `inicio_venta` al inicio del evento | issue 05 |
-| Estado | en venta mientras el evento está en el listado | issue 07 |
-| Aviso de cambios | consulta periódica del listado | issue 08 |
-| Owner del evento | `SALES_OWNER_PROVISORIO_ID` (el listado no expone `owner_id`) | issue 02 |
+| Fin del evento | Real: `fecha_fin`/`hora_fin` en el modelo, la API y el listado; sales lo usa como `finaliza_en`. El fallback inicio + `SALES_DURACION_EVENTO_HORAS` queda solo para eventos sin fin (anteriores o del dataset) | issue 04 (`done`) |
+| Asientos de un sector numerado | Real: catalog modela los asientos con id determinista y expone `asientos_por_fila`; sales genera sus ids UUID5 estables desde ese layout | issue 06 (`done`) |
+| Ventana de venta | Provisorio: de `inicio_venta` al inicio del evento | issue 05 (pendiente) |
+| Estado | Definitivo para esta entrega: en venta mientras el evento está en el listado; si deja de aparecer, la venta se detiene sin borrar reservas ni tickets. No habrá estados cancelado/suspendido: no se llevará a cabo la Etapa III | issue 07 (`wontfix`) |
+| Aviso de cambios | Real: catalog avisa a sales con `PUT /api/v1/events/{id}/inventory` al publicar, y el polling periódico sigue reconciliando | issue 08 (`done`) |
+| Owner del evento | Real: `owner_id` (el `sub` del organizador en identity) en el modelo y en el listado. `SALES_OWNER_PROVISORIO_ID` queda solo como fallback si un evento no lo trae | issue 02 (`done`) |
 
 ## Pendientes de catalog
 
@@ -75,3 +75,4 @@ venta.
 
 - 2026-12-03: estado `blocked`. Las etapas 1 y 2 están hechas (`etapa1-sales-ids-catalog` y `etapa1-sales-eventos-catalog`, archivados). La etapa 3, `etapa1-sales-contrato-catalog`, espera que catalog publique los datos que hoy sales completa de forma provisoria (fin del evento, asientos, owner), que dependen del contrato de eventos de catalog.
 - 2026-12-03: el contrato de eventos pasó a la Etapa II como `etapa2-catalog-contrato-eventos`, así que la etapa 3 de esta spec también queda para la Etapa II. En la Etapa I sales sigue con la sincronización periódica y los datos provisorios. Los issues 03, 04, 07 y 08 quedan listos para esa etapa.
+- 2026-12-11: actualización de estado. Por decisiones académicas no habrá Etapa III: las funcionalidades previstas exclusivamente para esa etapa (estados cancelado/suspendido/despublicado, reprogramación y devoluciones) quedan fuera del alcance de la entrega final y podrán incorporarse en una evolución futura del sistema, orientada a un entorno productivo o a necesidades reales de negocio; el issue 07 pasa a `wontfix`. El issue 04 (fin del evento) pasa a `done`: el fin real ya se publica en el listado y sales lo consume, con fallback solo para eventos sin fin. La tabla «Datos de catalog en sales» refleja la implementación real. Quedan pendientes el 01 (solo la semilla demo), el 03 (consulta por id; el endpoint del contrato no incluye sectores) y el 05 (fin de la ventana de venta). La spec vigente `catalog/event-contract` (stream en Redis, outbox, `version_evento` y consulta por id) se conserva tal cual como especificación todavía sin implementar: no se retiran esos requerimientos por esta decisión.
