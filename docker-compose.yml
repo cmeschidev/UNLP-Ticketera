@@ -273,6 +273,7 @@ services:
       # Gateways simulados: secretos de los webhooks (solo de desarrollo) y fallas iniciales
       FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET: ${FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET:-dev-mercadopago-webhook-secret-change-me}
       FAKE_GW_MODO_WEBHOOK_SECRET: ${FAKE_GW_MODO_WEBHOOK_SECRET:-dev-modo-webhook-secret-change-me}
+      PAYMENTS_CHECKOUT_TOKEN_SECRET: ${PAYMENTS_CHECKOUT_TOKEN_SECRET:-dev-checkout-token-secret-change-me-0123456789}
       FAKE_GW_MERCADOPAGO_CAIDO: ${FAKE_GW_MERCADOPAGO_CAIDO:-false}
       FAKE_GW_MODO_CAIDO: ${FAKE_GW_MODO_CAIDO:-false}
       # Simulador de compras (/simulador) y su cliente de servicio en identity

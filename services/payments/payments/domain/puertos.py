@@ -76,6 +76,14 @@ class Reloj(Protocol):
     def ahora(self) -> datetime: ...
 
 
+class FirmaDeCheckout(Protocol):
+    """Token de checkout de un comprador invitado: siempre el mismo para un intento y nunca guardado."""
+
+    def firmar(self, intento_id: str) -> str: ...
+
+    def verificar(self, intento_id: str, token: str | None) -> bool: ...
+
+
 # --- Persistencia ---------------------------------------------------------------------------------
 
 
