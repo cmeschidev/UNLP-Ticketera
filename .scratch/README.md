@@ -18,11 +18,12 @@ Estado al 2026-12-10. Cada archivo tiene su propia línea `Status:`, que es la q
 | [etapa1-catalog-gestion-eventos](etapa1-catalog-gestion-eventos/pruebas.md) | Issues de la auditoría de gestión de eventos | I | 01–03 done; 04 ready-for-human |
 | [menu-usuario](menu-usuario/spec.md) | Menú de usuario en el header | I | done (issue 01 done) |
 | [navegacion](navegacion/spec.md) | Navegación, inicio por rol y restricción de compra | I | done |
-| [sales-integracion-catalog](sales-integracion-catalog/spec.md) | Sales con los eventos de catalog | I y II | blocked (etapa 3, Etapa II); issues: 02 y 10 done; 01, 05 y 06 ready-for-agent; 03, 04, 07 y 08 ready-for-agent en la Etapa II; 09 wontfix |
+| [sales-integracion-catalog](sales-integracion-catalog/spec.md) | Sales con los eventos de catalog | I y II | blocked (etapa 3, Etapa II); issues: 02, 06, 08 y 10 done; 01 (solo la semilla demo), 03, 04 y 05 ready-for-agent; 07 blocked (pasa a la Etapa III); 09 wontfix |
 | [sales-menu-usuario](sales-menu-usuario/spec.md) | Header de sales con el menú de usuario | I | done |
 | [solicitudes-de-roles](solicitudes-de-roles/spec.md) | Solicitudes de roles en identity | I | done (el change de catalog, `etapa2-catalog-solicitud-event-owner`, pasa a la Etapa II) |
 | [dashboard-de-estado](dashboard-de-estado/spec.md) | Dashboard de estado y estadísticas | II | ready-for-agent |
 | [entradas-de-cortesia](entradas-de-cortesia/spec.md) | Cortesías y transferencia | II | ready-for-agent |
 | [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent (servicio hecho con `etapa2-notifications-cola-plantillas`; faltan identity y sales) |
 | [dataset-eventos-ar](dataset-eventos-ar/spec.md) | Dataset de eventos de Argentina (semillas y corpus de recomendaciones) | II | fase 1 done (`etapa2-platform-dataset-eventos`); fase 2 ready-for-agent |
+| [compra-sin-sesion](compra-sin-sesion/spec.md) | Compra de entradas sin iniciar sesión (comprador invitado) | II | en curso; issues: 01 y 02 done (PRs #169 y #170), 03 ready-for-agent, 04 blocked |
 | [simulador-stress](simulador-stress/spec.md) | Simulador y stress test (informe en la III) | II | ready-for-agent |
