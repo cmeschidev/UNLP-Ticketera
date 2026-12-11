@@ -140,6 +140,18 @@ class RepositorioEventosEnMemoria:
         return ResultadoPublicacion.PUBLICADO
 
 
+class NotificadorSalesFalso:
+    """Doble de `NotificadorSales`: registra los eventos notificados y puede simular una caída."""
+
+    def __init__(self, responde: bool = True) -> None:
+        self.responde = responde
+        self.eventos: list[str] = []
+
+    async def notificar_publicacion(self, evento_id: str) -> bool:
+        self.eventos.append(evento_id)
+        return self.responde
+
+
 def _cumple(evento: Evento, filtro: FiltroEventos | None) -> bool:
     """Mismo criterio que la consulta SQL: texto literal en nombre o lugar y rango inclusivo."""
     if filtro is None:

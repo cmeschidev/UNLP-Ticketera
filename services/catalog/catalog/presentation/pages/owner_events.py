@@ -24,6 +24,8 @@ from catalog.domain.evento import (
     DESCRIPCION_MAX,
     DIRECCION_MAX,
     LUGAR_MAX,
+    MENSAJE_FIN_INCOMPLETO,
+    MENSAJE_FIN_POSTERIOR,
     MENSAJE_VENTA_ANTERIOR,
     NOMBRE_MAX,
     ZONA_REFERENCIA,
@@ -34,7 +36,7 @@ from catalog.domain.evento import (
     validar_tipo,
 )
 from catalog.domain.sector import (
-    ASIENTOS_POR_FILA_TRANSITORIO,
+    ASIENTOS_POR_FILA_DEFECTO,
     DatosSector,
     Sector,
     preview_asientos,
@@ -159,6 +161,8 @@ def _vista_evento(evento: Evento) -> dict[str, str]:
         "descripcion": evento.descripcion or "",
         "fecha_inicio": str(evento.fecha_inicio),
         "hora_inicio": str(evento.hora_inicio),
+        "fecha_fin": "" if evento.fecha_fin is None else str(evento.fecha_fin),
+        "hora_fin": "" if evento.hora_fin is None else str(evento.hora_fin),
         "lugar": evento.lugar,
         "direccion": evento.direccion or "",
         "inicio_venta": evento.inicio_venta.isoformat(),
@@ -175,6 +179,8 @@ CAMPOS_FORMULARIO = (
     "direccion",
     "fecha_inicio",
     "hora_inicio",
+    "fecha_fin",
+    "hora_fin",
     "inicio_venta",
     "tipo",
 )
@@ -183,7 +189,7 @@ OPCIONES_TIPO = tuple((tipo.value, color.etiqueta) for tipo, color in COLORES_TI
 
 
 def _campos_del_formulario(form_data: dict) -> dict[str, str]:
-    """Copia los ocho campos del submit, incluidos los valores de autofill.
+    """Copia los campos del submit, incluidos los valores de autofill.
 
     El navegador autocompleta sin disparar `on_change`, así que el estado puede no reflejar
     lo enviado: el borrador se toma siempre de `form_data`.
@@ -222,10 +228,12 @@ def _comparable(instantanea: dict) -> tuple[tuple[str, ...], tuple[tuple[str, st
 
 
 def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dict[str, str]]:
-    """Valida los ocho campos y devuelve *todos* los errores, no solo el primero.
+    """Valida los campos y devuelve *todos* los errores, no solo el primero.
 
     `inicio_venta` llega como `datetime-local` (sin zona); se interpreta en la zona de referencia
-    del proyecto para que el dominio reciba siempre un valor consciente de la zona horaria.
+    del proyecto para que el dominio reciba siempre un valor consciente de la zona horaria. El fin
+    es obligatorio en la interfaz y debe ser estrictamente posterior al inicio; el dominio y la API
+    lo siguen aceptando opcional para no romper los eventos anteriores ni la carga del dataset.
     """
     errores: dict[str, str] = {}
     textos: dict[str, str] = {}
@@ -251,6 +259,37 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
     except ValueError:
         errores["hora_inicio"] = "Ingresá una hora válida"
         hora_inicio = None
+
+    fecha_fin: date | None = None
+    hora_fin: time | None = None
+    valor_fecha_fin = str(form_data.get("fecha_fin", "")).strip()
+    valor_hora_fin = str(form_data.get("hora_fin", "")).strip()
+    if not valor_fecha_fin and not valor_hora_fin:
+        errores["fecha_fin"] = MENSAJE_FIN_INCOMPLETO
+        errores["hora_fin"] = MENSAJE_FIN_INCOMPLETO
+    else:
+        if not valor_fecha_fin:
+            errores["fecha_fin"] = "Completá la fecha de fin"
+        else:
+            try:
+                fecha_fin = date.fromisoformat(valor_fecha_fin)
+            except ValueError:
+                errores["fecha_fin"] = "Ingresá una fecha válida"
+        if not valor_hora_fin:
+            errores["hora_fin"] = "Completá la hora de fin"
+        else:
+            try:
+                hora_fin = time.fromisoformat(valor_hora_fin)
+            except ValueError:
+                errores["hora_fin"] = "Ingresá una hora válida"
+    if (
+        fecha_fin is not None
+        and hora_fin is not None
+        and "fecha_inicio" not in errores
+        and "hora_inicio" not in errores
+        and inicio_utc_de(fecha_fin, hora_fin) <= inicio_utc_de(fecha_inicio, hora_inicio)
+    ):
+        errores["hora_fin"] = MENSAJE_FIN_POSTERIOR
 
     inicio_venta: datetime | None = None
     valor_inicio_venta = str(form_data.get("inicio_venta", "")).replace("Z", "+00:00")
@@ -290,6 +329,8 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
             hora_inicio=hora_inicio,
             inicio_venta=inicio_venta,
             tipo=tipo,
+            fecha_fin=fecha_fin,
+            hora_fin=hora_fin,
         ),
         {},
     )
@@ -312,11 +353,15 @@ AYUDA_SECTORES = (
 SUGERENCIA_VIP = "VIP"
 
 
-def _preview_de(capacidad: int, es_numerado: bool) -> dict:
-    """Previsualización acotada para el estado del formulario; vacía para sectores generales."""
+def _preview_de(capacidad: int, es_numerado: bool, asientos_por_fila: int = ASIENTOS_POR_FILA_DEFECTO) -> dict:
+    """Previsualización acotada para el estado del formulario; vacía para sectores generales o layouts inválidos."""
+    vacia = {"filas": [], "cantidad_filas": 0, "cantidad_asientos": 0, "filas_adicionales": 0}
     if not es_numerado or capacidad <= 0:
-        return {"filas": [], "cantidad_filas": 0, "cantidad_asientos": 0, "filas_adicionales": 0}
-    vista = preview_asientos("nuevo", capacidad, ASIENTOS_POR_FILA_TRANSITORIO)
+        return vacia
+    try:
+        vista = preview_asientos("nuevo", capacidad, asientos_por_fila)
+    except ValueError:
+        return vacia
     return {
         "filas": [
             {"fila": fila.fila, "asientos": [asiento.numero for asiento in fila.asientos]} for fila in vista.filas
@@ -327,6 +372,13 @@ def _preview_de(capacidad: int, es_numerado: bool) -> dict:
     }
 
 
+def _entero(valor: object, defecto: int = 0) -> int:
+    try:
+        return int(str(valor).strip())
+    except (TypeError, ValueError):
+        return defecto
+
+
 def _sector_estado(
     *,
     sector_id: str = "",
@@ -334,24 +386,22 @@ def _sector_estado(
     es_numerado: bool = True,
     capacidad: str = "",
     precio: str = "",
+    asientos_por_fila: str = str(ASIENTOS_POR_FILA_DEFECTO),
     sugerido: bool = False,
 ) -> dict:
     """Sector editable del formulario, con la previsualización ya calculada."""
-    try:
-        capacidad_numero = int(str(capacidad).strip())
-    except (TypeError, ValueError):
-        capacidad_numero = 0
+    capacidad_numero = _entero(capacidad)
     datos = {
         "id": sector_id,
         "nombre": nombre,
         "es_numerado": es_numerado,
         "capacidad": capacidad,
         "precio": precio,
-        "asientos_por_fila": ASIENTOS_POR_FILA_TRANSITORIO if es_numerado else None,
+        "asientos_por_fila": asientos_por_fila if es_numerado else None,
         "sugerido": sugerido,
         "error": "",
     }
-    datos.update(_preview_de(capacidad_numero, es_numerado))
+    datos.update(_preview_de(capacidad_numero, es_numerado, _entero(asientos_por_fila)))
     return datos
 
 
@@ -369,7 +419,7 @@ def _vista_sector_de_evento(sector: Sector) -> dict:
         "es_numerado": sector.es_numerado,
         "capacidad": str(sector.capacidad),
         "precio": f"{sector.precio:.2f}",
-        "asientos_por_fila": sector.asientos_por_fila,
+        "asientos_por_fila": None if sector.asientos_por_fila is None else str(sector.asientos_por_fila),
         "sugerido": False,
         "error": "",
         "filas": []
@@ -416,13 +466,14 @@ def _sectores_para_guardar(sectores: list[dict]) -> tuple[list[DatosSector], boo
             vista.append(item)
             continue
         try:
+            es_numerado = bool(item.get("es_numerado", True))
             sector = Sector(
                 id=str(item.get("id") or "nuevo"),
                 nombre=str(item.get("nombre") or ""),
-                es_numerado=bool(item.get("es_numerado", True)),
+                es_numerado=es_numerado,
                 capacidad=capacidad,
                 precio=precio,
-                asientos_por_fila=(ASIENTOS_POR_FILA_TRANSITORIO if item.get("es_numerado", True) else None),
+                asientos_por_fila=(_entero(item.get("asientos_por_fila"), defecto=0) if es_numerado else None),
             )
         except DatoInvalido as exc:
             item["error"] = exc.mensaje
@@ -442,7 +493,10 @@ def _sectores_para_guardar(sectores: list[dict]) -> tuple[list[DatosSector], boo
         item["nombre"] = sector.nombre
         item["capacidad"] = str(sector.capacidad)
         item["precio"] = f"{sector.precio:.2f}"
-        item.update(_preview_de(sector.capacidad, sector.es_numerado))
+        item["asientos_por_fila"] = None if sector.asientos_por_fila is None else str(sector.asientos_por_fila)
+        item.update(
+            _preview_de(sector.capacidad, sector.es_numerado, sector.asientos_por_fila or ASIENTOS_POR_FILA_DEFECTO)
+        )
         vista.append(item)
     return datos, valido, vista
 
@@ -576,6 +630,8 @@ class FormularioEventoState(rx.State):
     direccion: str = ""
     fecha_inicio: str = ""
     hora_inicio: str = ""
+    fecha_fin: str = ""
+    hora_fin: str = ""
     inicio_venta: str = ""
     tipo: str = ""
     sectores: list[dict] = []
@@ -667,6 +723,8 @@ class FormularioEventoState(rx.State):
         self.direccion = ""
         self.fecha_inicio = ""
         self.hora_inicio = ""
+        self.fecha_fin = ""
+        self.hora_fin = ""
         self.inicio_venta = ""
         self.tipo = ""
         self.sectores = [_sector_vip_sugerido()]
@@ -772,6 +830,8 @@ class FormularioEventoState(rx.State):
         self.direccion = evento.direccion or ""
         self.fecha_inicio = str(evento.fecha_inicio)
         self.hora_inicio = evento.hora_inicio.strftime("%H:%M")
+        self.fecha_fin = "" if evento.fecha_fin is None else str(evento.fecha_fin)
+        self.hora_fin = "" if evento.hora_fin is None else evento.hora_fin.strftime("%H:%M")
         self.inicio_venta = evento.inicio_venta.astimezone(ZONA_REFERENCIA).strftime("%Y-%m-%dT%H:%M")
         self.tipo = "" if evento.tipo is None else evento.tipo.value
         self.sectores = [_vista_sector_de_evento(sector) for sector in evento.sectores]
@@ -801,11 +861,13 @@ class FormularioEventoState(rx.State):
                 self.errores[nombre] = errores[nombre]
             else:
                 self.errores.pop(nombre, None)
-        if campo in {"fecha_inicio", "hora_inicio", "inicio_venta"} or "inicio_venta" in anterior:
-            if "inicio_venta" in errores:
-                self.errores["inicio_venta"] = errores["inicio_venta"]
-            else:
-                self.errores.pop("inicio_venta", None)
+        dependientes = ("inicio_venta", "fecha_fin", "hora_fin")
+        if campo in {"fecha_inicio", "hora_inicio", *dependientes} or set(dependientes) & set(anterior):
+            for nombre in dependientes:
+                if nombre in errores:
+                    self.errores[nombre] = errores[nombre]
+                else:
+                    self.errores.pop(nombre, None)
         FormularioEventoState._recalcular_cambios(self)
         return None
 
@@ -880,21 +942,27 @@ class FormularioEventoState(rx.State):
         """Actualiza un sector conservando el orden de creación y recalculando la preview."""
         if not (0 <= indice < len(self.sectores)):
             return None
-        if campo not in {"nombre", "capacidad", "precio", "es_numerado"}:
+        if campo not in {"nombre", "capacidad", "precio", "es_numerado", "asientos_por_fila"}:
             return None
         item = dict(self.sectores[indice])
         if campo == "es_numerado":
             item["es_numerado"] = str(valor) == "numerado"
-            item["asientos_por_fila"] = ASIENTOS_POR_FILA_TRANSITORIO if item["es_numerado"] else None
+            if item["es_numerado"]:
+                item["asientos_por_fila"] = str(item.get("asientos_por_fila") or ASIENTOS_POR_FILA_DEFECTO)
+            else:
+                item["asientos_por_fila"] = None
         else:
             item[campo] = str(valor)
         item["sugerido"] = False
         item["error"] = ""
-        try:
-            capacidad_numero = int(str(item.get("capacidad") or "").strip())
-        except (TypeError, ValueError):
-            capacidad_numero = 0
-        item.update(_preview_de(capacidad_numero, item["es_numerado"]))
+        capacidad_numero = _entero(item.get("capacidad"))
+        item.update(
+            _preview_de(
+                capacidad_numero,
+                item["es_numerado"],
+                _entero(item.get("asientos_por_fila")),
+            )
+        )
         self.sectores = [item if posicion == indice else sector for posicion, sector in enumerate(self.sectores)]
         FormularioEventoState._recalcular_cambios(self)
         return None
@@ -1053,6 +1121,7 @@ class FormularioEventoState(rx.State):
             self.confirmando = False
         FormularioEventoState._desde_evento(self, publicado)
         FormularioEventoState._descartar_borrador(self)
+        await c.notificador_sales.notificar_publicacion(publicado.id)
         self.confirmando = False
         self.alerta_publicacion = ""
         if "event_owner" in self.roles:
@@ -1631,8 +1700,7 @@ def _sector_editor(sector: rx.Var, indice: rx.Var) -> rx.Component:
                     "asientos_por_fila",
                     sector,
                     tipo="number",
-                    ayuda="Por ahora se generan filas de 10 butacas.",
-                    deshabilitado=True,
+                    ayuda="Cantidad de butacas por fila, entre 1 y 100.",
                 ),
             ),
         ),
@@ -1791,6 +1859,22 @@ def _formulario(on_submit) -> rx.Component:
                     valor=FormularioEventoState.inicio_venta,
                     ayuda=AYUDA_VENTA,
                 ),
+                _grilla(
+                    _campo(
+                        "Fecha de fin",
+                        "fecha_fin",
+                        tipo="date",
+                        valor=FormularioEventoState.fecha_fin,
+                        ayuda="Elegí la fecha en que termina el evento.",
+                    ),
+                    _campo(
+                        "Hora de fin",
+                        "hora_fin",
+                        tipo="time",
+                        valor=FormularioEventoState.hora_fin,
+                        ayuda="Elegí la hora local de fin; debe ser posterior al inicio.",
+                    ),
+                ),
                 rx.cond(
                     FormularioEventoState.puede_editar_sectores,
                     _seccion_sectores_editable(),
@@ -1873,6 +1957,12 @@ def _detalle_solo_lectura() -> rx.Component:
         rx.text(FormularioEventoState.direccion),
         _etiqueta("Fecha y hora de inicio"),
         rx.text(FormularioEventoState.fecha_inicio, " · ", FormularioEventoState.hora_inicio),
+        _etiqueta("Fecha y hora de fin"),
+        rx.cond(
+            FormularioEventoState.fecha_fin != "",
+            rx.text(FormularioEventoState.fecha_fin, " · ", FormularioEventoState.hora_fin),
+            rx.text("Sin fin definido", style={"color": CONTENEDOR_AYUDA}),
+        ),
         _etiqueta("Inicio de la venta"),
         rx.text(FormularioEventoState.inicio_venta),
         _seccion_sectores_lectura(),

@@ -43,6 +43,27 @@ def test_fechas_del_evento():
     assert (c.ventas.desde, c.ventas.hasta) == (datetime(2026, 11, 1, tzinfo=UTC), c.inicia_en)
 
 
+def test_fin_real_del_evento_tiene_prioridad_sobre_la_duracion_provisoria():
+    c = configuracion_desde_listado(item(fecha_fin="2026-12-16", hora_fin="01:30:00"), PROVISORIOS)
+
+    assert c.finaliza_en == datetime(2026, 12, 16, 4, 30, tzinfo=UTC)  # 01:30 ART del día 16
+
+
+def test_fin_real_anterior_al_inicio_es_invalido():
+    with pytest.raises(ConfiguracionInvalida, match="no es posterior"):
+        configuracion_desde_listado(item(fecha_fin="2026-12-15", hora_fin="19:59:59"), PROVISORIOS)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"fecha_fin": "2026-12-16"}, {"hora_fin": "01:30:00"}],
+    ids=["solo-fecha", "solo-hora"],
+)
+def test_fin_a_medias_es_invalido(cambio):
+    with pytest.raises(ConfiguracionInvalida, match="solo una parte del fin"):
+        configuracion_desde_listado(item(**cambio), PROVISORIOS)
+
+
 def test_estado_owner_y_sectores():
     c = configuracion_desde_listado(item(), PROVISORIOS)
     assert (c.evento_id, c.nombre, c.estado, c.owner_id) == (
@@ -114,6 +135,54 @@ def test_duracion_provisoria_configurable():
         {"sectores": [{"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": 1}]},
         {
             "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": 0,
+                }
+            ]
+        },
+        {
+            "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": 101,
+                }
+            ]
+        },
+        {
+            "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": True,
+                }
+            ]
+        },
+        {
+            "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": "10",
+                }
+            ]
+        },
+        {
+            "sectores": [
                 {"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": 1, "precio": "1"},
                 {"id": "s-1", "nombre": "B", "es_numerado": False, "capacidad": 1, "precio": "1"},
             ]
@@ -140,6 +209,59 @@ def test_capacidad_25():
     assert [f"{a.fila}{a.numero}" for a in asientos] == (
         [f"A{n}" for n in range(1, 11)] + [f"B{n}" for n in range(1, 11)] + [f"C{n}" for n in range(1, 6)]
     )
+
+
+def test_asientos_con_layout_configurable():
+    asientos = asientos_generados("s-1", 12, 5)
+    assert [f"{a.fila}{a.numero}" for a in asientos] == (
+        [f"A{n}" for n in range(1, 6)] + [f"B{n}" for n in range(1, 6)] + ["C1", "C2"]
+    )
+
+
+def test_sector_numerado_usa_asientos_por_fila_del_listado():
+    c = configuracion_desde_listado(
+        item(
+            sectores=[
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 12,
+                    "precio": "1",
+                    "asientos_por_fila": 5,
+                }
+            ]
+        ),
+        PROVISORIOS,
+    )
+    assert [f"{a.fila}{a.numero}" for a in c.sectores[0].asientos] == (
+        [f"A{n}" for n in range(1, 6)] + [f"B{n}" for n in range(1, 6)] + ["C1", "C2"]
+    )
+
+
+def test_sector_numerado_sin_layout_usa_filas_de_10():
+    platea = configuracion_desde_listado(item(), PROVISORIOS).sectores[0]
+    assert (platea.asientos[9].fila, platea.asientos[9].numero) == ("A", 10)
+    assert (platea.asientos[10].fila, platea.asientos[10].numero) == ("B", 1)
+
+
+def test_sector_general_ignora_asientos_por_fila():
+    c = configuracion_desde_listado(
+        item(
+            sectores=[
+                {
+                    "id": "s-1",
+                    "nombre": "Campo",
+                    "es_numerado": False,
+                    "capacidad": 10,
+                    "precio": "1",
+                    "asientos_por_fila": 5,
+                }
+            ]
+        ),
+        PROVISORIOS,
+    )
+    assert c.sectores[0].asientos == ()
 
 
 def test_capacidad_cero():

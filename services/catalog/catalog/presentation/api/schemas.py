@@ -70,6 +70,11 @@ class SectorOut(BaseModel):
     es_numerado: bool = Field(examples=[True])
     capacidad: int = Field(examples=[100])
     precio: str = Field(description="Decimal con dos decimales, como cadena", examples=["100.00"])
+    asientos_por_fila: int | None = Field(
+        default=None,
+        description="Asientos por fila de un sector numerado; null en uno general",
+        examples=[10],
+    )
 
     @classmethod
     def de(cls, sector: Sector) -> SectorOut:
@@ -79,6 +84,7 @@ class SectorOut(BaseModel):
             es_numerado=sector.es_numerado,
             capacidad=sector.capacidad,
             precio=_importe_como_cadena(sector.precio),
+            asientos_por_fila=sector.asientos_por_fila,
         )
 
 
@@ -144,7 +150,6 @@ class SectorGestionIn(BaseModel):
 class SectorGestionOut(SectorOut):
     """Sector del detalle de gestión, con totales y una previsualización acotada."""
 
-    asientos_por_fila: int | None = Field(default=None, examples=[10])
     cantidad_filas: int = Field(default=0, examples=[10])
     cantidad_asientos: int = Field(default=0, examples=[100])
     preview: list[FilaPreviewOut] = Field(default_factory=list)
@@ -186,6 +191,16 @@ class EventoOut(BaseModel):
     nombre: str = Field(examples=["Concierto de primavera"])
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
+    fecha_fin: date | None = Field(
+        default=None,
+        description="Fecha local de fin del evento, o null si no se definió",
+        examples=["2026-12-15"],
+    )
+    hora_fin: time | None = Field(
+        default=None,
+        description="Hora local de fin del evento, o null si no se definió",
+        examples=["23:00:00"],
+    )
     lugar: str = Field(examples=["Teatro Argentino"])
     direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
@@ -220,6 +235,8 @@ class EventoOut(BaseModel):
             nombre=evento.nombre,
             fecha_inicio=evento.fecha_inicio,
             hora_inicio=evento.hora_inicio,
+            fecha_fin=evento.fecha_fin,
+            hora_fin=evento.hora_fin,
             lugar=evento.lugar,
             direccion=evento.direccion,
             inicio_venta=evento.inicio_venta,
@@ -259,6 +276,17 @@ class EventoGestionIn(BaseModel):
     direccion: str = Field(min_length=1, max_length=DIRECCION_MAX, examples=["Av. Colón 1234"])
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
+    fecha_fin: date | None = Field(
+        default=None,
+        description="Fecha local de fin; opcional, y debe venir junto con `hora_fin`. En edición, "
+        "omitir ambos conserva el fin guardado; enviar ambos en null lo quita.",
+        examples=["2026-12-15"],
+    )
+    hora_fin: time | None = Field(
+        default=None,
+        description="Hora local de fin; opcional, y debe venir junto con `fecha_fin`",
+        examples=["23:00:00"],
+    )
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
     tipo: TipoEvento | None = Field(
         default=None,
@@ -303,7 +331,17 @@ class EventoGestionIn(BaseModel):
             hora_inicio=self.hora_inicio,
             inicio_venta=self.inicio_venta,
             tipo=self.tipo,
+            fecha_fin=self.fecha_fin,
+            hora_fin=self.hora_fin,
         )
+
+    def incluye_fin(self) -> bool:
+        """`True` si el cuerpo trae `fecha_fin` y/o `hora_fin` (aunque sea en `null`).
+
+        Permite distinguir «omitido» de «enviado en null» al editar: omitir conserva el fin
+        guardado; enviarlo en null lo quita.
+        """
+        return "fecha_fin" in self.model_fields_set or "hora_fin" in self.model_fields_set
 
     def a_sectores(self) -> list[DatosSector] | None:
         """`None` conserva los sectores actuales; `[]` los elimina; una lista los reemplaza."""
@@ -320,6 +358,8 @@ class EventoGestionOut(BaseModel):
     descripcion: str | None = Field(default=None, examples=[None])
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
+    fecha_fin: date | None = Field(default=None, examples=["2026-12-15"])
+    hora_fin: time | None = Field(default=None, examples=["23:00:00"])
     lugar: str = Field(examples=["Teatro Argentino"])
     direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])

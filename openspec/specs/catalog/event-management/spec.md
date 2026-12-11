@@ -322,6 +322,46 @@ de tipo, 422; la publicación sin sectores, 409 con `campo` `sectores`. No se ag
 - **WHEN** se inspecciona el esquema del schema `catalog`
 - **THEN** no existe columna `zona_horaria`
 
+### Requirement: Fin del evento opcional y coherente
+El dominio y la API SHALL aceptar `fecha_fin` y `hora_fin` opcionales; si una viene, la otra también,
+y el fin en `America/Argentina/Buenos_Aires` SHALL ser estrictamente posterior al inicio. La interfaz de
+gestión SHALL exigirlo. Al editar por API, omitirlo SHALL conservar el fin guardado y enviarlo en
+`null` SHALL quitarlo.
+
+#### Scenario: Creación con fin válido
+- **GIVEN** un token `event_owner` y metadatos válidos
+- **WHEN** envía `POST /api/v1/owner/events` con `fecha_fin` y `hora_fin` posteriores al inicio
+- **THEN** responde 201 y el detalle devuelve el mismo fin
+
+#### Scenario: Creación sin fin
+- **GIVEN** un cliente que omite `fecha_fin` y `hora_fin`, como el dataset o un catalog anterior
+- **WHEN** se crea el borrador
+- **THEN** responde 201 con `fecha_fin` y `hora_fin` en `null` y el evento sigue siendo válido
+
+#### Scenario: Fin incompleto
+- **WHEN** se envía solo `fecha_fin` o solo `hora_fin`
+- **THEN** responde 422 con `campo` `fecha_fin` y el mensaje «Completá la fecha y la hora de fin del evento», sin guardar
+
+#### Scenario: Fin no posterior al inicio
+- **GIVEN** un evento que empieza el 2026-12-15 a las 20:00 en la zona de referencia
+- **WHEN** se envía un fin igual o anterior a ese instante
+- **THEN** responde 422 con `campo` `hora_fin` y el mensaje «El fin del evento debe ser posterior a su inicio», sin guardar
+
+#### Scenario: Edición actualiza o quita el fin
+- **GIVEN** un borrador con fin
+- **WHEN** se edita con otro fin válido, o con ambos campos en `null`
+- **THEN** el detalle refleja el fin nuevo o queda sin fin, según el cuerpo
+
+#### Scenario: Edición de un cliente antiguo conserva el fin
+- **GIVEN** un borrador con fin, creado por un cliente nuevo
+- **WHEN** un cliente anterior a `fecha_fin`/`hora_fin` edita el borrador sin enviar esos campos
+- **THEN** responde 200 con los metadatos nuevos y el fin original conservado
+
+#### Scenario: La interfaz exige el fin
+- **GIVEN** el formulario de alta o edición de un evento
+- **WHEN** se envía sin la fecha o la hora de fin, o con un fin no posterior al inicio
+- **THEN** muestra el error en el campo correspondiente y no guarda el evento
+
 ### Requirement: Validación de contenido de texto
 Los textos SHALL normalizarse en NFC y validarse con longitudes 1–200 (`nombre` y `lugar`),
 1–1000 (`descripcion`) y 1–300 (`direccion`) en dominio, API e interfaz. SHALL rechazar vacío, NUL,
@@ -415,7 +455,7 @@ inesperado, 500.
 #### Scenario: Forma de la respuesta
 - **GIVEN** un evento propio
 - **WHEN** se consulta su detalle
-- **THEN** el cuerpo incluye `id`, `nombre`, `descripcion`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `tipo`, `owner_id`, `estado`, `precio_desde` y `sectores`
+- **THEN** el cuerpo incluye `id`, `nombre`, `descripcion`, `fecha_inicio`, `hora_inicio`, `fecha_fin`, `hora_fin`, `lugar`, `direccion`, `inicio_venta`, `tipo`, `owner_id`, `estado`, `precio_desde` y `sectores`
 
 #### Scenario: Base no disponible
 - **GIVEN** PostgreSQL no responde de forma identificable
@@ -626,11 +666,10 @@ El `admin` sin `event_owner` SHALL conservar el acceso por id y ver la confirmac
 - **THEN** ve la confirmación en el detalle de solo lectura, conserva el `owner_id` original y no es redirigido a Mis eventos
 
 ### Requirement: Límites del change
-La gestión de eventos SHALL crear y persistir sectores y asientos de Catalog para borradores. Este
-change SHALL NOT introducir la publicación de mensajes en Redis Streams ni la escritura en outbox,
-SHALL NOT llamar a Sales ni a Payments, SHALL NOT modificar inventario/reservas/tickets de Sales, y
-SHALL NOT cargar ni editar las imágenes del evento, que en la Etapa I solo define la semilla de
-demo. La eventual publicación de eventos de dominio queda en un change independiente.
+Catalog SHALL persistir sectores y asientos de sus borradores. SHALL NOT publicar por Redis Streams
+ni escribir en outbox, cargar o editar imágenes del evento, llamar a Payments ni modificar
+directamente inventario, reservas o tickets de Sales. La única llamada a Sales SHALL ser la
+notificación de inventario posterior a una publicación exitosa.
 
 #### Scenario: Sin sectores ni imágenes
 - **GIVEN** un evento creado por un owner sin sectores
@@ -642,10 +681,25 @@ demo. La eventual publicación de eventos de dominio queda en un change independ
 - **WHEN** se inspecciona Redis y la tabla `outbox` de `catalog`
 - **THEN** no hay mensajes nuevos ni filas nuevas de outbox
 
-#### Scenario: Sin llamadas cross-service
+#### Scenario: Sin llamadas cross-service no relacionadas
 - **GIVEN** un owner crea, edita y publica un evento
 - **WHEN** se observan las comunicaciones de `catalog`
-- **THEN** no hay llamadas HTTP a Sales ni a Payments
+- **THEN** no hay llamadas HTTP a Payments y la única llamada a Sales es `PUT /api/v1/events/{evento_id}/inventory` tras la publicación
+
+### Requirement: Notificación de inventario tras publicar
+Tras persistir la publicación, Catalog SHALL enviar `PUT /api/v1/events/{evento_id}/inventory` a
+Sales con un token de servicio. Una falla de Sales o Identity SHALL preservar la publicación; el
+ciclo periódico de Sales reconcilia el inventario.
+
+#### Scenario: Notificación a Sales
+- **GIVEN** un borrador válido y Sales disponible
+- **WHEN** se publica
+- **THEN** Catalog envía `PUT /api/v1/events/{evento_id}/inventory` con token de servicio y Sales sincroniza sus butacas
+
+#### Scenario: Sales no disponible
+- **GIVEN** un borrador válido y Sales o Identity caídos
+- **WHEN** se publica
+- **THEN** responde 200 con `estado` `"publicado"` y el evento sigue publicado
 
 ### Requirement: Tipo del evento en la gestión
 `EventoGestionIn` SHALL aceptar `tipo` opcional, con un valor de la lista fija concierto, jazz,

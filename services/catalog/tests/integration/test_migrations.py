@@ -401,3 +401,61 @@ def test_downgrade_y_upgrade_de_asientos_conserva_la_semilla(engine, database_ur
 
     assert conteos(engine) == (9, 18)
     assert asientos_por_sector(engine) == antes
+
+
+# ---------------------------------------------------------------------------
+# Fin del evento: columnas opcionales, coherencia y rollback sin tocar la semilla.
+# ---------------------------------------------------------------------------
+
+REVISION_FIN = "a8d3f1c5e7b2"
+
+
+def test_columnas_del_fin_son_opcionales_y_coherentes(engine):
+    columnas = {c["name"]: c for c in inspect(engine).get_columns("evento", schema="catalog")}
+
+    assert columnas["fecha_fin"]["nullable"] is True
+    assert columnas["hora_fin"]["nullable"] is True
+    checks = {c["name"] for c in inspect(engine).get_check_constraints("evento", schema="catalog")}
+    assert "ck_evento_fin_completo" in checks
+
+
+def test_la_semilla_queda_sin_fin(engine):
+    with engine.connect() as conn:
+        con_fin = conn.execute(
+            text("SELECT count(*) FROM catalog.evento WHERE fecha_fin IS NOT NULL OR hora_fin IS NOT NULL")
+        ).scalar()
+    assert con_fin == 0
+
+
+def test_el_check_rechaza_un_fin_a_medias(engine):
+    from sqlalchemy.exc import IntegrityError
+
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("UPDATE catalog.evento SET fecha_fin = DATE '2026-12-16' WHERE id = 'e-1'"))
+
+
+def test_downgrade_y_upgrade_del_fin_conserva_la_semilla(engine, database_url):
+    from conftest import run_migrations
+
+    antes_eventos, antes_sectores = conteos(engine)
+    asientos_antes = sum(len(filas) for filas in asientos_por_sector(engine).values())
+
+    result = run_migrations(database_url, "downgrade", "b7e4c2a9d1f6")
+    assert result.returncode == 0, result.stderr
+    try:
+        columnas = {c["name"] for c in inspect(engine).get_columns("evento", schema="catalog")}
+        assert not {"fecha_fin", "hora_fin"} & columnas
+        checks = {c["name"] for c in inspect(engine).get_check_constraints("evento", schema="catalog")}
+        assert "ck_evento_fin_completo" not in checks
+        assert conteos(engine) == (antes_eventos, antes_sectores)
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+
+    assert conteos(engine) == (antes_eventos, antes_sectores)
+    assert sum(len(filas) for filas in asientos_por_sector(engine).values()) == asientos_antes
+    with engine.connect() as conn:
+        con_fin = conn.execute(
+            text("SELECT count(*) FROM catalog.evento WHERE fecha_fin IS NOT NULL OR hora_fin IS NOT NULL")
+        ).scalar()
+    assert con_fin == 0
