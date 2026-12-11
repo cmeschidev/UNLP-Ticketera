@@ -43,6 +43,27 @@ def test_fechas_del_evento():
     assert (c.ventas.desde, c.ventas.hasta) == (datetime(2026, 11, 1, tzinfo=UTC), c.inicia_en)
 
 
+def test_fin_real_del_evento_tiene_prioridad_sobre_la_duracion_provisoria():
+    c = configuracion_desde_listado(item(fecha_fin="2026-12-16", hora_fin="01:30:00"), PROVISORIOS)
+
+    assert c.finaliza_en == datetime(2026, 12, 16, 4, 30, tzinfo=UTC)  # 01:30 ART del día 16
+
+
+def test_fin_real_anterior_al_inicio_es_invalido():
+    with pytest.raises(ConfiguracionInvalida, match="no es posterior"):
+        configuracion_desde_listado(item(fecha_fin="2026-12-15", hora_fin="19:59:59"), PROVISORIOS)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"fecha_fin": "2026-12-16"}, {"hora_fin": "01:30:00"}],
+    ids=["solo-fecha", "solo-hora"],
+)
+def test_fin_a_medias_es_invalido(cambio):
+    with pytest.raises(ConfiguracionInvalida, match="solo una parte del fin"):
+        configuracion_desde_listado(item(**cambio), PROVISORIOS)
+
+
 def test_estado_owner_y_sectores():
     c = configuracion_desde_listado(item(), PROVISORIOS)
     assert (c.evento_id, c.nombre, c.estado, c.owner_id) == (
