@@ -5,10 +5,15 @@ Son sincrónicos: la API, las páginas y la tarea los ejecutan en un hilo. La pa
 recibe en cada ejecución porque lleva el token de servicio vigente.
 """
 
+import hmac
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sales.application.inventario import RelojSistema
+from sales.application.reservas import invitado_vigente
+from sales.domain.codigo_compra import CLAVE_DESARROLLO, CodigosDeCompra, es_valido
+from sales.domain.comprador import DatosDeCuenta
 from sales.domain.compras import (
     DatosDeEvento,
     EmisorDeTickets,
@@ -21,9 +26,20 @@ from sales.domain.compras import (
     compra_confirmada,
     orden_creada,
 )
+from sales.domain.confirmaciones import (
+    LEASE,
+    EnvioDeConfirmacion,
+    EstadoEnvio,
+    envios_para,
+    pedido_de_confirmacion,
+)
 from sales.domain.errores import (
     ClaveIdempotenciaReutilizada,
+    CompradorNoVerificado,
+    CompraNoEncontrada,
+    CompraNoPermitida,
     EventoNoALaVenta,
+    InvitadoNoIdentificado,
     OrdenNoEncontrada,
     PagosNoDisponible,
     PagosRechazo,
@@ -32,7 +48,10 @@ from sales.domain.errores import (
     TicketNoEncontrado,
 )
 from sales.domain.puertos import (
+    CuentasDeIdentity,
     FabricaLecturaDeCompras,
+    LimitadorDeConsultas,
+    NotificadorDeConfirmaciones,
     PasarelaDePagos,
     Reloj,
     TicketVista,
@@ -45,7 +64,25 @@ from ticketera_logging import get_logger
 log = get_logger("sales.compras")
 
 LOTE_PAGOS = 100
+LOTE_CONFIRMACIONES = 20
 LIMITE_TICKETS = 200
+
+
+@dataclass(frozen=True)
+class QuienPaga:
+    """Quién pide el checkout (design D7 de etapa2-sales-checkout-invitado): el usuario de la sesión
+    (si la hay), si esa sesión puede comprar (`customer` sin `admin` ni `event_owner`) y el token de
+    invitado del pedido (si lo trae). `access_token` es el token de la sesión, para leer nombre y email
+    de la cuenta en identity (design D5 de etapa2-sales-compra-confirmada)."""
+
+    usuario_id: uuid.UUID | None = None
+    puede_comprar: bool = True
+    token_invitado: str | None = field(default=None, repr=False)
+    access_token: str | None = field(default=None, repr=False)
+
+    @classmethod
+    def de(cls, valor: "QuienPaga | uuid.UUID") -> "QuienPaga":
+        return valor if isinstance(valor, QuienPaga) else cls(usuario_id=valor)
 
 
 @dataclass(frozen=True)
@@ -88,22 +125,42 @@ class IniciarCheckout:
        `PROCESANDO_PAGO`, `OrdenCreada`).
     2. Fuera de la transacción, si falta, el intento en payments con la clave de la orden.
     3. Transacción B: guarda el intento si la orden sigue `PENDIENTE` y sin intento.
+
+    Con sesión, antes de la transacción A y si la reserva todavía no tiene orden, lee de identity el
+    nombre y el email de la cuenta para la confirmación (design D5 de etapa2-sales-compra-confirmada).
+    Sin respuesta de identity, la orden se crea sin ellos.
     """
 
-    def __init__(self, uow: UnidadDeTrabajoCompras, *, sales_ui_url: str, reloj: Reloj | None = None) -> None:
+    def __init__(
+        self,
+        uow: UnidadDeTrabajoCompras,
+        *,
+        sales_ui_url: str,
+        reloj: Reloj | None = None,
+        cuentas: CuentasDeIdentity | None = None,
+    ) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
         self.completar = CompletarIntento(uow, sales_ui_url, self.reloj)
+        self.cuentas = cuentas
+
+    def _datos_de_cuenta(self, quien: QuienPaga, reserva_id: int) -> DatosDeCuenta | None:
+        if self.cuentas is None or quien.usuario_id is None or not quien.access_token:
+            return None
+        with self.uow() as repo:
+            if repo.orden_de_reserva(reserva_id) is not None:
+                return None  # reintento: la orden ya existe y no cambia
+        return self.cuentas.datos_de(quien.access_token)
 
     def ejecutar(
-        self, usuario_id: uuid.UUID, reserva_id: int, clave: ClaveIdempotencia, pagos: PasarelaDePagos
+        self, quien: QuienPaga | uuid.UUID, reserva_id: int, clave: ClaveIdempotencia, pagos: PasarelaDePagos
     ) -> ResultadoCheckout:
+        quien = QuienPaga.de(quien)
         solicitud = SolicitudDeCheckout(reserva_id, clave)
+        cuenta = self._datos_de_cuenta(quien, reserva_id)
         with self.uow() as repo:
-            reserva = repo.bloquear_reserva(reserva_id)
-            if reserva is None or reserva.usuario_id != usuario_id:
-                raise ReservaNoEncontrada(f"no existe la reserva {reserva_id}")
-            por_clave = repo.orden_por_clave(usuario_id, clave.valor)
+            reserva = self._reserva_del_que_paga(repo, quien, reserva_id)
+            por_clave = repo.orden_por_clave(reserva.dueño, clave.valor)
             if por_clave is not None and por_clave.hash_solicitud != solicitud.hash:
                 raise ClaveIdempotenciaReutilizada("la clave ya se usó para el checkout de otra reserva")
             orden = repo.orden_de_reserva(reserva_id)
@@ -114,7 +171,13 @@ class IniciarCheckout:
                 en_pago = reserva.iniciar_pago(ahora)  # ReservaNoPagable si no está PENDIENTE vigente
                 if evento is None or evento.estado is not EstadoVenta.HABILITADO:
                     raise EventoNoALaVenta(f"el evento {reserva.evento_id} no está a la venta")
-                orden = repo.guardar_orden_nueva(Orden.para(reserva, solicitud, ahora))
+                comprador = None
+                if reserva.invitado_id is not None:
+                    verificacion = repo.verificacion(reserva_id)
+                    if verificacion is None or not verificacion.verificada:
+                        raise CompradorNoVerificado("falta verificar el email del comprador")
+                    comprador = verificacion.datos
+                orden = repo.guardar_orden_nueva(Orden.para(reserva, solicitud, ahora, comprador, cuenta))
                 repo.guardar_estado(en_pago, ahora)
                 repo.registrar_evento(orden_creada(orden, ahora))
         if nueva:
@@ -125,17 +188,50 @@ class IniciarCheckout:
             orden = self.completar.ejecutar(orden, reserva, evento, pagos)
         return ResultadoCheckout(orden, nueva)
 
+    def _reserva_del_que_paga(self, repo, quien: QuienPaga, reserva_id: int) -> Reserva:
+        """La reserva bloqueada si quien pide es su dueño (design D7). Una sesión de `admin` o
+        `event_owner` ya la rechazó la API con 403, también sobre una reserva de invitado.
+
+        - Sin sesión ni token vigente: `InvitadoNoIdentificado` (401).
+        - Reserva de usuario: la sesión del dueño, que además puede comprar (403 si no).
+        - Reserva de invitado: el token dueño, haya o no sesión (el dueño se fija al reservar).
+        """
+        fila = invitado_vigente(repo, quien.token_invitado, self.reloj.ahora())
+        if quien.usuario_id is None and fila is None:
+            raise InvitadoNoIdentificado("falta la sesión o un token de invitado vigente")
+        reserva = repo.bloquear_reserva(reserva_id)
+        if reserva is not None and reserva.usuario_id is not None and reserva.usuario_id == quien.usuario_id:
+            if not quien.puede_comprar:
+                raise CompraNoPermitida("tu usuario no puede comprar entradas")
+            return reserva
+        if (
+            reserva is not None
+            and reserva.invitado_id is not None
+            and fila is not None
+            and fila.id == reserva.invitado_id
+        ):
+            return reserva
+        raise ReservaNoEncontrada(f"no existe la reserva {reserva_id}")
+
 
 class AplicarResultadoDePago:
     """Aplica el estado final de un intento a su orden, una sola vez (design D3 y D10). Idempotente
-    por estado: reserva y orden se bloquean y se vuelve a mirar si la orden sigue `PENDIENTE`."""
+    por estado: reserva y orden se bloquean y se vuelve a mirar si la orden sigue `PENDIENTE`.
+
+    Con el pago aprobado, en la misma transacción, asigna el código de compra a la orden de un
+    invitado y encola los envíos de confirmación (design D1 y D2 de etapa2-sales-compra-confirmada)."""
 
     def __init__(
-        self, uow: UnidadDeTrabajoCompras, reloj: Reloj | None = None, emisor: EmisorDeTickets | None = None
+        self,
+        uow: UnidadDeTrabajoCompras,
+        reloj: Reloj | None = None,
+        emisor: EmisorDeTickets | None = None,
+        codigos: CodigosDeCompra | None = None,
     ) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
         self.emisor = emisor or EmisorDeTickets()
+        self.codigos = codigos or CodigosDeCompra(CLAVE_DESARROLLO)
 
     def ejecutar(self, orden: Orden, resultado: ResultadoDePago) -> str:
         """Devuelve `pagada`, `vencida`, `sin_cambios` o `anomalia`."""
@@ -157,10 +253,17 @@ class AplicarResultadoDePago:
                 repo.confirmar_inventario(reserva, ahora)
                 repo.guardar_estado(reserva.confirmar(ahora), ahora)
                 pagada = actual.pagar(resultado.aprobado_en or ahora)
+                if pagada.es_de_invitado:
+                    pagada = pagada.con_codigo_compra(self.codigos.hash_de_orden(pagada.id))
                 repo.guardar_estado_orden(pagada, ahora)
                 tickets = self.emisor.emitir(reserva, pagada, ahora)
                 repo.guardar_tickets(tickets)
                 repo.registrar_evento(compra_confirmada(pagada, tickets, ahora))
+                envios = envios_para(pagada, ahora)
+                if envios:
+                    repo.registrar_envios(envios)
+                else:
+                    log.warning("confirmacion_sin_email", orden_id=pagada.id)
                 desenlace = "pagada"
             else:  # vencido
                 if reserva.estado is not EstadoReserva.PROCESANDO_PAGO:
@@ -231,11 +334,12 @@ class ConsultarPagosEnCurso:
         sales_ui_url: str,
         reloj: Reloj | None = None,
         lote: int = LOTE_PAGOS,
+        codigos: CodigosDeCompra | None = None,
     ) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
         self.lote = lote
-        self.aplicar = AplicarResultadoDePago(uow, self.reloj)
+        self.aplicar = AplicarResultadoDePago(uow, self.reloj, codigos=codigos)
         self.completar = CompletarIntento(uow, sales_ui_url, self.reloj)
         self.vencer = VencerOrdenSinIntento(uow, self.reloj)
 
@@ -279,8 +383,28 @@ class ConsultarPagosEnCurso:
 # --- consultas -------------------------------------------------------------------------------
 
 
-def _visible(orden: Orden | None, usuario_id: uuid.UUID | None, es_admin: bool) -> Orden:
-    if orden is None or not (es_admin or orden.usuario_id == usuario_id):
+def es_dueño(
+    repo,
+    usuario_dueño: uuid.UUID | None,
+    invitado_dueño: uuid.UUID | None,
+    usuario_id: uuid.UUID | None,
+    token: str | None,
+    ahora: datetime,
+) -> bool:
+    """Si quien consulta es el dueño: por su sesión o por su token de invitado vigente; con los dos,
+    alcanza con que coincida uno (design D9 de etapa2-sales-checkout-invitado)."""
+    if usuario_id is not None and usuario_dueño == usuario_id:
+        return True
+    if invitado_dueño is None or not token:
+        return False
+    fila = invitado_vigente(repo, token, ahora)
+    return fila is not None and fila.id == invitado_dueño
+
+
+def _visible(
+    repo, orden: Orden | None, usuario_id: uuid.UUID | None, es_admin: bool, token: str | None, ahora: datetime
+) -> Orden:
+    if orden is None or not (es_admin or es_dueño(repo, orden.usuario_id, orden.invitado_id, usuario_id, token, ahora)):
         raise OrdenNoEncontrada("no existe la orden")
     return orden
 
@@ -288,34 +412,50 @@ def _visible(orden: Orden | None, usuario_id: uuid.UUID | None, es_admin: bool) 
 class ConsultarOrden:
     """La orden para su dueño o un `admin`, tal como está en sales (sin consultar a payments)."""
 
-    def __init__(self, lectura: FabricaLecturaDeCompras) -> None:
+    def __init__(self, lectura: FabricaLecturaDeCompras, reloj: Reloj | None = None) -> None:
         self.lectura = lectura
+        self.reloj = reloj or RelojSistema()
 
-    def ejecutar(self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool) -> Orden:
+    def ejecutar(
+        self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool, token_invitado: str | None = None
+    ) -> Orden:
         with self.lectura() as repo:
-            return _visible(repo.obtener_orden(orden_id), usuario_id, es_admin)
+            return _visible(
+                repo, repo.obtener_orden(orden_id), usuario_id, es_admin, token_invitado, self.reloj.ahora()
+            )
 
 
 class ConsultarTickets:
-    def __init__(self, lectura: FabricaLecturaDeCompras, *, limite: int = LIMITE_TICKETS) -> None:
+    def __init__(
+        self, lectura: FabricaLecturaDeCompras, *, limite: int = LIMITE_TICKETS, reloj: Reloj | None = None
+    ) -> None:
         self.lectura = lectura
         self.limite = limite
+        self.reloj = reloj or RelojSistema()
 
-    def de_orden(self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool) -> list[TicketVista]:
+    def de_orden(
+        self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool, token_invitado: str | None = None
+    ) -> list[TicketVista]:
         with self.lectura() as repo:
-            _visible(repo.obtener_orden(orden_id), usuario_id, es_admin)
+            _visible(repo, repo.obtener_orden(orden_id), usuario_id, es_admin, token_invitado, self.reloj.ahora())
             return repo.tickets_de_orden(orden_id)
 
     def de_usuario(self, usuario_id: uuid.UUID) -> list[TicketVista]:
         with self.lectura() as repo:
             return repo.tickets_de_usuario(usuario_id, self.limite)
 
-    def por_codigo(self, codigo: uuid.UUID, usuario_id: uuid.UUID | None, es_admin: bool) -> TicketVista:
-        """El ticket para su dueño o un `admin`. Inexistente o ajeno → `TicketNoEncontrado` con el mismo
-        mensaje, sin el código (etapa1-sales-tickets, design D2)."""
+    def por_codigo(
+        self, codigo: uuid.UUID, usuario_id: uuid.UUID | None, es_admin: bool, token_invitado: str | None = None
+    ) -> TicketVista:
+        """El ticket para su dueño (por sesión o por token de invitado) o un `admin`. Inexistente o ajeno
+        → `TicketNoEncontrado` con el mismo mensaje, sin el código (etapa1-sales-tickets, design D2)."""
         with self.lectura() as repo:
             ticket = repo.ticket_por_codigo(codigo)
-        if ticket is None or not (es_admin or (usuario_id is not None and ticket.usuario_id == usuario_id)):
+            visible = ticket is not None and (
+                es_admin
+                or es_dueño(repo, ticket.usuario_id, ticket.invitado_id, usuario_id, token_invitado, self.reloj.ahora())
+            )
+        if not visible:
             raise TicketNoEncontrado("no existe el ticket")
         return ticket
 
@@ -336,17 +476,29 @@ class ActualizarCompra:
     responde, devuelve la compra como está."""
 
     def __init__(
-        self, uow: UnidadDeTrabajoCompras, lectura: FabricaLecturaDeCompras, reloj: Reloj | None = None
+        self,
+        uow: UnidadDeTrabajoCompras,
+        lectura: FabricaLecturaDeCompras,
+        reloj: Reloj | None = None,
+        codigos: CodigosDeCompra | None = None,
     ) -> None:
         self.uow = uow
         self.lectura = lectura
-        self.aplicar = AplicarResultadoDePago(uow, reloj)
+        self.reloj = reloj or RelojSistema()
+        self.aplicar = AplicarResultadoDePago(uow, reloj, codigos=codigos)
 
     def ejecutar(
-        self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool, pagos: PasarelaDePagos | None
+        self,
+        orden_id: int,
+        usuario_id: uuid.UUID | None,
+        es_admin: bool,
+        pagos: PasarelaDePagos | None,
+        token_invitado: str | None = None,
     ) -> VistaCompra:
         with self.lectura() as repo:
-            orden = _visible(repo.obtener_orden(orden_id), usuario_id, es_admin)
+            orden = _visible(
+                repo, repo.obtener_orden(orden_id), usuario_id, es_admin, token_invitado, self.reloj.ahora()
+            )
         pago_consultado = False
         if pagos is not None and orden.pendiente and orden.intento_pago_id is not None:
             try:
@@ -362,3 +514,143 @@ class ActualizarCompra:
             orden = repo.obtener_orden(orden_id)
             tickets = repo.tickets_de_orden(orden_id)
         return VistaCompra(orden, reserva, evento.nombre if evento else "", tickets, pago_consultado)
+
+
+class EnviarConfirmaciones:
+    """Ciclo de la tarea `confirmaciones` (design D3 de etapa2-sales-compra-confirmada).
+
+    `reclamar` toma hasta 20 envíos `PENDIENTE` vencidos en una transacción corta y les pone un lease
+    de 60 s. `enviar` arma cada pedido sin transacción, llama a notifications con la clave
+    `<orden_id>-<canal>` y registra el resultado: `ENVIADO`, o un intento más con backoff y, al
+    vigésimo, `FALLIDO` con `confirmacion_fallida` en el log. Un envío que falla no frena a los demás.
+    """
+
+    def __init__(
+        self,
+        uow: UnidadDeTrabajoCompras,
+        lectura: FabricaLecturaDeCompras,
+        *,
+        sales_ui_url: str,
+        reloj: Reloj | None = None,
+        codigos: CodigosDeCompra | None = None,
+        lote: int = LOTE_CONFIRMACIONES,
+    ) -> None:
+        self.uow = uow
+        self.lectura = lectura
+        self.sales_ui_url = sales_ui_url
+        self.reloj = reloj or RelojSistema()
+        self.codigos = codigos or CodigosDeCompra(CLAVE_DESARROLLO)
+        self.lote = lote
+
+    def reclamar(self) -> list[EnvioDeConfirmacion]:
+        ahora = self.reloj.ahora()
+        with self.uow() as repo:
+            return repo.reclamar_envios(ahora, self.lote, ahora + LEASE)
+
+    def enviar(self, envios: list[EnvioDeConfirmacion], notificador: NotificadorDeConfirmaciones) -> int:
+        """Devuelve la cantidad de envíos aceptados por notifications."""
+        enviados = 0
+        for envio in envios:
+            try:
+                notificador.enviar_confirmacion(self._pedido(envio))
+            except Exception as exc:  # noqa: BLE001  (un envío no frena a los demás)
+                self._fallo(envio, getattr(exc, "code", None) or type(exc).__name__)
+                continue
+            with self.uow() as repo:
+                repo.guardar_envio(envio.enviado(self.reloj.ahora()))
+            enviados += 1
+        return enviados
+
+    def ejecutar(self, notificador: NotificadorDeConfirmaciones) -> int:
+        return self.enviar(self.reclamar(), notificador)
+
+    def _pedido(self, envio: EnvioDeConfirmacion):
+        with self.lectura() as repo:
+            orden = repo.obtener_orden(envio.orden_id)
+            if orden is None:
+                raise OrdenNoEncontrada(f"orden {envio.orden_id}")
+            tickets = repo.tickets_de_orden(orden.id)
+        codigo = self.codigos.codigo(orden.id) if orden.es_de_invitado else None
+        return pedido_de_confirmacion(envio, orden, tickets, codigo, self.sales_ui_url)
+
+    def _fallo(self, envio: EnvioDeConfirmacion, motivo: str) -> None:
+        nuevo = envio.fallo(motivo, self.reloj.ahora())
+        with self.uow() as repo:
+            repo.guardar_envio(nuevo)
+        if nuevo.estado is EstadoEnvio.FALLIDO:
+            log.error(
+                "confirmacion_fallida",
+                orden_id=envio.orden_id,
+                canal=envio.canal.value,
+                intentos=nuevo.intentos,
+                error=motivo,
+            )
+        else:
+            log.warning(
+                "confirmacion_reintento",
+                orden_id=envio.orden_id,
+                canal=envio.canal.value,
+                intentos=nuevo.intentos,
+                error=motivo,
+            )
+
+
+@dataclass(frozen=True)
+class CompraConsultada:
+    orden: Orden
+    tickets: list[TicketVista]
+
+    @property
+    def evento_nombre(self) -> str | None:
+        return self.tickets[0].evento_nombre if self.tickets else None
+
+
+class ConsultarCompraPorCodigo:
+    """ "Ver mi compra" (design D6 de etapa2-sales-compra-confirmada): el código de compra con el email
+    del comprador o con el id de la orden. Solo cuentan las órdenes de invitado `PAGADA`; cualquier
+    otra combinación es `CompraNoEncontrada`, sin decir qué dato falló.
+
+    El limitador cuenta el intento antes de consultar (por encima del límite, `DemasiadosIntentos`
+    sin tocar la base) y lo devuelve si la compra aparece: solo cuentan los fallos."""
+
+    def __init__(
+        self,
+        lectura: FabricaLecturaDeCompras,
+        limitador: LimitadorDeConsultas,
+        codigos: CodigosDeCompra | None = None,
+    ) -> None:
+        self.lectura = lectura
+        self.limitador = limitador
+        self.codigos = codigos or CodigosDeCompra(CLAVE_DESARROLLO)
+
+    def ejecutar(
+        self, codigo: str, *, email: str | None = None, orden_id: int | None = None, ip: str | None = None
+    ) -> CompraConsultada:
+        if (email is None) == (orden_id is None):
+            raise ValueError("hace falta el email o el id de la orden, no los dos")
+        email = email.strip().lower() if email is not None else None
+        recibo = self.limitador.intentar(ip, email, orden_id)
+        compra = self._buscar(codigo, email, orden_id)
+        if compra is None:
+            raise CompraNoEncontrada("No encontramos una compra con esos datos")
+        self.limitador.devolver(recibo)
+        return compra
+
+    def _buscar(self, codigo: str, email: str | None, orden_id: int | None) -> CompraConsultada | None:
+        if not es_valido(codigo):
+            return None
+        hash_codigo = self.codigos.hash(codigo)
+        with self.lectura() as repo:
+            if email is not None:
+                orden = repo.orden_por_codigo_compra(hash_codigo)
+                if orden is None or (orden.email_comprador or "").lower() != email:
+                    return None
+            else:
+                orden = repo.obtener_orden(orden_id)
+                if orden is None or orden.codigo_compra_hash is None:
+                    return None
+                if not hmac.compare_digest(orden.codigo_compra_hash, hash_codigo):
+                    return None
+            if not orden.es_de_invitado or orden.estado is not EstadoOrden.PAGADA:
+                return None
+            return CompraConsultada(orden, repo.tickets_de_orden(orden.id))

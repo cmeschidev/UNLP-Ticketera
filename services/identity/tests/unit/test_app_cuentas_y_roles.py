@@ -205,6 +205,22 @@ def test_revocar_rol_que_no_tiene(env):
     assert env.eventos(events.ROL_REVOCADO) == []
 
 
+@pytest.mark.parametrize("permiso", [None, "catalog:moderator"])
+def test_revocar_customer_da_409_sin_eventos(env, permiso):
+    usuario = registrar(env)
+    admin = Actor.de(ADMIN, {"admin"})
+    if permiso:
+        AsignarRol(env.deps)(actor=admin, usuario_id=usuario.id, rol=permiso)
+    antes = len(env.eventos())
+
+    for _ in range(2):  # repetido: siempre 409
+        with pytest.raises(Conflicto, match="customer solo se quita al asignar admin o event_owner"):
+            RevocarRol(env.deps)(actor=admin, usuario_id=usuario.id, rol="customer")
+
+    assert "customer" in env.store.usuarios[usuario.id].roles
+    assert len(env.eventos()) == antes
+
+
 def test_admin_se_quita_su_propio_admin_da_409(env):
     usuario = registrar(env)
     AsignarRol(env.deps)(actor=Actor.de(ADMIN, {"admin"}), usuario_id=usuario.id, rol="admin")

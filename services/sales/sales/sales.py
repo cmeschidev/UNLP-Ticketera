@@ -7,6 +7,7 @@ from sales.presentation.api.app import create_app
 from sales.presentation.pages.compra import CompraState, compra_page
 from sales.presentation.pages.entrada import EntradaState, entrada_page
 from sales.presentation.pages.evento import EventoDisponibilidadState, evento_page
+from sales.presentation.pages.mi_compra import MiCompraState, mi_compra_page
 from sales.presentation.pages.mis_entradas import MisEntradasState, mis_entradas_page
 from sales.presentation.pages.mis_reservas import MisReservasState, mis_reservas_page
 from sales.presentation.pages.reserva import ReservaState, reserva_page
@@ -39,6 +40,12 @@ app.add_page(
     route="/compra/[orden_id]",
     title="Compra | tiketeAR",
     on_load=CompraState.on_load,
+)
+app.add_page(
+    mi_compra_page,
+    route="/mi-compra",
+    title="Ver mi compra | tiketeAR",
+    on_load=MiCompraState.on_load,
 )
 app.add_page(
     mis_entradas_page,
