@@ -82,6 +82,11 @@ class Cobro:
         return self.estado in ABIERTOS
 
 
+PREFIJO_INVITADO = "invitado:"
+"""`cliente_id` de un comprador invitado (sin cuenta): `invitado:<orden_id>`. Su checkout se autoriza con
+el token de checkout, no con la sesión."""
+
+
 @dataclass
 class IntentoDePago:
     id: str
@@ -123,6 +128,8 @@ class IntentoDePago:
     ) -> "IntentoDePago":
         if not monto.es_positivo:
             raise DatoInvalido("monto", "El monto debe ser mayor que 0")
+        if cliente_id.startswith(PREFIJO_INVITADO) and not cliente_id.removeprefix(PREFIJO_INVITADO).strip():
+            raise DatoInvalido("cliente_id", "Falta la orden del comprador invitado: invitado:<orden_id>")
         if vence_en is not None and vence_en <= ahora:
             raise DatoInvalido("vence_en", "vence_en debe ser posterior al momento actual")
         return cls(
@@ -142,6 +149,10 @@ class IntentoDePago:
         )
 
     # --- consultas ---
+
+    @property
+    def es_de_invitado(self) -> bool:
+        return self.cliente_id.startswith(PREFIJO_INVITADO)
 
     @property
     def final(self) -> bool:

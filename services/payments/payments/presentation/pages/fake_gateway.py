@@ -6,6 +6,7 @@ abandonar. Usa solo los nombres "(simulado)" y la paleta de tiketeAR, sin marcas
 """
 
 import asyncio
+from urllib.parse import urlsplit, urlunsplit
 
 import reflex as rx
 
@@ -16,7 +17,10 @@ from payments.presentation.pages.comun import formatear_ars, no_encontrado, pagi
 
 
 def _checkout_url(return_url: str) -> str:
-    return return_url.removesuffix("/resultado")
+    """El checkout del intento a partir de la URL de resultado, conservando la query (el token de checkout
+    de un invitado)."""
+    partes = urlsplit(return_url)
+    return urlunsplit(partes._replace(path=partes.path.removesuffix("/resultado")))
 
 
 class FakeGatewayState(rx.State):
