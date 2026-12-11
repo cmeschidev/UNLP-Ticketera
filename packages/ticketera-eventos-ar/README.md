@@ -104,6 +104,21 @@ entre 7 y 13 días después de la carga y cada uno conserve su día de la semana
 No escribe en las bases de los servicios ni borra lo que cargó: un entorno de prueba se resetea con
 `docker compose down -v`. Conviene cargar en un proyecto de compose aparte, como el simulador.
 
+### Con el contenedor `db-init` (recomendado)
+
+La imagen de `db-init`, la de las herramientas de plataforma, incluye el comando, y en el compose ya
+tiene las URLs internas de identity y catalog y las credenciales del admin. Con el sistema levantado
+(`docker compose up --build --wait`), desde la raíz del repo:
+
+```bash
+docker compose run --rm db-init cargar-eventos --todos
+```
+
+No es un servicio nuevo ni corre al arrancar: `db-init` sigue aprovisionando las bases en cada
+`docker compose up`, y la carga se pide aparte cuando se la quiere. Los registros de las corridas
+quedan en el volumen `eventos-ar-estado`, así que repetir el comando con la misma `--corrida` reanuda,
+y `docker compose down -v` los borra junto con los datos.
+
 ### Con uv
 
 Con el sistema levantado (`docker compose up --build --wait`), desde `packages/ticketera-eventos-ar`:
@@ -114,7 +129,8 @@ uv run cargar-eventos --eventos 10
 
 ### Solo con Docker
 
-Sin uv en el host, con la misma imagen de uv que usan los Dockerfiles. Desde la raíz del repo, en bash:
+Contra un entorno que no levanta este compose, sin uv en el host, con la misma imagen de uv que usan
+los Dockerfiles. Desde la raíz del repo, en bash:
 
 ```bash
 docker run --rm -v "$PWD":/repo -w /repo/packages/ticketera-eventos-ar \

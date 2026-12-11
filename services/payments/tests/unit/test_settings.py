@@ -55,7 +55,14 @@ def test_variables_de_pagos():
 
 
 def test_los_secretos_no_salen_en_el_repr():
-    assert "webhook-secret" not in repr(load_settings({}))
+    texto = repr(load_settings({}))
+    assert "webhook-secret" not in texto and "checkout-token-secret" not in texto
+
+
+def test_secreto_del_token_de_checkout():
+    assert len(load_settings({}).checkout_token_secret) >= 32
+    secreto = "s" * 32
+    assert load_settings({"PAYMENTS_CHECKOUT_TOKEN_SECRET": secreto}).checkout_token_secret == secreto
 
 
 @pytest.mark.parametrize(
@@ -71,6 +78,7 @@ def test_los_secretos_no_salen_en_el_repr():
         ("PAYMENTS_PUBLIC_UI_URL", "localhost:3004"),
         ("FAKE_GW_MODO_TASA_ERROR", "2"),
         ("FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET", "corto"),
+        ("PAYMENTS_CHECKOUT_TOKEN_SECRET", "s" * 31),
         ("PAYMENTS_SIMULADOR", "quizas"),
     ],
 )

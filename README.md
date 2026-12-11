@@ -551,18 +551,19 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     4. Con sesión, `http://localhost:3001/login` lleva a la página de inicio.
 
 21. Carga del dataset de eventos ([`ticketera-eventos-ar`](packages/ticketera-eventos-ar/README.md)).
-    Con el sistema levantado, desde `packages/ticketera-eventos-ar` (o con el comando
-    [solo con Docker](packages/ticketera-eventos-ar/README.md#solo-con-docker) del README del paquete):
+    Es opcional y se pide aparte, con el sistema levantado. Lo corre el contenedor `db-init`:
 
     ```bash
-    uv run cargar-eventos --eventos 10 --corrida demo1
+    docker compose run --rm db-init cargar-eventos --eventos 10 --corrida demo1
     ```
+
+    Para cargar los 31 eventos del dataset, `--todos` en lugar de `--eventos 10`.
 
     1. El resumen informa 9 publicados y 1 borrador (5 % por defecto, redondeado), 0 fallidos y la ruta del
        registro. Los publicados aparecen en `http://localhost:3002/events`, en las próximas semanas.
     2. Repetir el mismo comando informa `salteados: 10` y no crea nada nuevo.
-    3. `uv run pytest -k versionado` pasa: el SQLite versionado tiene el mismo contenido que el que se
-       ensambla de las instantáneas.
+    3. En `packages/ticketera-eventos-ar`, `uv run pytest -k versionado` pasa: el SQLite versionado tiene
+       el mismo contenido que el que se ensambla de las instantáneas.
 
 ### Detener y resetear
 
