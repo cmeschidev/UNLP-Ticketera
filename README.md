@@ -476,8 +476,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        `/envios` que queda `pendiente` con el error del SMTP y los intentos. `docker compose start
        mailpit`: en el próximo reintento pasa a `enviada`. En `/fake-sms`, marcar "Caído (503)" y
        guardar tiene el mismo efecto sobre los SMS, sin frenar los mails.
-    4. Plantillas: `http://localhost:3005/plantillas` lista `completar-registro` y `cortesia-emitida`
-       (del sistema). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
+    4. Plantillas: `http://localhost:3005/plantillas` lista `completar-registro`, `cortesia-emitida`,
+       `verificacion-email` y `compra-confirmada` (del sistema). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
        variable `evento` y una variante SMS `Mañana es {{ evento }}`, previsualizarla y guardarla en
        la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
        declarada se marca junto al campo y no se guarda. Lo mismo está en la API
