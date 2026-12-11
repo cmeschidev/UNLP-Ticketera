@@ -70,6 +70,7 @@ referencias a `catalog` en estos documentos se actualizó contra la rama
 - `services/catalog/alembic/versions/a63b5652060a_initial_revision.py:23-41`.
 - `services/catalog/alembic/versions/2f647bd02629_eventos_y_sectores.py:22-55`.
 - `services/catalog/alembic/versions/b7e4c2a9d1f6_sectores_con_asientos.py:65-115`.
+- `services/catalog/alembic/versions/a8d3f1c5e7b2_fin_del_evento.py`.
 - `services/sales/alembic/versions/6cf94c69c60d_initial_revision.py:23-41`.
 
 ### Contratos y specs vigentes en `dev`
