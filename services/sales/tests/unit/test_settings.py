@@ -1,6 +1,15 @@
 import pytest
 
-from sales.settings import OWNER_PROVISORIO_ID, SalesSettings, SettingsError, load_settings
+from sales.settings import (
+    COMPRA_SECRET_DESARROLLO,
+    OWNER_PROVISORIO_ID,
+    VERIFICACION_SECRET_DESARROLLO,
+    SalesSettings,
+    SettingsError,
+    load_settings,
+)
+
+SECRETO_LARGO = "k" * 32
 
 
 def test_valores_por_defecto_para_el_compose():
@@ -107,3 +116,116 @@ def test_variables_de_entorno():
 def test_valor_invalido_nombra_la_variable(variable, valor):
     with pytest.raises(SettingsError, match=variable):
         load_settings({variable: valor})
+
+
+# --- compra de invitados (etapa2-sales-checkout-invitado, design D6) -------------------------------
+
+
+def test_verificacion_por_defecto():
+    s = load_settings({})
+    assert (s.entorno, s.verificacion_email) == ("desarrollo", True)
+    assert s.verificacion_secret == VERIFICACION_SECRET_DESARROLLO
+    assert (s.notifications_api_url, s.notifications_timeout_seconds) == ("http://notifications:8005", 3.0)
+
+
+def test_verificacion_desde_el_entorno():
+    s = load_settings(
+        {
+            "SALES_ENTORNO": "Produccion",
+            "SALES_VERIFICACION_SECRET": " otro-secreto ",
+            "SALES_COMPRA_SECRET": SECRETO_LARGO,
+            "NOTIFICATIONS_API_URL": "http://notif:9005/",
+            "NOTIFICATIONS_TIMEOUT_SECONDS": "1.5",
+        }
+    )
+    assert (s.entorno, s.verificacion_email, s.verificacion_secret) == ("produccion", True, "otro-secreto")
+    assert (s.notifications_api_url, s.notifications_timeout_seconds) == ("http://notif:9005", 1.5)
+
+
+def test_verificacion_apagada_en_desarrollo():
+    assert load_settings({"SALES_VERIFICACION_EMAIL": "false"}).verificacion_email is False
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [("SALES_ENTORNO", "staging"), ("SALES_VERIFICACION_EMAIL", "tal vez"), ("NOTIFICATIONS_API_URL", "notif:8005")],
+)
+def test_verificacion_valor_invalido(variable, valor):
+    with pytest.raises(SettingsError, match=variable):
+        load_settings({variable: valor})
+
+
+def test_produccion_no_acepta_la_verificacion_apagada():
+    with pytest.raises(SettingsError, match="SALES_VERIFICACION_EMAIL"):
+        load_settings(
+            {"SALES_ENTORNO": "produccion", "SALES_VERIFICACION_EMAIL": "false", "SALES_VERIFICACION_SECRET": "x"}
+        )
+
+
+def test_produccion_no_acepta_el_secreto_de_desarrollo():
+    with pytest.raises(SettingsError, match="SALES_VERIFICACION_SECRET"):
+        load_settings({"SALES_ENTORNO": "produccion", "SALES_COMPRA_SECRET": SECRETO_LARGO})
+
+
+def test_arranque_avisa_la_verificacion_apagada():
+    from structlog.testing import capture_logs
+
+    from sales.presentation.api.app import avisar_verificacion_apagada
+
+    with capture_logs() as logs:
+        avisar_verificacion_apagada(load_settings({"SALES_VERIFICACION_EMAIL": "false"}))
+        avisar_verificacion_apagada(load_settings({}))
+    assert [(e["event"], e["log_level"]) for e in logs] == [("verificacion_email_desactivada", "warning")]
+
+
+# --- compra confirmada (etapa2-sales-compra-confirmada, design D10) -------------------------------
+
+
+def test_compra_confirmada_por_defecto():
+    s = load_settings({})
+    assert s.compra_secret == COMPRA_SECRET_DESARROLLO
+    assert (s.confirmaciones_intervalo_segundos, s.mi_compra_intentos, s.mi_compra_ventana_minutos) == (5, 5, 15)
+    assert s.identity_api_url == "http://identity:8001"
+
+
+def test_compra_confirmada_desde_el_entorno():
+    s = load_settings(
+        {
+            "SALES_COMPRA_SECRET": " otra-clave ",
+            "SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS": "2",
+            "SALES_MI_COMPRA_INTENTOS": "3",
+            "SALES_MI_COMPRA_VENTANA_MINUTOS": "30",
+            "IDENTITY_API_URL": "http://id:9001/",
+        }
+    )
+    assert s.compra_secret == "otra-clave"
+    assert (s.confirmaciones_intervalo_segundos, s.mi_compra_intentos, s.mi_compra_ventana_minutos) == (2, 3, 30)
+    assert s.identity_api_url == "http://id:9001"
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [
+        ("SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS", "0"),
+        ("SALES_MI_COMPRA_INTENTOS", "cinco"),
+        ("SALES_MI_COMPRA_VENTANA_MINUTOS", "-15"),
+        ("IDENTITY_API_URL", "identity:8001"),
+    ],
+)
+def test_compra_confirmada_valor_invalido(variable, valor):
+    with pytest.raises(SettingsError, match=variable):
+        load_settings({variable: valor})
+
+
+def test_produccion_no_acepta_la_clave_de_compra_de_desarrollo():
+    with pytest.raises(SettingsError, match="SALES_COMPRA_SECRET"):
+        load_settings({"SALES_ENTORNO": "produccion", "SALES_VERIFICACION_SECRET": "x"})
+
+
+def test_produccion_exige_una_clave_de_compra_larga():
+    with pytest.raises(SettingsError, match="32 caracteres"):
+        load_settings({"SALES_ENTORNO": "produccion", "SALES_VERIFICACION_SECRET": "x", "SALES_COMPRA_SECRET": "corta"})
+    s = load_settings(
+        {"SALES_ENTORNO": "produccion", "SALES_VERIFICACION_SECRET": "x", "SALES_COMPRA_SECRET": SECRETO_LARGO}
+    )
+    assert s.compra_secret == SECRETO_LARGO
