@@ -219,7 +219,12 @@ NUEVA = Plantilla(
 def test_plantillas_del_sistema_sembradas(db):
     with SqlUnitOfWork(db) as uow:
         guardadas = uow.plantillas.listar(FiltroPlantillas())
-    assert [p.nombre for p in guardadas] == ["completar-registro", "cortesia-emitida"]
+    assert [p.nombre for p in guardadas] == [
+        "completar-registro",
+        "compra-confirmada",
+        "cortesia-emitida",
+        "verificacion-email",
+    ]
     for p in guardadas:
         esperada = next(x for x in PLANTILLAS_SISTEMA if x.nombre == p.nombre)
         assert (p.variables, p.email, p.sms, p.sistema, p.version) == (
@@ -239,7 +244,7 @@ def test_alta_lectura_y_filtros(db):
         solo_sms = [p.nombre for p in uow.plantillas.listar(FiltroPlantillas(canal=Canal.SMS))]
         inactivas = uow.plantillas.listar(FiltroPlantillas(activa=False))
     assert leida == NUEVA and leida.creada_en == AHORA
-    assert solo_sms == ["completar-registro", "recordatorio"] and inactivas == []
+    assert solo_sms == ["completar-registro", "compra-confirmada", "recordatorio"] and inactivas == []
     with SqlUnitOfWork(db) as uow:
         assert uow.plantillas.por_nombre("no-existe") is None
 

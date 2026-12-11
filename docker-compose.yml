@@ -62,8 +62,17 @@ services:
       SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
       NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications}
+      # Carga opcional del dataset de eventos, a demanda y con el sistema levantado:
+      #   docker compose run --rm db-init cargar-eventos --todos
+      TICKETERA_IDENTITY_URL: http://identity:8001
+      TICKETERA_CATALOG_URL: http://catalog:8002
+      TICKETERA_ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ticketera.local}
+      TICKETERA_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
     command: ["ticketera-db", "provision-all"]
     restart: "no"
+    volumes:
+      # Registros de las corridas de cargar-eventos, para poder reanudarlas
+      - eventos-ar-estado:/root/.cache/ticketera-eventos-ar
     depends_on:
       db:
         condition: service_healthy
@@ -283,6 +292,7 @@ services:
       # Gateways simulados: secretos de los webhooks (solo de desarrollo) y fallas iniciales
       FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET: ${FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET:-dev-mercadopago-webhook-secret-change-me}
       FAKE_GW_MODO_WEBHOOK_SECRET: ${FAKE_GW_MODO_WEBHOOK_SECRET:-dev-modo-webhook-secret-change-me}
+      PAYMENTS_CHECKOUT_TOKEN_SECRET: ${PAYMENTS_CHECKOUT_TOKEN_SECRET:-dev-checkout-token-secret-change-me-0123456789}
       FAKE_GW_MERCADOPAGO_CAIDO: ${FAKE_GW_MERCADOPAGO_CAIDO:-false}
       FAKE_GW_MODO_CAIDO: ${FAKE_GW_MODO_CAIDO:-false}
       # Simulador de compras (/simulador) y su cliente de servicio en identity
@@ -390,3 +400,4 @@ volumes:
   pgdata:
   redisdata:
   identity-keys:
+  eventos-ar-estado:

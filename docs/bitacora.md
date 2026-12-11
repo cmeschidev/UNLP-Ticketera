@@ -1160,3 +1160,70 @@ la reserva muestra un aviso en lugar de "Pagar". Se creó `sales/guest-buyer` y 
 - En la prueba local, `cliente@ticketera.local` no podía entrar: en una base del 2026-11-30 estaba
   desactivado y sin roles, por cambios de roles hechos antes de la regla de roles excluyentes. Se
   le asignó `customer` a mano y quedó anotado como issue 04 de `admin-sin-customer`.
+## 2026-12-11 — etapa2-notifications-plantillas-compra (Etapa 2)
+
+**Resumen:** notifications suma dos plantillas del sistema para la compra sin sesión (ADR-0002):
+`verificacion-email`, solo por email, con el código de 6 dígitos que confirma el mail del comprador
+invitado, y `compra-confirmada`, por email y SMS, con el evento, las entradas, el código de compra y
+el link a "mi compra". Sales las va a usar por envío directo (`POST /api/v1/envios`). Se modificó
+`notifications/templates`.
+
+**Decisiones:**
+- Las plantillas se siembran con una migración nueva (`b7e4d2a9c513`) que congela su contenido y usa
+  `ON CONFLICT (nombre) DO NOTHING`, así una base ya migrada suma las dos sin tocar las existentes y
+  una plantilla con el mismo nombre creada antes por un admin se conserva.
+- El `downgrade` borra solo las plantillas que siguen siendo del sistema y en la versión 1: una
+  editada sobrevive.
+- `codigo`, `link` y `codigo_compra` son variables secretas: se redactan en el registro y no quedan en
+  la base.
+- `PLANTILLAS_SISTEMA` del dominio pasa a tener las cuatro; un test unitario compara cada migración
+  con esas constantes para que no se separen.
+
+**Problemas:**
+- Tres tests de integración tenían la lista de las dos plantillas del sistema escrita a mano; se
+  actualizaron a cuatro.
+- Al probar en local, levantar el stack desde otra carpeta sin la migración dejó a notifications sin
+  arrancar ("Can't locate revision"), porque la base ya estaba migrada. Se resolvió levantando desde
+  el worktree del change.
+
+## 2026-12-11 — etapa2-platform-db-init-eventos (Etapa 2)
+
+**Resumen:** El dataset de eventos de Argentina se carga a demanda con
+`docker compose run --rm db-init cargar-eventos ...`: la imagen de `db-init` incluye el cargador, el
+servicio trae las URLs internas y las credenciales del admin, y el volumen `eventos-ar-estado` guarda los
+registros de las corridas.
+
+**Decisiones:**
+- Subcomando a demanda del contenedor de aprovisionamiento en lugar de un servicio nuevo o una carga
+  automática: `db-init` corre antes que identity y catalog, y la carga es opcional.
+- Volumen nombrado para los registros, así una corrida se reanuda entre contenedores y `down -v` la borra.
+  El lock `PID@host` de cada corrida evita duplicados entre dos contenedores simultáneos.
+- Una sola imagen: el paquete suma solo `httpx`, `tzdata` y un SQLite de unos cientos de KB.
+
+**Problemas:** Ninguno.
+
+## 2026-12-11 — etapa2-payments-checkout-invitado (Etapa 2)
+
+**Resumen:** payments acepta intentos de pago de compradores invitados (ADR-0002), con
+`cliente_id = invitado:<orden_id>`. La `checkout_url` de esos intentos lleva un token de checkout, y
+con él el invitado ve el checkout y paga sin sesión; los intentos de usuario siguen pidiendo login.
+Se modificaron `payments/payment-intents` y `payments/checkout`.
+
+**Decisiones:**
+- El token es determinístico y no se guarda: HMAC-SHA256 del id del intento con
+  `PAYMENTS_CHECKOUT_TOKEN_SECRET` (mínimo 32 caracteres), en base64url recortado a 32, y se compara
+  con `compare_digest`. La respuesta de idempotencia se guarda sin token y se completa al responder,
+  así el token no llega a ninguna tabla.
+- Sin token válido, el checkout de un invitado responde "Pago no encontrado" y no redirige al login,
+  para no revelar que el pago existe. Una sesión abierta no autoriza el intento de un invitado.
+- El parámetro se llama `token` para que el log de pedidos lo enmascare.
+- La `return_url` del cobro y la URL de cancelación del gateway simulado conservan el token, para que
+  el invitado vuelva a su checkout.
+- La rama sale de `dev` porque `service/payments` estaba 287 commits atrás; el PR también la
+  sincroniza.
+
+**Problemas:**
+- Al probar en local, el stack se levantó desde la carpeta principal del repo y no desde el worktree:
+  corría el payments viejo, que manda todo al login. Se resolvió levantándolo desde el worktree.
+- Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
+  sin arrancar; hubo que bajar esa migración antes de cambiar.
