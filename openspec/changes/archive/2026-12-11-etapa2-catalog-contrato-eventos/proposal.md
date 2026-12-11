@@ -9,20 +9,25 @@ reprogramación o una cancelación no le llega a payments y el admin tiene que c
 Este change fija el contrato que catalog le ofrece a los
 demás servicios: qué eventos de dominio publica sobre un evento y qué endpoint permite consultarlo.
 
+El 2026-12-10 el alcance se recortó a la publicación: la reprogramación y la cancelación pasan a la
+Etapa III (minuta del 2026-12-09), donde se agregarán al mismo stream como tipos de mensaje nuevos,
+compatibles con este contrato.
+
 ## What Changes
 
-- Contrato de los eventos de dominio de catalog sobre el ciclo de vida de un evento:
-  `catalog.evento.publicado`, `catalog.evento.reprogramado` y `catalog.evento.cancelado`, en el
-  stream de Redis `catalog.evento`, con payload versionado y escritos con outbox transaccional.
+- Contrato del evento de dominio `catalog.evento.publicado`, en el stream de Redis
+  `catalog.evento`, con payload versionado y escrito con outbox transaccional.
 - Orden y versión por evento (`version_evento` creciente), para que un consumidor descarte un
   mensaje viejo que llega tarde.
-- Endpoint de consulta `GET /api/v1/eventos/{evento_id}` para servicios con el rol
+- Endpoint de consulta `GET /api/v1/events/{evento_id}` para servicios con el rol
   `catalog:reader` (y usuarios `admin`), con `owner_id`, estado, inicio, fin y versión.
-- Reglas de compatibilidad del contrato: qué cambios son compatibles y cuáles exigen una
-  versión nueva.
-- Solo el contrato: la entidad `Evento` (creación, diseño, asientos numerados y zonas) se
-  especifica en el change de gestión de eventos, que es el que implementa este contrato. Este
-  change no agrega código.
+- Reglas de compatibilidad del contrato: qué cambios son compatibles (campos y tipos de mensaje
+  nuevos) y cuáles exigen una versión nueva.
+- **Fuera de alcance (Etapa III):** `catalog.evento.reprogramado`, `catalog.evento.cancelado`, los
+  estados cancelado y suspendido, y las devoluciones que dependen de ellos.
+- Solo el contrato: la entidad `Evento` (creación, diseño, asientos numerados y zonas) ya está
+  especificada en `catalog/event-management`, y este contrato lo implementará un change posterior
+  de catalog. Este change no agrega código.
 
 ## Etapa y requisitos
 
@@ -46,16 +51,18 @@ devoluciones de la Etapa III, que dependen de saber si un evento se canceló.
 
 ## Impact
 
-- **catalog:** el change de gestión de eventos deberá implementar este contrato (outbox, relay
-  al stream `catalog.evento` y el endpoint de consulta). Hasta entonces catalog no publica nada.
-- **payments:** podrá consumir `catalog.evento` para crear, reprogramar y bloquear la retención
-  de fondos de cada evento, en lugar de depender solo del snapshot de sales y de correcciones
-  manuales del admin. También podrá usar el endpoint para verificar el owner de un evento.
-- **sales:** podrá consumir los mismos eventos (por ejemplo, para dejar de vender un evento
-  cancelado).
-- **Dependencias:** el rol `catalog:reader` para servicios requiere los tokens servicio a
-  servicio (client credentials en identity y su soporte en el paquete de autenticación
-  compartido), que se especifican en sus propios changes de identity y platform.
+- **catalog:** un change posterior de catalog implementará este contrato (outbox, relay al stream
+  `catalog.evento` y el endpoint de consulta). Hasta entonces catalog solo avisa a sales por HTTP
+  cuando publica un evento (`PUT /api/v1/events/{evento_id}/inventory`, best-effort, de
+  `etapa2-catalog-layouts-y-publicacion`); ese aviso sigue vigente y el stream no lo reemplaza.
+- **payments:** podrá consumir `catalog.evento` para crear la retención de fondos de cada evento
+  con el fin y el owner reales, en lugar de depender solo del snapshot de sales. También podrá usar
+  el endpoint para verificar el owner de un evento. Reprogramar o bloquear la retención llega en la
+  Etapa III.
+- **sales:** podrá consumir los mismos eventos; dejar de vender un evento cancelado llega en la
+  Etapa III.
+- **Dependencias:** usa el rol `catalog:reader` y los tokens de servicio que ya existen
+  (`identity/service-clients` y `platform/service-auth`); sales ya tiene ese rol.
 - **Plan de rollback:** el change solo agrega una spec. Revertirlo es revertir su commit (o no
   mergear la rama) y no afecta código, datos ni contenedores. Si el contrato ya estuviera
   implementado, retirarlo exige primero que ningún servicio consuma `catalog.evento` ni llame al

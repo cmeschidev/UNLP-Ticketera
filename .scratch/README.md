@@ -9,11 +9,11 @@ del sistema se propone e implementa como changes de OpenSpec (`/opsx:propose`).
 
 ## Índice
 
-Estado al 2026-12-10. Cada archivo tiene su propia línea `Status:`, que es la que manda.
+Estado al 2026-12-11. Cada archivo tiene su propia línea `Status:`, que es la que manda.
 
 | Carpeta | Tema | Etapa | Estado |
 |---|---|---|---|
-| [admin-sin-customer](admin-sin-customer/spec.md) | Un admin no es cliente | I | done |
+| [admin-sin-customer](admin-sin-customer/spec.md) | Un admin no es cliente | I | 01–03 done; 04 ready-for-agent |
 | [catalog-landing](catalog-landing/spec.md) | Landing de `/events` | I | done |
 | [etapa1-catalog-gestion-eventos](etapa1-catalog-gestion-eventos/pruebas.md) | Issues de la auditoría de gestión de eventos | I | 01–03 done; 04 ready-for-human |
 | [menu-usuario](menu-usuario/spec.md) | Menú de usuario en el header | I | done (issue 01 done) |

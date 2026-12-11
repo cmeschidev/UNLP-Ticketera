@@ -494,15 +494,15 @@ async def test_acciones_de_un_admin(c):
     assert not u["u-yo"]["puede_asignar"] and not u["u-yo"]["puede_activar"] and quitables(u["u-yo"]) == []
     for otro in ("u-comun", "u-admin", "u-ia"):
         assert u[otro]["puede_asignar"] and u[otro]["puede_activar"]
-    assert quitables(u["u-comun"]) == ["customer", "payments:admin"] and "admin" in quitables(u["u-admin"])
+    assert quitables(u["u-comun"]) == ["payments:admin"] and "admin" in quitables(u["u-admin"])
 
 
 async def test_acciones_de_un_identity_admin(c):
     s, u = await usuarios_que_ve(c, ["identity:admin"])
 
     assert not s.no_autorizado and not s.soy_admin
-    assert u["u-comun"]["puede_asignar"] and quitables(u["u-comun"]) == ["customer"]
-    assert u["u-yo"]["puede_asignar"] and quitables(u["u-yo"]) == ["customer"]
+    assert u["u-comun"]["puede_asignar"] and quitables(u["u-comun"]) == []
+    assert u["u-yo"]["puede_asignar"] and quitables(u["u-yo"]) == []
     for administrador in ("u-admin", "u-ia"):
         assert not u[administrador]["puede_asignar"] and quitables(u[administrador]) == []
     assert not any(x["puede_activar"] for x in u.values())
