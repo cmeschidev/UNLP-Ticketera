@@ -12,11 +12,14 @@ from dataclasses import replace
 from datetime import datetime
 
 from sqlalchemy import Engine, insert, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from sales.domain.comprador import DatosDeComprador, VerificacionComprador
 from sales.domain.compras import DatosDeEvento, EstadoOrden, Orden, Ticket
 from sales.domain.errores import ClaveIdempotenciaReutilizada, ReservaOcupada
+from sales.domain.invitados import Dueño, TokenInvitado
 from sales.domain.puertos import TicketVista
 from sales.domain.reservas import Reserva
 from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta, Precio
@@ -28,6 +31,8 @@ from sales.infrastructure.models import (
     OrdenRow,
     ReservaRow,
     TicketRow,
+    TokenInvitadoRow,
+    VerificacionCompradorRow,
 )
 from sales.infrastructure.reservas_sql import SqlReservas, UnidadDeTrabajoReservasSql
 
@@ -47,6 +52,27 @@ def _orden(row: OrdenRow, evento_id: str) -> Orden:
         intento_pago_id=row.intento_pago_id,
         checkout_url=row.checkout_url,
         pagada_en=row.pagada_en,
+        invitado_id=row.invitado_id,
+        comprador=_comprador(row),
+    )
+
+
+def _comprador(row: OrdenRow) -> DatosDeComprador | None:
+    if row.comprador_email is None:
+        return None
+    return DatosDeComprador(row.comprador_nombre, row.comprador_apellido, row.comprador_email, row.comprador_telefono)
+
+
+def _verificacion(row: VerificacionCompradorRow) -> VerificacionComprador:
+    return VerificacionComprador(
+        reserva_id=row.reserva_id,
+        datos=DatosDeComprador(row.nombre, row.apellido, row.email, row.telefono),
+        actualizado_en=row.actualizado_en,
+        hash_codigo=row.hash_codigo,
+        codigo_vence_en=row.codigo_vence_en,
+        intentos_fallidos=row.intentos_fallidos,
+        enviado_en=row.enviado_en,
+        verificado_en=row.verificado_en,
     )
 
 
@@ -71,10 +97,11 @@ class SqlCompras(SqlReservas):
         fila = self.s.execute(consulta).first()
         return _orden(fila[0], fila[1]) if fila else None
 
-    def orden_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Orden | None:
-        return self._una_orden(
-            _select_orden().where(OrdenRow.usuario_id == usuario_id, OrdenRow.clave_idempotencia == clave)
+    def orden_por_clave(self, dueño: Dueño, clave: uuid.UUID) -> Orden | None:
+        columna, valor = (
+            (OrdenRow.invitado_id, dueño.invitado_id) if dueño.es_invitado else (OrdenRow.usuario_id, dueño.usuario_id)
         )
+        return self._una_orden(_select_orden().where(columna == valor, OrdenRow.clave_idempotencia == clave))
 
     def orden_de_reserva(self, reserva_id: int) -> Orden | None:
         return self._una_orden(_select_orden().where(OrdenRow.reserva_id == reserva_id))
@@ -93,6 +120,11 @@ class SqlCompras(SqlReservas):
                     .values(
                         reserva_id=orden.reserva_id,
                         usuario_id=orden.usuario_id,
+                        invitado_id=orden.invitado_id,
+                        comprador_nombre=orden.comprador.nombre if orden.comprador else None,
+                        comprador_apellido=orden.comprador.apellido if orden.comprador else None,
+                        comprador_email=orden.comprador.email if orden.comprador else None,
+                        comprador_telefono=orden.comprador.telefono if orden.comprador else None,
                         estado=orden.estado.value,
                         monto_total=orden.monto_total.valor,
                         moneda=orden.moneda,
@@ -105,8 +137,8 @@ class SqlCompras(SqlReservas):
                 ).scalar_one()
         except IntegrityError as exc:
             restriccion = getattr(getattr(exc.orig, "diag", None), "constraint_name", "") or ""
-            if restriccion == "uq_orden_usuario_clave":
-                # La misma K2 se usó a la vez para otra reserva del mismo usuario.
+            if restriccion in ("uq_orden_usuario_clave", "uq_orden_invitado_clave"):
+                # La misma K2 se usó a la vez para otra reserva del mismo dueño.
                 raise ClaveIdempotenciaReutilizada("la clave ya se usó para el checkout de otra reserva") from exc
             # uq_orden_reserva: imposible con la reserva bloqueada; se informa como reintentable.
             raise ReservaOcupada("otra solicitud está creando la orden de esta reserva") from exc
@@ -199,6 +231,7 @@ class SqlCompras(SqlReservas):
                     "sector_evento_id": t.sector_evento_id,
                     "asiento_evento_id": t.asiento_evento_id,
                     "usuario_id": t.usuario_id,
+                    "invitado_id": t.invitado_id,
                     "codigo_ticket": t.codigo,
                     "estado": t.estado.value,
                     "precio_pagado": t.precio_pagado.valor,
@@ -207,6 +240,32 @@ class SqlCompras(SqlReservas):
                 }
                 for t in tickets
             ],
+        )
+
+    # --- verificación del comprador (etapa2-sales-checkout-invitado, design D2 y D4) ---------------
+
+    def verificacion(self, reserva_id: int) -> VerificacionComprador | None:
+        row = self.s.get(VerificacionCompradorRow, reserva_id, populate_existing=True)
+        return _verificacion(row) if row else None
+
+    def guardar_verificacion(self, verificacion: VerificacionComprador) -> None:
+        d = verificacion.datos
+        valores = {
+            "nombre": d.nombre,
+            "apellido": d.apellido,
+            "email": d.email,
+            "telefono": d.telefono,
+            "hash_codigo": verificacion.hash_codigo,
+            "codigo_vence_en": verificacion.codigo_vence_en,
+            "intentos_fallidos": verificacion.intentos_fallidos,
+            "enviado_en": verificacion.enviado_en,
+            "verificado_en": verificacion.verificado_en,
+            "actualizado_en": verificacion.actualizado_en,
+        }
+        self.s.execute(
+            pg_insert(VerificacionCompradorRow)
+            .values(reserva_id=verificacion.reserva_id, **valores)
+            .on_conflict_do_update(index_elements=[VerificacionCompradorRow.reserva_id], set_=valores)
         )
 
 
@@ -227,6 +286,7 @@ def _select_tickets():
             EstadoVentaEventoRow.inicia_en.label("evento_inicia_en"),
             EstadoVentaEventoRow.finaliza_en.label("evento_finaliza_en"),
             TicketRow.usuario_id,
+            TicketRow.invitado_id,
             TicketRow.sector_evento_id,
             InventarioSectorRow.nombre.label("sector_nombre"),
             TicketRow.asiento_evento_id,
@@ -259,6 +319,7 @@ def _ticket(f) -> TicketVista:
         creado_en=f.creado_en,
         usuario_id=f.usuario_id,
         evento_finaliza_en=f.evento_finaliza_en,
+        invitado_id=f.invitado_id,
     )
 
 
@@ -289,6 +350,12 @@ class SqlLecturaCompras:
         """Por el `UNIQUE(codigo_ticket)` existente (etapa1-sales-tickets, design D1)."""
         fila = self.s.execute(_select_tickets().where(TicketRow.codigo_ticket == codigo)).first()
         return _ticket(fila) if fila else None
+
+    def token_por_hash(self, hash_token: str) -> TokenInvitado | None:
+        row = self.s.execute(
+            select(TokenInvitadoRow).where(TokenInvitadoRow.hash_token == hash_token)
+        ).scalar_one_or_none()
+        return TokenInvitado(row.id, row.hash_token, row.creado_en, row.vence_en) if row else None
 
 
 class LecturaDeComprasSql:

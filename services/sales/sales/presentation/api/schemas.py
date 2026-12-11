@@ -180,3 +180,37 @@ class TicketDetalleOut(TicketOut):
     """Detalle de un ticket (etapa1-sales-tickets): agrega el fin del evento."""
 
     evento_finaliza_en: datetime
+
+
+# --- comprador invitado (etapa2-sales-checkout-invitado, design D7) --------------------------------
+
+PATRON_TELEFONO = r"^\+[1-9]\d{6,14}$"
+
+
+class CompradorIn(BaseModel):
+    nombre: str = Field(min_length=1, max_length=100, examples=["Ana"])
+    apellido: str = Field(min_length=1, max_length=100, examples=["Pérez"])
+    email: str = Field(
+        min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", examples=["ana@example.com"]
+    )
+    telefono: str | None = Field(
+        default=None, pattern=PATRON_TELEFONO, description="Opcional, en formato E.164", examples=["+5492215550101"]
+    )
+
+
+class CompradorOut(BaseModel):
+    nombre: str
+    apellido: str
+    email: str
+    telefono: str | None
+    verificacion: Literal["PENDIENTE", "VERIFICADA"]
+    codigo_vence_en: datetime | None = Field(default=None, description="Vencimiento del código enviado")
+    reenvio_desde: datetime | None = Field(default=None, description="Desde cuándo se puede pedir otro código")
+
+
+class VerificacionIn(BaseModel):
+    codigo: str = Field(pattern=r"^\d{6}$", description="El código de 6 dígitos que llegó por email")
+
+
+class CodigoInvalidoOut(ErrorOut):
+    intentos_restantes: int = Field(description="Intentos que quedan antes de tener que pedir otro código")

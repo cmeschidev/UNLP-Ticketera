@@ -12,6 +12,7 @@ from reflex.istate.data import ReflexURL
 import sales.container as container_module
 from sales.application.compras import ConsultarTickets
 from sales.container import Container
+from sales.domain.invitados import emitir_token
 from sales.domain.puertos import TicketVista
 from sales.presentation.pages.entrada import EntradaState, entrada_page
 from sales.settings import SalesSettings
@@ -46,12 +47,17 @@ def ticket(*, numerado=True, estado="VALIDO") -> TicketVista:
 
 @pytest.fixture
 def usar(monkeypatch):
-    def _usar(*tickets: TicketVista, falla: Exception | None = None):
+    def _usar(*tickets: TicketVista, falla: Exception | None = None, tokens=()):
+        por_hash = {e.fila.hash: e.fila for e in tokens}
+
         @contextmanager
         def lectura():
             if falla:
                 raise falla
-            yield SimpleNamespace(ticket_por_codigo=lambda c: next((t for t in tickets if t.codigo == c), None))
+            yield SimpleNamespace(
+                ticket_por_codigo=lambda c: next((t for t in tickets if t.codigo == c), None),
+                token_por_hash=por_hash.get,
+            )
 
         c = Container(SalesSettings(), load_config({}), key_provider=StaticKeyProvider(KEYPAIR.jwks))
         c.consultar_tickets = lambda: ConsultarTickets(lectura)
@@ -60,8 +66,10 @@ def usar(monkeypatch):
     return _usar
 
 
-def state(codigo: str = "", sub: str | None = DUENO, roles=("customer",)):
+def state(codigo: str = "", sub: str | None = DUENO, roles=("customer",), invitado: str | None = None):
     cookie = f"access_token={issue_token(KEYPAIR, sub=sub, roles=list(roles))}" if sub else ""
+    if invitado:
+        cookie = f"{cookie}; tiketear_invitado={invitado}" if cookie else f"tiketear_invitado={invitado}"
     s = SimpleNamespace(
         codigo=codigo,
         estado="cargando",
@@ -75,6 +83,7 @@ def state(codigo: str = "", sub: str | None = DUENO, roles=("customer",)):
         precio="",
         codigo_mostrado="",
         orden_id=0,
+        es_invitado=False,
     )
     s.router = SimpleNamespace(url=ReflexURL(f"{UI}/entradas"), headers=SimpleNamespace(cookie=cookie))
     return s
@@ -167,3 +176,52 @@ async def test_base_no_disponible(usar):
     s = state(str(t.codigo))
     assert await EntradaState.on_load.fn(s) is None
     assert s.estado == "no_disponible"
+
+
+# --- comprador invitado (etapa2-sales-checkout-invitado, design D9) ----------------------------------
+
+
+def de_invitado():
+    emitido = emitir_token(datetime.now(UTC), timedelta(hours=24))
+    t = ticket()
+    t = t.__class__(**{**t.__dict__, "usuario_id": None, "invitado_id": emitido.fila.id})
+    return t, emitido
+
+
+async def test_el_invitado_ve_su_entrada_con_la_cookie(usar):
+    t, emitido = de_invitado()
+    usar(t, tokens=[emitido])
+    s = state(str(t.codigo), sub=None, invitado=emitido.token)
+    assert await EntradaState.on_load.fn(s) is None
+    assert s.estado == "ok" and s.es_invitado is True and s.codigo_mostrado == str(t.codigo)
+
+
+async def test_otra_cookie_con_sesion_no_encuentra_la_entrada(usar):
+    t, emitido = de_invitado()
+    otro = emitir_token(datetime.now(UTC), timedelta(hours=24))
+    usar(t, tokens=[emitido, otro])
+    s = state(str(t.codigo), invitado=otro.token)
+    assert await EntradaState.on_load.fn(s) is None
+    assert s.estado == "no_encontrada" and s.es_invitado is False
+
+
+async def test_otra_cookie_sin_sesion_va_al_login(usar):
+    t, emitido = de_invitado()
+    otro = emitir_token(datetime.now(UTC), timedelta(hours=24))
+    usar(t, tokens=[emitido, otro])
+    evento = await EntradaState.on_load.fn(state(str(t.codigo), sub=None, invitado=otro.token))
+    assert redirect_url(evento).startswith("http://localhost:8001/api/v1/auth/refresh?next=")
+
+
+async def test_el_usuario_con_sesion_sigue_viendo_la_suya_con_una_cookie_ajena(usar):
+    t = ticket()
+    _, emitido = de_invitado()
+    usar(t, tokens=[emitido])
+    s = state(str(t.codigo), invitado=emitido.token)
+    await EntradaState.on_load.fn(s)
+    assert s.estado == "ok" and s.es_invitado is False
+
+
+def test_la_entrada_oculta_mis_entradas_al_invitado():
+    render = json.dumps(entrada_page().render(), default=str, ensure_ascii=False)
+    assert "es_invitado" in render

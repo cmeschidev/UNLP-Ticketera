@@ -480,9 +480,9 @@ puede comprar entradas." sin reservar.
 ### Requirement: Página de la reserva
 La página `/reservas/{reserva_id}` SHALL mostrar a su dueño, por sesión o por la cookie de invitado,
 o a un `admin`, el evento, los ítems con su precio, el total, el estado y el tiempo restante hasta
-`vence_en`. Para una reserva de usuario `PENDIENTE` vigente SHALL ofrecer "Pagar", que lleva al
-checkout de payments; para una de invitado, todavía no. A quien no es el dueño SHALL mostrarle
-"Reserva no encontrada" con sesión, o llevarlo al login sin sesión.
+`vence_en`. Para una reserva `PENDIENTE` vigente SHALL ofrecer "Pagar", que lleva al checkout de
+payments; a un invitado, después de cargar sus datos y verificar su email. A quien no es el dueño
+SHALL mostrarle "Reserva no encontrada" con sesión, o llevarlo al login sin sesión.
 
 #### Scenario: Reserva vigente
 - **WHEN** el dueño abre la página de su reserva `PENDIENTE`
@@ -490,8 +490,35 @@ checkout de payments; para una de invitado, todavía no. A quien no es el dueño
 
 #### Scenario: Reserva vigente de un invitado
 - **WHEN** un invitado abre sin sesión la página de su reserva `PENDIENTE`, con su cookie
-- **THEN** ve los ítems, el total y el tiempo restante, y un aviso de que el pago sin cuenta todavía
-  no está disponible, sin "Pagar"
+- **THEN** ve los ítems, el total, el tiempo restante y el formulario con nombre, apellido, email,
+  la repetición del email y teléfono opcional, sin "Pagar"
+
+#### Scenario: Emails distintos
+- **WHEN** el invitado escribe dos emails distintos y presiona "Continuar"
+- **THEN** la página muestra "Los emails no coinciden" y no se envía ningún código
+
+#### Scenario: Código enviado
+- **WHEN** el invitado completa el formulario y presiona "Continuar"
+- **THEN** la página pide el código enviado a su email, con "Reenviar el código" habilitado a los
+  60 segundos
+
+#### Scenario: Código verificado
+- **WHEN** el invitado escribe el código correcto
+- **THEN** la página muestra su email como verificado y el botón "Pagar" habilitado
+
+#### Scenario: Código erróneo
+- **WHEN** el invitado escribe un código equivocado
+- **THEN** la página muestra "El código no es correcto" con los intentos restantes
+
+#### Scenario: Envío del código fallido
+- **GIVEN** notifications no responde
+- **WHEN** el invitado presiona "Continuar"
+- **THEN** la página muestra "No pudimos enviar el código, probá de nuevo"
+
+#### Scenario: Verificación apagada
+- **GIVEN** `SALES_VERIFICACION_EMAIL=false`
+- **WHEN** el invitado completa el formulario y presiona "Continuar"
+- **THEN** la página muestra "Pagar" habilitado sin pedir ningún código
 
 #### Scenario: Pagar
 - **WHEN** el dueño presiona "Pagar"

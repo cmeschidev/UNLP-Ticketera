@@ -7,8 +7,10 @@ recibe en cada ejecución porque lleva el token de servicio vigente.
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sales.application.inventario import RelojSistema
+from sales.application.reservas import invitado_vigente
 from sales.domain.compras import (
     DatosDeEvento,
     EmisorDeTickets,
@@ -23,7 +25,10 @@ from sales.domain.compras import (
 )
 from sales.domain.errores import (
     ClaveIdempotenciaReutilizada,
+    CompradorNoVerificado,
+    CompraNoPermitida,
     EventoNoALaVenta,
+    InvitadoNoIdentificado,
     OrdenNoEncontrada,
     PagosNoDisponible,
     PagosRechazo,
@@ -46,6 +51,21 @@ log = get_logger("sales.compras")
 
 LOTE_PAGOS = 100
 LIMITE_TICKETS = 200
+
+
+@dataclass(frozen=True)
+class QuienPaga:
+    """Quién pide el checkout (design D7 de etapa2-sales-checkout-invitado): el usuario de la sesión
+    (si la hay), si esa sesión puede comprar (`customer` sin `admin` ni `event_owner`) y el token de
+    invitado del pedido (si lo trae)."""
+
+    usuario_id: uuid.UUID | None = None
+    puede_comprar: bool = True
+    token_invitado: str | None = field(default=None, repr=False)
+
+    @classmethod
+    def de(cls, valor: "QuienPaga | uuid.UUID") -> "QuienPaga":
+        return valor if isinstance(valor, QuienPaga) else cls(usuario_id=valor)
 
 
 @dataclass(frozen=True)
@@ -96,14 +116,13 @@ class IniciarCheckout:
         self.completar = CompletarIntento(uow, sales_ui_url, self.reloj)
 
     def ejecutar(
-        self, usuario_id: uuid.UUID, reserva_id: int, clave: ClaveIdempotencia, pagos: PasarelaDePagos
+        self, quien: QuienPaga | uuid.UUID, reserva_id: int, clave: ClaveIdempotencia, pagos: PasarelaDePagos
     ) -> ResultadoCheckout:
+        quien = QuienPaga.de(quien)
         solicitud = SolicitudDeCheckout(reserva_id, clave)
         with self.uow() as repo:
-            reserva = repo.bloquear_reserva(reserva_id)
-            if reserva is None or reserva.usuario_id != usuario_id:
-                raise ReservaNoEncontrada(f"no existe la reserva {reserva_id}")
-            por_clave = repo.orden_por_clave(usuario_id, clave.valor)
+            reserva = self._reserva_del_que_paga(repo, quien, reserva_id)
+            por_clave = repo.orden_por_clave(reserva.dueño, clave.valor)
             if por_clave is not None and por_clave.hash_solicitud != solicitud.hash:
                 raise ClaveIdempotenciaReutilizada("la clave ya se usó para el checkout de otra reserva")
             orden = repo.orden_de_reserva(reserva_id)
@@ -114,7 +133,13 @@ class IniciarCheckout:
                 en_pago = reserva.iniciar_pago(ahora)  # ReservaNoPagable si no está PENDIENTE vigente
                 if evento is None or evento.estado is not EstadoVenta.HABILITADO:
                     raise EventoNoALaVenta(f"el evento {reserva.evento_id} no está a la venta")
-                orden = repo.guardar_orden_nueva(Orden.para(reserva, solicitud, ahora))
+                comprador = None
+                if reserva.invitado_id is not None:
+                    verificacion = repo.verificacion(reserva_id)
+                    if verificacion is None or not verificacion.verificada:
+                        raise CompradorNoVerificado("falta verificar el email del comprador")
+                    comprador = verificacion.datos
+                orden = repo.guardar_orden_nueva(Orden.para(reserva, solicitud, ahora, comprador))
                 repo.guardar_estado(en_pago, ahora)
                 repo.registrar_evento(orden_creada(orden, ahora))
         if nueva:
@@ -124,6 +149,31 @@ class IniciarCheckout:
         if orden.pendiente and orden.intento_pago_id is None:
             orden = self.completar.ejecutar(orden, reserva, evento, pagos)
         return ResultadoCheckout(orden, nueva)
+
+    def _reserva_del_que_paga(self, repo, quien: QuienPaga, reserva_id: int) -> Reserva:
+        """La reserva bloqueada si quien pide es su dueño (design D7). Una sesión de `admin` o
+        `event_owner` ya la rechazó la API con 403, también sobre una reserva de invitado.
+
+        - Sin sesión ni token vigente: `InvitadoNoIdentificado` (401).
+        - Reserva de usuario: la sesión del dueño, que además puede comprar (403 si no).
+        - Reserva de invitado: el token dueño, haya o no sesión (el dueño se fija al reservar).
+        """
+        fila = invitado_vigente(repo, quien.token_invitado, self.reloj.ahora())
+        if quien.usuario_id is None and fila is None:
+            raise InvitadoNoIdentificado("falta la sesión o un token de invitado vigente")
+        reserva = repo.bloquear_reserva(reserva_id)
+        if reserva is not None and reserva.usuario_id is not None and reserva.usuario_id == quien.usuario_id:
+            if not quien.puede_comprar:
+                raise CompraNoPermitida("tu usuario no puede comprar entradas")
+            return reserva
+        if (
+            reserva is not None
+            and reserva.invitado_id is not None
+            and fila is not None
+            and fila.id == reserva.invitado_id
+        ):
+            return reserva
+        raise ReservaNoEncontrada(f"no existe la reserva {reserva_id}")
 
 
 class AplicarResultadoDePago:
@@ -279,8 +329,28 @@ class ConsultarPagosEnCurso:
 # --- consultas -------------------------------------------------------------------------------
 
 
-def _visible(orden: Orden | None, usuario_id: uuid.UUID | None, es_admin: bool) -> Orden:
-    if orden is None or not (es_admin or orden.usuario_id == usuario_id):
+def es_dueño(
+    repo,
+    usuario_dueño: uuid.UUID | None,
+    invitado_dueño: uuid.UUID | None,
+    usuario_id: uuid.UUID | None,
+    token: str | None,
+    ahora: datetime,
+) -> bool:
+    """Si quien consulta es el dueño: por su sesión o por su token de invitado vigente; con los dos,
+    alcanza con que coincida uno (design D9 de etapa2-sales-checkout-invitado)."""
+    if usuario_id is not None and usuario_dueño == usuario_id:
+        return True
+    if invitado_dueño is None or not token:
+        return False
+    fila = invitado_vigente(repo, token, ahora)
+    return fila is not None and fila.id == invitado_dueño
+
+
+def _visible(
+    repo, orden: Orden | None, usuario_id: uuid.UUID | None, es_admin: bool, token: str | None, ahora: datetime
+) -> Orden:
+    if orden is None or not (es_admin or es_dueño(repo, orden.usuario_id, orden.invitado_id, usuario_id, token, ahora)):
         raise OrdenNoEncontrada("no existe la orden")
     return orden
 
@@ -288,34 +358,50 @@ def _visible(orden: Orden | None, usuario_id: uuid.UUID | None, es_admin: bool) 
 class ConsultarOrden:
     """La orden para su dueño o un `admin`, tal como está en sales (sin consultar a payments)."""
 
-    def __init__(self, lectura: FabricaLecturaDeCompras) -> None:
+    def __init__(self, lectura: FabricaLecturaDeCompras, reloj: Reloj | None = None) -> None:
         self.lectura = lectura
+        self.reloj = reloj or RelojSistema()
 
-    def ejecutar(self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool) -> Orden:
+    def ejecutar(
+        self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool, token_invitado: str | None = None
+    ) -> Orden:
         with self.lectura() as repo:
-            return _visible(repo.obtener_orden(orden_id), usuario_id, es_admin)
+            return _visible(
+                repo, repo.obtener_orden(orden_id), usuario_id, es_admin, token_invitado, self.reloj.ahora()
+            )
 
 
 class ConsultarTickets:
-    def __init__(self, lectura: FabricaLecturaDeCompras, *, limite: int = LIMITE_TICKETS) -> None:
+    def __init__(
+        self, lectura: FabricaLecturaDeCompras, *, limite: int = LIMITE_TICKETS, reloj: Reloj | None = None
+    ) -> None:
         self.lectura = lectura
         self.limite = limite
+        self.reloj = reloj or RelojSistema()
 
-    def de_orden(self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool) -> list[TicketVista]:
+    def de_orden(
+        self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool, token_invitado: str | None = None
+    ) -> list[TicketVista]:
         with self.lectura() as repo:
-            _visible(repo.obtener_orden(orden_id), usuario_id, es_admin)
+            _visible(repo, repo.obtener_orden(orden_id), usuario_id, es_admin, token_invitado, self.reloj.ahora())
             return repo.tickets_de_orden(orden_id)
 
     def de_usuario(self, usuario_id: uuid.UUID) -> list[TicketVista]:
         with self.lectura() as repo:
             return repo.tickets_de_usuario(usuario_id, self.limite)
 
-    def por_codigo(self, codigo: uuid.UUID, usuario_id: uuid.UUID | None, es_admin: bool) -> TicketVista:
-        """El ticket para su dueño o un `admin`. Inexistente o ajeno → `TicketNoEncontrado` con el mismo
-        mensaje, sin el código (etapa1-sales-tickets, design D2)."""
+    def por_codigo(
+        self, codigo: uuid.UUID, usuario_id: uuid.UUID | None, es_admin: bool, token_invitado: str | None = None
+    ) -> TicketVista:
+        """El ticket para su dueño (por sesión o por token de invitado) o un `admin`. Inexistente o ajeno
+        → `TicketNoEncontrado` con el mismo mensaje, sin el código (etapa1-sales-tickets, design D2)."""
         with self.lectura() as repo:
             ticket = repo.ticket_por_codigo(codigo)
-        if ticket is None or not (es_admin or (usuario_id is not None and ticket.usuario_id == usuario_id)):
+            visible = ticket is not None and (
+                es_admin
+                or es_dueño(repo, ticket.usuario_id, ticket.invitado_id, usuario_id, token_invitado, self.reloj.ahora())
+            )
+        if not visible:
             raise TicketNoEncontrado("no existe el ticket")
         return ticket
 
@@ -340,13 +426,21 @@ class ActualizarCompra:
     ) -> None:
         self.uow = uow
         self.lectura = lectura
+        self.reloj = reloj or RelojSistema()
         self.aplicar = AplicarResultadoDePago(uow, reloj)
 
     def ejecutar(
-        self, orden_id: int, usuario_id: uuid.UUID | None, es_admin: bool, pagos: PasarelaDePagos | None
+        self,
+        orden_id: int,
+        usuario_id: uuid.UUID | None,
+        es_admin: bool,
+        pagos: PasarelaDePagos | None,
+        token_invitado: str | None = None,
     ) -> VistaCompra:
         with self.lectura() as repo:
-            orden = _visible(repo.obtener_orden(orden_id), usuario_id, es_admin)
+            orden = _visible(
+                repo, repo.obtener_orden(orden_id), usuario_id, es_admin, token_invitado, self.reloj.ahora()
+            )
         pago_consultado = False
         if pagos is not None and orden.pendiente and orden.intento_pago_id is not None:
             try:

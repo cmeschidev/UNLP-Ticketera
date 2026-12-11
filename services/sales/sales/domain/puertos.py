@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
+from sales.domain.comprador import EnvioDeCodigo, VerificacionComprador
 from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, ResultadoDePago, Ticket
 from sales.domain.configuracion import ConfiguracionDeVenta
 from sales.domain.inventario import InventarioDeEvento
@@ -214,7 +215,7 @@ class RepositorioCompras(RepositorioReservas, Protocol):
         """`estado_venta_evento` con `FOR SHARE`."""
         ...
 
-    def orden_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Orden | None: ...
+    def orden_por_clave(self, dueño: Dueño, clave: uuid.UUID) -> Orden | None: ...
 
     def orden_de_reserva(self, reserva_id: int) -> Orden | None: ...
 
@@ -246,8 +247,26 @@ class RepositorioCompras(RepositorioReservas, Protocol):
 
     def guardar_tickets(self, tickets: Sequence[Ticket]) -> None: ...
 
+    def verificacion(self, reserva_id: int) -> VerificacionComprador | None:
+        """Los datos del comprador de una reserva de invitado y su verificación (sin bloquear: el
+        lock es el de la reserva)."""
+        ...
+
+    def guardar_verificacion(self, verificacion: VerificacionComprador) -> None:
+        """Inserta o reemplaza la verificación de la reserva."""
+        ...
+
 
 UnidadDeTrabajoCompras = Callable[[], AbstractContextManager[RepositorioCompras]]
+
+
+class Notificador(Protocol):
+    """Notifications (envío directo, `POST /api/v1/envios`). Lanza `NotificacionesNoDisponibles` si
+    el envío no se aceptó, por la causa que sea."""
+
+    def enviar_codigo(self, envio: EnvioDeCodigo) -> None:
+        """Idempotente por `envio.clave` (`Idempotency-Key`)."""
+        ...
 
 
 class PasarelaDePagos(Protocol):
@@ -278,6 +297,7 @@ class TicketVista:
     creado_en: datetime
     usuario_id: uuid.UUID | None = None  # dueño del ticket, para decidir el acceso (no se expone)
     evento_finaliza_en: datetime | None = None
+    invitado_id: uuid.UUID | None = None  # o el invitado dueño (etapa2-sales-checkout-invitado)
 
 
 class LecturaDeCompras(Protocol):
@@ -291,6 +311,10 @@ class LecturaDeCompras(Protocol):
 
     def ticket_por_codigo(self, codigo: uuid.UUID) -> TicketVista | None:
         """El ticket con ese código público, o None."""
+        ...
+
+    def token_por_hash(self, hash_token: str) -> TokenInvitado | None:
+        """Para reconocer al invitado dueño por su token (etapa2-sales-checkout-invitado, D9)."""
         ...
 
 

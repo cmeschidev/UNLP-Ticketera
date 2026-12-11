@@ -1,6 +1,12 @@
 import pytest
 
-from sales.settings import OWNER_PROVISORIO_ID, SalesSettings, SettingsError, load_settings
+from sales.settings import (
+    OWNER_PROVISORIO_ID,
+    VERIFICACION_SECRET_DESARROLLO,
+    SalesSettings,
+    SettingsError,
+    load_settings,
+)
 
 
 def test_valores_por_defecto_para_el_compose():
@@ -107,3 +113,62 @@ def test_variables_de_entorno():
 def test_valor_invalido_nombra_la_variable(variable, valor):
     with pytest.raises(SettingsError, match=variable):
         load_settings({variable: valor})
+
+
+# --- compra de invitados (etapa2-sales-checkout-invitado, design D6) -------------------------------
+
+
+def test_verificacion_por_defecto():
+    s = load_settings({})
+    assert (s.entorno, s.verificacion_email) == ("desarrollo", True)
+    assert s.verificacion_secret == VERIFICACION_SECRET_DESARROLLO
+    assert (s.notifications_api_url, s.notifications_timeout_seconds) == ("http://notifications:8005", 3.0)
+
+
+def test_verificacion_desde_el_entorno():
+    s = load_settings(
+        {
+            "SALES_ENTORNO": "Produccion",
+            "SALES_VERIFICACION_SECRET": " otro-secreto ",
+            "NOTIFICATIONS_API_URL": "http://notif:9005/",
+            "NOTIFICATIONS_TIMEOUT_SECONDS": "1.5",
+        }
+    )
+    assert (s.entorno, s.verificacion_email, s.verificacion_secret) == ("produccion", True, "otro-secreto")
+    assert (s.notifications_api_url, s.notifications_timeout_seconds) == ("http://notif:9005", 1.5)
+
+
+def test_verificacion_apagada_en_desarrollo():
+    assert load_settings({"SALES_VERIFICACION_EMAIL": "false"}).verificacion_email is False
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [("SALES_ENTORNO", "staging"), ("SALES_VERIFICACION_EMAIL", "tal vez"), ("NOTIFICATIONS_API_URL", "notif:8005")],
+)
+def test_verificacion_valor_invalido(variable, valor):
+    with pytest.raises(SettingsError, match=variable):
+        load_settings({variable: valor})
+
+
+def test_produccion_no_acepta_la_verificacion_apagada():
+    with pytest.raises(SettingsError, match="SALES_VERIFICACION_EMAIL"):
+        load_settings(
+            {"SALES_ENTORNO": "produccion", "SALES_VERIFICACION_EMAIL": "false", "SALES_VERIFICACION_SECRET": "x"}
+        )
+
+
+def test_produccion_no_acepta_el_secreto_de_desarrollo():
+    with pytest.raises(SettingsError, match="SALES_VERIFICACION_SECRET"):
+        load_settings({"SALES_ENTORNO": "produccion"})
+
+
+def test_arranque_avisa_la_verificacion_apagada():
+    from structlog.testing import capture_logs
+
+    from sales.presentation.api.app import avisar_verificacion_apagada
+
+    with capture_logs() as logs:
+        avisar_verificacion_apagada(load_settings({"SALES_VERIFICACION_EMAIL": "false"}))
+        avisar_verificacion_apagada(load_settings({}))
+    assert [(e["event"], e["log_level"]) for e in logs] == [("verificacion_email_desactivada", "warning")]
