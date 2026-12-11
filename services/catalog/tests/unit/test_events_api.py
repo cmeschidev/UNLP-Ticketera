@@ -108,6 +108,8 @@ async def test_respuesta_ejemplo_del_contrato():
                 "nombre": "Concierto de primavera",
                 "fecha_inicio": "2026-12-15",
                 "hora_inicio": "20:00:00",
+                "fecha_fin": None,
+                "hora_fin": None,
                 "lugar": "Teatro Argentino",
                 "direccion": None,
                 "inicio_venta": "2026-11-01T00:00:00Z",
