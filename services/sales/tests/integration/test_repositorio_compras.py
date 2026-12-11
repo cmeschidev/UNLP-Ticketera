@@ -329,3 +329,97 @@ def test_guardar_y_leer_la_verificacion(engine, evento):
             .one()
         )
     assert "123456" not in str(dict(fila))
+
+
+# --- código de compra y envíos de confirmación (etapa2-sales-compra-confirmada, tarea 3.2) ---------
+
+
+def orden_pagada_de_invitado(engine, evento, asiento=0):
+    from sales.domain.codigo_compra import CodigosDeCompra
+
+    invitado = Dueño.de_invitado(nuevo_invitado(engine).fila.id)
+    r = reservar(engine, evento, [seat(evento, asiento)], usuario=invitado)
+    o = crear_orden(engine, r, comprador=ANA)
+    confirmar(engine, r.id, o.id)
+    hash_codigo = CodigosDeCompra("clave-de-prueba").hash_de_orden(o.id)
+    ahora = datetime.now(UTC)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        pagada = repo.bloquear_orden(o.id).con_codigo_compra(hash_codigo)
+        repo.guardar_estado_orden(pagada, ahora)
+    return pagada
+
+
+def test_codigo_de_compra_guardado_y_buscado(engine, evento):
+    o = orden_pagada_de_invitado(engine, evento)
+    with LecturaDeComprasSql(engine)() as repo:
+        assert repo.obtener_orden(o.id).codigo_compra_hash == o.codigo_compra_hash
+        assert repo.orden_por_codigo_compra(o.codigo_compra_hash).id == o.id
+        assert repo.orden_por_codigo_compra("0" * 64) is None
+
+
+def test_datos_de_la_cuenta_en_la_orden_de_un_usuario(engine, evento):
+    from sales.domain.comprador import DatosDeCuenta
+
+    cuenta = DatosDeCuenta.crear("Juan Pérez", "juan@example.com")
+    r = reservar(engine, evento, [seat(evento, 0)])
+    ahora = datetime.now(UTC)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        r = repo.bloquear_reserva(r.id)
+        o = repo.guardar_orden_nueva(
+            Orden.para(r, SolicitudDeCheckout(r.id, ClaveIdempotencia(uuid.uuid4())), ahora, cuenta=cuenta)
+        )
+    with LecturaDeComprasSql(engine)() as repo:
+        leida = repo.obtener_orden(o.id)
+    assert (leida.cuenta, leida.comprador, leida.email_comprador) == (cuenta, None, "juan@example.com")
+
+
+def mis_envios(envios, orden_id):
+    return sorted((e.canal.value, e.intentos) for e in envios if e.orden_id == orden_id)
+
+
+def test_registrar_reclamar_y_guardar_envios(engine, evento):
+    from sales.domain.confirmaciones import envios_para
+
+    o = orden_pagada_de_invitado(engine, evento)
+    ahora = datetime.now(UTC)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        repo.registrar_envios(envios_para(o, ahora))
+        repo.registrar_envios(envios_para(o, ahora))  # repetido: se ignora
+    lease = ahora + timedelta(seconds=60)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        reclamados = [e for e in repo.reclamar_envios(ahora + timedelta(seconds=1), 1000, lease) if e.orden_id == o.id]
+    assert mis_envios(reclamados, o.id) == [("email", 0), ("sms", 0)]
+    with UnidadDeTrabajoComprasSql(engine)() as repo:  # con el lease vigente no se vuelven a tomar
+        assert mis_envios(repo.reclamar_envios(ahora + timedelta(seconds=2), 1000, lease), o.id) == []
+    email = next(e for e in reclamados if e.canal.value == "email")
+    sms = next(e for e in reclamados if e.canal.value == "sms")
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        repo.guardar_envio(email.enviado(ahora))
+        repo.guardar_envio(sms.fallo("NotificacionesNoDisponibles", ahora))
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        despues = repo.reclamar_envios(ahora + timedelta(minutes=5), 1000, lease + timedelta(minutes=5))
+    assert mis_envios(despues, o.id) == [("sms", 1)]
+    with engine.connect() as conn:
+        filas = conn.execute(
+            text("SELECT canal, estado, ultimo_error FROM envio_confirmacion WHERE orden_id = :o ORDER BY canal"),
+            {"o": o.id},
+        ).all()
+    assert [tuple(f) for f in filas] == [
+        ("email", "ENVIADO", None),
+        ("sms", "PENDIENTE", "NotificacionesNoDisponibles"),
+    ]
+
+
+def test_dos_reclamos_concurrentes_no_toman_el_mismo_envio(engine, evento):
+    from sales.domain.confirmaciones import envios_para
+
+    o = orden_pagada_de_invitado(engine, evento)
+    ahora = datetime.now(UTC)
+    with UnidadDeTrabajoComprasSql(engine)() as repo:
+        repo.registrar_envios(envios_para(o, ahora))
+    lease = ahora + timedelta(seconds=60)
+    with UnidadDeTrabajoComprasSql(engine)() as primero:
+        tomados = mis_envios(primero.reclamar_envios(ahora + timedelta(seconds=1), 1000, lease), o.id)
+        with UnidadDeTrabajoComprasSql(engine)() as segundo:  # mientras el primero no terminó
+            otros = mis_envios(segundo.reclamar_envios(ahora + timedelta(seconds=1), 1000, lease), o.id)
+    assert tomados == [("email", 0), ("sms", 0)] and otros == []

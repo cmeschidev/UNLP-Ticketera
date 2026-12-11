@@ -234,3 +234,19 @@ class CompraNoPermitida(ErrorDeSales):
     """La sesión no puede pagar esta reserva: sin `customer`, o `admin` o `event_owner` (403)."""
 
     code = "FORBIDDEN"
+
+
+# --- compra confirmada y "Ver mi compra" (etapa2-sales-compra-confirmada) -------------------------
+
+
+class CompraNoEncontrada(ErrorDeSales):
+    """Ninguna orden pagada de invitado coincide con el email (o la orden) y el código de compra. El
+    mismo error para cualquier combinación incorrecta, sin revelar qué dato falló (design D6)."""
+
+    code = "PURCHASE_NOT_FOUND"
+
+
+class DemasiadosIntentos(DemasiadosPedidos):
+    """Una IP o un email llegó al límite de intentos fallidos de "Ver mi compra" de su ventana."""
+
+    code = "TOO_MANY_ATTEMPTS"

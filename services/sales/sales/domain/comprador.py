@@ -66,6 +66,22 @@ class DatosDeComprador:
         return cls(_texto(nombre, "nombre"), _texto(apellido, "apellido"), email, telefono)
 
 
+@dataclass(frozen=True)
+class DatosDeCuenta:
+    """Nombre y email de un cliente con cuenta, leídos de identity en el checkout (design D5 de
+    etapa2-sales-compra-confirmada). Identity tiene un solo campo de nombre."""
+
+    nombre: str
+    email: str
+
+    @classmethod
+    def crear(cls, nombre: str, email: str) -> "DatosDeCuenta":
+        email = (email or "").strip()
+        if len(email) > MAX_EMAIL or not _EMAIL.match(email):
+            raise ValueError("email inválido")
+        return cls(_texto(nombre, "nombre"), email)
+
+
 class CodigosDeVerificacion:
     """Genera códigos de 6 dígitos y su hash con la clave `SALES_VERIFICACION_SECRET`."""
 

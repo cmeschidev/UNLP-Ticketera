@@ -8,6 +8,9 @@
   por token de invitado) o `admin`; una orden ajena responde 404 igual que una inexistente. Solo
   leen la base de sales.
 - `GET /api/v1/tickets`: los tickets del usuario (`customer` o `admin`).
+- `POST /api/v1/orders/consulta`: "Ver mi compra" de un invitado, con el código de compra y el email o
+  el id de la orden, sin sesión ni token; 404 igual para cualquier combinación incorrecta y 429 por
+  intentos fallidos (etapa2-sales-compra-confirmada, design D6).
 - `POST /api/v1/tickets/consulta`: el detalle de un ticket para su dueño o un `admin`, con el código en el
   cuerpo para que no quede en la URL ni en la bitácora; uno ajeno responde 404 igual que uno
   inexistente (etapa1-sales-tickets, design D3).
@@ -27,7 +30,9 @@ from sales.domain.errores import (
     ClaveIdempotenciaRequerida,
     ClaveIdempotenciaReutilizada,
     CompradorNoVerificado,
+    CompraNoEncontrada,
     CompraNoPermitida,
+    DemasiadosIntentos,
     ErrorDeSales,
     EventoNoALaVenta,
     InvitadoNoIdentificado,
@@ -50,13 +55,22 @@ from sales.presentation.api.reservas import (
     solicitante,
     usuario_de,
 )
-from sales.presentation.api.schemas import ConsultaTicketIn, ErrorOut, OrdenOut, TicketDetalleOut, TicketOut
+from sales.presentation.api.schemas import (
+    CompraConsultadaOut,
+    ConsultaCompraIn,
+    ConsultaTicketIn,
+    ErrorOut,
+    OrdenOut,
+    TicketDetalleOut,
+    TicketOut,
+)
 from sales.presentation.roles import MENSAJE_NO_COMPRA, ROLES_QUE_NO_COMPRAN, puede_comprar
 from ticketera_auth import (
     AUTH_RESPONSES,
     AuthConfigError,
     Principal,
     ServiceTokenUnavailable,
+    extract_token,
     require_roles,
 )
 from ticketera_logging import get_logger
@@ -79,6 +93,8 @@ _ESTADOS: list[tuple[type[ErrorDeSales], int]] = [
     (ReservaNoEncontrada, 404),
     (OrdenNoEncontrada, 404),
     (TicketNoEncontrado, 404),
+    (CompraNoEncontrada, 404),
+    (DemasiadosIntentos, 429),
     (ReservaNoPagable, 409),
     (EventoNoALaVenta, 409),
     (ClaveIdempotenciaReutilizada, 409),
@@ -102,6 +118,8 @@ def _error(exc: ErrorDeSales) -> JSONResponse:
         headers["Retry-After"] = str(RETRY_AFTER_PAGOS)
     elif isinstance(exc, ReservaOcupada):
         headers["Retry-After"] = str(RETRY_AFTER_OCUPADA)
+    elif isinstance(exc, DemasiadosIntentos):
+        headers["Retry-After"] = str(exc.segundos)
     # PagosRechazo / TokenRechazado: se expone su código público, no el detalle de payments.
     detalle = "payments rechazó el pedido" if isinstance(exc, PagosRechazo) else str(exc)
     return JSONResponse(ErrorOut(detail=detalle, code=exc.code).model_dump(), status_code=codigo, headers=headers)
@@ -215,7 +233,13 @@ async def checkout(
         usuario = usuario_de(s.principal)
         if usuario is None:
             return _usuario_invalido()
-        quien = QuienPaga(usuario, puede_comprar(s.principal.roles), s.token_invitado)
+        extraido = extract_token(request.headers)
+        quien = QuienPaga(
+            usuario,
+            puede_comprar(s.principal.roles),
+            s.token_invitado,
+            access_token=getattr(extraido, "token", None),
+        )
     pagos = await pasarela(c)
     try:
         r = await asyncio.to_thread(c.iniciar_checkout().ejecutar, quien, reservation_id, clave, pagos)
@@ -242,6 +266,47 @@ def _identificado(s: Solicitante) -> tuple[uuid.UUID | None, bool]:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No autenticado", headers={"WWW-Authenticate": "Bearer"})
         return None, False
     return usuario_de(s.principal), s.principal.has_any_role(frozenset({"admin"}))
+
+
+@router.post(
+    "/api/v1/orders/consulta",
+    tags=["compras"],
+    summary="Ver mi compra (invitado)",
+    description="La compra de un invitado con el código de compra que le llegó por mail, junto con su email o con "
+    "el id de la orden (uno de los dos). No pide sesión ni token de invitado. El código se compara sin distinguir "
+    "mayúsculas, guiones ni espacios, y el email sin distinguir mayúsculas. Solo responde órdenes de invitado "
+    "pagadas; cualquier otra combinación responde 404 con el mismo mensaje. Los intentos fallidos se cuentan por IP "
+    "y por email u orden: al llegar al límite de la ventana responde 429 con `Retry-After`, aunque el código sea "
+    "correcto. Va por POST para que el código no quede en la URL ni en la bitácora de solicitudes.",
+    response_model=CompraConsultadaOut,
+    responses={
+        404: _respuesta(ErrorOut, "`PURCHASE_NOT_FOUND`", "no hay una compra pagada de invitado con esos datos"),
+        422: {"description": "Falta el código, o no viene ni el email ni el id de la orden, o vienen los dos"},
+        429: _respuesta(
+            ErrorOut, "`TOO_MANY_ATTEMPTS`", "demasiados intentos fallidos; reintentar después de `Retry-After`"
+        ),
+    },
+)
+async def ver_mi_compra(cuerpo: ConsultaCompraIn, request: Request, response: Response):
+    c = request.app.state.container
+    ip = request.client.host if request.client else None
+    try:
+        compra = await asyncio.to_thread(
+            c.consultar_compra_por_codigo().ejecutar,
+            cuerpo.codigo,
+            email=cuerpo.email,
+            orden_id=cuerpo.orden_id,
+            ip=ip,
+        )
+    except (CompraNoEncontrada, DemasiadosIntentos) as exc:
+        log.info("mi_compra_rechazada", code=exc.code)
+        return _error(exc)
+    response.headers.update(NO_STORE)
+    return CompraConsultadaOut(
+        orden=orden_out(compra.orden),
+        tickets=[ticket_out(t) for t in compra.tickets],
+        evento_nombre=compra.evento_nombre,
+    )
 
 
 @router.get(

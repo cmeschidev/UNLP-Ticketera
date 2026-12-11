@@ -1313,3 +1313,35 @@ invitado. Se modificaron `sales/checkout`, `sales/guest-buyer`, `sales/reservati
 - Con `SALES_VERIFICACION_EMAIL=false` el formulario seguía diciendo "Enviar el código" y avisando
   de un código que no se manda: el botón pasó a "Continuar", como dice la spec, y el aviso del
   código sale solo con la verificación prendida.
+
+## 2026-12-11 — etapa2-sales-compra-confirmada (Etapa 2)
+
+**Resumen:** con el pago aprobado, el comprador recibe la confirmación por mail y, si cargó
+teléfono, por SMS (issue 04 de `compra-sin-sesion`, parte 04b). El invitado recibe además un código
+de compra con el que vuelve a ver su compra en `/mi-compra` desde cualquier dispositivo, sin sesión
+ni cookie. Se agregó `sales/purchase-confirmation` y se modificaron `sales/guest-buyer` y
+`sales/checkout`.
+
+**Decisiones:**
+- El código de compra se deriva con HMAC de `SALES_COMPRA_SECRET` y el id de la orden: no hace
+  falta guardarlo para reenviarlo, el mail y el SMS llevan el mismo y la orden guarda solo su hash.
+- Los envíos se encolan en `envio_confirmacion` en la misma transacción que aprueba el pago, y una
+  tarea los manda con reintentos y backoff hasta 20 intentos. Así la compra no depende de
+  notifications y un reintento no manda dos mails (`Idempotency-Key` `<orden_id>-<canal>`).
+- El email del `customer` se lee de identity en el checkout con su propio token. Si identity no
+  responde, la compra sigue y solo se pierde el mail.
+- "Ver mi compra" responde el mismo 404 para cualquier dato incorrecto y cuenta solo los intentos
+  fallidos por IP y por email u orden: suma antes de consultar y devuelve el intento si acierta.
+- El link del mail lleva el código en la URL, pero la página lo consulta al abrirse y redirige a
+  `/mi-compra` con `replace`, así no queda en el historial.
+
+**Problemas:**
+- `confirmaciones` y `puertos` se importaban entre sí: la vista de tickets se importa solo para los
+  tipos.
+- El asiento se armaba como "Fila A, asiento 1", pero la plantilla ya escribe ", asiento": se manda
+  "A1".
+- La prueba del limitador con Redis caído tardaba más de un minuto en esperar el timeout: se usa un
+  cliente falso que falla enseguida.
+- En la página de la compra, el botón "Ver" de cada entrada abre el detalle por el token o la
+  sesión, que no existen desde otro dispositivo: `/mi-compra` muestra sector, lugar y código sin ese
+  botón.

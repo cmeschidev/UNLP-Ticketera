@@ -16,14 +16,16 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from sales.domain.comprador import DatosDeComprador, VerificacionComprador
+from sales.domain.comprador import DatosDeComprador, DatosDeCuenta, VerificacionComprador
 from sales.domain.compras import DatosDeEvento, EstadoOrden, Orden, Ticket
+from sales.domain.confirmaciones import Canal, EnvioDeConfirmacion, EstadoEnvio
 from sales.domain.errores import ClaveIdempotenciaReutilizada, ReservaOcupada
 from sales.domain.invitados import Dueño, TokenInvitado
 from sales.domain.puertos import TicketVista
 from sales.domain.reservas import Reserva
 from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta, Precio
 from sales.infrastructure.models import (
+    EnvioConfirmacionRow,
     EstadoVentaEventoRow,
     InventarioAsientoRow,
     InventarioSectorRow,
@@ -54,13 +56,36 @@ def _orden(row: OrdenRow, evento_id: str) -> Orden:
         pagada_en=row.pagada_en,
         invitado_id=row.invitado_id,
         comprador=_comprador(row),
+        cuenta=_cuenta(row),
+        codigo_compra_hash=row.codigo_compra_hash,
     )
 
 
 def _comprador(row: OrdenRow) -> DatosDeComprador | None:
-    if row.comprador_email is None:
+    if row.invitado_id is None or row.comprador_email is None:
         return None
     return DatosDeComprador(row.comprador_nombre, row.comprador_apellido, row.comprador_email, row.comprador_telefono)
+
+
+def _cuenta(row: OrdenRow) -> DatosDeCuenta | None:
+    """Los datos de la cuenta de un usuario van en las mismas columnas, sin apellido ni teléfono
+    (etapa2-sales-compra-confirmada, design D5)."""
+    if row.invitado_id is not None or row.comprador_email is None:
+        return None
+    return DatosDeCuenta(row.comprador_nombre or "", row.comprador_email)
+
+
+def _envio(row: EnvioConfirmacionRow) -> EnvioDeConfirmacion:
+    return EnvioDeConfirmacion(
+        orden_id=row.orden_id,
+        canal=Canal(row.canal),
+        estado=EstadoEnvio(row.estado),
+        intentos=row.intentos,
+        proximo_intento_en=row.proximo_intento_en,
+        creado_en=row.creado_en,
+        enviado_en=row.enviado_en,
+        ultimo_error=row.ultimo_error,
+    )
 
 
 def _verificacion(row: VerificacionCompradorRow) -> VerificacionComprador:
@@ -121,10 +146,10 @@ class SqlCompras(SqlReservas):
                         reserva_id=orden.reserva_id,
                         usuario_id=orden.usuario_id,
                         invitado_id=orden.invitado_id,
-                        comprador_nombre=orden.comprador.nombre if orden.comprador else None,
+                        comprador_nombre=orden.nombre_comprador,
                         comprador_apellido=orden.comprador.apellido if orden.comprador else None,
-                        comprador_email=orden.comprador.email if orden.comprador else None,
-                        comprador_telefono=orden.comprador.telefono if orden.comprador else None,
+                        comprador_email=orden.email_comprador,
+                        comprador_telefono=orden.telefono_comprador,
                         estado=orden.estado.value,
                         monto_total=orden.monto_total.valor,
                         moneda=orden.moneda,
@@ -161,7 +186,12 @@ class SqlCompras(SqlReservas):
         self.s.execute(
             update(OrdenRow)
             .where(OrdenRow.id == orden.id)
-            .values(estado=orden.estado.value, pagada_en=orden.pagada_en, actualizado_en=ahora)
+            .values(
+                estado=orden.estado.value,
+                pagada_en=orden.pagada_en,
+                codigo_compra_hash=orden.codigo_compra_hash,
+                actualizado_en=ahora,
+            )
         )
 
     def ordenes_en_curso(self, limite: int) -> list[int]:
@@ -268,6 +298,66 @@ class SqlCompras(SqlReservas):
             .on_conflict_do_update(index_elements=[VerificacionCompradorRow.reserva_id], set_=valores)
         )
 
+    # --- envíos de confirmación (etapa2-sales-compra-confirmada, design D2 y D3) ------------------
+
+    def registrar_envios(self, envios: Sequence[EnvioDeConfirmacion]) -> None:
+        if not envios:
+            return
+        self.s.execute(
+            pg_insert(EnvioConfirmacionRow)
+            .values(
+                [
+                    {
+                        "orden_id": e.orden_id,
+                        "canal": e.canal.value,
+                        "estado": e.estado.value,
+                        "intentos": e.intentos,
+                        "proximo_intento_en": e.proximo_intento_en,
+                        "creado_en": e.creado_en,
+                    }
+                    for e in envios
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=["orden_id", "canal"])
+        )
+
+    def reclamar_envios(self, ahora: datetime, limite: int, lease_hasta: datetime) -> list[EnvioDeConfirmacion]:
+        filas = (
+            self.s.execute(
+                select(EnvioConfirmacionRow)
+                .where(
+                    EnvioConfirmacionRow.estado == EstadoEnvio.PENDIENTE.value,
+                    EnvioConfirmacionRow.proximo_intento_en <= ahora,
+                )
+                .order_by(EnvioConfirmacionRow.proximo_intento_en, EnvioConfirmacionRow.orden_id)
+                .limit(limite)
+                .with_for_update(skip_locked=True)
+            )
+            .scalars()
+            .all()
+        )
+        envios = [_envio(f) for f in filas]
+        for e in envios:
+            self.s.execute(
+                update(EnvioConfirmacionRow)
+                .where(EnvioConfirmacionRow.orden_id == e.orden_id, EnvioConfirmacionRow.canal == e.canal.value)
+                .values(proximo_intento_en=lease_hasta)
+            )
+        return envios
+
+    def guardar_envio(self, envio: EnvioDeConfirmacion) -> None:
+        self.s.execute(
+            update(EnvioConfirmacionRow)
+            .where(EnvioConfirmacionRow.orden_id == envio.orden_id, EnvioConfirmacionRow.canal == envio.canal.value)
+            .values(
+                estado=envio.estado.value,
+                intentos=envio.intentos,
+                proximo_intento_en=envio.proximo_intento_en,
+                enviado_en=envio.enviado_en,
+                ultimo_error=envio.ultimo_error,
+            )
+        )
+
 
 class UnidadDeTrabajoComprasSql(UnidadDeTrabajoReservasSql):
     """Igual que la de reservas (`lock_timeout`, `ReservaOcupada`), con las operaciones de compra."""
@@ -356,6 +446,11 @@ class SqlLecturaCompras:
             select(TokenInvitadoRow).where(TokenInvitadoRow.hash_token == hash_token)
         ).scalar_one_or_none()
         return TokenInvitado(row.id, row.hash_token, row.creado_en, row.vence_en) if row else None
+
+    def orden_por_codigo_compra(self, hash_codigo: str) -> Orden | None:
+        """Por el `UNIQUE(codigo_compra_hash)` (etapa2-sales-compra-confirmada, design D6)."""
+        fila = self.s.execute(_select_orden().where(OrdenRow.codigo_compra_hash == hash_codigo)).first()
+        return _orden(fila[0], fila[1]) if fila else None
 
 
 class LecturaDeComprasSql:

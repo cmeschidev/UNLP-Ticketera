@@ -8,6 +8,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from sales.domain.comprador import EnvioDeCodigo
+from sales.domain.confirmaciones import Canal, PedidoDeConfirmacion
 from sales.domain.errores import NotificacionesNoDisponibles, PagosNoDisponible
 from sales.infrastructure.notifications_client import NotificacionesHttp, NotificadorSinToken
 from sales.infrastructure.payments_client import TokenDeServicio
@@ -127,3 +128,73 @@ def test_el_codigo_no_va_a_los_logs():
             cliente(Notifications(422)).enviar_codigo(ENVIO)
     assert logs and "123456" not in repr(logs)
     assert "123456" not in repr(ENVIO)
+
+
+# --- compra confirmada (etapa2-sales-compra-confirmada, design D4) --------------------------------
+
+
+PEDIDO = PedidoDeConfirmacion(
+    canal=Canal.EMAIL,
+    clave="55-email",
+    destinatario={"email": "ana@example.com"},
+    parametros={
+        "evento_nombre": "Concierto",
+        "inicio_evento": "lunes 21 de diciembre, 20:00",
+        "cantidad_entradas": 1,
+        "codigo_compra": "K7QF-M2XP-9R",
+        "link": "http://localhost:3003/mi-compra?orden=55&codigo=K7QF-M2XP-9R",
+    },
+)
+
+
+def test_confirmacion_aceptada():
+    servidor = Notifications(202)
+    cliente(servidor).enviar_confirmacion(PEDIDO)
+    (pedido,) = servidor.pedidos
+    assert str(pedido.url) == f"{BASE}/api/v1/envios" and pedido.headers["Idempotency-Key"] == "55-email"
+    assert json.loads(pedido.content) == {
+        "plantilla": "compra-confirmada",
+        "canal": "email",
+        "destinatario": {"email": "ana@example.com"},
+        "parametros": PEDIDO.parametros,
+    }
+
+
+def test_confirmacion_por_sms():
+    servidor = Notifications(202)
+    sms = PedidoDeConfirmacion(Canal.SMS, "55-sms", {"telefono": "+5492215550101"}, PEDIDO.parametros)
+    cliente(servidor).enviar_confirmacion(sms)
+    cuerpo = json.loads(servidor.pedidos[0].content)
+    assert (cuerpo["canal"], cuerpo["destinatario"]) == ("sms", {"telefono": "+5492215550101"})
+    assert servidor.pedidos[0].headers["Idempotency-Key"] == "55-sms"
+
+
+@pytest.mark.parametrize("falla", [httpx.ReadTimeout("lento"), httpx.ConnectError("caído"), 503, 422, 403])
+def test_confirmacion_fallida_sin_reintentos_internos(falla):
+    servidor = Notifications(falla, 202)
+    with pytest.raises(NotificacionesNoDisponibles):
+        cliente(servidor).enviar_confirmacion(PEDIDO)
+    assert len(servidor.pedidos) == 1
+
+
+def test_confirmacion_renueva_el_token_una_vez():
+    token = TokenRenovable()
+    servidor = Notifications(401, 202)
+    cliente(servidor, token).enviar_confirmacion(PEDIDO)
+    assert token.renovaciones == 1 and len(servidor.pedidos) == 2
+    with pytest.raises(NotificacionesNoDisponibles):
+        cliente(Notifications(401)).enviar_confirmacion(PEDIDO)
+
+
+def test_confirmacion_sin_token_de_servicio():
+    with pytest.raises(NotificacionesNoDisponibles):
+        NotificadorSinToken().enviar_confirmacion(PEDIDO)
+
+
+def test_la_confirmacion_no_va_a_los_logs():
+    with capture_logs() as logs:
+        for status in (500, 422):
+            with pytest.raises(NotificacionesNoDisponibles):
+                cliente(Notifications(status)).enviar_confirmacion(PEDIDO)
+    texto = repr(logs) + repr(PEDIDO)
+    assert logs and all(s not in texto for s in ("K7QF", "ana@example.com", "mi-compra"))

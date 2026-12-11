@@ -9,11 +9,17 @@ una vez. Cualquier otro resultado (4xx de contrato, fallos persistentes, sin tok
 
 El código viaja solo en el cuerpo del pedido, como parámetro secreto de la plantilla, y nunca va a
 un log.
+
+`enviar_confirmacion` (design D4 de etapa2-sales-compra-confirmada) manda la plantilla
+`compra-confirmada` en un solo intento, salvo la renovación del token ante un 401: los reintentos
+son de la tarea `confirmaciones`, con espera creciente. Tampoco registra destinatario, link ni código.
 """
 
 import httpx
 
 from sales.domain.comprador import EnvioDeCodigo
+from sales.domain.confirmaciones import PLANTILLA as PLANTILLA_CONFIRMACION
+from sales.domain.confirmaciones import PedidoDeConfirmacion
 from sales.domain.errores import NotificacionesNoDisponibles, PagosNoDisponible
 from sales.infrastructure.payments_client import TokenDeServicio
 from ticketera_logging import get_logger, outgoing_headers
@@ -74,7 +80,31 @@ class NotificacionesHttp:
                     raise NotificacionesNoDisponibles(f"notifications no aceptó el envío: {exc}") from None
                 reintentado = True
 
-    def _una_vez(self, cuerpo: dict, clave: str) -> None:
+    def enviar_confirmacion(self, pedido: PedidoDeConfirmacion) -> None:
+        cuerpo = {
+            "plantilla": PLANTILLA_CONFIRMACION,
+            "canal": pedido.canal.value,
+            "destinatario": pedido.destinatario,
+            "parametros": pedido.parametros,
+        }
+        token_renovado = False
+        while True:
+            try:
+                self._una_vez(cuerpo, pedido.clave, evento="envio_confirmacion_rechazado")
+                return
+            except _TokenRechazado:
+                if token_renovado:
+                    raise NotificacionesNoDisponibles("notifications rechazó el token de servicio") from None
+                token_renovado = True
+                log.info("notifications_token_rechazado")
+                try:
+                    self.token.renovar()
+                except PagosNoDisponible as exc:
+                    raise NotificacionesNoDisponibles("no se pudo renovar el token de servicio") from exc
+            except _Reintentable as exc:
+                raise NotificacionesNoDisponibles(f"notifications no aceptó el envío: {exc}") from None
+
+    def _una_vez(self, cuerpo: dict, clave: str, evento: str = "envio_codigo_rechazado") -> None:
         headers = {
             **outgoing_headers(),
             "Idempotency-Key": clave,
@@ -90,7 +120,7 @@ class NotificacionesHttp:
             raise _TokenRechazado()
         if response.status_code >= 300:
             # 403 (falta el rol `notifications:send`), 409 o 422: error de configuración o de contrato.
-            log.error("envio_codigo_rechazado", status_code=response.status_code)
+            log.error(evento, status_code=response.status_code)
             raise NotificacionesNoDisponibles(f"notifications rechazó el envío con HTTP {response.status_code}")
 
 
@@ -98,4 +128,7 @@ class NotificadorSinToken:
     """Sin token de servicio (identity caído o mal configurado) no se puede enviar el código."""
 
     def enviar_codigo(self, envio: EnvioDeCodigo) -> None:
+        raise NotificacionesNoDisponibles("no hay token de servicio para notifications")
+
+    def enviar_confirmacion(self, pedido: PedidoDeConfirmacion) -> None:
         raise NotificacionesNoDisponibles("no hay token de servicio para notifications")

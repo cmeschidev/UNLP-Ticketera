@@ -138,6 +138,7 @@ class CompraState(rx.State):
     checkout_url: str = ""
     puede_continuar_pago: bool = False
     es_invitado: bool = False
+    email_comprador: str = ""  # para el aviso del código de compra (etapa2-sales-compra-confirmada)
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
@@ -157,6 +158,7 @@ class CompraState(rx.State):
             return None
         vista = r.vista
         self.es_invitado = r.invitado
+        self.email_comprador = (getattr(vista.orden, "email_comprador", None) or "") if r.invitado else ""
         self.orden_id = vista.orden.id or orden_id
         self.reserva_id = vista.reserva.id or 0
         self.evento_id = vista.orden.evento_id
@@ -272,13 +274,33 @@ def compra_contenido() -> rx.Component:
                 class_name="tk-tarjeta",
                 width="100%",
             ),
-            rx.cond(
-                vencida,
-                rx.link("← Volver al evento", href="/eventos/" + C.evento_id),
-                rx.fragment(),
-            ),
+            rx.fragment(),
         ),
+        rx.cond(
+            pagada & C.es_invitado & (C.email_comprador != ""),
+            aviso_codigo_de_compra(),
+            rx.fragment(),
+        ),
+        rx.cond(vencida, rx.link("← Volver al evento", href="/eventos/" + C.evento_id), rx.fragment()),
         spacing="4",
+        width="100%",
+    )
+
+
+def aviso_codigo_de_compra() -> rx.Component:
+    """Solo para la compra pagada de un invitado (design D7 de etapa2-sales-compra-confirmada)."""
+    return rx.callout(
+        rx.vstack(
+            rx.text(
+                "Te mandamos a ",
+                rx.text.strong(CompraState.email_comprador),
+                " tu código de compra para volver a ver tus entradas desde cualquier dispositivo",
+            ),
+            rx.link("Ver mi compra", href="/mi-compra", class_name="tk-link"),
+            spacing="1",
+        ),
+        icon="mail",
+        color_scheme="green",
         width="100%",
     )
 

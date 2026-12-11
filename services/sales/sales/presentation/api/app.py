@@ -2,7 +2,7 @@
 
 `RequestLogMiddleware` + `JwtAuthenticator` (con el JWKS de identity) registran cada request en
 la bitácora de solicitudes. El `lifespan` lanza las tareas de sincronización con el listado de
-catalog, de vencimiento de reservas y de consulta de pagos.
+catalog, de vencimiento de reservas, de consulta de pagos y de envío de las confirmaciones de compra.
 """
 
 import asyncio
@@ -33,6 +33,22 @@ def consulta_de_pagos(container: Container):
     return trabajo
 
 
+def envio_de_confirmaciones(container: Container):
+    """Trabajo asíncrono de la tarea `confirmaciones` (design D3 de etapa2-sales-compra-confirmada):
+    reclama los envíos en un hilo; sin envíos no pide el token de servicio. Con envíos, arma el
+    adaptador de notifications en el event loop y envía en un hilo."""
+    caso = container.enviar_confirmaciones()
+
+    async def trabajo() -> int:
+        envios = await asyncio.to_thread(caso.reclamar)
+        if not envios:
+            return 0
+        notificador = await container.notificador()
+        return await asyncio.to_thread(caso.enviar, envios, notificador)
+
+    return trabajo
+
+
 def tareas(container: Container) -> list[TareaPeriodica]:
     """La sincronización con catalog corre primero al arrancar y después cada
     `CATALOG_SYNC_INTERVALO_SEGUNDOS`; si catalog no responde, reintenta con backoff."""
@@ -51,6 +67,11 @@ def tareas(container: Container) -> list[TareaPeriodica]:
             "consulta_pagos",
             consulta_de_pagos(container),
             float(container.settings.pagos_consulta_intervalo_segundos),
+        ),
+        TareaPeriodica(
+            "confirmaciones",
+            envio_de_confirmaciones(container),
+            float(container.settings.confirmaciones_intervalo_segundos),
         ),
     ]
 

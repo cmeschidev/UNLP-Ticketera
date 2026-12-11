@@ -305,3 +305,41 @@ def test_cinco_checkouts_simultaneos_de_un_invitado(container, engine, evento):
     assert len(pagos.intentos) == 1
     assert contar(engine, "SELECT count(*) FROM orden WHERE reserva_id = :r", r=r.id) == 1
     assert contar(engine, "SELECT count(*) FROM orden WHERE reserva_id = :r AND invitado_id IS NOT NULL", r=r.id) == 1
+
+
+# --- etapa2-sales-compra-confirmada: código y envíos con el pago aplicado a la vez (tarea 4.1) -----
+
+
+def test_pago_de_un_invitado_aplicado_a_la_vez_desde_la_tarea_y_la_pagina(container, engine, evento):
+    from sales.application.compras import QuienPaga
+    from sales.domain.comprador import DatosDeComprador, VerificacionComprador
+
+    r, token = invitado_con_reserva(container, evento)
+    ahora = datetime.now(UTC)
+    datos = DatosDeComprador.crear("Ana", "Pérez", "ana@example.com", "+5492215550101")
+    with container.uow_compras() as repo:
+        repo.guardar_verificacion(VerificacionComprador.nueva(r.id, datos, ahora).verificada_sin_codigo(ahora))
+    pagos = PagosFalsos()
+    orden = (
+        container.iniciar_checkout()
+        .ejecutar(QuienPaga(token_invitado=token), r.id, ClaveIdempotencia(uuid.uuid4()), pagos)
+        .orden
+    )
+    pagos.aprobar(orden.intento_pago_id)
+    resultado = pagos.consultar_intento(orden.intento_pago_id)
+    tarea = container.consultar_pagos_en_curso().aplicar
+    pagina = container.actualizar_compra().aplicar
+    resultados = en_paralelo(2, lambda i: (tarea, pagina)[i].ejecutar(orden, resultado))
+    assert sorted(resultados) == ["pagada", "sin_cambios"]
+    assert contar(engine, "SELECT codigo_compra_hash FROM orden WHERE id = :o", o=orden.id) == (
+        container.codigos_compra.hash_de_orden(orden.id)
+    )
+    assert contar(engine, "SELECT count(*) FROM envio_confirmacion WHERE orden_id = :o", o=orden.id) == 2
+    assert (
+        contar(
+            engine,
+            "SELECT string_agg(canal, ',' ORDER BY canal) FROM envio_confirmacion WHERE orden_id = :o",
+            o=orden.id,
+        )
+        == "email,sms"
+    )
