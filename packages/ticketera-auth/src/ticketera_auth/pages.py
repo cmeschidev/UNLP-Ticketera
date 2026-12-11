@@ -5,7 +5,7 @@ access_token válido?
   sí -> tiene algún rol requerido (o no se exigen)?  sí -> Allow(principal)
                                                       no -> Forbidden
   no -> sin claves de identity?                       sí -> Unavailable (sin redirigir)
-        page_url tiene auth_refreshed=1?               sí -> Redirect(<identity_ui>/login?next=<page_url sin auth_refreshed>)
+        page_url tiene auth_refreshed=1?               sí -> Redirect(<identity_ui>/login?next=<page_url sin auth_refreshed>&sesion=requerida)
                                                       no -> Redirect(<identity_public>/api/v1/auth/refresh?next=<page_url>)
 ```
 """
@@ -28,6 +28,10 @@ from ticketera_auth.validation import (
 REFRESH_PATH = "/api/v1/auth/refresh"
 LOGIN_PATH = "/login"
 REFRESHED_PARAM = "auth_refreshed"
+# La página no aceptó la sesión del navegador: el login muestra el formulario aunque identity la
+# considere vigente, para no volver solo a la página que la rechazó.
+SESSION_PARAM = "sesion"
+SESSION_REQUIRED = "requerida"
 
 
 @dataclass(frozen=True)
@@ -69,12 +73,14 @@ class Unavailable:
 PageSession = Allow | Redirect | Forbidden | Unavailable
 
 
-def _with_next(base_url: str, path: str, next_url: str) -> str:
-    return f"{base_url}{path}?{urlencode({'next': next_url}, quote_via=quote)}"
+def _with_next(base_url: str, path: str, next_url: str, **params: str) -> str:
+    return f"{base_url}{path}?{urlencode({'next': next_url, **params}, quote_via=quote)}"
 
 
 def _was_refreshed(page_url: str) -> bool:
-    return any(k == REFRESHED_PARAM and v == "1" for k, v in parse_qsl(urlsplit(page_url).query, keep_blank_values=True))
+    return any(
+        k == REFRESHED_PARAM and v == "1" for k, v in parse_qsl(urlsplit(page_url).query, keep_blank_values=True)
+    )
 
 
 def _without_refreshed(page_url: str) -> str:
@@ -112,5 +118,8 @@ async def resolve_page_session(
             return Unavailable()
 
     if _was_refreshed(page_url):
-        return Redirect(_with_next(config.identity_ui_url, LOGIN_PATH, _without_refreshed(page_url)))
+        url = _with_next(
+            config.identity_ui_url, LOGIN_PATH, _without_refreshed(page_url), **{SESSION_PARAM: SESSION_REQUIRED}
+        )
+        return Redirect(url)
     return Redirect(_with_next(config.identity_public_url, REFRESH_PATH, page_url))

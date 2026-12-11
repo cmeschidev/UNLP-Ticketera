@@ -6,8 +6,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
 
-from identity.application.errors import Conflicto
+from identity.application.errors import Conflicto, SesionInvalida
 from identity.application.ports import AccessToken
 from identity.application.use_cases import (
     AsignarRol,
@@ -18,8 +19,8 @@ from identity.application.use_cases import (
     RegistrarCliente,
     RenovarSesion,
 )
-from identity.application.errors import SesionInvalida
 from identity.domain.events import rol_asignado
+from identity.domain.permisos import Actor
 from identity.infrastructure.models import OutboxRow, RefreshTokenRow, SesionRefreshRow, UsuarioRow
 from identity.infrastructure.sql import SqlUnitOfWork
 
@@ -66,7 +67,9 @@ class Limiter:
 
 @pytest.fixture
 def deps(db):
-    return Dependencias(uow=lambda: SqlUnitOfWork(db), hasher=Hasher(), tokens=Tokens(), limiter=Limiter(), clock=Clock())
+    return Dependencias(
+        uow=lambda: SqlUnitOfWork(db), hasher=Hasher(), tokens=Tokens(), limiter=Limiter(), clock=Clock()
+    )
 
 
 def count(engine, stmt):
@@ -122,15 +125,15 @@ def test_dos_asignaciones_concurrentes_un_solo_evento(deps, db):
 
     def asignar(_):
         barrier.wait()
-        return AsignarRol(deps)(actor_id="admin", usuario_id=usuario.id, rol="event_owner")
+        return AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario.id, rol="event_owner")
 
     with ThreadPoolExecutor(2) as pool:
         resultados = list(pool.map(asignar, range(2)))
 
-    assert all(r.roles == ["customer", "event_owner"] for r in resultados)
-    assert outbox_types(db).count("RolAsignado") == 1
+    assert all(r.roles == ["event_owner"] for r in resultados)
+    assert outbox_types(db).count("RolAsignado") == 1 and outbox_types(db).count("RolRevocado") == 1
     with SqlUnitOfWork(db) as uow:
-        assert uow.usuarios.por_id(usuario.id).roles == {"customer", "event_owner"}
+        assert uow.usuarios.por_id(usuario.id).roles == {"event_owner"}
 
 
 def test_transaccion_fallida_no_deja_eventos(deps, db):
@@ -156,8 +159,8 @@ def test_commit_que_falla_no_deja_el_rol_ni_el_evento(deps, db, monkeypatch):
         self.session.execute(text("SELECT 1/0"))  # error de la base al confirmar
 
     monkeypatch.setattr(SqlUnitOfWork, "commit", commit_roto)
-    with pytest.raises(Exception):
-        AsignarRol(deps)(actor_id="admin", usuario_id=usuario.id, rol="event_owner")
+    with pytest.raises(DBAPIError):
+        AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=usuario.id, rol="event_owner")
     monkeypatch.undo()
 
     with SqlUnitOfWork(db) as uow:
@@ -171,7 +174,7 @@ def test_listado_filtrado_y_paginado(deps, db):
     for i in range(3):
         deps.clock.now += timedelta(seconds=1)
         registrar(deps, email=f"x{i}_%@otro.com")
-    AsignarRol(deps)(actor_id="admin", usuario_id=ana.id, rol="event_owner")
+    AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=ana.id, rol="event_owner")
     listar = ListarUsuarios(deps)
 
     por_rol = listar(rol="event_owner")
@@ -199,7 +202,10 @@ def test_dos_renovaciones_concurrentes_con_el_mismo_token(deps, db):
     assert all(r.access.token for r in resultados)
     assert sum(r.refresh is not None for r in resultados) == 1  # un solo refresh nuevo
     assert count(db, select(func.count()).select_from(RefreshTokenRow)) == 2
-    assert count(db, select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.isnot(None))) == 0
+    assert (
+        count(db, select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.isnot(None)))
+        == 0
+    )
 
 
 def test_desactivar_revoca_todas_las_sesiones(deps, db):
@@ -208,7 +214,9 @@ def test_desactivar_revoca_todas_las_sesiones(deps, db):
 
     DesactivarUsuario(deps)(actor_id="admin", usuario_id=usuario.id)
 
-    assert count(db, select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.is_(None))) == 0
+    assert (
+        count(db, select(func.count()).select_from(SesionRefreshRow).where(SesionRefreshRow.revocada_en.is_(None))) == 0
+    )
     for s in sesiones:
         with pytest.raises(SesionInvalida):
             RenovarSesion(deps)(s.refresh)
@@ -260,7 +268,9 @@ def test_cliente_de_servicio_se_guarda_y_se_lee(deps, db):
 def test_guardar_actualiza_datos_y_roles(deps, db):
     SincronizarClientesDeServicio(deps)([SALES])
 
-    SincronizarClientesDeServicio(deps)([ConfigClienteServicio("sales", "otro-secreto-123456", frozenset({"payments:client"}))])
+    SincronizarClientesDeServicio(deps)(
+        [ConfigClienteServicio("sales", "otro-secreto-123456", frozenset({"payments:client"}))]
+    )
 
     assert count(db, select(func.count()).select_from(ClienteServicioRow)) == 1
     with SqlUnitOfWork(db) as uow:
@@ -287,7 +297,9 @@ def test_dos_sincronizaciones_simultaneas_dejan_un_solo_cliente(deps, db):
 def test_el_secreto_no_se_guarda_en_claro(db, database_url):
     from identity.infrastructure.security import Argon2Hasher
 
-    real = Dependencias(uow=lambda: SqlUnitOfWork(db), hasher=Argon2Hasher(), tokens=Tokens(), limiter=Limiter(), clock=Clock())
+    real = Dependencias(
+        uow=lambda: SqlUnitOfWork(db), hasher=Argon2Hasher(), tokens=Tokens(), limiter=Limiter(), clock=Clock()
+    )
     SincronizarClientesDeServicio(real)([SALES])
 
     with db.connect() as conn:

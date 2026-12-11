@@ -76,6 +76,14 @@ class Reloj(Protocol):
     def ahora(self) -> datetime: ...
 
 
+class FirmaDeCheckout(Protocol):
+    """Token de checkout de un comprador invitado: siempre el mismo para un intento y nunca guardado."""
+
+    def firmar(self, intento_id: str) -> str: ...
+
+    def verificar(self, intento_id: str, token: str | None) -> bool: ...
+
+
 # --- Persistencia ---------------------------------------------------------------------------------
 
 
@@ -174,7 +182,9 @@ class LiquidacionRepository(Protocol):
 class BitacoraRepository(Protocol):
     def registrar(self, intento_id: str | None, tipo: str, detalle: Mapping[str, Any], *, ts: datetime) -> None: ...
 
-    def notificacion(self, *, gateway: str, referencia: str | None, firma_valida: bool, intento_id: str | None, ts: datetime) -> None: ...
+    def notificacion(
+        self, *, gateway: str, referencia: str | None, firma_valida: bool, intento_id: str | None, ts: datetime
+    ) -> None: ...
 
 
 class Outbox(Protocol):

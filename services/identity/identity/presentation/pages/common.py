@@ -2,16 +2,14 @@
 
 import asyncio
 from collections.abc import Callable, Iterable
-from typing import Any, TypeVar
+from typing import Any
 from urllib.parse import quote
 
 import reflex as rx
 
-from ticketera_auth import PageSession, resolve_page_session
-
 from identity import container as container_module
-
-T = TypeVar("T")
+from ticketera_auth import PageSession, resolve_page_session
+from ticketera_ui import MenuUsuarioState, logo_inicio, menu_usuario
 
 
 def contenedor() -> Any:
@@ -24,7 +22,7 @@ def api_url() -> str:
     return rx.config.get_config().api_url.rstrip("/")
 
 
-async def ejecutar(fn: Callable[..., T], /, **kwargs: Any) -> T:
+async def ejecutar[T](fn: Callable[..., T], /, **kwargs: Any) -> T:
     """Corre un caso de uso (sincrónico) sin bloquear el event loop de Reflex."""
     return await asyncio.to_thread(fn, **kwargs)
 
@@ -41,15 +39,18 @@ async def revisar_sesion(state: Any, required_roles: Iterable[str] = ()) -> Page
     )
 
 
-def logout_action() -> str:
-    ui = contenedor().auth_config.identity_ui_url
-    return f"{api_url()}/api/v1/auth/logout?next={quote(ui + '/login', safe='')}"
+def con_next(ruta: str, next_url: str) -> str:
+    """Link a otra página de identity que conserva `next`; quien lo valida es el login."""
+    if not next_url:
+        return ruta
+    return f"{ruta}{'&' if '?' in ruta else '?'}next={quote(next_url, safe='')}"
 
 
 def barra(*items: rx.Component) -> rx.Component:
+    """Header de identity: logo, links propios de la página y, al final, el menú de usuario compartido."""
     return rx.el.header(
-        rx.image(src="/shared/brand/logo.svg", alt="tiketeAR", class_name="tk-logo"),
-        rx.hstack(*items, align="center", spacing="4"),
+        logo_inicio(),
+        rx.hstack(*items, menu_usuario(), align="center", spacing="4"),
         class_name="tk-encabezado",
     )
 
@@ -58,7 +59,7 @@ def boton_logout() -> rx.Component:
     """Formulario HTML nativo: la respuesta de la API borra las cookies `HttpOnly`."""
     return rx.el.form(
         rx.button("Cerrar sesión", type="submit", variant="outline", color_scheme="gray"),
-        action=logout_action(),
+        action=MenuUsuarioState.logout_action,
         method="post",
         on_submit=None,  # sin esto Reflex agrega preventDefault y no hay POST nativo
     )

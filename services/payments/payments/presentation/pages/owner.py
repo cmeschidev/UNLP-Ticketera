@@ -7,7 +7,7 @@ import reflex as rx
 from payments import container as container_module
 from payments.application import casos as uc
 from payments.presentation.pages.comun import aviso, formatear_ars, pagina, sesion, tarjeta
-from payments.presentation.pages.inicio import encabezado
+from payments.presentation.pages.encabezado import encabezado
 
 
 def _fecha(iso: str) -> str:
@@ -28,7 +28,9 @@ class OwnerSaldoState(rx.State):
         if principal is None:
             self.estado = estado
             return evento
-        saldo = await asyncio.to_thread(container_module.get_container().caso(uc.ConsultarSaldoOwner), principal.user_id)
+        saldo = await asyncio.to_thread(
+            container_module.get_container().caso(uc.ConsultarSaldoOwner), principal.user_id
+        )
         self.retenido = formatear_ars(saldo["retenido"])
         self.disponible = formatear_ars(saldo["disponible"])
         self.liquidado = formatear_ars(saldo["liquidado"])
@@ -43,7 +45,8 @@ class OwnerSaldoState(rx.State):
             for e in saldo["eventos"]
         ]
         self.liquidaciones = [
-            {"fecha": _fecha(liq["creada_en"]), "monto": formatear_ars(liq["monto"]), "estado": liq["estado"]} for liq in saldo["liquidaciones"]
+            {"fecha": _fecha(liq["creada_en"]), "monto": formatear_ars(liq["monto"]), "estado": liq["estado"]}
+            for liq in saldo["liquidaciones"]
         ]
         self.estado = "ok"
         return None
@@ -57,18 +60,38 @@ def contenido() -> rx.Component:
     s = OwnerSaldoState
     return rx.vstack(
         rx.heading("Mi saldo", size="6"),
-        rx.grid(_cifra("Retenido", s.retenido), _cifra("Disponible", s.disponible), _cifra("Liquidado", s.liquidado), columns="3", spacing="3", width="100%"),
-        rx.text("Lo cobrado de cada evento queda retenido hasta su fin más los días de retención; después pasa a disponible y se liquida.", color_scheme="gray"),
+        rx.grid(
+            _cifra("Retenido", s.retenido),
+            _cifra("Disponible", s.disponible),
+            _cifra("Liquidado", s.liquidado),
+            columns="3",
+            spacing="3",
+            width="100%",
+        ),
+        rx.text(
+            "Lo cobrado de cada evento queda retenido hasta su fin más los días de retención; después pasa a disponible y se liquida.",
+            color_scheme="gray",
+        ),
         tarjeta(
             rx.heading("Por evento", size="4"),
             rx.table.root(
-                rx.table.header(rx.table.row(*(rx.table.column_header_cell(h) for h in ("Evento", "Retenido", "Disponible", "Se libera", "Estado")))),
+                rx.table.header(
+                    rx.table.row(
+                        *(
+                            rx.table.column_header_cell(h)
+                            for h in ("Evento", "Retenido", "Disponible", "Se libera", "Estado")
+                        )
+                    )
+                ),
                 rx.table.body(
                     rx.foreach(
                         s.eventos,
                         lambda e: rx.table.row(
-                            rx.table.cell(e["evento"]), rx.table.cell(e["retenido"]), rx.table.cell(e["disponible"]),
-                            rx.table.cell(e["libera_en"]), rx.table.cell(rx.badge(e["estado"])),
+                            rx.table.cell(e["evento"]),
+                            rx.table.cell(e["retenido"]),
+                            rx.table.cell(e["disponible"]),
+                            rx.table.cell(e["libera_en"]),
+                            rx.table.cell(rx.badge(e["estado"])),
                         ),
                     )
                 ),
@@ -80,11 +103,17 @@ def contenido() -> rx.Component:
             rx.cond(
                 s.liquidaciones.length() > 0,
                 rx.table.root(
-                    rx.table.header(rx.table.row(*(rx.table.column_header_cell(h) for h in ("Fecha", "Monto", "Estado")))),
+                    rx.table.header(
+                        rx.table.row(*(rx.table.column_header_cell(h) for h in ("Fecha", "Monto", "Estado")))
+                    ),
                     rx.table.body(
                         rx.foreach(
                             s.liquidaciones,
-                            lambda liq: rx.table.row(rx.table.cell(liq["fecha"]), rx.table.cell(liq["monto"]), rx.table.cell(rx.badge(liq["estado"], color_scheme="green"))),
+                            lambda liq: rx.table.row(
+                                rx.table.cell(liq["fecha"]),
+                                rx.table.cell(liq["monto"]),
+                                rx.table.cell(rx.badge(liq["estado"], color_scheme="green")),
+                            ),
                         )
                     ),
                     width="100%",
@@ -98,4 +127,6 @@ def contenido() -> rx.Component:
 
 
 def owner_saldo_page() -> rx.Component:
-    return pagina(rx.cond(OwnerSaldoState.estado == "ok", contenido(), aviso(OwnerSaldoState.estado)), encabezado=encabezado())
+    return pagina(
+        rx.cond(OwnerSaldoState.estado == "ok", contenido(), aviso(OwnerSaldoState.estado)), encabezado=encabezado()
+    )

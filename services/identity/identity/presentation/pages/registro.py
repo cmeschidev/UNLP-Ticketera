@@ -4,7 +4,7 @@ import reflex as rx
 
 from identity.application import use_cases as uc
 from identity.application.errors import Conflicto, DatosInvalidos
-from identity.presentation.pages.common import contenedor, ejecutar, pagina, tarjeta
+from identity.presentation.pages.common import con_next, contenedor, ejecutar, pagina, tarjeta
 
 
 def errores_por_campo(exc: Exception) -> dict[str, str]:
@@ -18,6 +18,10 @@ def errores_por_campo(exc: Exception) -> dict[str, str]:
 class RegistroState(rx.State):
     errores: dict[str, str] = {}
     enviando: bool = False
+
+    @rx.var
+    def login_href(self) -> str:
+        return con_next("/login", self.router.url.query_parameters.get("next", ""))
 
     @rx.event
     async def registrar(self, form_data: dict):
@@ -35,7 +39,7 @@ class RegistroState(rx.State):
             return None
         finally:
             self.enviando = False
-        return rx.redirect("/login?registrado=1")
+        return rx.redirect(con_next("/login?registrado=1", self.router.url.query_parameters.get("next", "")))
 
 
 def _campo(etiqueta: str, nombre: str, tipo: str = "text", autocomplete: str = "off") -> rx.Component:
@@ -64,6 +68,12 @@ def registro_page() -> rx.Component:
                 on_submit=RegistroState.registrar,
                 width="100%",
             ),
-            rx.text("¿Ya tenés cuenta? ", rx.link("Iniciá sesión", href="/login"), size="2", align="center", width="100%"),
+            rx.text(
+                "¿Ya tenés cuenta? ",
+                rx.link("Iniciá sesión", href=RegistroState.login_href),
+                size="2",
+                align="center",
+                width="100%",
+            ),
         )
     )

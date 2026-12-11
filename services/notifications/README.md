@@ -1,0 +1,181 @@
+# notifications — Notificaciones
+
+Microservicio N = 5 de tiketeAR: interfaz Reflex en `http://localhost:3005` y API en
+`http://localhost:8005` (Swagger en `/docs`).
+
+Es el único servicio que se comunica con las personas. Escucha los eventos de dominio de los demás
+servicios y recibe pedidos directos de envío. Todo envío pasa por una **cola durable** y después se
+entrega por **email** o **SMS** con una **plantilla** administrable: el servicio inyecta en ella las
+variables que vienen en el pedido.
+
+En local, los mails llegan a Mailpit (`http://localhost:8025`) y los SMS al gateway simulado del propio
+servicio (`http://localhost:3005/fake-sms`).
+
+## Contratos con otros servicios
+
+| Contrato | Dirección | Tipo | Si falla |
+|---|---|---|---|
+| `sales.cortesia.emitida` v1, stream `sales.cortesia` | sales → notifications | async (Redis Streams) | los mensajes esperan en el stream y se procesan al volver |
+| `POST /api/v1/envios` | servicio → notifications | sync, token de servicio (`notifications:send`); solo encola | si la base no está, 503 de readiness; el cliente reintenta con la misma clave |
+| `GET /api/v1/usuarios/{user_id}/contacto` | notifications → identity (solo envíos por evento) | sync, token de servicio (`identity:contact_reader`) | la entrega queda pendiente y se reintenta con backoff |
+| SMTP / gateway SMS | notifications → proveedor | sync, al entregar | reintento con backoff y circuit breaker por canal: un canal caído no frena al otro |
+
+Payload de `sales.cortesia.emitida` (versión 1), además del envoltorio estándar (`event_id`,
+`event_type`, `version`, `occurred_at`, `request_id`):
+
+```json
+{"entrada_id": "...", "evento_id": "...", "evento_nombre": "Recital X",
+ "inicio_evento": "2026-12-01T21:00:00-03:00", "user_id": "<invitado>", "owner_id": "<owner>"}
+```
+
+## Envío directo
+
+```http
+POST /api/v1/envios
+Authorization: Bearer <token de servicio con notifications:send>
+Idempotency-Key: registro-u-1-20261122
+
+{"plantilla": "completar-registro",
+ "canal": "email",
+ "destinatario": {"user_id": "u-1", "email": "ana@ejemplo.com"},
+ "parametros": {"link": "http://localhost:3001/completar-registro/<token>", "nombre": "Ana"}}
+```
+
+Por SMS, `"canal": "sms"` y `"destinatario": {"telefono": "+5492215550101"}` (E.164). `user_id` es
+opcional.
+
+| Código | Cuándo |
+|---|---|
+| 202 | `{"envio_id", "estado": "pendiente", "creada_en"}`: encolado, sin esperar la entrega |
+| 400 | falta `Idempotency-Key` |
+| 401 / 403 | sin token, token de usuario o servicio sin `notifications:send` |
+| 409 | la misma clave del mismo cliente con otro cuerpo |
+| 422 | plantilla inexistente o inactiva, canal sin variante, destinatario o parámetros inválidos; un error por campo en `detail[].loc` |
+
+- El pedido se valida renderizando la plantilla una vez: lo que se acepta se puede entregar.
+- La misma clave con el mismo cuerpo devuelve la respuesta original sin encolar otro envío; dos
+  pedidos simultáneos con la misma clave producen un solo envío.
+- Los parámetros que la plantilla declara **secretos** (`link` en `completar-registro`) se guardan
+  cifrados con Fernet (`NOTIFICATIONS_CLAVE_CIFRADO`) mientras el envío está pendiente, se borran al
+  quedar `enviada` o `fallida` y en el registro figuran como `[redactado]`. Si no se pueden descifrar
+  (clave rotada sin conservar la anterior), el envío queda `fallida` con `secreto_ilegible`.
+
+## Plantillas
+
+Viven en la tabla `plantilla` y se administran por API (`/api/v1/plantillas`, solo `admin`) o con el
+editor en `http://localhost:3005/plantillas`.
+
+- Cada plantilla tiene un nombre (kebab-case), una descripción, **variables** declaradas (requerida,
+  secreta) y una **variante por canal**: `email` con asunto, HTML y texto; `sms` con texto.
+- Sintaxis Jinja2: `{{ variable }}`, `{% if nombre %}…{% endif %}`, `{% for e in entradas %}…{% endfor %}`.
+  Las variables llegan en el diccionario `parametros` del pedido y admiten cualquier valor JSON.
+- El HTML se escapa y se inserta en un layout fijo con el **logo de tiketeAR** en línea (`cid:logo-tiketear`).
+  El texto y el SMS no se escapan. El SMS lleva el prefijo `tiketeAR: ` y tiene hasta 480 caracteres.
+- Al guardar se valida la sintaxis, que solo se usen variables declaradas y que no haya accesos a
+  atributos internos (`__class__`, `_privado`). El render corre en un sandbox inmutable.
+- Control de versión optimista: `PUT` lleva la `version` leída y responde 409 si cambió.
+- Se desactivan (baja lógica) con `DELETE` y se reactivan con `PUT`. Las **del sistema** no se pueden
+  desactivar ni perder la variante o las variables que usan las reglas de eventos.
+
+| Plantilla | Sistema | Canales | Variables | Secretas |
+|---|---|---|---|---|
+| `cortesia-emitida` | sí (regla de `sales.cortesia.emitida`) | email | `evento_nombre`, `inicio_evento`, `link_registro` | ninguna |
+| `completar-registro` | sí (la pide identity) | email, sms | `link`, `nombre` (opcional) | `link` |
+
+La migración las carga con `ON CONFLICT DO NOTHING`: no pisa lo que un admin haya editado.
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /api/v1/plantillas?activa=&canal=` | lista |
+| `GET /api/v1/plantillas/{nombre}` | detalle con variables y variantes |
+| `POST /api/v1/plantillas` | alta (201; 409 si el nombre existe) |
+| `PUT /api/v1/plantillas/{nombre}` | modificación con `version` (409 si cambió o si toca lo que usa una regla) |
+| `DELETE /api/v1/plantillas/{nombre}` | desactivar (204; 409 si es del sistema) |
+| `POST /api/v1/plantillas/{nombre}/vista-previa` | `{canal, parametros}` → asunto, HTML (con el logo como `data:` URI) y texto, sin enviar |
+
+## Cola, entrega y reintentos
+
+- **La cola es la tabla `notificacion`** (durable): encolar es insertar una fila `pendiente`. Después
+  del commit se avisa por el stream `notifications.cola` de Redis (`XADD … MAXLEN ~ 1000`).
+- El **worker de entrega** espera ese aviso con `XREAD BLOCK`; si no llega, entrega igual por sondeo
+  cada `NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS`, también con Redis caído. Al arrancar entrega lo
+  que haya quedado pendiente. Toma cada envío con `SELECT … FOR UPDATE SKIP LOCKED`, así varias
+  réplicas no se pisan.
+- Al entregar: descifra los secretos, renderiza con la versión vigente de la plantilla, resuelve el
+  destinatario (el del pedido o, en los envíos por evento, el email vigente en identity) y lo manda
+  por el canal. Registra la versión de la plantilla usada.
+- Falla transitoria (canal o identity caídos, 5xx, timeout): reintento con backoff exponencial
+  (`NOTIFICATIONS_BACKOFF_SEGUNDOS` · 2^(intentos-1)) hasta `NOTIFICATIONS_MAX_INTENTOS`; después
+  `fallida`. Falla definitiva, sin reintentos: `destinatario_inexistente`, dirección o número rechazado
+  (`destinatario_rechazado`), `secreto_ilegible` o `plantilla_invalida` (la plantilla cambió y ya no
+  renderiza con esos parámetros). Una notificación que falla no frena a las demás.
+- Circuit breaker por dependencia en Redis (`notifications:breaker:identity`, `:smtp` y `:sms`): 5
+  fallas seguidas lo abren 30 segundos.
+- `GET /api/v1/envios` (filtros `estado`, `canal`, `plantilla`, `user_id`; paginado con `limite` y
+  `desde`) y `GET /api/v1/envios/{envio_id}`, solo `admin`. La página `/envios` muestra lo mismo.
+
+## Gateway SMS simulado
+
+Con `NOTIFICATIONS_SMS_SIMULADOR=true` (por defecto en el compose) el servicio expone la "API del
+proveedor" bajo `/fake-sms/api` y el canal SMS la llama por HTTP, como a un proveedor real:
+
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /fake-sms/api/mensajes` | `{para, texto}` → 202 `{mensaje_id}`; 404 si el número termina en `0000` (no existe) |
+| `GET` / `DELETE /fake-sms/api/mensajes` | bandeja (más reciente primero, hasta 500) / vaciarla |
+| `GET` / `PUT /fake-sms/api/fallas` | `{caido, latencia_ms, tasa_error}`: caído responde 503, la tasa de error 500 |
+
+La bandeja vive en Redis y se vacía al arrancar el servicio. La página `http://localhost:3005/fake-sms`
+la muestra y permite cambiar las fallas (no pide sesión, como Mailpit). Deshabilitado, todo responde 404.
+
+## Cómo agregar una notificación por evento
+
+1. Crear la plantilla por API o en el editor (o en la migración si es del sistema, con `sistema=true`).
+2. Una regla en `notifications/domain/eventos.py`: una función que valida `data` y devuelve
+   `AvisoAGenerar`, registrada en `REGLAS` con su `(event_type, version)`, el stream en `STREAMS` y lo
+   que usa de la plantilla en `USOS` (así el editor no deja romperla).
+3. Tests de la regla. Los productores no cambian.
+
+## Variables
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `NOTIFICATIONS_SMTP_HOST` / `NOTIFICATIONS_SMTP_PORT` | `mailpit` / `1025` | servidor SMTP |
+| `NOTIFICATIONS_REMITENTE` | `tiketeAR <no-responder@tiketear.local>` | remitente de los mails |
+| `NOTIFICATIONS_SMS_URL` | `http://localhost:8005/fake-sms/api` | gateway SMS (por defecto, el simulado) |
+| `NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS` | `3` | timeout del gateway SMS |
+| `NOTIFICATIONS_SMS_SIMULADOR` | `true` | monta el gateway simulado y la página `/fake-sms` |
+| `NOTIFICATIONS_CLAVE_CIFRADO` | una clave de desarrollo | claves Fernet separadas por coma: la primera cifra, todas descifran |
+| `NOTIFICATIONS_IDENTITY_URL` | `http://identity:8001` | API de identity (contactos) |
+| `SERVICE_CLIENT_ID` / `SERVICE_CLIENT_SECRET` | `notifications` / el del compose | token de servicio |
+| `NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS` | `10` | sondeo de la cola si no llega el aviso |
+| `NOTIFICATIONS_BACKOFF_SEGUNDOS` | `30` | base del backoff |
+| `NOTIFICATIONS_MAX_INTENTOS` | `6` | intentos antes de `fallida` |
+| `NOTIFICATIONS_RECLAMO_SEGUNDOS` | `60` | inactividad para reclamar eventos sin confirmar |
+
+Para rotar la clave de cifrado sin perder envíos pendientes: `NOTIFICATIONS_CLAVE_CIFRADO=nueva,vieja`,
+y quitar la vieja cuando no queden pendientes cifrados con ella.
+
+## Estructura
+
+```text
+notifications/
+├── domain/           # Notificacion, Plantilla, renderizado (Jinja2 sandbox), canales, reglas y puertos
+├── application/      # casos de uso: encolar, registrar por evento, entregar, consultas y plantillas
+├── infrastructure/   # SQL, cola (aviso Redis + worker), consumidor, SMTP, SMS por HTTP, Fernet, identity
+├── fake_sms/         # gateway SMS simulado (API y bandeja en Redis)
+├── assets/           # logo-mail.png (el logo de tiketeAR para los mails)
+├── presentation/
+│   ├── api/          # /health, /api/v1/sesion, /api/v1/envios, /api/v1/plantillas
+│   └── pages/        # /envios, /plantillas (editor) y /fake-sms
+├── container.py      # raíz de composición (perezosa)
+└── settings.py       # variables de entorno
+```
+
+## Desarrollo
+
+```bash
+uv run reflex run          # interfaz :3005 y API :8005 (requiere PostgreSQL, Redis y un SMTP)
+uv run pytest -m "not integration"
+uv run pytest -m integration   # PostgreSQL y Redis con testcontainers (requiere Docker)
+```

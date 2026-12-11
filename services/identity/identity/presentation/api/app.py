@@ -10,12 +10,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from ticketera_logging import RequestLogMiddleware, get_logger
-
-from identity.application.errors import Conflicto, DatosInvalidos, LimiteExcedido, NoEncontrado
-from identity.application.errors import CredencialesInvalidas
+from identity.application.errors import (
+    Conflicto,
+    CredencialesInvalidas,
+    DatosInvalidos,
+    LimiteExcedido,
+    NoEncontrado,
+    NoPermitido,
+    SolicitudYaDecidida,
+)
 from identity.container import Container, get_container
-from identity.presentation.api import auth, health, oauth, users
+from identity.presentation.api import auth, health, oauth, role_requests, users
+from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("identity.api")
 
@@ -38,6 +44,14 @@ def _error_handlers(app: FastAPI) -> None:
     @app.exception_handler(NoEncontrado)
     async def no_encontrado(_: Request, exc: NoEncontrado):
         return JSONResponse({"detail": str(exc)}, status.HTTP_404_NOT_FOUND)
+
+    @app.exception_handler(NoPermitido)
+    async def no_permitido(_: Request, exc: NoPermitido):
+        return JSONResponse({"detail": str(exc)}, status.HTTP_403_FORBIDDEN)
+
+    @app.exception_handler(SolicitudYaDecidida)
+    async def ya_decidida(_: Request, exc: SolicitudYaDecidida):
+        return JSONResponse({"detail": str(exc), "estado": exc.estado}, status.HTTP_409_CONFLICT)
 
     @app.exception_handler(Conflicto)
     async def conflicto(_: Request, exc: Conflicto):
@@ -74,6 +88,9 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(auth.router)
     app.include_router(users.router)
     app.include_router(oauth.router)
+    app.include_router(role_requests.servicios)
+    app.include_router(role_requests.bajas)
+    app.include_router(role_requests.administracion)
     _error_handlers(app)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     # Va por fuera de la bitácora: le saca el `Authorization: Basic` al endpoint de token.

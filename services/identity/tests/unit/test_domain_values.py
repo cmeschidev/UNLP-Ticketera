@@ -9,7 +9,10 @@ def test_email_normalizado(raw):
     assert Email.crear(raw) == Email("ana@example.com")
 
 
-@pytest.mark.parametrize("raw", ["", "   ", "ana", "ana@", "@example.com", "ana@@example.com", "ana example@x.com", None, "a" * 250 + "@x.com"])
+@pytest.mark.parametrize(
+    "raw",
+    ["", "   ", "ana", "ana@", "@example.com", "ana@@example.com", "ana example@x.com", None, "a" * 250 + "@x.com"],
+)
 def test_email_invalido(raw):
     with pytest.raises(EmailInvalido) as exc:
         Email.crear(raw)
@@ -21,7 +24,9 @@ def test_roles_validos(raw):
     assert Rol.crear(raw).valor == raw
 
 
-@pytest.mark.parametrize("raw", ["superuser", "Catalog:X", "catalog:", ":moderator", "Admin", "catalog:mod-erador", "a:b:c", ""])
+@pytest.mark.parametrize(
+    "raw", ["superuser", "Catalog:X", "catalog:", ":moderator", "Admin", "catalog:mod-erador", "a:b:c", ""]
+)
 def test_roles_invalidos(raw):
     with pytest.raises(RolInvalido):
         Rol.crear(raw)
@@ -37,3 +42,9 @@ def test_password_fuera_de_los_limites(largo):
     with pytest.raises(PasswordInvalida) as exc:
         validar_password("x" * largo)
     assert isinstance(exc.value, DatoInvalido) and exc.value.campo == "password"
+
+
+def test_rol_de_servicio_con_largo_maximo():
+    assert Rol.crear("a:" + "b" * 62).valor == "a:" + "b" * 62
+    with pytest.raises(RolInvalido):
+        Rol.crear("a:" + "b" * 63)

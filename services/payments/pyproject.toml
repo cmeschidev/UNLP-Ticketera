@@ -1,6 +1,6 @@
 [project]
 name = "payments"
-version = "0.1.0"
+version = "0.2.0"
 description = "Pagos de tiketeAR: cobros de las compras y devoluciones"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -12,6 +12,7 @@ dependencies = [
     "ticketera-assets",
     "ticketera-auth",
     "ticketera-logging",
+    "ticketera-ui",
 ]
 
 [build-system]
@@ -26,6 +27,7 @@ ticketera-assets = { workspace = true }
 ticketera-auth = { workspace = true }
 ticketera-dbtools = { workspace = true }
 ticketera-logging = { workspace = true }
+ticketera-ui = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

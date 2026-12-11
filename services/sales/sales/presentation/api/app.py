@@ -1,25 +1,71 @@
 """App FastAPI del servicio, montada dentro de la app Reflex con `api_transformer`.
 
 `RequestLogMiddleware` + `JwtAuthenticator` (con el JWKS de identity) registran cada request en
-la bitácora de solicitudes.
+la bitácora de solicitudes. El `lifespan` lanza las tareas de sincronización con el listado de
+catalog, de vencimiento de reservas y de consulta de pagos.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from ticketera_logging import RequestLogMiddleware, get_logger
-
 from sales.container import Container, get_container
-from sales.presentation.api import health, sesion
+from sales.infrastructure.tareas import TareaPeriodica
+from sales.presentation.api import compras, health, inventario, reservas, sesion
+from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("sales.api")
 
 
+def consulta_de_pagos(container: Container):
+    """Trabajo asíncrono de la tarea de pagos: sin órdenes en curso no pide token ni llama a
+    payments; con órdenes, pide el token de servicio en el event loop y corre el caso de uso en un
+    hilo. Un error (identity, payments o la base caídos) lo maneja `TareaPeriodica` con backoff."""
+    caso = container.consultar_pagos_en_curso()
+
+    async def trabajo() -> int:
+        if not await asyncio.to_thread(caso.hay_ordenes_en_curso):
+            return 0
+        pagos = await container.pagos()
+        return await asyncio.to_thread(caso.ejecutar, pagos)
+
+    return trabajo
+
+
+def tareas(container: Container) -> list[TareaPeriodica]:
+    """La sincronización con catalog corre primero al arrancar y después cada
+    `CATALOG_SYNC_INTERVALO_SEGUNDOS`; si catalog no responde, reintenta con backoff."""
+    return [
+        TareaPeriodica(
+            "sincronizacion_catalog",
+            container.sincronizar_catalogo().ejecutar,
+            float(container.settings.catalog_sync_intervalo_segundos),
+        ),
+        TareaPeriodica(
+            "vencimiento_reservas",
+            container.vencer_reservas().ejecutar,
+            float(container.settings.reserva_job_intervalo_segundos),
+        ),
+        TareaPeriodica(
+            "consulta_pagos",
+            consulta_de_pagos(container),
+            float(container.settings.pagos_consulta_intervalo_segundos),
+        ),
+    ]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    container = app.state.container
+    stop = asyncio.Event()
+    corriendo = [asyncio.create_task(t.run(stop)) for t in tareas(container)]
     log.info("sales_iniciado")
-    yield
+    try:
+        yield
+    finally:
+        stop.set()
+        await asyncio.gather(*corriendo, return_exceptions=True)
 
 
 def create_app(container: Container | None = None, *, run_lifespan: bool = True) -> FastAPI:
@@ -27,11 +73,14 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app = FastAPI(
         title="tiketeAR - sales",
         version="1.0.0",
-        description="Ventas de tiketeAR: reservas, compras y entradas.",
+        description="Ventas de tiketeAR: inventario y disponibilidad de entradas, reservas, compras y entradas.",
         lifespan=lifespan if run_lifespan else None,
     )
     app.state.container = container
     app.include_router(health.router)
     app.include_router(sesion.router)
+    app.include_router(inventario.router)
+    app.include_router(reservas.router)
+    app.include_router(compras.router)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app

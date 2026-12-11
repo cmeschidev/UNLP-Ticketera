@@ -1,14 +1,18 @@
 [project]
 name = "sales"
-version = "0.1.0"
+version = "0.2.0"
 description = "Ventas de tiketeAR: reservas de butacas y cupos, compras y entradas"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "httpx>=0.28",
+    "pybreaker>=1.4",
     "redis>=6.4",
     "reflex[db]==0.11.0",
+    "tenacity>=9.1",
     "ticketera-assets",
     "ticketera-auth",
     "ticketera-logging",
+    "ticketera-ui",
 ]
 
 [build-system]
@@ -23,6 +27,7 @@ ticketera-assets = { workspace = true }
 ticketera-auth = { workspace = true }
 ticketera-dbtools = { workspace = true }
 ticketera-logging = { workspace = true }
+ticketera-ui = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

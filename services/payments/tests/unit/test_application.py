@@ -37,8 +37,16 @@ from payments.domain.retencion import EstadoRetencion
 D = Decimal
 FIN = datetime(2026, 12, 1, 23, tzinfo=UTC)
 DATOS = DatosIntento(
-    orden_id="orden-123", cliente_id="c-42", monto="15000.00", moneda="ARS", evento_id="7", owner_id="o-42",
-    evento_nombre="Recital X", fin_evento=FIN, descripcion="2 entradas", return_url="http://localhost:3003/compra/orden-123",
+    orden_id="orden-123",
+    cliente_id="c-42",
+    monto="15000.00",
+    moneda="ARS",
+    evento_id="7",
+    owner_id="o-42",
+    evento_nombre="Recital X",
+    fin_evento=FIN,
+    descripcion="2 entradas",
+    return_url="http://localhost:3003/compra/orden-123",
 )
 
 
@@ -79,7 +87,12 @@ def test_intento_creado():
 
 @pytest.mark.parametrize(
     ("cambio", "campo"),
-    [({"monto": "0"}, "monto"), ({"monto": "-1"}, "monto"), ({"monto": "1.005"}, "monto"), ({"moneda": "USD"}, "moneda")],
+    [
+        ({"monto": "0"}, "monto"),
+        ({"monto": "-1"}, "monto"),
+        ({"monto": "1.005"}, "monto"),
+        ({"moneda": "USD"}, "moneda"),
+    ],
 )
 def test_datos_invalidos(cambio, campo):
     env = crear_entorno()
@@ -435,3 +448,110 @@ def test_saldo_del_owner_con_detalle_por_evento():
     assert evento["evento_id"] == "7" and evento["monto_retenido"] == "13500.00"
     assert evento["libera_en"] == (FIN + timedelta(days=7)).isoformat()
     assert ConsultarSaldoOwner(env.deps)("otro")["eventos"] == []
+
+
+# --- etapa2-payments-checkout-invitado: comprador invitado ---------------------------------------------
+
+INVITADO = replace(DATOS, cliente_id="invitado:orden-123")
+
+
+def test_intento_de_invitado_lleva_el_token_y_el_de_usuario_no():
+    env = crear_entorno()
+    _, r = crear(env, INVITADO)
+    _, r_usuario = crear(crear_entorno())
+
+    assert r["checkout_url"] == f"http://localhost:3004/checkout/{r['intento_id']}?token=tok-{r['intento_id']}"
+    assert "token" not in r_usuario["checkout_url"]
+
+
+def test_la_respuesta_guardada_no_lleva_el_token():
+    env = crear_entorno()
+    _, r = crear(env, INVITADO)
+
+    [registro] = env.store.idempotencia.values()
+    assert "token" not in str(registro.respuesta) and "tok-" not in str(registro.respuesta)
+    assert registro.respuesta["checkout_url"] == f"http://localhost:3004/checkout/{r['intento_id']}"
+
+
+def test_reintento_y_consulta_del_invitado_dan_la_misma_url():
+    env = crear_entorno()
+    _, r = crear(env, INVITADO)
+    codigo, repetido = crear(env, INVITADO)
+
+    assert codigo == 201 and repetido == r
+    assert ConsultarIntento(env.deps)(r["intento_id"])["checkout_url"] == r["checkout_url"]
+
+
+def test_invitado_sin_orden():
+    with pytest.raises(DatosInvalidos) as exc:
+        crear(crear_entorno(), replace(DATOS, cliente_id="invitado:"))
+    assert "cliente_id" in exc.value.errores
+
+
+def test_sin_firma_no_se_crea_un_intento_de_invitado():
+    env = crear_entorno()
+    env.deps.firma = None
+    with pytest.raises(RuntimeError):
+        crear(env, INVITADO)
+    assert not env.store.intentos
+
+
+def test_invitado_ve_y_paga_con_su_token_sin_sesion():
+    env = crear_entorno()
+    _, r = crear(env, INVITADO)
+    token = f"tok-{r['intento_id']}"
+
+    visto, _ = VerCheckout(env.deps)(r["intento_id"], None, token=token)
+    url = IniciarCobro(env.deps)(r["intento_id"], "mercadopago", None, token=token)
+
+    assert visto.id == r["intento_id"] and url == "http://gw/mercadopago-1"
+    [pedido] = env.mp.pedidos
+    assert pedido.return_url == f"http://localhost:3004/checkout/{r['intento_id']}/resultado?token={token}"
+
+
+def test_link_del_invitado_abierto_con_sesion():
+    env = crear_entorno()
+    _, r = crear(env, INVITADO)
+
+    VerCheckout(env.deps)(r["intento_id"], "c-77", token=f"tok-{r['intento_id']}")
+    IniciarCobro(env.deps)(r["intento_id"], "mercadopago", "c-77", token=f"tok-{r['intento_id']}")
+
+
+@pytest.mark.parametrize("token", [None, "", "tok-otro", "x"])
+def test_invitado_sin_token_valido_es_no_encontrado(token):
+    env = crear_entorno()
+    _, r = crear(env, INVITADO)
+
+    with pytest.raises(NoEncontrado):
+        VerCheckout(env.deps)(r["intento_id"], "c-42", token=token)
+    with pytest.raises(NoEncontrado):
+        IniciarCobro(env.deps)(r["intento_id"], "mercadopago", "c-42", token=token)
+    i = intento(env, r["intento_id"])
+    assert i.cobros == [] and i.estado is EstadoIntento.PENDIENTE and env.mp.pedidos == []
+
+
+def test_token_de_otro_intento():
+    env = crear_entorno()
+    _, a = crear(env, INVITADO, clave="ka")
+    _, b = crear(env, replace(INVITADO, orden_id="orden-456", cliente_id="invitado:orden-456"), clave="kb")
+
+    with pytest.raises(NoEncontrado):
+        VerCheckout(env.deps)(a["intento_id"], None, token=f"tok-{b['intento_id']}")
+
+
+def test_el_token_no_sirve_para_un_intento_de_usuario():
+    env = crear_entorno()
+    _, r = crear(env)
+
+    with pytest.raises(SinPermiso):
+        VerCheckout(env.deps)(r["intento_id"], None, token=f"tok-{r['intento_id']}")
+
+
+def test_doble_clic_del_invitado():
+    env = crear_entorno()
+    _, r = crear(env, INVITADO)
+    token = f"tok-{r['intento_id']}"
+
+    urls = {IniciarCobro(env.deps)(r["intento_id"], "mercadopago", None, token=token) for _ in range(2)}
+
+    assert len(urls) == 1 and len(intento(env, r["intento_id"]).cobros) == 1

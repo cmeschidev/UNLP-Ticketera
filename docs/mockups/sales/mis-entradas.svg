@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560" viewBox="0 0 800 560" font-family="Helvetica, Arial, sans-serif">
+  <title>sales - /mis-entradas</title>
+  <rect width="800" height="560" fill="#0d1117"/>
+  <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
+  <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
+  <circle cx="762" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="762" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M755 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
+  <text x="40" y="90" fill="#e8edf4" font-size="24" font-weight="bold">Mis entradas</text>
+  <rect x="40" y="112" width="720" height="250" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="146" fill="#e8edf4" font-size="16" font-weight="bold">Recital demo tiketeAR</text>
+  <text x="64" y="178" fill="#8b98ab" font-size="13">Platea · Fila A, asiento 1 · $ 15.000,00 · VALIDO</text>
+  <text x="64" y="200" fill="#e8edf4" font-size="12">a3f8c12d-....</text>
+  <text x="64" y="234" fill="#8b98ab" font-size="13">Campo · General · $ 8.000,00 · VALIDO</text>
+  <text x="64" y="256" fill="#e8edf4" font-size="12">4bd921ee-....</text>
+  <rect x="40" y="382" width="720" height="110" rx="8" fill="#161b24" stroke="#263042"/>
+  <text x="64" y="416" fill="#e8edf4" font-size="16" font-weight="bold">Sin entradas</text>
+  <text x="64" y="444" fill="#8b98ab" font-size="13">Todavía no tenés entradas</text>
+  <text x="64" y="472" fill="#4fa8dc" font-size="13">Ir al evento demo →</text>
+</svg>

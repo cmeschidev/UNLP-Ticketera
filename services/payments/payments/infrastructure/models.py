@@ -136,9 +136,7 @@ class AsientoRow(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    transaccion_id: str = Field(
-        sa_column=Column(String(36), ForeignKey("transaccion.id"), nullable=False, index=True)
-    )
+    transaccion_id: str = Field(sa_column=Column(String(36), ForeignKey("transaccion.id"), nullable=False, index=True))
     cuenta: str = Field(max_length=128, index=True)
     debe: Decimal = _dinero()
     haber: Decimal = _dinero()

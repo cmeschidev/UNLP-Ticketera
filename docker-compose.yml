@@ -5,6 +5,20 @@
 
 name: ticketera
 
+# Menú de usuario compartido (packages/ticketera-ui): URL de cada interfaz y páginas disponibles.
+# Se pasa a todos los servicios con interfaz con `<<: *menu-usuario`.
+x-menu-usuario: &menu-usuario
+  TICKETERA_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+  TICKETERA_CATALOG_UI_URL: http://localhost:${CATALOG_UI_PORT:-3002}
+  TICKETERA_SALES_UI_URL: http://localhost:${SALES_UI_PORT:-3003}
+  TICKETERA_PAYMENTS_UI_URL: http://localhost:${PAYMENTS_UI_PORT:-3004}
+  TICKETERA_NOTIFICATIONS_UI_URL: http://localhost:${NOTIFICATIONS_UI_PORT:-3005}
+  TICKETERA_DASHBOARD_UI_URL: ${TICKETERA_DASHBOARD_UI_URL:-http://localhost:3006}
+  # Activar cuando exista el dashboard.
+  TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-false}
+  # Activar cuando exista `/owner/events` de catalog.
+  TICKETERA_MENU_MIS_EVENTOS: ${TICKETERA_MENU_MIS_EVENTOS:-true}
+
 services:
   db:
     image: postgres:16-alpine
@@ -42,11 +56,12 @@ services:
       dockerfile: docker/platform-tools/Dockerfile
     environment:
       POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
-      SERVICES: ${SERVICES:-identity,catalog,sales,payments}
+      SERVICES: ${SERVICES:-identity,catalog,sales,payments,notifications}
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications}
     command: ["ticketera-db", "provision-all"]
     restart: "no"
     depends_on:
@@ -62,6 +77,7 @@ services:
         IDENTITY_API_URL: http://localhost:${IDENTITY_API_PORT:-8001}
         IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
     environment:
+      <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://identity:${IDENTITY_DB_PASSWORD:-identity}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
       ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
@@ -75,11 +91,20 @@ services:
       ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
       DEMO_DATA: ${DEMO_DATA:-true}
       # Clientes de servicio (client credentials); secretos solo de desarrollo
-      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador}
+      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
-      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client}
+      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader}
+      SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
+      SERVICE_CLIENT_CATALOG_ROLES: ${SERVICE_CLIENT_CATALOG_ROLES:-sales:inventario,identity:role_manager}
+      # Roles que catalog puede pedir (con aprobación de un administrador) y quitar a un usuario
+      SERVICE_CLIENT_CATALOG_MANAGED_ROLES: ${SERVICE_CLIENT_CATALOG_MANAGED_ROLES:-event_owner}
       SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_SECRET:-dev-simulador-secret-change-me}
       SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES: ${SERVICE_CLIENT_PAYMENTS_SIMULADOR_ROLES:-payments:client}
+      # notifications pide el contacto de los destinatarios; identity le pide envíos directos.
+      SERVICE_CLIENT_NOTIFICATIONS_SECRET: ${SERVICE_CLIENT_NOTIFICATIONS_SECRET:-dev-notifications-secret-change-me}
+      SERVICE_CLIENT_NOTIFICATIONS_ROLES: ${SERVICE_CLIENT_NOTIFICATIONS_ROLES:-identity:contact_reader}
+      SERVICE_CLIENT_IDENTITY_SECRET: ${SERVICE_CLIENT_IDENTITY_SECRET:-dev-identity-secret-change-me}
+      SERVICE_CLIENT_IDENTITY_ROLES: ${SERVICE_CLIENT_IDENTITY_ROLES:-notifications:send}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
@@ -119,6 +144,7 @@ services:
         AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
         AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
     environment:
+      <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:-catalog}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
@@ -126,6 +152,12 @@ services:
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      # Publicación: notifica a sales con `PUT /api/v1/events/{id}/inventory` usando un token de
+      # servicio. Si sales no responde, la publicación sigue válida y el ciclo periódico reconcilia.
+      SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      SERVICE_CLIENT_ID: catalog
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -159,6 +191,7 @@ services:
         AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
         AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
     environment:
+      <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://sales:${SALES_DB_PASSWORD:-sales}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
@@ -166,6 +199,26 @@ services:
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      # Inventario: sincronización periódica desde el listado público de catalog (sin token) y
+      # datos provisorios que el listado todavía no trae (duración del evento y owner)
+      CATALOG_API_URL: ${CATALOG_API_URL:-http://catalog:8002}
+      CATALOG_TIMEOUT_SECONDS: ${CATALOG_TIMEOUT_SECONDS:-5}
+      CATALOG_UI_URL: http://localhost:${CATALOG_UI_PORT:-3002}
+      CATALOG_SYNC_INTERVALO_SEGUNDOS: ${CATALOG_SYNC_INTERVALO_SEGUNDOS:-60}
+      SALES_DURACION_EVENTO_HORAS: ${SALES_DURACION_EVENTO_HORAS:-3}
+      SALES_OWNER_PROVISORIO_ID: ${SALES_OWNER_PROVISORIO_ID:-00000000-0000-4000-8000-000000000001}
+      PAYMENTS_API_URL: ${PAYMENTS_API_URL:-http://payments:8004}
+      PAYMENTS_TIMEOUT_SECONDS: ${PAYMENTS_TIMEOUT_SECONDS:-5}
+      SALES_UI_URL: ${SALES_UI_URL:-http://localhost:3003}
+      PAGOS_CONSULTA_INTERVALO_SEGUNDOS: ${PAGOS_CONSULTA_INTERVALO_SEGUNDOS:-15}
+      SERVICE_CLIENT_ID: sales
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      # Reservas: vigencia, tarea de vencimiento, máximo por reserva (y compra) y espera del lock de sector
+      RESERVA_TTL_MINUTOS: ${RESERVA_TTL_MINUTOS:-10}
+      RESERVA_JOB_INTERVALO_SEGUNDOS: ${RESERVA_JOB_INTERVALO_SEGUNDOS:-5}
+      RESERVA_MAX_ENTRADAS: ${RESERVA_MAX_ENTRADAS:-10}
+      RESERVA_LOCK_ESPERA_MS: ${RESERVA_LOCK_ESPERA_MS:-1000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -199,6 +252,7 @@ services:
         AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
         AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
     environment:
+      <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://payments:${PAYMENTS_DB_PASSWORD:-payments}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
@@ -219,6 +273,7 @@ services:
       # Gateways simulados: secretos de los webhooks (solo de desarrollo) y fallas iniciales
       FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET: ${FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET:-dev-mercadopago-webhook-secret-change-me}
       FAKE_GW_MODO_WEBHOOK_SECRET: ${FAKE_GW_MODO_WEBHOOK_SECRET:-dev-modo-webhook-secret-change-me}
+      PAYMENTS_CHECKOUT_TOKEN_SECRET: ${PAYMENTS_CHECKOUT_TOKEN_SECRET:-dev-checkout-token-secret-change-me-0123456789}
       FAKE_GW_MERCADOPAGO_CAIDO: ${FAKE_GW_MERCADOPAGO_CAIDO:-false}
       FAKE_GW_MODO_CAIDO: ${FAKE_GW_MODO_CAIDO:-false}
       # Simulador de compras (/simulador) y su cliente de servicio en identity
@@ -246,6 +301,81 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
+
+  # Notificaciones (N = 5): interfaz Reflex en :3005 y API en :8005. Consume eventos de Redis
+  # Streams y entrega por email (en local, Mailpit). Arranca sin esperar a identity ni a Mailpit:
+  # las entregas pendientes se reintentan.
+  notifications:
+    build:
+      context: .
+      dockerfile: services/notifications/Dockerfile
+      args:
+        NOTIFICATIONS_API_URL: http://localhost:${NOTIFICATIONS_API_PORT:-8005}
+        NOTIFICATIONS_UI_URL: http://localhost:${NOTIFICATIONS_UI_PORT:-3005}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      <<: *menu-usuario
+      DATABASE_URL: postgresql+psycopg://notifications:${NOTIFICATIONS_DB_PASSWORD:-notifications}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      # Canal email (Mailpit en local) y contacto de los destinatarios en identity
+      NOTIFICATIONS_SMTP_HOST: ${NOTIFICATIONS_SMTP_HOST:-mailpit}
+      NOTIFICATIONS_SMTP_PORT: ${NOTIFICATIONS_SMTP_PORT:-1025}
+      NOTIFICATIONS_REMITENTE: ${NOTIFICATIONS_REMITENTE:-tiketeAR <no-responder@tiketear.local>}
+      NOTIFICATIONS_IDENTITY_URL: ${NOTIFICATIONS_IDENTITY_URL:-http://identity:8001}
+      SERVICE_CLIENT_ID: notifications
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_NOTIFICATIONS_SECRET:-dev-notifications-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      # Entrega: intervalo, backoff exponencial y máximo de intentos antes de "fallida"
+      NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS: ${NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS:-10}
+      NOTIFICATIONS_BACKOFF_SEGUNDOS: ${NOTIFICATIONS_BACKOFF_SEGUNDOS:-30}
+      NOTIFICATIONS_MAX_INTENTOS: ${NOTIFICATIONS_MAX_INTENTOS:-6}
+      NOTIFICATIONS_RECLAMO_SEGUNDOS: ${NOTIFICATIONS_RECLAMO_SEGUNDOS:-60}
+      # Secretos de los envíos pendientes (Fernet; varias claves separadas por coma para rotar).
+      # El valor por defecto es SOLO para desarrollo.
+      NOTIFICATIONS_CLAVE_CIFRADO: ${NOTIFICATIONS_CLAVE_CIFRADO:-PWlAKk5zHZHWHrvkPnWpH7FT_O4nCO2y6sico1nu6t8=}
+      # Canal SMS: por defecto, el gateway simulado del propio servicio (bandeja en http://localhost:3005/fake-sms)
+      NOTIFICATIONS_SMS_URL: ${NOTIFICATIONS_SMS_URL:-http://localhost:8005/fake-sms/api}
+      NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS: ${NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS:-3}
+      NOTIFICATIONS_SMS_SIMULADOR: ${NOTIFICATIONS_SMS_SIMULADOR:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${NOTIFICATIONS_UI_PORT:-3005}:3005"
+      - "${NOTIFICATIONS_API_PORT:-8005}:8005"
+    volumes:
+      - ./logs:/app/services/notifications/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8005/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # Servidor de mail simulado: recibe por SMTP (mailpit:1025, solo en la red interna) y muestra los
+  # mails en su bandeja web. No se conservan entre reinicios.
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
 volumes:
   pgdata:

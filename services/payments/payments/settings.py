@@ -86,7 +86,9 @@ def _origins(env: Mapping[str, str], name: str) -> frozenset[str]:
     origins = frozenset(o.strip().rstrip("/") for o in raw.split(",") if o.strip())
     for origin in origins:
         if not origin.startswith(("http://", "https://")):
-            raise SettingsError(f"{name} debe ser una lista de orígenes http(s) separados por comas (valor inválido: {origin!r})")
+            raise SettingsError(
+                f"{name} debe ser una lista de orígenes http(s) separados por comas (valor inválido: {origin!r})"
+            )
     return origins
 
 
@@ -98,6 +100,10 @@ class FallasGateway:
     latencia_ms: int = 0
     tasa_error: float = 0.0
     perder_webhooks: bool = False
+
+
+DEFAULT_CHECKOUT_TOKEN_SECRET = "dev-checkout-token-secret-change-me-0123456789"
+MIN_CHECKOUT_TOKEN_SECRET = 32
 
 
 def _default_secrets() -> dict[str, str]:
@@ -121,6 +127,8 @@ class PaymentsSettings:
     # La API de payments vista desde el propio contenedor (gateways simulados, webhooks y simulador).
     api_interna_url: str = "http://localhost:8004"
     webhook_secrets: dict[str, str] = field(default_factory=_default_secrets, repr=False)
+    # Firma el token de checkout de los compradores invitados (HMAC). Cambiarlo corta los checkouts abiertos.
+    checkout_token_secret: str = field(default=DEFAULT_CHECKOUT_TOKEN_SECRET, repr=False)
     fallas_iniciales: dict[str, FallasGateway] = field(default_factory=_default_fallas)
     simulador: bool = False
     intervalo_liberacion_segundos: int = 300
@@ -145,6 +153,11 @@ def load_settings(env: Mapping[str, str] | None = None) -> PaymentsSettings:
             tasa_error=_ratio(env, f"{p}_TASA_ERROR"),
             perder_webhooks=_bool(env, f"{p}_PERDER_WEBHOOKS", False),
         )
+    checkout_secret = _str(env, "PAYMENTS_CHECKOUT_TOKEN_SECRET", d.checkout_token_secret)
+    if len(checkout_secret) < MIN_CHECKOUT_TOKEN_SECRET:
+        raise SettingsError(
+            f"PAYMENTS_CHECKOUT_TOKEN_SECRET debe tener al menos {MIN_CHECKOUT_TOKEN_SECRET} caracteres"
+        )
     return PaymentsSettings(
         database_url=_str(env, "DATABASE_URL", d.database_url),
         redis_url=_str(env, "REDIS_URL", d.redis_url),
@@ -156,9 +169,16 @@ def load_settings(env: Mapping[str, str] | None = None) -> PaymentsSettings:
         public_ui_url=_url(env, "PAYMENTS_PUBLIC_UI_URL", d.public_ui_url),
         api_interna_url=_url(env, "PAYMENTS_API_INTERNA_URL", d.api_interna_url),
         webhook_secrets=secrets,
+        checkout_token_secret=checkout_secret,
         fallas_iniciales=fallas,
         simulador=_bool(env, "PAYMENTS_SIMULADOR", d.simulador),
-        intervalo_liberacion_segundos=_int(env, "PAYMENTS_INTERVALO_LIBERACION_SEGUNDOS", d.intervalo_liberacion_segundos),
-        intervalo_conciliacion_segundos=_int(env, "PAYMENTS_INTERVALO_CONCILIACION_SEGUNDOS", d.intervalo_conciliacion_segundos),
-        intervalo_vencimiento_segundos=_int(env, "PAYMENTS_INTERVALO_VENCIMIENTO_SEGUNDOS", d.intervalo_vencimiento_segundos),
+        intervalo_liberacion_segundos=_int(
+            env, "PAYMENTS_INTERVALO_LIBERACION_SEGUNDOS", d.intervalo_liberacion_segundos
+        ),
+        intervalo_conciliacion_segundos=_int(
+            env, "PAYMENTS_INTERVALO_CONCILIACION_SEGUNDOS", d.intervalo_conciliacion_segundos
+        ),
+        intervalo_vencimiento_segundos=_int(
+            env, "PAYMENTS_INTERVALO_VENCIMIENTO_SEGUNDOS", d.intervalo_vencimiento_segundos
+        ),
     )

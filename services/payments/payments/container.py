@@ -11,6 +11,18 @@ import httpx
 import redis
 from sqlalchemy import Engine, create_engine
 
+from payments.application import casos as uc
+from payments.domain.comision import PoliticaDeComision
+from payments.domain.dinero import Dinero
+from payments.fake_gateways.fallas import FallasStore
+from payments.fake_gateways.servicio import FakeGatewayService
+from payments.fake_gateways.webhooks import EnviadorDeWebhooks
+from payments.infrastructure.firma_checkout import FirmaHmac
+from payments.infrastructure.gateways import TIMEOUT, GatewayResiliente, HttpGateway, RegistroDeGateways, crear_breaker
+from payments.infrastructure.outbox import OutboxRelay
+from payments.infrastructure.redis_client import crear_cliente_redis
+from payments.infrastructure.sql import SqlUnitOfWork
+from payments.settings import GATEWAYS, PaymentsSettings, load_settings
 from ticketera_auth import (
     AuthConfig,
     JwksKeyProvider,
@@ -20,19 +32,6 @@ from ticketera_auth import (
     TokenValidator,
     get_auth_config,
 )
-
-from payments.application import casos as uc
-from payments.domain.comision import PoliticaDeComision
-from payments.domain.dinero import Dinero
-from payments.fake_gateways.fallas import FallasStore
-from payments.fake_gateways.servicio import FakeGatewayService
-from payments.fake_gateways.webhooks import EnviadorDeWebhooks
-from payments.infrastructure.gateways import TIMEOUT, GatewayResiliente, HttpGateway, RegistroDeGateways, crear_breaker
-from payments.infrastructure.outbox import OutboxRelay
-from payments.infrastructure.redis_client import crear_cliente_redis
-from payments.infrastructure.sql import SqlUnitOfWork
-from payments.settings import GATEWAYS
-from payments.settings import PaymentsSettings, load_settings
 
 
 class SystemClock:
@@ -117,6 +116,7 @@ class Container:
             dias_retencion=s.dias_retencion,
             public_ui_url=s.public_ui_url,
             return_url_origins=s.return_url_origins,
+            firma=FirmaHmac(s.checkout_token_secret),
         )
 
     @cached_property

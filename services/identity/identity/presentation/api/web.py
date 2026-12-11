@@ -1,11 +1,14 @@
 """Cookies de sesión, validación de `next` y control de `Origin`."""
 
+from collections.abc import Iterable
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from fastapi import HTTPException, Request, Response, status
 
 from identity.application.views import SesionEmitida
 from identity.container import Container
+from ticketera_auth import SESSION_PARAM, SESSION_REQUIRED
+from ticketera_ui import url_entrada, url_inicio
 
 ACCESS_COOKIE = "access_token"
 REFRESH_COOKIE = "refresh_token"
@@ -44,10 +47,6 @@ def clear_cookie(response: Response, name: str, c: Container) -> None:
     )
 
 
-def cuenta_url(c: Container) -> str:
-    return f"{c.auth_config.identity_ui_url}/cuenta"
-
-
 def login_url(c: Container, **params: str) -> str:
     query = urlencode({k: v for k, v in params.items() if v}, quote_via=quote)
     return f"{c.auth_config.identity_ui_url}/login" + (f"?{query}" if query else "")
@@ -70,9 +69,19 @@ def next_permitido(next_url: str | None, c: Container) -> str | None:
     return next_url.strip()
 
 
-def destino(next_url: str | None, c: Container) -> str:
-    """El `next` validado, o la página "mi cuenta" de identity."""
-    return next_permitido(next_url, c) or cuenta_url(c)
+def destino_de_sesion(next_url: str | None, roles: Iterable[str], c: Container) -> str:
+    """El `next` validado, o la URL de inicio de los roles (sale de la configuración propia)."""
+    return next_permitido(next_url, c) or url_inicio(roles, c.menu_config)
+
+
+def destino_sin_sesion(next_url: str | None, c: Container) -> str:
+    """El `next` validado, o la entrada a la aplicación."""
+    return next_permitido(next_url, c) or url_entrada(c.menu_config)
+
+
+def login_requerido_url(next_url: str | None, c: Container) -> str:
+    """Login con `sesion=requerida`: muestra el formulario aunque el access token parezca vigente."""
+    return login_url(c, **{"next": next_permitido(next_url, c) or "", SESSION_PARAM: SESSION_REQUIRED})
 
 
 def con_auth_refreshed(url: str) -> str:

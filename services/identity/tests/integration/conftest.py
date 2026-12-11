@@ -23,8 +23,15 @@ from ticketera_logging import core
 
 SERVICE_DIR = Path(__file__).resolve().parents[2]
 TABLES = (
-    "usuario_rol", "refresh_token", "sesion_refresh", "usuario", "outbox", "log_entry",
-    "cliente_servicio_rol", "cliente_servicio",
+    "solicitud_rol",
+    "usuario_rol",
+    "refresh_token",
+    "sesion_refresh",
+    "usuario",
+    "outbox",
+    "log_entry",
+    "cliente_servicio_rol",
+    "cliente_servicio",
 )
 
 

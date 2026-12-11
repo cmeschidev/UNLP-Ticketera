@@ -7,6 +7,7 @@ consumidores deduplican por `event_id`.
 """
 
 import asyncio
+import contextlib
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -15,10 +16,9 @@ import redis
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
-from ticketera_logging import get_logger
-
 from identity.infrastructure.models import OutboxRow
 from identity.infrastructure.sql import SqlUnitOfWork
+from ticketera_logging import get_logger
 
 log = get_logger("identity.outbox")
 
@@ -106,10 +106,8 @@ class OutboxRelay:
             except redis.RedisError as exc:
                 espera = min(max(espera * 2, 1.0), self.max_backoff)
                 log.warning("outbox_redis_no_disponible", error_type=type(exc).__name__, reintento_en=espera)
-            except Exception as exc:  # la base caída no tiene que matar el relay
+            except Exception as exc:  # noqa: BLE001 - la base caída no tiene que matar el relay
                 espera = min(max(espera * 2, 1.0), self.max_backoff)
                 log.warning("outbox_error", error_type=type(exc).__name__, reintento_en=espera)
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=espera)
-            except TimeoutError:
-                pass

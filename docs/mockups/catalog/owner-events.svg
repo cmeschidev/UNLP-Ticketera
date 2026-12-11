@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="Helvetica, Arial, sans-serif">
+  <title>catalog - Mis eventos (tema oscuro)</title>
+  <rect width="1000" height="700" fill="#0d1117"/>
+  <rect width="1000" height="52" fill="#161b24"/>
+  <rect y="51" width="1000" height="1" fill="#263042"/>
+  <text x="24" y="33" fill="#e8edf4" font-size="18" font-weight="bold">tiketeAR</text>
+  <g fill="#4fa8dc" font-size="13">
+    <text x="430" y="33">Inicio</text>
+    <text x="500" y="33">Mis eventos</text>
+    <text x="600" y="33">Mis reservas</text>
+    <text x="700" y="33">Mis entradas</text>
+    <text x="820" y="33">Cuenta</text>
+  </g>
+  <text x="40" y="105" fill="#e8edf4" font-size="26" font-weight="bold">Mis eventos</text>
+  <rect x="790" y="78" width="170" height="40" rx="8" fill="#0d5090"/>
+  <text x="816" y="104" fill="#ffffff" font-size="14" font-weight="bold">Nuevo evento</text>
+  <rect x="40" y="132" width="920" height="60" rx="10" fill="#123b2d" stroke="#4cc38a"/>
+  <text x="60" y="168" fill="#b8f5d6" font-size="15" font-weight="bold">Evento guardado correctamente</text>
+  <rect x="40" y="214" width="920" height="400" rx="10" fill="#161b24" stroke="#263042"/>
+  <g fill="#9aa6b8" font-size="13" font-weight="bold">
+    <text x="64" y="250">Evento</text>
+    <text x="390" y="250">Fecha</text>
+    <text x="520" y="250">Hora</text>
+    <text x="640" y="250">Lugar</text>
+    <text x="830" y="250">Estado</text>
+  </g>
+  <line x1="40" y1="266" x2="960" y2="266" stroke="#263042"/>
+  <g fill="#e8edf4" font-size="14">
+    <text x="64" y="302" fill="#4fa8dc">Concierto de primavera</text>
+    <text x="390" y="302">2027-12-15</text>
+    <text x="520" y="302">20:00</text>
+    <text x="640" y="302">Teatro Argentino</text>
+    <text x="830" y="302">Borrador</text>
+    <text x="64" y="362" fill="#4fa8dc">Campamento 123</text>
+    <text x="390" y="362">2026-11-28</text>
+    <text x="520" y="362">20:23</text>
+    <text x="640" y="362">San martín</text>
+    <text x="830" y="362">Publicado</text>
+  </g>
+  <rect x="818" y="282" width="82" height="26" rx="13" fill="#12263f"/>
+  <text x="832" y="300" fill="#9aa6b8" font-size="12">Borrador</text>
+  <rect x="818" y="342" width="90" height="26" rx="13" fill="#123b2d"/>
+  <text x="832" y="360" fill="#b8f5d6" font-size="12">Publicado</text>
+  <line x1="40" y1="386" x2="960" y2="386" stroke="#263042"/>
+  <text x="40" y="650" fill="#9aa6b8" font-size="12">Los avisos se muestran una sola vez y no dependen de la URL.</text>
+</svg>

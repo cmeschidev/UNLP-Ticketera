@@ -3,16 +3,16 @@ página de pago y circuit breaker compartido."""
 
 import asyncio
 import json
-from decimal import Decimal
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from conftest import KEYPAIR
 from reflex.istate.data import ReflexURL
 
 import payments.container as container_module
-from conftest import KEYPAIR
 from payments.container import Container
+from payments.domain.puertos import GatewayNoDisponible
 from payments.fake_gateways import webhooks as webhooks_module
 from payments.fake_gateways.protocolo import verificar_webhook
 from payments.infrastructure.gateways import GatewayResiliente, HttpGateway, crear_breaker
@@ -97,12 +97,16 @@ async def test_creacion_idempotente_y_consulta(api):
 
 
 async def test_creacion_sin_clave(api):
-    response = await api.post("/fake-gw/modo/api/cobros", json={"monto": "1", "moneda": "ARS", "descripcion": "x", "return_url": "u"})
+    response = await api.post(
+        "/fake-gw/modo/api/cobros", json={"monto": "1", "moneda": "ARS", "descripcion": "x", "return_url": "u"}
+    )
 
     assert response.status_code == 400
 
 
-@pytest.mark.parametrize(("monto", "estado"), [("1000.13", "rechazado"), ("1000.99", "pendiente"), ("1000.00", "aprobado")])
+@pytest.mark.parametrize(
+    ("monto", "estado"), [("1000.13", "rechazado"), ("1000.99", "pendiente"), ("1000.00", "aprobado")]
+)
 async def test_resolucion_automatica_con_montos_de_prueba(api, receptor, monto, estado):
     ref = (await crear(api, monto=monto)).json()["referencia"]
 
@@ -178,7 +182,16 @@ async def test_webhooks_perdidos(c, receptor):
 
 
 def estado_pagina(gateway: str, ref: str):
-    s = SimpleNamespace(estado="cargando", gw="", ref_cobro="", etiqueta="", monto_texto="", descripcion="", cobro_estado="", return_url="")
+    s = SimpleNamespace(
+        estado="cargando",
+        gw="",
+        ref_cobro="",
+        etiqueta="",
+        monto_texto="",
+        descripcion="",
+        cobro_estado="",
+        return_url="",
+    )
     s.router = SimpleNamespace(url=ReflexURL(f"http://localhost:3004/fake-gw/{gateway}/pagar/{ref}"))
     s._cargar = lambda: FakeGatewayState._cargar(s)
     return s
@@ -262,13 +275,14 @@ def test_el_estado_del_circuito_se_comparte_entre_procesos(redis_url, redis_clie
     def gateway():
         client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503)))
         breaker = crear_breaker("mercadopago", crear_cliente_redis(redis_url, decode_responses=False))
-        return GatewayResiliente(HttpGateway("mercadopago", "http://p", "s" * 16, client=client), breaker, esperar=False, intentos=1)
+        return GatewayResiliente(
+            HttpGateway("mercadopago", "http://p", "s" * 16, client=client), breaker, esperar=False, intentos=1
+        )
 
     proceso_a, proceso_b = gateway(), gateway()
     for _ in range(5):
-        with pytest.raises(Exception):
+        with pytest.raises(GatewayNoDisponible):
             proceso_a.consultar("x")
 
     assert proceso_b.estado_circuito() == "abierto"
     assert any("payments:breaker:mercadopago" in k for k in redis_client.keys("*"))
-

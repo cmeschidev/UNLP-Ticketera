@@ -43,7 +43,10 @@ async def test_access_token_vencido_redirige_al_refresh(resolve, keypair):
     session = await resolve(f"access_token={issue_token(keypair, ttl_seconds=-120)}")
 
     assert session == Redirect(f"{REFRESH}http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos")
-    assert session.redirect_to == "http://localhost:8001/api/v1/auth/refresh?next=http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos"
+    assert (
+        session.redirect_to
+        == "http://localhost:8001/api/v1/auth/refresh?next=http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos"
+    )
     assert not session.forbidden and not session.unavailable
 
 
@@ -64,9 +67,7 @@ async def test_token_invalido_redirige_al_refresh(resolve, other_keypair):
 async def test_next_codifica_la_url_completa(resolve):
     session = await resolve(None, page_url="http://localhost:3002/eventos/42?tab=precios&x=a b")
 
-    assert session.redirect_to == (
-        f"{REFRESH}http%3A%2F%2Flocalhost%3A3002%2Feventos%2F42%3Ftab%3Dprecios%26x%3Da%20b"
-    )
+    assert session.redirect_to == (f"{REFRESH}http%3A%2F%2Flocalhost%3A3002%2Feventos%2F42%3Ftab%3Dprecios%26x%3Da%20b")
 
 
 async def test_pagina_protegida_con_token_valido(resolve, keypair):
@@ -92,7 +93,7 @@ async def test_usa_la_config_del_proceso_por_defecto(monkeypatch, validator):
 async def test_renovacion_sin_token_valido_redirige_al_login(resolve):
     session = await resolve(None, page_url=f"{PAGE}?auth_refreshed=1")
 
-    assert session == Redirect(f"{LOGIN}http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos")
+    assert session == Redirect(f"{LOGIN}http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos&sesion=requerida")
 
 
 async def test_login_conserva_los_otros_parametros(resolve, keypair):
@@ -100,8 +101,20 @@ async def test_login_conserva_los_otros_parametros(resolve, keypair):
 
     session = await resolve(f"access_token={token}", page_url=f"{PAGE}?tab=1&auth_refreshed=1&orden=fecha")
 
-    assert session.redirect_to == f"{LOGIN}http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos%3Ftab%3D1%26orden%3Dfecha"
+    destino = "http%3A%2F%2Flocalhost%3A3002%2Fmis-eventos%3Ftab%3D1%26orden%3Dfecha"
+    assert session.redirect_to == f"{LOGIN}{destino}&sesion=requerida"
     assert "auth_refreshed" not in session.redirect_to
+
+
+async def test_sesion_que_el_servicio_no_acepta_exige_ingresar(resolve, other_keypair):
+    """Un token vigente para identity que este servicio rechaza: renueva una vez y después pide el login."""
+    cookie = f"access_token={issue_token(other_keypair)}"
+
+    primero = await resolve(cookie)
+    despues = await resolve(cookie, page_url=f"{PAGE}?auth_refreshed=1")
+
+    assert primero.redirect_to.startswith(REFRESH) and "sesion=" not in primero.redirect_to
+    assert despues.redirect_to.startswith(LOGIN) and despues.redirect_to.endswith("&sesion=requerida")
 
 
 async def test_renovacion_con_token_valido_permite(resolve, keypair):
@@ -148,7 +161,9 @@ async def test_sin_claves_no_redirige(keypair):
     async def no_sleep(_):
         return None
 
-    provider = JwksKeyProvider("http://identity:8001/api/v1/auth/jwks", transport=httpx.MockTransport(down), sleep=no_sleep)
+    provider = JwksKeyProvider(
+        "http://identity:8001/api/v1/auth/jwks", transport=httpx.MockTransport(down), sleep=no_sleep
+    )
     validator = TokenValidator(provider, issuer="identity")
 
     session = await resolve_page_session(

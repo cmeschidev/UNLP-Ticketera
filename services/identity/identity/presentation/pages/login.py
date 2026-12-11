@@ -4,7 +4,10 @@ from collections.abc import Mapping
 
 import reflex as rx
 
-from identity.presentation.pages.common import api_url, aviso, pagina, tarjeta
+from identity.presentation.api import web
+from identity.presentation.pages.common import api_url, aviso, con_next, contenedor, pagina, tarjeta
+from ticketera_auth import ACCESS_TOKEN_COOKIE, SESSION_PARAM, SESSION_REQUIRED, Principal, TokenSource
+from ticketera_auth.validation import parse_cookie_header
 
 MENSAJES_ERROR = {
     "credenciales": "Email o contraseña incorrectos",
@@ -22,7 +25,25 @@ def mensajes_login(query: Mapping[str, str]) -> dict[str, str]:
     }
 
 
+def muestra_formulario(query: Mapping[str, str]) -> bool:
+    """El formulario se muestra aunque haya sesión: una página no la aceptó, o hay algo para avisar."""
+    return query.get(SESSION_PARAM) == SESSION_REQUIRED or "error" in query or "registrado" in query
+
+
 class LoginState(rx.State):
+    @rx.event
+    async def on_load(self):
+        """Con una sesión vigente no hay nada que ingresar: va a `next` o a la URL de inicio."""
+        query = self.router.url.query_parameters
+        token = parse_cookie_header(self.router.headers.cookie).get(ACCESS_TOKEN_COOKIE)
+        if not token or muestra_formulario(query):
+            return None
+        c = contenedor()
+        sesion = await c.validator.validate(token, TokenSource.COOKIE)
+        if not isinstance(sesion, Principal) or sesion.is_service:
+            return None
+        return rx.redirect(web.destino_de_sesion(query.get("next"), sesion.roles, c))
+
     @rx.var
     def error(self) -> str:
         return mensajes_login(self.router.url.query_parameters)["error"]
@@ -34,6 +55,10 @@ class LoginState(rx.State):
     @rx.var
     def next_url(self) -> str:
         return mensajes_login(self.router.url.query_parameters)["next"]
+
+    @rx.var
+    def registro_href(self) -> str:
+        return con_next("/registro", mensajes_login(self.router.url.query_parameters)["next"])
 
 
 def login_page() -> rx.Component:
@@ -59,6 +84,12 @@ def login_page() -> rx.Component:
                 on_submit=None,  # POST nativo: la respuesta 303 setea las cookies HttpOnly
                 width="100%",
             ),
-            rx.text("¿No tenés cuenta? ", rx.link("Registrate", href="/registro"), size="2", align="center", width="100%"),
+            rx.text(
+                "¿No tenés cuenta? ",
+                rx.link("Registrate", href=LoginState.registro_href),
+                size="2",
+                align="center",
+                width="100%",
+            ),
         )
     )

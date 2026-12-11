@@ -30,10 +30,19 @@ D = Decimal
 
 def nuevo_intento(orden_id="orden-1", evento_id="7", monto="15000.00") -> IntentoDePago:
     return IntentoDePago.crear(
-        orden_id=orden_id, cliente_id="c-1", owner_id="o-1", evento_id=evento_id, evento_nombre="Recital X",
-        fin_evento=datetime(2026, 12, 1, 23, tzinfo=UTC), descripcion="2 entradas", monto=Dinero.de(monto),
-        return_url="http://localhost:3003/ok", politica=PoliticaDeComision(D("10"), Dinero.cero()), ahora=AHORA,
-        vence_en=None, vencimiento=timedelta(minutes=15),
+        orden_id=orden_id,
+        cliente_id="c-1",
+        owner_id="o-1",
+        evento_id=evento_id,
+        evento_nombre="Recital X",
+        fin_evento=datetime(2026, 12, 1, 23, tzinfo=UTC),
+        descripcion="2 entradas",
+        monto=Dinero.de(monto),
+        return_url="http://localhost:3003/ok",
+        politica=PoliticaDeComision(D("10"), Dinero.cero()),
+        ahora=AHORA,
+        vence_en=None,
+        vencimiento=timedelta(minutes=15),
     )
 
 
@@ -48,7 +57,9 @@ def count(engine, model) -> int:
 def test_intento_con_cobros_se_guarda_y_se_lee(db):
     intento = nuevo_intento()
     cobro, _ = intento.iniciar_cobro("mercadopago", ahora=AHORA)
-    intento.registrar_referencia(cobro.id, "fmp_1", "http://localhost:3004/fake-gw/mercadopago/pagar/fmp_1", ahora=AHORA)
+    intento.registrar_referencia(
+        cobro.id, "fmp_1", "http://localhost:3004/fake-gw/mercadopago/pagar/fmp_1", ahora=AHORA
+    )
     with SqlUnitOfWork(db) as uow:
         uow.intentos.agregar(intento)
         uow.commit()
@@ -81,7 +92,10 @@ def test_guardar_transicion_y_consultas_de_tareas(db):
         uow.commit()
 
     with SqlUnitOfWork(db) as uow:
-        assert set(uow.intentos.ids_para_vencer(AHORA + timedelta(minutes=16), 10)) == {intento.id, uow.intentos.por_orden("orden-2").id}
+        assert set(uow.intentos.ids_para_vencer(AHORA + timedelta(minutes=16), 10)) == {
+            intento.id,
+            uow.intentos.por_orden("orden-2").id,
+        }
         [pendiente] = uow.intentos.cobros_sin_novedades(AHORA + timedelta(minutes=3), 10)
         assert (pendiente.cobro_id, pendiente.referencia) == (cobro.id, "fmo_1")
 
@@ -117,8 +131,15 @@ def test_idempotencia(db):
 
 def pago(intento_id="i-1", evento_id="7", en_disponible=False):
     return transaccion_pago(
-        intento_id=intento_id, gateway="mercadopago", owner_id="o-1", evento_id=evento_id, monto=D("15000.00"),
-        comision=D("1500.00"), neto=D("13500.00"), en_disponible=en_disponible, ahora=AHORA,
+        intento_id=intento_id,
+        gateway="mercadopago",
+        owner_id="o-1",
+        evento_id=evento_id,
+        monto=D("15000.00"),
+        comision=D("1500.00"),
+        neto=D("13500.00"),
+        en_disponible=en_disponible,
+        ahora=AHORA,
     )
 
 
@@ -160,7 +181,12 @@ def test_dos_asientos_simultaneos_del_mismo_pago(db):
 
 def retencion(evento_id="7"):
     return RetencionDeEvento.crear(
-        evento_id=evento_id, owner_id="o-1", evento_nombre="Recital X", fin_evento=datetime(2026, 12, 1, 23, tzinfo=UTC), dias=7, ahora=AHORA
+        evento_id=evento_id,
+        owner_id="o-1",
+        evento_nombre="Recital X",
+        fin_evento=datetime(2026, 12, 1, 23, tzinfo=UTC),
+        dias=7,
+        ahora=AHORA,
     )
 
 
@@ -236,7 +262,10 @@ def test_redis_caido_publica_cuando_vuelve(db, redis_client):
     with pytest.raises(redis.RedisError):
         OutboxRelay(db, crear_cliente_redis("redis://127.0.0.1:1/0", timeout_seconds=0.2)).publicar_pendientes()
     with db.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))).scalar() == 1
+        assert (
+            conn.execute(select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))).scalar()
+            == 1
+        )
 
     assert OutboxRelay(db, redis_client).publicar_pendientes() == 1
     assert redis_client.xlen(eventos.STREAM_PAGO) == 1

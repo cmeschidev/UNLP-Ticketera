@@ -1,6 +1,8 @@
 """Checkout hospedado en payments: `/checkout/[intento_id]` y `/checkout/[intento_id]/resultado`.
 
-- Exige sesión de identity y solo lo ve el cliente de la orden.
+- Un intento de usuario exige sesión de identity y solo lo ve el cliente de la orden. Uno de un comprador
+  invitado no pide sesión: se autoriza con el token de checkout de la query (`?token=`), que se conserva
+  al volver del gateway y al reintentar.
 - Lista los medios de pago con su disponibilidad (circuito abierto → "No disponible por el momento").
 - Al elegir un medio inicia el cobro y redirige a la página de pago del gateway.
 - La página de resultado consulta el estado mientras siga en proceso, ofrece reintentar si se
@@ -8,7 +10,7 @@
 """
 
 import asyncio
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import reflex as rx
 
@@ -17,7 +19,7 @@ from payments.application import casos as uc
 from payments.application.errores import Conflicto, MedioNoDisponible, NoEncontrado, SinPermiso
 from payments.domain.pago import EstadoCobro, EstadoIntento, IntentoDePago
 from payments.presentation.pages.comun import aviso, formatear_ars, pagina, segmentos, sesion, tarjeta
-from payments.presentation.pages.inicio import encabezado
+from payments.presentation.pages.encabezado import encabezado
 
 SEGUIMIENTO_INTERVALO = 2.0
 SEGUIMIENTO_MAXIMO = 60  # 2 minutos
@@ -47,7 +49,12 @@ class CheckoutBase(rx.State):
     medios: list[dict[str, str | bool]] = []
     mensaje: str = ""
     hay_disponibles: bool = True
+    reintentar: str = ""  # el checkout de este intento (con el token si es de un invitado)
     _usuario_id: str = ""
+    _token: str = ""  # solo en el backend: el token de checkout de un invitado
+
+    def _token_de_url(self) -> str:
+        return parse_qs(urlsplit(str(self.router.url)).query).get("token", [""])[0]
 
     def _id_de_url(self) -> str:
         partes = segmentos(self.router.url)
@@ -63,12 +70,15 @@ class CheckoutBase(rx.State):
         self.volver = volver_url(intento)
         self.medios = [{"nombre": m.nombre, "etiqueta": m.etiqueta, "disponible": m.disponible} for m in medios]
         self.hay_disponibles = any(m.disponible for m in medios)
+        self.reintentar = uc.checkout_url("", intento.id, self._token if intento.es_de_invitado else None)
         self.estado = "ok"
 
     async def _cargar(self, *, consultar: bool = True) -> IntentoDePago | None:
         caso = container_module.get_container().caso(uc.VerCheckout)
         try:
-            intento, medios = await asyncio.to_thread(caso, self._id_de_url(), self._usuario_id, consultar=consultar)
+            intento, medios = await asyncio.to_thread(
+                caso, self._id_de_url(), self._usuario_id or None, token=self._token or None, consultar=consultar
+            )
         except NoEncontrado:
             self.estado = "no_encontrado"
             return None
@@ -79,6 +89,15 @@ class CheckoutBase(rx.State):
         return intento
 
     async def _entrar(self):
+        """Un intento de invitado se carga con el token, sin sesión; uno de usuario pide sesión."""
+        self._token = self._token_de_url()
+        self._usuario_id = ""
+        invitado = await asyncio.to_thread(uc.es_de_invitado, container_module.get_container().deps, self._id_de_url())
+        if invitado is None:
+            self.estado = "no_encontrado"
+            return None, None
+        if invitado:
+            return None, await self._cargar()
         principal, evento, estado = await sesion(self)
         if principal is None:
             self.estado = estado
@@ -95,12 +114,14 @@ class CheckoutState(CheckoutBase):
 
     @rx.event
     async def elegir(self, gateway: str):
-        if not self._usuario_id:
+        if not self._usuario_id and not self._token:
             return None
         self.mensaje = ""
         caso = container_module.get_container().caso(uc.IniciarCobro)
         try:
-            url = await asyncio.to_thread(caso, self._id_de_url(), gateway, self._usuario_id)
+            url = await asyncio.to_thread(
+                caso, self._id_de_url(), gateway, self._usuario_id or None, token=self._token or None
+            )
         except MedioNoDisponible as exc:
             self.mensaje = str(exc)
             await self._cargar(consultar=False)
@@ -117,7 +138,9 @@ class ResultadoState(CheckoutBase):
         evento, intento = await self._entrar()
         if evento is not None:
             return evento
-        seguir = intento is not None and (intento.estado is EstadoIntento.EN_GATEWAY or intento.estado is EstadoIntento.APROBADO)
+        seguir = intento is not None and (
+            intento.estado is EstadoIntento.EN_GATEWAY or intento.estado is EstadoIntento.APROBADO
+        )
         return ResultadoState.seguir if seguir else None
 
     async def _paso(self) -> bool:
@@ -162,7 +185,14 @@ def medio(m: rx.Var) -> rx.Component:
     return rx.cond(
         m["disponible"],
         rx.button(m["etiqueta"], on_click=CheckoutState.elegir(m["nombre"]), size="3", width="100%"),
-        rx.button(rx.text(m["etiqueta"], " - No disponible por el momento"), disabled=True, size="3", width="100%", variant="soft", color_scheme="gray"),
+        rx.button(
+            rx.text(m["etiqueta"], " - No disponible por el momento"),
+            disabled=True,
+            size="3",
+            width="100%",
+            variant="soft",
+            color_scheme="gray",
+        ),
     )
 
 
@@ -181,7 +211,8 @@ def checkout_contenido() -> rx.Component:
                     s.hay_disponibles,
                     rx.fragment(),
                     rx.callout(
-                        "No hay medios de pago disponibles en este momento. Probá de nuevo en unos minutos.", color_scheme="orange"
+                        "No hay medios de pago disponibles en este momento. Probá de nuevo en unos minutos.",
+                        color_scheme="orange",
                     ),
                 ),
                 rx.cond(s.mensaje != "", rx.callout(s.mensaje, color_scheme="red")),
@@ -192,7 +223,10 @@ def checkout_contenido() -> rx.Component:
 
 
 def checkout_page() -> rx.Component:
-    return pagina(rx.cond(CheckoutState.estado == "ok", checkout_contenido(), aviso(CheckoutState.estado)), encabezado=encabezado())
+    return pagina(
+        rx.cond(CheckoutState.estado == "ok", checkout_contenido(), aviso(CheckoutState.estado)),
+        encabezado=encabezado(),
+    )
 
 
 def resultado_contenido() -> rx.Component:
@@ -201,7 +235,14 @@ def resultado_contenido() -> rx.Component:
         resumen(s),
         rx.match(
             s.intento_estado,
-            ("aprobado", rx.vstack(rx.callout("Pago aprobado", color_scheme="green"), rx.text("Te llevamos a la tienda en unos segundos."), boton_volver(s))),
+            (
+                "aprobado",
+                rx.vstack(
+                    rx.callout("Pago aprobado", color_scheme="green"),
+                    rx.text("Te llevamos a la tienda en unos segundos."),
+                    boton_volver(s),
+                ),
+            ),
             ("vencido", rx.vstack(rx.callout("El tiempo para pagar venció", color_scheme="orange"), boton_volver(s))),
             ("en_gateway", rx.hstack(rx.spinner(), rx.text("Estamos esperando la confirmación del medio de pago..."))),
             rx.vstack(
@@ -210,11 +251,14 @@ def resultado_contenido() -> rx.Component:
                     rx.callout("El pago fue rechazado", color_scheme="red"),
                     rx.callout("El pago no se completó", color_scheme="orange"),
                 ),
-                rx.link(rx.button("Elegir otro medio de pago", size="3"), href=f"/checkout/{s.id_intento}"),
+                rx.link(rx.button("Elegir otro medio de pago", size="3"), href=s.reintentar),
             ),
         ),
     )
 
 
 def resultado_page() -> rx.Component:
-    return pagina(rx.cond(ResultadoState.estado == "ok", resultado_contenido(), aviso(ResultadoState.estado)), encabezado=encabezado())
+    return pagina(
+        rx.cond(ResultadoState.estado == "ok", resultado_contenido(), aviso(ResultadoState.estado)),
+        encabezado=encabezado(),
+    )

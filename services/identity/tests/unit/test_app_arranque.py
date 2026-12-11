@@ -3,12 +3,15 @@
 from fakes import crear_entorno
 
 from identity.application.use_cases import (
+    CLIENTE_DEMO_ID,
+    OWNER_DEMO_ID,
     AsegurarAdminInicial,
     AsegurarUsuariosDemo,
     IniciarSesion,
     RevocarRol,
 )
 from identity.domain import events
+from identity.domain.permisos import Actor
 from identity.domain.values import Email
 
 ADMIN = {"email": "admin@ticketera.local", "password": "admin1234", "nombre": "Administrador"}
@@ -23,7 +26,7 @@ def test_primer_arranque_crea_el_admin():
 
     assert AsegurarAdminInicial(env.deps)(**ADMIN) is True
 
-    assert roles_de(env, "admin@ticketera.local") == {"admin", "customer"}
+    assert roles_de(env, "admin@ticketera.local") == {"admin"}
     sesion = IniciarSesion(env.deps)(email="admin@ticketera.local", password="admin1234", ip="1.1.1.1")
     assert "admin" in sesion.access.token
     assert [e.event_type for e in env.eventos()] == [events.USUARIO_REGISTRADO]
@@ -50,9 +53,23 @@ def test_arranque_agrega_admin_si_falta():
 
     AsegurarAdminInicial(env.deps)(**ADMIN)
 
-    assert roles_de(env, "admin@ticketera.local") == {"admin", "customer"}
+    assert roles_de(env, "admin@ticketera.local") == {"admin"}
     [evento] = env.eventos(events.ROL_ASIGNADO)
     assert evento.data == {"user_id": usuario.id, "rol": "admin", "asignado_por": "sistema"}
+
+
+def test_arranque_le_quita_customer_a_un_admin_anterior():
+    """Una cuenta de admin creada antes de los roles excluyentes queda sin `customer`."""
+    env = crear_entorno()
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+    [usuario] = env.store.usuarios.values()
+    env.store.usuarios[usuario.id].roles.add("customer")
+
+    AsegurarAdminInicial(env.deps)(**ADMIN)
+
+    assert roles_de(env, "admin@ticketera.local") == {"admin"}
+    [evento] = env.eventos(events.ROL_REVOCADO)
+    assert evento.data == {"user_id": usuario.id, "rol": "customer", "revocado_por": "sistema"}
 
 
 def test_usuarios_demo():
@@ -61,8 +78,10 @@ def test_usuarios_demo():
     assert AsegurarUsuariosDemo(env.deps)(activado=True) == 2
     assert AsegurarUsuariosDemo(env.deps)(activado=True) == 0
 
-    assert roles_de(env, "owner@ticketera.local") == {"customer", "event_owner"}
+    assert roles_de(env, "owner@ticketera.local") == {"event_owner"}
     assert roles_de(env, "cliente@ticketera.local") == {"customer"}
+    ids = {u.email.valor: u.id for u in env.store.usuarios.values()}
+    assert ids == {"owner@ticketera.local": OWNER_DEMO_ID, "cliente@ticketera.local": CLIENTE_DEMO_ID}
     for email in ("owner@ticketera.local", "cliente@ticketera.local"):
         assert IniciarSesion(env.deps)(email=email, password="demo1234", ip="1.1.1.1").refresh
 
@@ -71,7 +90,7 @@ def test_demo_no_restaura_roles_cambiados():
     env = crear_entorno()
     AsegurarUsuariosDemo(env.deps)(activado=True)
     owner = next(u for u in env.store.usuarios.values() if u.email == Email("owner@ticketera.local"))
-    RevocarRol(env.deps)(actor_id="admin", usuario_id=owner.id, rol="event_owner")
+    RevocarRol(env.deps)(actor=Actor.de("admin", {"admin"}), usuario_id=owner.id, rol="event_owner")
 
     AsegurarUsuariosDemo(env.deps)(activado=True)
 
@@ -107,3 +126,25 @@ def test_bootstrap_sincroniza_los_clientes_de_servicio(tmp_path):
     assert list(env.store.clientes) == ["sales"]
     assert env.store.clientes["sales"].roles == {"payments:client"}
     assert any(u.email == Email("admin@ticketera.local") for u in env.store.usuarios.values())
+
+
+def test_demo_existente_con_otro_id_se_conserva():
+    """Una base anterior a los ids fijos: el owner demo sigue con su id y queda un aviso en el log."""
+    from identity.domain.usuario import Usuario
+
+    env = crear_entorno()
+    viejo, _ = Usuario.registrar(
+        email=Email.crear("owner@ticketera.local"),
+        nombre="Organizador Demo",
+        password_hash=env.deps.hasher.hash("demo1234"),
+        ahora=env.deps.clock.ahora(),
+        roles=("event_owner",),
+        id="id-anterior",
+    )
+    env.store.usuarios[viejo.id] = viejo
+
+    assert AsegurarUsuariosDemo(env.deps)(activado=True) == 1
+
+    ids = {u.email.valor: u.id for u in env.store.usuarios.values()}
+    assert ids["owner@ticketera.local"] == "id-anterior"
+    assert ids["cliente@ticketera.local"] == CLIENTE_DEMO_ID

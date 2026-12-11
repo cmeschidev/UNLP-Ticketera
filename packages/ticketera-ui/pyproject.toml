@@ -1,0 +1,23 @@
+[project]
+name = "ticketera-ui"
+version = "0.2.0"
+description = "Menú de usuario compartido por las interfaces Reflex de tiketeAR"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "reflex==0.11.0",
+    "ticketera-auth",
+    "ticketera-logging",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.uv.sources]
+ticketera-auth = { workspace = true }
+ticketera-logging = { workspace = true }

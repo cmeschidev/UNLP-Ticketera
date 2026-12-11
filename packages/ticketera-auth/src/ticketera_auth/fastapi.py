@@ -19,11 +19,10 @@ from collections.abc import Awaitable, Callable
 from fastapi import Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from ticketera_logging import AuthOutcome, get_auth_result, get_logger
-
 from ticketera_auth.config import AuthConfig, get_auth_config
 from ticketera_auth.principal import Principal, TokenSource
 from ticketera_auth.validation import RejectionReason
+from ticketera_logging import AuthOutcome, get_auth_result, get_logger
 
 log = get_logger("ticketera_auth")
 
@@ -36,7 +35,10 @@ class AuthErrorDetail(BaseModel):
 
 AUTH_RESPONSES: dict[int | str, dict] = {
     401: {"model": AuthErrorDetail, "description": "No autenticado: falta el access token, está vencido o es inválido"},
-    403: {"model": AuthErrorDetail, "description": "Sin permiso: el usuario no tiene el rol requerido o el origen no está permitido"},
+    403: {
+        "model": AuthErrorDetail,
+        "description": "Sin permiso: el usuario no tiene el rol requerido o el origen no está permitido",
+    },
 }
 
 

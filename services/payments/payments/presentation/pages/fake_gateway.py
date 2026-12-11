@@ -6,6 +6,7 @@ abandonar. Usa solo los nombres "(simulado)" y la paleta de tiketeAR, sin marcas
 """
 
 import asyncio
+from urllib.parse import urlsplit, urlunsplit
 
 import reflex as rx
 
@@ -16,7 +17,10 @@ from payments.presentation.pages.comun import formatear_ars, no_encontrado, pagi
 
 
 def _checkout_url(return_url: str) -> str:
-    return return_url.removesuffix("/resultado")
+    """El checkout del intento a partir de la URL de resultado, conservando la query (el token de checkout
+    de un invitado)."""
+    partes = urlsplit(return_url)
+    return urlunsplit(partes._replace(path=partes.path.removesuffix("/resultado")))
 
 
 class FakeGatewayState(rx.State):
@@ -35,7 +39,9 @@ class FakeGatewayState(rx.State):
             self.estado = "no_encontrado"
             return None
         self.gw, self.ref_cobro = partes[1], partes[3]
-        cobro = await asyncio.to_thread(container_module.get_container().fake_gateways.consultar, self.gw, self.ref_cobro)
+        cobro = await asyncio.to_thread(
+            container_module.get_container().fake_gateways.consultar, self.gw, self.ref_cobro
+        )
         if cobro is None:
             self.estado = "no_encontrado"
             return None
@@ -68,7 +74,9 @@ class FakeGatewayState(rx.State):
 
 def _botones() -> rx.Component:
     def boton(texto: str, accion: str, color: str, variante: str = "solid") -> rx.Component:
-        return rx.button(texto, on_click=FakeGatewayState.accion(accion), color_scheme=color, variant=variante, size="3")
+        return rx.button(
+            texto, on_click=FakeGatewayState.accion(accion), color_scheme=color, variant=variante, size="3"
+        )
 
     return rx.cond(
         FakeGatewayState.cobro_estado == "iniciado",
@@ -107,6 +115,8 @@ def fake_gateway_page() -> rx.Component:
         rx.cond(
             FakeGatewayState.estado == "ok",
             contenido(),
-            rx.cond(FakeGatewayState.estado == "no_encontrado", no_encontrado("Cobro no encontrado"), rx.spinner(size="3")),
+            rx.cond(
+                FakeGatewayState.estado == "no_encontrado", no_encontrado("Cobro no encontrado"), rx.spinner(size="3")
+            ),
         )
     )

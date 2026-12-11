@@ -138,7 +138,9 @@ class RequestLogMiddleware:
             nonlocal status_code
             if message["type"] == "http.response.start":
                 status_code = message["status"]
-                response_headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != _REQUEST_ID_HEADER_KEY]
+                response_headers = [
+                    (k, v) for k, v in message.get("headers", []) if k.lower() != _REQUEST_ID_HEADER_KEY
+                ]
                 response_headers.append((_REQUEST_ID_HEADER_KEY, request_id.encode("latin-1")))
                 message = {**message, "headers": response_headers}
             await send(message)

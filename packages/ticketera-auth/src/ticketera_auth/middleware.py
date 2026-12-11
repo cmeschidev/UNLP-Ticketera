@@ -2,12 +2,11 @@
 
 from functools import lru_cache
 
-from ticketera_logging import AuthResult, get_logger
-
 from ticketera_auth.config import AuthConfig, get_auth_config
 from ticketera_auth.keys import JwksKeyProvider, KeyProvider
 from ticketera_auth.principal import Principal
 from ticketera_auth.validation import Rejection, RejectionReason, TokenValidator, extract_token
+from ticketera_logging import AuthResult, get_logger
 
 log = get_logger("ticketera_auth")
 

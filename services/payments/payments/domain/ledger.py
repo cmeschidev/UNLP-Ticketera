@@ -117,4 +117,6 @@ def transaccion_liquidacion(
     for evento_id, monto in lineas:
         asientos.append(Asiento(cuenta_disponible(owner_id), debe=monto, evento_id=evento_id))
         asientos.append(Asiento(EGRESOS, haber=monto, evento_id=evento_id))
-    return Transaccion("liquidacion", liquidacion_id, f"Liquidación {liquidacion_id} al owner {owner_id}", tuple(asientos), ahora)
+    return Transaccion(
+        "liquidacion", liquidacion_id, f"Liquidación {liquidacion_id} al owner {owner_id}", tuple(asientos), ahora
+    )

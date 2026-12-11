@@ -14,9 +14,8 @@ import redis
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
-from ticketera_logging import get_logger
-
 from payments.infrastructure.models import OutboxRow
+from ticketera_logging import get_logger
 
 log = get_logger("payments.outbox")
 
@@ -36,7 +35,9 @@ def stream_fields(payload: dict) -> dict[str, str]:
 
 
 class OutboxRelay:
-    def __init__(self, engine: Engine, client: redis.Redis, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(
+        self, engine: Engine, client: redis.Redis, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)
+    ) -> None:
         self.engine = engine
         self.client = client
         self._now = now
