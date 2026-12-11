@@ -112,6 +112,26 @@ async def test_reserva_sin_sesion_emite_un_token(anonimo, engine, ev, logs):
     assert token not in salida  # ...y no tiene el token
 
 
+async def test_invitado_no_reserva_en_la_ultima_hora(anonimo, engine, ev):
+    """El cierre fijo de una hora antes del inicio también aplica al comprador invitado."""
+    inicia = datetime.now(UTC) + timedelta(minutes=30)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE estado_venta_evento SET inicia_en = :i, ventas_hasta = :i,"
+                " finaliza_en = :i + interval '3 hours' WHERE evento_id = :e"
+            ),
+            {"i": inicia, "e": ev["id"]},
+        )
+
+    r = await anonimo.post(RESERVAS, json=asiento(ev, 0), headers=clave())
+
+    assert r.status_code == 409 and r.json()["code"] == "EVENT_NOT_ON_SALE"
+    assert "x-guest-token" not in r.headers
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM reserva WHERE evento_id = :e"), {"e": ev["id"]}).scalar() == 0
+
+
 async def test_token_reusado_por_cookie_y_por_header(anonimo, engine, ev):
     r1 = await anonimo.post(RESERVAS, json=asiento(ev, 0), headers=clave())
     token = r1.headers["x-guest-token"]

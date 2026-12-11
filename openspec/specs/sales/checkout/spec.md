@@ -108,6 +108,13 @@ no está `PENDIENTE` o ya venció, aunque la tarea de vencimiento no la haya pro
 - **WHEN** su dueño llama al checkout
 - **THEN** responde 409 `RESERVATION_NOT_PAYABLE` y no hay orden
 
+#### Scenario: Reserva vigente tras el cierre de la venta
+- **GIVEN** una reserva `PENDIENTE` vigente, creada antes del cierre fijo (una hora antes del
+  inicio), de un evento `HABILITADO`, y un checkout durante esa última hora previa al inicio
+- **WHEN** su dueño llama al checkout
+- **THEN** responde 200 y crea la orden, igual que antes del cierre: el cierre detiene reservas
+  nuevas, no las ya creadas
+
 #### Scenario: Reserva ya vencida por la tarea
 - **GIVEN** una reserva `VENCIDA`
 - **WHEN** su dueño llama al checkout

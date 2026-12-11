@@ -178,8 +178,16 @@ def test_evento_no_habilitado(estado):
 def test_venta_cerrada_en_el_limite_exclusivo():
     inv = inventario()
     with pytest.raises(EventoNoALaVenta):
-        V.planificar(inv, solicitud(general(1)), inv.ventas.hasta)
-    V.planificar(inv, solicitud(general(1)), inv.ventas.hasta - timedelta(microseconds=1))
+        V.planificar(inv, solicitud(general(1)), inv.cierra_venta_en)
+    V.planificar(inv, solicitud(general(1)), inv.cierra_venta_en - timedelta(microseconds=1))
+
+
+def test_venta_cerrada_en_la_ultima_hora_antes_del_inicio():
+    inv = inventario()
+    assert inv.cierra_venta_en == inv.inicia_en - timedelta(hours=1)
+    with pytest.raises(EventoNoALaVenta):
+        V.planificar(inv, solicitud(general(1)), inv.inicia_en - timedelta(minutes=30))
+    V.planificar(inv, solicitud(general(1)), inv.inicia_en - timedelta(hours=1, minutes=1))
 
 
 def test_venta_no_iniciada():
