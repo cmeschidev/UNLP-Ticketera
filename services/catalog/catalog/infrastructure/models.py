@@ -33,6 +33,10 @@ class EventoRow(SQLModel, table=True):
             "tipo IS NULL OR tipo IN ('concierto', 'jazz', 'teatro', 'electronica', 'folk', 'danza')",
             name="ck_evento_tipo",
         ),
+        CheckConstraint(
+            "(fecha_fin IS NULL AND hora_fin IS NULL) OR (fecha_fin IS NOT NULL AND hora_fin IS NOT NULL)",
+            name="ck_evento_fin_completo",
+        ),
     )
 
     id: str = Field(primary_key=True, max_length=36)
@@ -40,6 +44,9 @@ class EventoRow(SQLModel, table=True):
     descripcion: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     fecha_inicio: date = Field(sa_column=Column(Date, nullable=False))
     hora_inicio: time = Field(sa_column=Column(Time, nullable=False))
+    # Opcionales: los eventos anteriores al fin quedan en NULL en ambas columnas.
+    fecha_fin: date | None = Field(default=None, sa_column=Column(Date, nullable=True))
+    hora_fin: time | None = Field(default=None, sa_column=Column(Time, nullable=True))
     lugar: str = Field(max_length=200)
     direccion: str | None = Field(default=None, max_length=300)
     inicio_venta: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))

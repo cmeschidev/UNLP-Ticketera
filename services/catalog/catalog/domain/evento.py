@@ -39,6 +39,8 @@ DESCRIPCION_MAX = 1000
 DIRECCION_MAX = 300
 
 MENSAJE_VENTA_ANTERIOR = "El inicio de venta debe ser anterior a la fecha y hora del evento"
+MENSAJE_FIN_INCOMPLETO = "Completá la fecha y la hora de fin del evento"
+MENSAJE_FIN_POSTERIOR = "El fin del evento debe ser posterior a su inicio"
 MENSAJE_TIPO_OBLIGATORIO = "Elegí el tipo del evento antes de publicarlo"
 MENSAJE_SECTORES_OBLIGATORIOS = "El evento debe tener al menos un sector válido para publicarse"
 
@@ -93,6 +95,30 @@ def _validar_venta_anterior(
     """Exige `inicio_venta < inicio`; se rechazan la igualdad y la venta posterior."""
     if inicio_venta >= inicio_utc_de(fecha_inicio, hora_inicio):
         raise error("inicio_venta", MENSAJE_VENTA_ANTERIOR)
+
+
+def _validar_fin(
+    fecha_fin: date | None,
+    hora_fin: time | None,
+    fecha_inicio: date,
+    hora_inicio: time,
+) -> tuple[date | None, time | None]:
+    """Exige que el fin esté completo y sea estrictamente posterior al inicio.
+
+    Ambos campos son opcionales para conservar los eventos anteriores al fin; si uno está, el otro
+    también. El fin se compone en `America/Argentina/Buenos_Aires`, como el inicio.
+    """
+    if fecha_fin is None and hora_fin is None:
+        return None, None
+    if fecha_fin is None or hora_fin is None:
+        raise DatoInvalido("fecha_fin", MENSAJE_FIN_INCOMPLETO)
+    if not isinstance(fecha_fin, date) or isinstance(fecha_fin, datetime):
+        raise DatoInvalido("fecha_fin", "Debe ser una fecha")
+    if not isinstance(hora_fin, time):
+        raise DatoInvalido("hora_fin", "Debe ser una hora")
+    if inicio_utc_de(fecha_fin, hora_fin) <= inicio_utc_de(fecha_inicio, hora_inicio):
+        raise DatoInvalido("hora_fin", MENSAJE_FIN_POSTERIOR)
+    return fecha_fin, hora_fin
 
 
 def normalizar_texto_obligatorio(
@@ -168,6 +194,8 @@ class DatosEdicionEvento:
     hora_inicio: time
     inicio_venta: datetime
     tipo: TipoEvento | str | None = None
+    fecha_fin: date | None = None
+    hora_fin: time | None = None
 
 
 @dataclass
@@ -188,6 +216,8 @@ class Evento:
     tipo: TipoEvento | None = None
     imagen_hero: str | None = None
     imagen_tile: str | None = None
+    fecha_fin: date | None = None
+    hora_fin: time | None = None
 
     def __post_init__(self) -> None:
         self.id = _validar_id(self.id, "id")
@@ -200,6 +230,7 @@ class Evento:
             raise DatoInvalido("fecha_inicio", "Debe ser una fecha")
         if not isinstance(self.hora_inicio, time):
             raise DatoInvalido("hora_inicio", "Debe ser una hora")
+        self.fecha_fin, self.hora_fin = _validar_fin(self.fecha_fin, self.hora_fin, self.fecha_inicio, self.hora_inicio)
         self.inicio_venta = _validar_inicio_venta(self.inicio_venta)
         if not isinstance(self.publicado, bool):
             raise DatoInvalido("publicado", "Debe ser booleano")
@@ -227,6 +258,8 @@ class Evento:
         owner_id: str,
         tipo: TipoEvento | str | None = None,
         sectores: Sequence[DatosSector] | None = None,
+        fecha_fin: date | None = None,
+        hora_fin: time | None = None,
     ) -> Evento:
         """Crea un borrador completo, con un ID UUID4 nuevo y los sectores indicados."""
         evento = cls(
@@ -242,6 +275,8 @@ class Evento:
             publicado=False,
             sectores=[],
             tipo=tipo,
+            fecha_fin=fecha_fin,
+            hora_fin=hora_fin,
         )
         _validar_venta_anterior(evento.inicio_venta, fecha_inicio, hora_inicio, DatoInvalido)
         if sectores:
@@ -302,6 +337,7 @@ class Evento:
             raise DatoInvalido("hora_inicio", "Debe ser una hora")
         inicio_venta = _validar_inicio_venta(datos.inicio_venta)
         _validar_venta_anterior(inicio_venta, datos.fecha_inicio, datos.hora_inicio, DatoInvalido)
+        fecha_fin, hora_fin = _validar_fin(datos.fecha_fin, datos.hora_fin, datos.fecha_inicio, datos.hora_inicio)
         tipo = validar_tipo(datos.tipo)
 
         self.nombre = nombre
@@ -312,6 +348,8 @@ class Evento:
         self.hora_inicio = datos.hora_inicio
         self.inicio_venta = inicio_venta
         self.tipo = tipo
+        self.fecha_fin = fecha_fin
+        self.hora_fin = hora_fin
 
     def _inicio_local(self) -> datetime:
         """Compone el instante local y detecta horas inexistentes por cambio de horario."""
