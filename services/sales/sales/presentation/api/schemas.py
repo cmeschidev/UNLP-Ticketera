@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from sales.domain.valores import PATRON_ID_CATALOGO
 
@@ -180,3 +180,78 @@ class TicketDetalleOut(TicketOut):
     """Detalle de un ticket (etapa1-sales-tickets): agrega el fin del evento."""
 
     evento_finaliza_en: datetime
+
+
+# --- "Ver mi compra" (etapa2-sales-compra-confirmada, design D6) ------------------------------------
+
+
+class ConsultaCompraIn(BaseModel):
+    """El código de compra del mail con el email del comprador o con el id de la orden (uno solo)."""
+
+    codigo: str = Field(
+        min_length=10,
+        max_length=14,
+        description="Código de compra del mail; sin distinguir mayúsculas, guiones ni espacios",
+        examples=["K7QF-M2XP-9R"],
+    )
+    email: str | None = Field(
+        default=None, min_length=3, max_length=320, description="Email del comprador", examples=["ana@example.com"]
+    )
+    orden_id: int | None = Field(default=None, ge=1, le=2**63 - 1, description="Id de la orden", examples=[55])
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {"email": "ana@example.com", "codigo": "K7QF-M2XP-9R"},
+                {"orden_id": 55, "codigo": "K7QF-M2XP-9R"},
+            ]
+        }
+    }
+
+    @model_validator(mode="after")
+    def _email_u_orden(self) -> "ConsultaCompraIn":
+        if (self.email is None) == (self.orden_id is None):
+            raise ValueError("hace falta `email` u `orden_id`, uno de los dos")
+        return self
+
+
+class CompraConsultadaOut(BaseModel):
+    """La compra de un invitado: la orden, sus tickets y el nombre del evento."""
+
+    orden: OrdenOut
+    tickets: list[TicketOut]
+    evento_nombre: str | None = Field(description="Nombre del evento, de la foto guardada en los tickets")
+
+
+# --- comprador invitado (etapa2-sales-checkout-invitado, design D7) --------------------------------
+
+PATRON_TELEFONO = r"^\+[1-9]\d{6,14}$"
+
+
+class CompradorIn(BaseModel):
+    nombre: str = Field(min_length=1, max_length=100, examples=["Ana"])
+    apellido: str = Field(min_length=1, max_length=100, examples=["Pérez"])
+    email: str = Field(
+        min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", examples=["ana@example.com"]
+    )
+    telefono: str | None = Field(
+        default=None, pattern=PATRON_TELEFONO, description="Opcional, en formato E.164", examples=["+5492215550101"]
+    )
+
+
+class CompradorOut(BaseModel):
+    nombre: str
+    apellido: str
+    email: str
+    telefono: str | None
+    verificacion: Literal["PENDIENTE", "VERIFICADA"]
+    codigo_vence_en: datetime | None = Field(default=None, description="Vencimiento del código enviado")
+    reenvio_desde: datetime | None = Field(default=None, description="Desde cuándo se puede pedir otro código")
+
+
+class VerificacionIn(BaseModel):
+    codigo: str = Field(pattern=r"^\d{6}$", description="El código de 6 dígitos que llegó por email")
+
+
+class CodigoInvalidoOut(ErrorOut):
+    intentos_restantes: int = Field(description="Intentos que quedan antes de tener que pedir otro código")

@@ -3,6 +3,9 @@
 La carga, el botón "Actualizar" y la consulta periódica resuelven la sesión y consultan la compra con
 `consultar_compra`, que no toca el estado de la página: así la tarea en segundo plano solo modifica
 el estado dentro de `async with self`, como exige Reflex.
+
+Primero prueba con la cookie del comprador invitado: si la orden es de ese token, la muestra sin
+resolver la sesión (etapa2-sales-checkout-invitado, design D9). Si no, sigue con la sesión o el login.
 """
 
 import asyncio
@@ -15,6 +18,7 @@ import reflex as rx
 
 from sales import container as container_module
 from sales.domain.errores import OrdenNoEncontrada
+from sales.presentation.invitado import token_de_cookies
 from sales.presentation.pages.entrada import EntradaState
 from sales.presentation.pages.evento import _cargar_sesion_header, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
@@ -43,6 +47,7 @@ class ResultadoConsulta:
     vista: Any = None
     no_encontrada: bool = False
     no_disponible: bool = False
+    invitado: bool = False
 
 
 def compra_id_de_url(url: object) -> int | None:
@@ -66,6 +71,11 @@ def usuario_y_rol(principal) -> tuple[uuid.UUID | None, bool]:
 async def consultar_compra(cookie: str, url: str, orden_id: int | None) -> ResultadoConsulta:
     """Resuelve la sesión y consulta la compra (y su pago en payments) sin tocar el estado."""
     c = container_module.get_container()
+    token = token_de_cookies(cookie)
+    if token and orden_id is not None:
+        r = await _consultar(c, orden_id, None, False, token)
+        if not r.no_encontrada:
+            return dataclasses.replace(r, invitado=r.vista is not None)
     session = await resolve_page_session(cookie, url, config=c.auth_config, validator=c.validator)
     if session.redirect_to:
         return ResultadoConsulta(redirect_to=session.redirect_to)
@@ -74,12 +84,16 @@ async def consultar_compra(cookie: str, url: str, orden_id: int | None) -> Resul
     if orden_id is None:
         return ResultadoConsulta(no_encontrada=True)
     usuario, es_admin = usuario_y_rol(session.principal)
+    return await _consultar(c, orden_id, usuario, es_admin, None)
+
+
+async def _consultar(c, orden_id: int, usuario, es_admin: bool, token: str | None) -> ResultadoConsulta:
     try:
         pagos = await c.pagos()
     except Exception:  # noqa: BLE001 - sin token de servicio la compra se muestra sin consultar a payments
         pagos = None
     try:
-        vista = await asyncio.to_thread(c.actualizar_compra().ejecutar, orden_id, usuario, es_admin, pagos)
+        vista = await asyncio.to_thread(c.actualizar_compra().ejecutar, orden_id, usuario, es_admin, pagos, token)
     except OrdenNoEncontrada:
         return ResultadoConsulta(no_encontrada=True)
     except Exception as exc:  # noqa: BLE001 - la base no responde: aviso, no error 500
@@ -123,6 +137,8 @@ class CompraState(rx.State):
     tickets: list[TicketCompraVista] = []
     checkout_url: str = ""
     puede_continuar_pago: bool = False
+    es_invitado: bool = False
+    email_comprador: str = ""  # para el aviso del código de compra (etapa2-sales-compra-confirmada)
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
@@ -141,6 +157,8 @@ class CompraState(rx.State):
             self.estado = "no_encontrada"
             return None
         vista = r.vista
+        self.es_invitado = r.invitado
+        self.email_comprador = (getattr(vista.orden, "email_comprador", None) or "") if r.invitado else ""
         self.orden_id = vista.orden.id or orden_id
         self.reserva_id = vista.reserva.id or 0
         self.evento_id = vista.orden.evento_id
@@ -252,17 +270,37 @@ def compra_contenido() -> rx.Component:
                     rx.table.body(rx.foreach(C.tickets, fila_ticket)),
                     width="100%",
                 ),
-                rx.link("Mis entradas", href="/mis-entradas"),
+                rx.cond(C.es_invitado, rx.fragment(), rx.link("Mis entradas", href="/mis-entradas")),
                 class_name="tk-tarjeta",
                 width="100%",
             ),
-            rx.cond(
-                vencida,
-                rx.link("← Volver al evento", href="/eventos/" + C.evento_id),
-                rx.fragment(),
-            ),
+            rx.fragment(),
         ),
+        rx.cond(
+            pagada & C.es_invitado & (C.email_comprador != ""),
+            aviso_codigo_de_compra(),
+            rx.fragment(),
+        ),
+        rx.cond(vencida, rx.link("← Volver al evento", href="/eventos/" + C.evento_id), rx.fragment()),
         spacing="4",
+        width="100%",
+    )
+
+
+def aviso_codigo_de_compra() -> rx.Component:
+    """Solo para la compra pagada de un invitado (design D7 de etapa2-sales-compra-confirmada)."""
+    return rx.callout(
+        rx.vstack(
+            rx.text(
+                "Te mandamos a ",
+                rx.text.strong(CompraState.email_comprador),
+                " tu código de compra para volver a ver tus entradas desde cualquier dispositivo",
+            ),
+            rx.link("Ver mi compra", href="/mi-compra", class_name="tk-link"),
+            spacing="1",
+        ),
+        icon="mail",
+        color_scheme="green",
         width="100%",
     )
 

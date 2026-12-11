@@ -236,6 +236,7 @@ def test_eventos_de_la_compra():
         "reserva_id": 500,
         "evento_id": 101,
         "usuario_id": str(USUARIO),
+        "invitado": False,
         "monto_total": "39000.00",
         "moneda": "ARS",
     }
@@ -243,7 +244,7 @@ def test_eventos_de_la_compra():
     confirmada = compra_confirmada(o, tickets, AHORA)
     assert confirmada.tipo == "CompraConfirmada"
     assert confirmada.datos["codigos_ticket"] == [str(t.codigo) for t in tickets]
-    assert {"orden_id", "reserva_id", "usuario_id", "evento_id", "monto_total", "codigos_ticket"} == set(
+    assert {"orden_id", "reserva_id", "usuario_id", "invitado", "evento_id", "monto_total", "codigos_ticket"} == set(
         confirmada.datos
     )
     texto = str(confirmada.datos) + str(creada.datos)
@@ -260,3 +261,77 @@ def test_monto_del_intento_como_decimal():
 def test_la_pureza_cubre_el_dominio_de_compras():
     dominio = Path(__file__).resolve().parents[2] / "sales" / "domain"
     assert (dominio / "compras.py").exists()
+
+
+# --- orden y tickets de un comprador invitado (etapa2-sales-checkout-invitado, design D1, D8 y D10) --
+
+INVITADO = uuid.UUID("66666666-6666-4666-8666-666666666666")
+
+
+def reserva_de_invitado(**kw) -> Reserva:
+    return replace(reserva(**kw), usuario_id=None, invitado_id=INVITADO)
+
+
+def comprador():
+    from sales.domain.comprador import DatosDeComprador
+
+    return DatosDeComprador.crear("Ana", "Pérez", "ana@example.com", "+5492215550101")
+
+
+def test_orden_de_un_invitado_copia_el_dueno_y_el_comprador():
+    r = reserva_de_invitado()
+    o = Orden.para(r, SolicitudDeCheckout(r.id, K2), AHORA, comprador())
+    assert (o.usuario_id, o.invitado_id, o.es_de_invitado) == (None, INVITADO, True)
+    assert o.comprador == comprador()
+    assert o.dueño.clave == f"i:{INVITADO}"
+
+
+def test_orden_de_un_invitado_exige_el_comprador():
+    from sales.domain.errores import CompradorNoVerificado
+
+    r = reserva_de_invitado()
+    with pytest.raises(CompradorNoVerificado):
+        Orden.para(r, SolicitudDeCheckout(r.id, K2), AHORA)
+
+
+def test_orden_de_usuario_ignora_el_comprador():
+    r = reserva()
+    o = Orden.para(r, SolicitudDeCheckout(r.id, K2), AHORA, comprador())
+    assert (o.usuario_id, o.invitado_id, o.comprador) == (USUARIO, None, None)
+
+
+def test_orden_con_dos_duenos_o_sin_dueno():
+    o = orden()
+    with pytest.raises(ValueError):
+        replace(o, invitado_id=INVITADO, comprador=comprador())
+    with pytest.raises(ValueError):
+        replace(o, usuario_id=None)
+
+
+def test_pedido_de_intento_de_un_invitado():
+    r = reserva_de_invitado()
+    o = replace(Orden.para(r, SolicitudDeCheckout(r.id, K2), AHORA, comprador()), id=901)
+    evento = DatosDeEvento(
+        101, "Recital X", OWNER, EstadoVenta.HABILITADO, AHORA + timedelta(days=30), AHORA + timedelta(days=30, hours=3)
+    )
+    p = PedidoDeIntento.para(o, r, evento, "http://localhost:3003")
+    assert p.cliente_id == "invitado:901"
+    assert p.return_url == "http://localhost:3003/compra/901"
+
+
+def test_tickets_y_eventos_de_un_invitado_sin_datos_personales():
+    r = reserva_de_invitado()
+    o = replace(Orden.para(r, SolicitudDeCheckout(r.id, K2), AHORA, comprador()), id=901)
+    tickets = EmisorDeTickets().emitir(r, o, AHORA)
+    assert len(tickets) == 4
+    assert all(t.usuario_id is None and t.invitado_id == INVITADO for t in tickets)
+    for evento in (orden_creada(o, AHORA), compra_confirmada(o, tickets, AHORA)):
+        assert evento.datos["usuario_id"] is None and evento.datos["invitado"] is True
+        texto = repr(evento.datos)
+        assert "Ana" not in texto and "ana@example.com" not in texto and str(INVITADO) not in texto
+
+
+def test_eventos_de_un_usuario_dicen_que_no_es_invitado():
+    o = orden()
+    assert orden_creada(o, AHORA).datos["invitado"] is False
+    assert orden_creada(o, AHORA).datos["usuario_id"] == str(USUARIO)
