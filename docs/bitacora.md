@@ -1129,3 +1129,29 @@ a Sales después de persistir la publicación.
 - Reutilizar `PUT /inventory`; si falla la notificación, Sales reconcilia con el ciclo periódico.
 
 **Problemas:** Ninguno.
+
+## 2026-12-11 — etapa2-payments-checkout-invitado (Etapa 2)
+
+**Resumen:** payments acepta intentos de pago de compradores invitados (ADR-0002), con
+`cliente_id = invitado:<orden_id>`. La `checkout_url` de esos intentos lleva un token de checkout, y
+con él el invitado ve el checkout y paga sin sesión; los intentos de usuario siguen pidiendo login.
+Se modificaron `payments/payment-intents` y `payments/checkout`.
+
+**Decisiones:**
+- El token es determinístico y no se guarda: HMAC-SHA256 del id del intento con
+  `PAYMENTS_CHECKOUT_TOKEN_SECRET` (mínimo 32 caracteres), en base64url recortado a 32, y se compara
+  con `compare_digest`. La respuesta de idempotencia se guarda sin token y se completa al responder,
+  así el token no llega a ninguna tabla.
+- Sin token válido, el checkout de un invitado responde "Pago no encontrado" y no redirige al login,
+  para no revelar que el pago existe. Una sesión abierta no autoriza el intento de un invitado.
+- El parámetro se llama `token` para que el log de pedidos lo enmascare.
+- La `return_url` del cobro y la URL de cancelación del gateway simulado conservan el token, para que
+  el invitado vuelva a su checkout.
+- La rama sale de `dev` porque `service/payments` estaba 287 commits atrás; el PR también la
+  sincroniza.
+
+**Problemas:**
+- Al probar en local, el stack se levantó desde la carpeta principal del repo y no desde el worktree:
+  corría el payments viejo, que manda todo al login. Se resolvió levantándolo desde el worktree.
+- Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
+  sin arrancar; hubo que bajar esa migración antes de cambiar.
