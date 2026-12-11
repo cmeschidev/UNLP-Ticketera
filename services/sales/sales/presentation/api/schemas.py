@@ -70,8 +70,10 @@ class DisponibilidadOut(BaseModel):
     inicia_en: datetime
     finaliza_en: datetime
     ventas_desde: datetime
-    ventas_hasta: datetime
-    a_la_venta: bool = Field(description="HABILITADO y dentro de [ventas_desde, ventas_hasta)")
+    ventas_hasta: datetime = Field(description="Cierre efectivo de la venta: como máximo, una hora antes de inicia_en")
+    a_la_venta: bool = Field(
+        description="HABILITADO y dentro de [ventas_desde, ventas_hasta), con el cierre fijo una hora antes del inicio"
+    )
     sectores: list[SectorOut]
 
 

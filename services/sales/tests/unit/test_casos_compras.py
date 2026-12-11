@@ -324,6 +324,19 @@ def test_orden_nueva(m):
     assert [e.tipo for e in m.e.outbox] == ["OrdenCreada"]
 
 
+def test_reserva_vigente_puede_pagar_tras_el_cierre_de_venta(m):
+    """Las reservas ya creadas no cambian: el checkout solo exige reserva vigente y evento HABILITADO."""
+    inicio = AHORA + timedelta(days=30)
+    m.reloj.valor = inicio - timedelta(minutes=30)
+    r = m.reserva(creada=inicio - timedelta(minutes=35))
+    pagos = Pagos()
+
+    res = m.checkout().ejecutar(U1, r.id, clave(), pagos)
+
+    assert res.orden.estado is EstadoOrden.PENDIENTE
+    assert m.e.reservas[r.id].estado is EstadoReserva.PROCESANDO_PAGO
+
+
 def test_recupera_la_orden_con_la_misma_y_con_otra_clave(m):
     r, pagos, k = m.reserva(), Pagos(), clave()
     primera = m.checkout().ejecutar(U1, r.id, k, pagos).orden

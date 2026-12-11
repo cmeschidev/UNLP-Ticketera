@@ -3,6 +3,7 @@
 import itertools
 import uuid
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -160,6 +161,25 @@ async def test_conflictos(client, ev, engine):
     assert r.status_code == 409 and r.json()["code"] == "EVENT_NOT_ON_SALE"
     asientos, _ = await disponibilidad(client, ev)
     assert asientos[ev["asientos"][0]] == "DISPONIBLE"
+
+
+async def test_reserva_rechazada_en_la_ultima_hora(client, ev, engine):
+    """Cierre fijo: a 30 minutos del inicio ya no se reserva, aunque la ventana persistida siga abierta."""
+    inicia = datetime.now(UTC) + timedelta(minutes=30)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE estado_venta_evento SET inicia_en = :i, ventas_hasta = :i,"
+                " finaliza_en = :i + interval '3 hours' WHERE evento_id = :e"
+            ),
+            {"i": inicia, "e": ev["id"]},
+        )
+
+    r = await client.post("/api/v1/reservations", json=cuerpo(ev, asientos=(4,), campo=0), headers=headers())
+
+    assert r.status_code == 409 and r.json()["code"] == "EVENT_NOT_ON_SALE"
+    asientos, campo = await disponibilidad(client, ev)
+    assert asientos[ev["asientos"][4]] == "DISPONIBLE" and campo == 200
 
 
 @pytest.mark.parametrize(

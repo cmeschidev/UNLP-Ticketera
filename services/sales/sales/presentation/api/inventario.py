@@ -106,7 +106,7 @@ def _disponibilidad_out(d: Disponibilidad) -> DisponibilidadOut:
         inicia_en=inv.inicia_en,
         finaliza_en=inv.finaliza_en,
         ventas_desde=inv.ventas.desde,
-        ventas_hasta=inv.ventas.hasta,
+        ventas_hasta=inv.cierra_venta_en,
         a_la_venta=d.a_la_venta,
         sectores=[
             SectorOut(

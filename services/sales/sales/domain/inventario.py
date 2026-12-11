@@ -12,7 +12,14 @@ from enum import StrEnum
 
 from sales.domain.configuracion import ConfiguracionDeVenta
 from sales.domain.errores import ConfiguracionInmutable
-from sales.domain.valores import EstadoAsiento, EstadoVenta, Precio, TipoSector, VentanaDeVentas
+from sales.domain.valores import (
+    CIERRE_VENTA_ANTICIPACION,
+    EstadoAsiento,
+    EstadoVenta,
+    Precio,
+    TipoSector,
+    VentanaDeVentas,
+)
 
 
 @dataclass(frozen=True)
@@ -50,8 +57,13 @@ class InventarioDeEvento:
     ventas: VentanaDeVentas
     sectores: tuple[SectorInventario, ...] = field(default=())
 
+    @property
+    def cierra_venta_en(self) -> datetime:
+        """Cierre efectivo de la venta: la ventana persistida o una hora antes del inicio, lo primero."""
+        return min(self.ventas.hasta, self.inicia_en - CIERRE_VENTA_ANTICIPACION)
+
     def a_la_venta(self, ahora: datetime) -> bool:
-        return self.estado is EstadoVenta.HABILITADO and self.ventas.contiene(ahora)
+        return self.estado is EstadoVenta.HABILITADO and self.ventas.desde <= ahora < self.cierra_venta_en
 
     @property
     def cantidad_asientos(self) -> int:
