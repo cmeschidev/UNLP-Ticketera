@@ -221,6 +221,39 @@ def test_agregar_borrador_lo_hace_visible_solo_al_owner(engine, repositorio):
     assert evento.id not in ids(publicados)
 
 
+def test_agregar_y_editar_persisten_el_fin(engine, repositorio):
+    owner = "o-gestion-fin"
+    evento = Evento.crear_borrador(
+        nombre="Evento con fin",
+        descripcion="Una noche de jazz",
+        lugar="Sala nueva",
+        direccion="Av. Colón 1234",
+        fecha_inicio=date(2026, 12, 18),
+        hora_inicio=time(20, 0),
+        inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+        owner_id=owner,
+        fecha_fin=date(2026, 12, 18),
+        hora_fin=time(23, 30),
+    )
+    try:
+        repositorio.agregar(evento)
+        guardado = repositorio.obtener_por_id(evento.id, owner)
+        assert (guardado.fecha_fin, guardado.hora_fin) == (date(2026, 12, 18), time(23, 30))
+
+        assert (
+            repositorio.editar(evento.id, owner, datos_edicion(fecha_fin=date(2026, 12, 20), hora_fin=time(1, 0)))
+            is True
+        )
+        editado = repositorio.obtener_por_id(evento.id, owner)
+        assert (editado.fecha_fin, editado.hora_fin) == (date(2026, 12, 20), time(1, 0))
+
+        assert repositorio.editar(evento.id, owner, datos_edicion()) is True
+        sin_fin = repositorio.obtener_por_id(evento.id, owner)
+        assert sin_fin.fecha_fin is None and sin_fin.hora_fin is None
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+
 def test_listar_por_owner_prioriza_borradores_y_pagina(engine, repositorio):
     owner = "o-gestion-lista"
     borrador = "e-gestion-borrador"

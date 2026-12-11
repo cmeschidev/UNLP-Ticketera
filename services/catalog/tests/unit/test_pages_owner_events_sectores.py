@@ -27,6 +27,8 @@ FORMULARIO = {
     "direccion": "Av. Colón 1234",
     "fecha_inicio": "2027-12-15",
     "hora_inicio": "20:00",
+    "fecha_fin": "2027-12-15",
+    "hora_fin": "23:00",
     "inicio_venta": "2027-11-01T12:30",
     "tipo": "concierto",
 }

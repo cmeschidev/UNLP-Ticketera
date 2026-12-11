@@ -175,6 +175,44 @@ async def test_admin_sin_event_owner_no_puede_usar_la_coleccion(fabrica_contened
     assert respuesta.status_code == 403
 
 
+async def test_alta_guarda_el_fin_y_rechaza_un_fin_invalido(fabrica_contenedor_api):
+    encabezado = bearer(token(OWNER, ["event_owner"]))
+    async with cliente(app_con_reloj(fabrica_contenedor_api)) as c:
+        creado = await c.post(
+            "/api/v1/owner/events",
+            json={**CUERPO, "fecha_fin": "2026-12-15", "hora_fin": "23:00:00"},
+            headers=encabezado,
+        )
+        incompleto = await c.post(
+            "/api/v1/owner/events", json={**CUERPO, "fecha_fin": "2026-12-15"}, headers=encabezado
+        )
+        no_posterior = await c.post(
+            "/api/v1/owner/events",
+            json={**CUERPO, "fecha_fin": "2026-12-15", "hora_fin": "20:00:00"},
+            headers=encabezado,
+        )
+        # Un cliente anterior a `fecha_fin`/`hora_fin` edita sin esos campos: el fin se conserva.
+        editado_antiguo = await c.put(
+            f"/api/v1/owner/events/{creado.json()['id']}",
+            json={**CUERPO, "nombre": "Editado por un cliente antiguo"},
+            headers=encabezado,
+        )
+        quita_fin = await c.put(
+            f"/api/v1/owner/events/{creado.json()['id']}",
+            json={**CUERPO, "fecha_fin": None, "hora_fin": None},
+            headers=encabezado,
+        )
+
+    assert creado.status_code == 201
+    assert (creado.json()["fecha_fin"], creado.json()["hora_fin"]) == ("2026-12-15", "23:00:00")
+    assert incompleto.status_code == 422 and incompleto.json()["campo"] == "fecha_fin"
+    assert no_posterior.status_code == 422 and no_posterior.json()["campo"] == "hora_fin"
+    assert editado_antiguo.status_code == 200
+    assert (editado_antiguo.json()["fecha_fin"], editado_antiguo.json()["hora_fin"]) == ("2026-12-15", "23:00:00")
+    assert quita_fin.status_code == 200
+    assert (quita_fin.json()["fecha_fin"], quita_fin.json()["hora_fin"]) == (None, None)
+
+
 @pytest.mark.parametrize(
     "metodo,sufijo",
     [("GET", ""), ("PUT", ""), ("POST", "/publish")],
