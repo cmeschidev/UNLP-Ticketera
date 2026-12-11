@@ -50,7 +50,7 @@ identificar al organizador en Identity y `moneda` SHALL ser `ARS` para todos los
 #### Scenario: Listado con token
 - **GIVEN** un access token válido de identity para cualquier rol
 - **WHEN** se consulta `GET /api/v1/events?page=1&size=2`
-- **THEN** responde 200 con hasta dos eventos, `total` con la cantidad de publicados y los campos `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `precio_desde`, `tipo`, `imagen_hero`, `imagen_tile`, `owner_id`, `moneda` y `sectores`
+- **THEN** responde 200 con hasta dos eventos, `total` con la cantidad de publicados y los campos `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `fecha_fin`, `hora_fin`, `lugar`, `direccion`, `inicio_venta`, `precio_desde`, `tipo`, `imagen_hero`, `imagen_tile`, `owner_id`, `moneda` y `sectores`
 
 #### Scenario: Listado anónimo
 - **GIVEN** un cliente sin cookie ni header de autenticación
@@ -60,7 +60,7 @@ identificar al organizador en Identity y `moneda` SHALL ser `ARS` para todos los
 #### Scenario: Ejemplo de respuesta
 - **GIVEN** un evento publicado de tipo `jazz` con un sector numerado y sin imagen de hero
 - **WHEN** se consulta `GET /api/v1/events?page=1&size=20`
-- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "tipo": "jazz", "imagen_hero": null, "imagen_tile": "eventos/jazz-tile.jpg", "owner_id": "...", "moneda": "ARS", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00", "asientos_por_fila": 10}]}], "page": 1, "size": 20, "total": 1}`
+- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "fecha_fin": "...", "hora_fin": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "tipo": "jazz", "imagen_hero": null, "imagen_tile": "eventos/jazz-tile.jpg", "owner_id": "...", "moneda": "ARS", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00", "asientos_por_fila": 10}]}], "page": 1, "size": 20, "total": 1}`; `fecha_fin` y `hora_fin` pueden ser `null`
 
 #### Scenario: Consultas simultáneas
 - **GIVEN** el catálogo con eventos publicados
