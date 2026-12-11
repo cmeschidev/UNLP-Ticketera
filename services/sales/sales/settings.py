@@ -9,6 +9,8 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from sales.domain.codigo_compra import CLAVE_DESARROLLO
+
 
 class SettingsError(ValueError):
     """Una variable tiene un valor inválido. El mensaje nombra la variable."""
@@ -77,6 +79,8 @@ OWNER_PROVISORIO_ID = "00000000-0000-4000-8000-000000000001"
 # Clave de desarrollo del hash del código de verificación (design D3 de etapa2-sales-checkout-invitado).
 # En producción no se acepta.
 VERIFICACION_SECRET_DESARROLLO = "sales-verificacion-solo-desarrollo"
+COMPRA_SECRET_DESARROLLO = CLAVE_DESARROLLO
+COMPRA_SECRET_MINIMO = 32
 ENTORNOS = ("desarrollo", "produccion")
 
 
@@ -124,6 +128,12 @@ class SalesSettings:
     verificacion_secret: str = VERIFICACION_SECRET_DESARROLLO
     notifications_api_url: str = "http://notifications:8005"
     notifications_timeout_seconds: float = 3.0
+    # Compra confirmada y "Ver mi compra" (design D10 de etapa2-sales-compra-confirmada).
+    compra_secret: str = COMPRA_SECRET_DESARROLLO
+    confirmaciones_intervalo_segundos: int = 5
+    mi_compra_intentos: int = 5
+    mi_compra_ventana_minutos: int = 15
+    identity_api_url: str = "http://identity:8001"
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
@@ -171,10 +181,23 @@ def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
         verificacion_secret=(env.get("SALES_VERIFICACION_SECRET") or "").strip() or d.verificacion_secret,
         notifications_api_url=_url(env, "NOTIFICATIONS_API_URL", d.notifications_api_url),
         notifications_timeout_seconds=_positivo(env, "NOTIFICATIONS_TIMEOUT_SECONDS", d.notifications_timeout_seconds),
+        compra_secret=(env.get("SALES_COMPRA_SECRET") or "").strip() or d.compra_secret,
+        confirmaciones_intervalo_segundos=_entero_positivo(
+            env, "SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS", d.confirmaciones_intervalo_segundos
+        ),
+        mi_compra_intentos=_entero_positivo(env, "SALES_MI_COMPRA_INTENTOS", d.mi_compra_intentos),
+        mi_compra_ventana_minutos=_entero_positivo(env, "SALES_MI_COMPRA_VENTANA_MINUTOS", d.mi_compra_ventana_minutos),
+        identity_api_url=_url(env, "IDENTITY_API_URL", d.identity_api_url),
     )
     if s.entorno == "produccion":
         if not s.verificacion_email:
             raise SettingsError("SALES_VERIFICACION_EMAIL=false no se acepta con SALES_ENTORNO=produccion")
         if s.verificacion_secret == VERIFICACION_SECRET_DESARROLLO:
             raise SettingsError("SALES_VERIFICACION_SECRET debe definirse con SALES_ENTORNO=produccion")
+        if s.compra_secret == COMPRA_SECRET_DESARROLLO:
+            raise SettingsError("SALES_COMPRA_SECRET debe definirse con SALES_ENTORNO=produccion")
+        if len(s.compra_secret) < COMPRA_SECRET_MINIMO:
+            raise SettingsError(
+                f"SALES_COMPRA_SECRET debe tener al menos {COMPRA_SECRET_MINIMO} caracteres en produccion"
+            )
     return s

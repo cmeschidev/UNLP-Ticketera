@@ -508,7 +508,10 @@ async def test_un_customer_paga_la_reserva_de_su_navegador(monkeypatch):
     )
     s = state_invitado(sub=DUENO)
     await ReservaState.pagar.fn(s)
-    assert llamadas[0][0] == QuienPaga(uuid.UUID(DUENO), True, "tok-invitado")
+    quien = llamadas[0][0]
+    assert (quien.usuario_id, quien.puede_comprar, quien.token_invitado) == (uuid.UUID(DUENO), True, "tok-invitado")
+    # el token de la sesión viaja para leer nombre y email en identity (etapa2-sales-compra-confirmada, D5)
+    assert quien.access_token and quien.access_token.count(".") == 2
 
 
 @pytest.mark.parametrize("roles", [("admin",), ("event_owner", "customer")])

@@ -22,9 +22,10 @@ KEYPAIR = generate_keypair("k-compra")
 DUENO = "99999999-9999-4999-8999-999999999999"
 
 
-def vista(estado="PENDIENTE", *, tickets=()):
+def vista(estado="PENDIENTE", *, tickets=(), email=None):
     orden = SimpleNamespace(
         id=77,
+        email_comprador=email,
         evento_id=900001,
         estado=SimpleNamespace(value=estado),
         monto_total=SimpleNamespace(valor=Decimal("15000.00")),
@@ -97,6 +98,7 @@ def state(orden_id=77, *, sub: str | None = DUENO, roles=("customer",), invitado
         monto="",
         tickets=[],
         es_invitado=False,
+        email_comprador="",
     )
     s.router = SimpleNamespace(url=ReflexURL(f"{UI}/compra/{orden_id}"), headers=SimpleNamespace(cookie=cookie))
     return s
@@ -258,3 +260,35 @@ def test_la_compra_oculta_mis_entradas_al_invitado():
 
     render = json.dumps(compra_page().render(), default=str, ensure_ascii=False)
     assert "es_invitado" in render and "Mis entradas" in render
+
+
+# --- etapa2-sales-compra-confirmada, tarea 5.3: aviso del código de compra ------------------------
+
+
+async def test_invitado_con_la_compra_pagada_ve_el_aviso_del_codigo(usar):
+    usar(vista("PAGADA", tickets=[ticket()], email="ana@example.com"), token="tok-1")
+    s = state(sub=None, invitado="tok-1")
+    await CompraState.on_load.fn(s)
+    assert (s.es_invitado, s.estado_orden, s.email_comprador) == (True, "PAGADA", "ana@example.com")
+
+
+async def test_invitado_con_la_compra_pendiente_no_ve_el_aviso(usar):
+    usar(vista("PENDIENTE", email="ana@example.com"), token="tok-1")
+    s = state(sub=None, invitado="tok-1")
+    await CompraState.on_load.fn(s)
+    assert s.estado_orden == "PENDIENTE"  # el aviso se muestra solo con PAGADA (ver el render)
+
+
+async def test_cliente_con_cuenta_no_ve_el_aviso(usar):
+    usar(vista("PAGADA", tickets=[ticket()], email="juan@example.com"))
+    s = state()
+    await CompraState.on_load.fn(s)
+    assert (s.es_invitado, s.email_comprador) == (False, "")
+
+
+def test_el_aviso_pide_compra_pagada_de_invitado_con_email():
+    from sales.presentation.pages.compra import compra_page
+
+    render = json.dumps(compra_page().render(), default=str, ensure_ascii=False)
+    assert "para volver a ver tus entradas desde cualquier dispositivo" in render
+    assert "/mi-compra" in render and "email_comprador" in render

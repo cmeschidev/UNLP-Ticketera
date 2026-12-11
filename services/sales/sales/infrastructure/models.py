@@ -21,6 +21,7 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    PrimaryKeyConstraint,
     SmallInteger,
     String,
     UniqueConstraint,
@@ -292,6 +293,10 @@ class OrdenRow(SQLModel, table=True):
             "AND comprador_email IS NOT NULL)",
             name="ck_orden_comprador_invitado",
         ),
+        UniqueConstraint("codigo_compra_hash", name="uq_orden_codigo_compra"),
+        CheckConstraint(
+            "codigo_compra_hash IS NULL OR invitado_id IS NOT NULL", name="ck_orden_codigo_compra_invitado"
+        ),
         Index("ix_sales_orden_usuario", "usuario_id", text("creado_en DESC")),
         Index("ix_sales_orden_invitado", "invitado_id", text("creado_en DESC")),
     )
@@ -309,6 +314,8 @@ class OrdenRow(SQLModel, table=True):
     comprador_apellido: str | None = Field(default=None, sa_column=Column(String(100), nullable=True))
     comprador_email: str | None = Field(default=None, sa_column=Column(String(320), nullable=True))
     comprador_telefono: str | None = Field(default=None, sa_column=Column(String(32), nullable=True))
+    # Hash del código de compra de un invitado (etapa2-sales-compra-confirmada, design D1).
+    codigo_compra_hash: str | None = Field(default=None, sa_column=Column(String(64), nullable=True))
     estado: str = Field(sa_column=Column(String(20), nullable=False))
     monto_total: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
     moneda: str = Field(sa_column=Column(String(3), nullable=False))
@@ -387,3 +394,31 @@ class VerificacionCompradorRow(SQLModel, table=True):
     enviado_en: datetime | None = _ts(nullable=True)
     verificado_en: datetime | None = _ts(nullable=True)
     actualizado_en: datetime = _ts()
+
+
+class EnvioConfirmacionRow(SQLModel, table=True):
+    """Mail o SMS de compra confirmada, encolado con el pago aprobado y entregado por la tarea
+    `confirmaciones` (etapa2-sales-compra-confirmada, design D2 y D3). Sin datos personales."""
+
+    __tablename__ = "envio_confirmacion"
+    __table_args__ = (
+        PrimaryKeyConstraint("orden_id", "canal", name="pk_envio_confirmacion"),
+        CheckConstraint("canal IN ('email', 'sms')", name="ck_envio_confirmacion_canal"),
+        CheckConstraint("estado IN ('PENDIENTE', 'ENVIADO', 'FALLIDO')", name="ck_envio_confirmacion_estado"),
+        CheckConstraint("intentos >= 0", name="ck_envio_confirmacion_intentos"),
+        CheckConstraint("(estado = 'ENVIADO') = (enviado_en IS NOT NULL)", name="ck_envio_confirmacion_enviado"),
+        Index(
+            "ix_sales_envio_confirmacion_pendientes",
+            "proximo_intento_en",
+            postgresql_where=text("estado = 'PENDIENTE'"),
+        ),
+    )
+
+    orden_id: int = Field(sa_column=Column(BigInteger, ForeignKey("orden.id", ondelete="CASCADE"), nullable=False))
+    canal: str = Field(sa_column=Column(String(10), nullable=False))
+    estado: str = Field(sa_column=Column(String(10), nullable=False))
+    intentos: int = Field(default=0, sa_column=Column(SmallInteger, nullable=False, server_default="0"))
+    proximo_intento_en: datetime = _ts()
+    enviado_en: datetime | None = _ts(nullable=True)
+    ultimo_error: str | None = Field(default=None, sa_column=Column(String(80), nullable=True))
+    creado_en: datetime = _ts()

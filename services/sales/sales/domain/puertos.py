@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from sales.domain.comprador import EnvioDeCodigo, VerificacionComprador
+from sales.domain.comprador import DatosDeCuenta, EnvioDeCodigo, VerificacionComprador
 from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, ResultadoDePago, Ticket
 from sales.domain.configuracion import ConfiguracionDeVenta
+from sales.domain.confirmaciones import EnvioDeConfirmacion, PedidoDeConfirmacion
 from sales.domain.inventario import InventarioDeEvento
 from sales.domain.invitados import Dueño, TokenInvitado
 from sales.domain.reservas import EventoDeDominio, PlanDeReserva, Reserva
@@ -256,6 +257,21 @@ class RepositorioCompras(RepositorioReservas, Protocol):
         """Inserta o reemplaza la verificación de la reserva."""
         ...
 
+    # --- compra confirmada (etapa2-sales-compra-confirmada, design D2 y D3) ---
+
+    def registrar_envios(self, envios: Sequence[EnvioDeConfirmacion]) -> None:
+        """Inserta los envíos de confirmación; uno que ya existe para la orden y el canal se ignora."""
+        ...
+
+    def reclamar_envios(self, ahora: datetime, limite: int, lease_hasta: datetime) -> list[EnvioDeConfirmacion]:
+        """Envíos `PENDIENTE` con `proximo_intento_en <= ahora`, con `FOR UPDATE SKIP LOCKED`; les
+        pone `proximo_intento_en = lease_hasta` para que otra instancia no los tome."""
+        ...
+
+    def guardar_envio(self, envio: EnvioDeConfirmacion) -> None:
+        """Actualiza estado, intentos, próximo intento, `enviado_en` y el último error."""
+        ...
+
 
 UnidadDeTrabajoCompras = Callable[[], AbstractContextManager[RepositorioCompras]]
 
@@ -266,6 +282,35 @@ class Notificador(Protocol):
 
     def enviar_codigo(self, envio: EnvioDeCodigo) -> None:
         """Idempotente por `envio.clave` (`Idempotency-Key`)."""
+        ...
+
+
+class LimitadorDeConsultas(Protocol):
+    """Intentos fallidos de "Ver mi compra" por IP y por email u orden (design D6 de
+    etapa2-sales-compra-confirmada). Si el almacén no responde, deja pasar."""
+
+    def intentar(self, ip: str | None, email: str | None, orden_id: int | None) -> Any:
+        """Cuenta un intento antes de consultar; por encima del límite lanza `DemasiadosIntentos`.
+        Devuelve un recibo para `devolver` si la consulta acierta."""
+        ...
+
+    def devolver(self, recibo: Any) -> None: ...
+
+
+class NotificadorDeConfirmaciones(Protocol):
+    """Notifications, plantilla `compra-confirmada` (design D4 de etapa2-sales-compra-confirmada).
+    Lanza `NotificacionesNoDisponibles` si el envío no se aceptó; los reintentos son de la tarea."""
+
+    def enviar_confirmacion(self, pedido: PedidoDeConfirmacion) -> None:
+        """Idempotente por `pedido.clave` (`Idempotency-Key`)."""
+        ...
+
+
+class CuentasDeIdentity(Protocol):
+    """Identity, `GET /api/v1/users/me` con el token del usuario (design D5). Nunca lanza."""
+
+    def datos_de(self, access_token: str) -> DatosDeCuenta | None:
+        """Nombre y email de la cuenta, o None si identity no respondió o rechazó el token."""
         ...
 
 
@@ -315,6 +360,10 @@ class LecturaDeCompras(Protocol):
 
     def token_por_hash(self, hash_token: str) -> TokenInvitado | None:
         """Para reconocer al invitado dueño por su token (etapa2-sales-checkout-invitado, D9)."""
+        ...
+
+    def orden_por_codigo_compra(self, hash_codigo: str) -> Orden | None:
+        """La orden con ese hash de código de compra (etapa2-sales-compra-confirmada, D6), o None."""
         ...
 
 

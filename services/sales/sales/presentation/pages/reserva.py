@@ -35,7 +35,7 @@ from sales.domain.valores import EstadoReserva
 from sales.presentation.invitado import token_de_cookies
 from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
 from sales.presentation.roles import ROLES_QUE_NO_COMPRAN, puede_comprar
-from ticketera_auth import resolve_page_session
+from ticketera_auth import extract_token, resolve_page_session
 from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.reserva")
@@ -410,7 +410,13 @@ async def _pagar_como_invitado(s):
             s.enviando = False
             return None
         with contextlib.suppress(ValueError):
-            quien = QuienPaga(uuid.UUID(principal.user_id), puede_comprar(principal.roles), token)
+            extraido = extract_token({"cookie": s.router.headers.cookie or ""})
+            quien = QuienPaga(
+                uuid.UUID(principal.user_id),
+                puede_comprar(principal.roles),
+                token,
+                access_token=getattr(extraido, "token", None),
+            )
     return await _iniciar_checkout(s, c, quien)
 
 

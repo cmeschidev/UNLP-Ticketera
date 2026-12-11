@@ -21,7 +21,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sales.domain.comprador import DatosDeComprador
+from sales.domain.comprador import DatosDeComprador, DatosDeCuenta
 from sales.domain.errores import CompradorNoVerificado, ReservaNoPagable, TransicionInvalida
 from sales.domain.invitados import Dueño
 from sales.domain.reservas import ClaveIdempotencia, EventoDeDominio, Reserva
@@ -101,11 +101,20 @@ class Orden:
     pagada_en: datetime | None = None
     invitado_id: uuid.UUID | None = None
     comprador: DatosDeComprador | None = None
+    # Nombre y email de la cuenta de un usuario, para el mail de compra confirmada (design D5 de
+    # etapa2-sales-compra-confirmada). Puede faltar si identity no respondió en el checkout.
+    cuenta: DatosDeCuenta | None = None
+    # Hash del código de compra de un invitado, asignado al aprobarse el pago (design D1).
+    codigo_compra_hash: str | None = None
 
     def __post_init__(self) -> None:
         Dueño(self.usuario_id, self.invitado_id)  # exactamente un dueño
         if self.invitado_id is not None and self.comprador is None:
             raise CompradorNoVerificado("la orden de un invitado lleva los datos del comprador")
+        if self.invitado_id is None and (self.comprador is not None or self.codigo_compra_hash is not None):
+            raise TransicionInvalida("solo la orden de un invitado tiene datos del comprador y código de compra")
+        if self.invitado_id is not None and self.cuenta is not None:
+            raise TransicionInvalida("la orden de un invitado no tiene datos de cuenta")
 
     @property
     def dueño(self) -> Dueño:
@@ -115,6 +124,21 @@ class Orden:
     def es_de_invitado(self) -> bool:
         return self.invitado_id is not None
 
+    @property
+    def email_comprador(self) -> str | None:
+        """A dónde va la confirmación: el email del invitado o el de la cuenta."""
+        datos = self.comprador or self.cuenta
+        return datos.email if datos else None
+
+    @property
+    def nombre_comprador(self) -> str | None:
+        datos = self.comprador or self.cuenta
+        return datos.nombre if datos else None
+
+    @property
+    def telefono_comprador(self) -> str | None:
+        return self.comprador.telefono if self.comprador else None
+
     @classmethod
     def para(
         cls,
@@ -122,9 +146,10 @@ class Orden:
         solicitud: SolicitudDeCheckout,
         ahora: datetime,
         comprador: DatosDeComprador | None = None,
+        cuenta: DatosDeCuenta | None = None,
     ) -> "Orden":
         """La orden copia el dueño de la reserva. La de un invitado exige los datos del comprador ya
-        verificados (los de una reserva de usuario se ignoran)."""
+        verificados; la de un usuario guarda los de su cuenta, si los hay (cada uno ignora el otro)."""
         if reserva.id != solicitud.reserva_id:
             raise TransicionInvalida("la solicitud de checkout es de otra reserva")
         if reserva.total <= 0:
@@ -142,6 +167,7 @@ class Orden:
             creada_en=ahora,
             invitado_id=reserva.invitado_id,
             comprador=comprador if reserva.invitado_id is not None else None,
+            cuenta=cuenta if reserva.invitado_id is None else None,
         )
 
     @property
@@ -152,6 +178,14 @@ class Orden:
         if not self.pendiente:
             raise TransicionInvalida(f"la orden {self.id} no está PENDIENTE")
         return replace(self, estado=EstadoOrden.PAGADA, pagada_en=aprobado_en)
+
+    def con_codigo_compra(self, hash_codigo: str) -> "Orden":
+        """Asigna el hash del código de compra al pagarse la orden de un invitado (design D1)."""
+        if not self.es_de_invitado:
+            raise TransicionInvalida(f"la orden {self.id} no es de un invitado")
+        if self.estado is not EstadoOrden.PAGADA:
+            raise TransicionInvalida(f"la orden {self.id} no está PAGADA")
+        return replace(self, codigo_compra_hash=hash_codigo)
 
     def vencer(self) -> "Orden":
         if not self.pendiente:

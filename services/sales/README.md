@@ -161,8 +161,8 @@ confirma su email con un código y paga. El recorrido en local, con `docker comp
   un `event_owner` con sesión recibe 403. La orden guarda los datos del comprador y se identifica
   ante payments como `invitado:<orden_id>`.
 - **Acceso.** La orden, sus tickets y el detalle de un ticket se consultan con el token durante su
-  vigencia (`INVITADO_TOKEN_TTL_HORAS`, 24 h). Pasado ese plazo el invitado no ve su compra desde la
-  web: el acceso permanente por el mail de confirmación llega con el issue 04b.
+  vigencia (`INVITADO_TOKEN_TTL_HORAS`, 24 h). Después, o desde otro dispositivo, el invitado vuelve
+  a su compra con el código de compra del mail en `/mi-compra` (ver abajo).
 
 | Variable | Por defecto | Uso |
 |---|---|---|
@@ -171,6 +171,53 @@ confirma su email con un código y paga. El recorrido en local, con `docker comp
 | `SALES_ENTORNO` | `desarrollo` | `desarrollo` o `produccion`: en producción el servicio no arranca con la verificación apagada o la clave de desarrollo |
 | `NOTIFICATIONS_API_URL` | `http://notifications:8005` | API interna de notifications |
 | `NOTIFICATIONS_TIMEOUT_SECONDS` | `3` | Timeout de cada envío |
+
+### Compra confirmada y "Ver mi compra" (Etapa II)
+
+Con el pago aprobado, el comprador recibe la confirmación por mail y, si cargó teléfono, también
+por SMS (`etapa2-sales-compra-confirmada`). En local el mail se ve en Mailpit
+(`http://localhost:8025`) y el SMS en `http://localhost:3005/fake-sms`.
+
+- **Envíos.** La transacción que pasa la orden a `PAGADA` encola un envío por canal en
+  `envio_confirmacion` (email siempre que la orden tenga email; SMS si además tiene teléfono). La
+  tarea `confirmaciones` toma hasta 20 envíos cada `SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS` con
+  `FOR UPDATE SKIP LOCKED` y un lease de 60 s, y los manda a notifications con la plantilla
+  `compra-confirmada` e `Idempotency-Key` `<orden_id>-<canal>`. Un fallo (notifications caído, un
+  5xx o un 4xx por la plantilla) suma un intento y reintenta a los 5 s · 2^intentos, hasta 10 min;
+  al vigésimo queda `FALLIDO` y el log registra `confirmacion_fallida`. La compra se confirma igual
+  con notifications detenido: el mail sale cuando vuelve.
+- **Contenido.** Evento, fecha y hora (Buenos Aires), cantidad de entradas con sector y asiento, el
+  nombre del comprador y un link: a `/compra/{id}` para un `customer`, a `/mi-compra?orden=…&codigo=…`
+  para un invitado, que además recibe el código de compra.
+- **Código de compra.** 10 caracteres sin ambiguos (`XXXX-XXXX-XX`), derivado con HMAC-SHA256 de
+  `SALES_COMPRA_SECRET` y el id de la orden: el mail y el SMS llevan el mismo. La orden guarda solo
+  su hash (`orden.codigo_compra_hash`), y el código no va a la base en claro, a los logs ni al outbox.
+  Solo las órdenes de invitado tienen código.
+- **Email del cliente.** En el checkout con sesión, sales lee nombre y email de la cuenta en identity
+  (`GET /api/v1/users/me` con el token del usuario, timeout de 2 s) y los guarda en la orden. Si
+  identity no responde, la orden se crea igual y el log registra `confirmacion_sin_email` al pagar,
+  sin mandar el mail.
+- **Página `/mi-compra`.** Formulario de email y código, sin sesión ni cookie. Con el link del mail
+  consulta enseguida y redirige a `/mi-compra`, así el código no queda en la URL ni en el historial.
+  `/compra/{id}` le avisa al invitado, con la compra pagada, a qué email le mandamos el código.
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `POST /api/v1/orders/consulta` | público | La compra de un invitado con `{codigo, email}` o `{codigo, orden_id}` (uno de los dos). El código se compara sin mayúsculas, guiones ni espacios, y el email sin mayúsculas. 200 `{orden, tickets, evento_nombre}`, 404 `PURCHASE_NOT_FOUND` (el mismo mensaje para cualquier dato incorrecto, una orden de `customer` o una sin pagar), 422, 429 `TOO_MANY_ATTEMPTS` con `Retry-After` |
+
+- **Límites.** Se cuentan los intentos fallidos por IP y por email (o por orden) en Redis: al
+  llegar a `SALES_MI_COMPRA_INTENTOS` en `SALES_MI_COMPRA_VENTANA_MINUTOS`, responde 429 aunque el
+  código sea correcto. Cada consulta suma antes de buscar y devuelve el intento si acierta, así las
+  consultas correctas repetidas no se bloquean. Si Redis no responde, deja pasar y registra
+  `limite_no_disponible`.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `SALES_COMPRA_SECRET` | valor de desarrollo | Clave del HMAC de los códigos de compra. En `produccion` es obligatoria, de 32 caracteres o más y distinta del valor de desarrollo. Cambiarla invalida los códigos ya mandados |
+| `SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS` | `5` | Intervalo de la tarea `confirmaciones` |
+| `SALES_MI_COMPRA_INTENTOS` | `5` | Intentos fallidos de "Ver mi compra" por ventana |
+| `SALES_MI_COMPRA_VENTANA_MINUTOS` | `15` | Ventana de esos intentos |
+| `IDENTITY_API_URL` | `http://identity:8001` | API de identity para el nombre y el email de la cuenta |
 
 ## Compras y tickets (Etapa I)
 
@@ -182,8 +229,8 @@ confirma su email con un código y paga. El recorrido en local, con `docker comp
 | `GET /api/v1/tickets` | rol `customer` | Lista las entradas del usuario, más recientes primero |
 | `POST /api/v1/tickets/consulta` | dueño (por sesión o por token de invitado) o `admin` | Detalle de un ticket, con `{"codigo_ticket": "<uuid>"}` en el cuerpo. 200, 401, 403, 404 `TICKET_NOT_FOUND` (ajeno o inexistente, misma respuesta), 422 cuerpo inválido |
 
-- Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]`, `/mis-entradas` y `/entradas` (detalle
-  de una entrada).
+- Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]`, `/mis-entradas`, `/entradas` (detalle
+  de una entrada) y `/mi-compra` ("Ver mi compra" de un invitado).
 - El detalle de un ticket usa `POST` aunque es una lectura sin efectos: así el código (que en la
   Etapa III va a ser el contenido del QR) no queda en la URL, en el historial ni en la bitácora de
   solicitudes. Por lo mismo, la página `/entradas` no lleva el código en la URL: la entrada se elige

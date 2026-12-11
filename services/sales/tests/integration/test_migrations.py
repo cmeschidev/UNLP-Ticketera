@@ -15,11 +15,13 @@ RESERVAS = {"reserva", "item_reserva", "intento_reserva", "outbox"}
 COMPRAS = {"orden", "ticket"}
 INVITADOS = {"token_invitado"}
 VERIFICACION = {"verificacion_comprador"}
+CONFIRMACIONES = {"envio_confirmacion"}
 REVISION_INICIAL = "6cf94c69c60d"
 REVISION_RESERVAS = "2560b5bb9475"
 REVISION_COMPRAS = "b7d1c4e9a2f0"
 REVISION_IDS_TEXTO = "c3e8a5f1d6b2"
 REVISION_INVITADO = "d4f2a7c9e1b3"
+REVISION_CHECKOUT_INVITADO = "e7b3c1d9a5f2"
 
 
 def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
@@ -38,7 +40,10 @@ def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
 def test_migracion_en_el_schema_propio(engine):
     inspector = inspect(engine)
 
-    assert {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS | COMPRAS | INVITADOS | VERIFICACION == set(
+    assert {
+        "log_entry",
+        "alembic_version",
+    } | INVENTARIO | RESERVAS | COMPRAS | INVITADOS | VERIFICACION | CONFIRMACIONES == set(
         inspector.get_table_names(schema="sales")
     )
     assert inspector.get_table_names(schema="public") == []
@@ -524,3 +529,44 @@ def test_downgrade_rechaza_ordenes_de_invitados(engine, database_url):
         assert "verificacion_comprador" in inspect(engine).get_table_names(schema="sales")
     finally:
         _vaciar(engine)
+
+
+# --- compra confirmada (etapa2-sales-compra-confirmada, design D9) --------------------------------
+
+
+def test_restricciones_e_indices_de_la_compra_confirmada(engine):
+    inspector = inspect(engine)
+    assert "envio_confirmacion" in inspector.get_table_names(schema="sales")
+    uniques = {u["name"] for u in inspector.get_unique_constraints("orden", schema="sales")}
+    assert "uq_orden_codigo_compra" in uniques
+    checks = {
+        c["name"] for t in ("orden", "envio_confirmacion") for c in inspector.get_check_constraints(t, schema="sales")
+    }
+    assert {
+        "ck_orden_codigo_compra_invitado",
+        "ck_envio_confirmacion_canal",
+        "ck_envio_confirmacion_estado",
+        "ck_envio_confirmacion_intentos",
+        "ck_envio_confirmacion_enviado",
+    } <= checks
+    pk = inspector.get_pk_constraint("envio_confirmacion", schema="sales")
+    assert pk["constrained_columns"] == ["orden_id", "canal"]
+    indices = {i["name"] for i in inspector.get_indexes("envio_confirmacion", schema="sales")}
+    assert "ix_sales_envio_confirmacion_pendientes" in indices
+
+
+def test_bajar_la_migracion_de_la_compra_confirmada(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        result = alembic(database_url, "downgrade", REVISION_CHECKOUT_INVITADO)
+        assert result.returncode == 0, result.stdout + result.stderr
+        inspector = inspect(engine)
+        assert "envio_confirmacion" not in inspector.get_table_names(schema="sales")
+        assert "codigo_compra_hash" not in {c["name"] for c in inspector.get_columns("orden", schema="sales")}
+        assert "verificacion_comprador" in inspector.get_table_names(schema="sales")
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert "envio_confirmacion" in inspect(engine).get_table_names(schema="sales")

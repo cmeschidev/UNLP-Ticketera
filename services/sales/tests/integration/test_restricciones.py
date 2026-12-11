@@ -571,3 +571,68 @@ def test_verificacion_valida(engine, evento):
 def test_verificacion_invalida(engine, evento, cambio):
     with pytest.raises(IntegrityError), engine.begin() as conn:
         insertar_verificacion(conn, evento["reserva"], **cambio)
+
+
+# --- código de compra y envíos de confirmación (etapa2-sales-compra-confirmada, design D9) --------
+
+
+def poner_codigo(conn, orden_id, hash_codigo):
+    conn.execute(text("UPDATE orden SET codigo_compra_hash = :h WHERE id = :o"), {"h": hash_codigo, "o": orden_id})
+
+
+def insertar_envio(conn, orden_id, canal="email", estado="PENDIENTE", enviado=False):
+    conn.execute(
+        text(
+            "INSERT INTO envio_confirmacion (orden_id, canal, estado, intentos, proximo_intento_en, enviado_en,"
+            " creado_en) VALUES (:o, :c, :e, 0, now(), CASE WHEN :env THEN now() END, now())"
+        ),
+        {"o": orden_id, "c": canal, "e": estado, "env": enviado},
+    )
+
+
+def test_codigo_de_compra_en_la_orden_de_un_invitado(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden_de_invitado(conn, evento["reserva"], insertar_token(conn))
+        poner_codigo(conn, orden_id, "c" * 64)
+
+
+def test_codigo_de_compra_repetido(engine, evento):
+    with engine.begin() as conn:
+        token = insertar_token(conn)
+        poner_codigo(conn, insertar_orden_de_invitado(conn, evento["reserva"], token), "c" * 64)
+        otra = insertar_orden_de_invitado(conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), token)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        poner_codigo(conn, otra, "c" * 64)
+
+
+def test_codigo_de_compra_en_la_orden_de_un_usuario(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        poner_codigo(conn, orden_id, "c" * 64)
+
+
+def test_envios_validos(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+        insertar_envio(conn, orden_id, "email", "ENVIADO", enviado=True)
+        insertar_envio(conn, orden_id, "sms", "FALLIDO")
+
+
+def test_envio_repetido(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+        insertar_envio(conn, orden_id)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_envio(conn, orden_id)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"canal": "whatsapp"}, {"estado": "PERDIDO"}, {"estado": "ENVIADO"}, {"estado": "PENDIENTE", "enviado": True}],
+)
+def test_envio_invalido(engine, evento, cambio):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_envio(conn, orden_id, **cambio)
