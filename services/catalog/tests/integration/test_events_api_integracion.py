@@ -19,7 +19,7 @@ from catalog.application.errors import CatalogoNoDisponible
 from catalog.infrastructure.models import EventoRow
 from catalog.infrastructure.sql import RepositorioEventosSQL
 from catalog.presentation.api.app import create_app
-from ticketera_auth.testing import issue_token
+from ticketera_auth.testing import issue_service_token, issue_token
 from ticketera_logging.context import is_valid_request_id
 
 pytestmark = pytest.mark.integration
@@ -40,6 +40,18 @@ IDS_INVALIDOS = ["page-cero", "size-mayor-al-maximo", "size-no-entero", "page-co
 
 def token_valido() -> str:
     return issue_token(KEYPAIR, sub="u-int", roles=["customer"])
+
+
+def token_servicio(roles=("catalog:reader",), **kwargs) -> str:
+    return issue_service_token(KEYPAIR, roles=roles, **kwargs)
+
+
+def token_admin() -> str:
+    return issue_token(KEYPAIR, sub="u-int-admin", roles=["admin"])
+
+
+def bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
 
 
 def ids_de(respuesta) -> list[str]:
@@ -415,3 +427,88 @@ async def test_semilla_devuelve_tipo_e_imagenes(fabrica_contenedor_api):
     assert item["id"] == "e-8" and item["tipo"] == "folk"
     assert item["imagen_hero"] == "eventos/folk-hero.jpg"
     assert item["imagen_tile"] == "eventos/folk-tile.jpg"
+
+
+# ---------------------------------------------------------------------------
+# Consulta por id del contrato entre servicios: `GET /api/v1/events/{evento_id}`
+# ---------------------------------------------------------------------------
+
+
+async def test_consulta_con_token_de_servicio_devuelve_el_contrato(fabrica_contenedor_api, eventos_api):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        respuesta = await cliente.get("/api/v1/events/api-a", headers=bearer(token_servicio()))
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "evento_id": "api-a",
+        "owner_id": "o-api",
+        "nombre": "Evento api-a",
+        "estado": "publicado",
+        "inicio": "2026-01-10T23:00:00Z",
+        "fin": None,
+        "version_evento": 1,
+    }
+
+
+async def test_consulta_con_admin_y_repetida_devuelve_lo_mismo(fabrica_contenedor_api, eventos_api):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        servicio = await cliente.get("/api/v1/events/api-b", headers=bearer(token_servicio()))
+        admin = await cliente.get("/api/v1/events/api-b", headers=bearer(token_admin()))
+
+    assert servicio.status_code == admin.status_code == 200
+    assert servicio.json() == admin.json()
+
+
+@pytest.mark.parametrize(
+    "cabeceras,esperado",
+    [
+        pytest.param({}, 401, id="sin-token"),
+        pytest.param(bearer(token_valido()), 403, id="customer"),
+        pytest.param(bearer(token_servicio(roles=("payments:client",))), 403, id="servicio-sin-rol"),
+        pytest.param(bearer(token_servicio(ttl_seconds=-120)), 401, id="token-vencido"),
+    ],
+)
+async def test_consulta_rechaza_sin_token_o_sin_rol(fabrica_contenedor_api, eventos_api, cabeceras, esperado):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        respuesta = await cliente.get("/api/v1/events/api-a", headers=cabeceras)
+
+    assert respuesta.status_code == esperado
+
+
+async def test_borrador_e_inexistente_responden_el_mismo_404(fabrica_contenedor_api, eventos_api):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        borrador = await cliente.get("/api/v1/events/api-privado", headers=bearer(token_servicio()))
+        inexistente = await cliente.get("/api/v1/events/no-existe", headers=bearer(token_servicio()))
+
+    assert borrador.status_code == inexistente.status_code == 404
+    assert borrador.json() == inexistente.json() == {"detail": "Evento no encontrado"}
+
+
+async def test_consulta_no_llega_al_repositorio_sin_autorizacion(fabrica_contenedor_api, eventos_api, engine):
+    espia = RepositorioEspia(RepositorioEventosSQL(engine))
+
+    async with cliente_api(fabrica_contenedor_api(repositorio=espia)) as cliente:
+        sin_token = await cliente.get("/api/v1/events/api-a")
+        sin_rol = await cliente.get("/api/v1/events/api-a", headers=bearer(token_valido()))
+        con_rol = await cliente.get("/api/v1/events/api-a", headers=bearer(token_servicio()))
+
+    assert (sin_token.status_code, sin_rol.status_code, con_rol.status_code) == (401, 403, 200)
+    assert espia.lecturas_publicadas == ["api-a"]
+
+
+async def test_consulta_con_base_caida_devuelve_503(fabrica_contenedor_api, motor_caido_api):
+    async with cliente_api(fabrica_contenedor_api(motor=motor_caido_api)) as cliente:
+        respuesta = await cliente.get("/api/v1/events/api-a", headers=bearer(token_servicio()))
+
+    assert respuesta.status_code == 503
+    assert respuesta.json() == {"detail": CatalogoNoDisponible.MENSAJE}
+
+
+async def test_openapi_documenta_la_consulta_por_id_en_integracion(fabrica_contenedor_api):
+    async with cliente_api(fabrica_contenedor_api()) as cliente:
+        especificacion = (await cliente.get("/openapi.json")).json()
+
+    endpoint = especificacion["paths"]["/api/v1/events/{evento_id}"]["get"]
+    assert endpoint["tags"] == ["events"]
+    assert {"200", "401", "403", "404", "503", "500"} <= set(endpoint["responses"])
+    assert endpoint["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/EventoPublicadoOut")

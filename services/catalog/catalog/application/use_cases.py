@@ -171,6 +171,24 @@ class ObtenerEvento:
         return evento
 
 
+class ObtenerEventoPublicado:
+    """Consulta entre servicios de un evento publicado por id (`GET /api/v1/events/{evento_id}`).
+
+    No recibe `Principal` de gestión: la autorización (`catalog:reader` de servicio o `admin`
+    usuario) ya se exigió en la presentación, y acá no hay alcance de propietario que aplicar.
+    El repositorio solo devuelve publicados, así un borrador responde igual que un inexistente.
+    """
+
+    def __init__(self, repositorio: RepositorioEventos) -> None:
+        self.repositorio = repositorio
+
+    def __call__(self, evento_id: str) -> Evento:
+        evento = self.repositorio.obtener_publicado_por_id(evento_id)
+        if evento is None:
+            raise EventoNoEncontrado()
+        return evento
+
+
 class EditarEvento:
     """Edita solo borradores, sin tocar `id`, `owner_id` ni estado."""
 
