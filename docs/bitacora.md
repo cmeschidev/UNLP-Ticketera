@@ -1129,3 +1129,34 @@ a Sales después de persistir la publicación.
 - Reutilizar `PUT /inventory`; si falla la notificación, Sales reconcilia con el ciclo periódico.
 
 **Problemas:** Ninguno.
+
+## 2026-12-11 — etapa2-sales-reserva-invitado (Etapa 2)
+
+**Resumen:** sales permite reservar sin sesión (ADR-0002, issue 03 de `compra-sin-sesion`). Un
+comprador sin cuenta se identifica con un token de invitado opaco que sales emite en su primera
+reserva, y con él ve sus reservas. El pago sin cuenta queda para el issue 04: por ahora la página de
+la reserva muestra un aviso en lugar de "Pagar". Se creó `sales/guest-buyer` y se modificó
+`sales/reservations`.
+
+**Decisiones:**
+- Una reserva tiene un solo dueño, usuario o invitado (`ck_reserva_un_dueno`). La idempotencia, los
+  locks y el registro de intentos usan la clave del dueño (`u:<id>` o `i:<id>`).
+- El token es `secrets.token_urlsafe(32)`, vence en 24 h y en la base se guarda solo su sha256. Viaja
+  en el header `X-Guest-Token` o en la cookie `tiketear_invitado` (`HttpOnly`, `SameSite=Lax`), y el
+  header manda. No aparece en ningún log.
+- Una sesión siempre manda sobre el token, y una cuenta que no puede comprar (admin, event_owner o sin
+  roles) recibe 403 aunque mande un token.
+- El websocket de Reflex no puede escribir una cookie `HttpOnly`: la página reserva primero y después
+  pasa por `GET /api/v1/invitado/sesion`, que escribe la cookie solo si el token tiene menos de 2
+  minutos y redirige a una ruta relativa de sales.
+- Límites: 2 reservas activas por token (lock por invitado y conteo, 409
+  `TOO_MANY_ACTIVE_RESERVATIONS`), y por IP 10 reservas cada 10 minutos y 5 tokens por hora en Redis
+  (429 con `Retry-After`; si Redis no responde, deja pasar). Un reintento idempotente no consume
+  límites.
+
+**Problemas:**
+- Los tests de logs pasaban en falso porque no configuraban el logging del servicio; al corregirlos,
+  el token aparecía solo en el logger de httpx del cliente de pruebas, que se excluye.
+- En la prueba local, `cliente@ticketera.local` no podía entrar: en una base del 2026-11-30 estaba
+  desactivado y sin roles, por cambios de roles hechos antes de la regla de roles excluyentes. Se
+  le asignó `customer` a mano y quedó anotado como issue 04 de `admin-sin-customer`.
