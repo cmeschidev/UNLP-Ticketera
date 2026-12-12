@@ -153,10 +153,15 @@ class RepositorioEspia:
     def __init__(self, repositorio) -> None:
         self.repositorio = repositorio
         self.llamadas: list[tuple[int, int]] = []
+        self.lecturas_publicadas: list[str] = []
 
     def listar_publicados(self, page: int, size: int):
         self.llamadas.append((page, size))
         return self.repositorio.listar_publicados(page, size)
+
+    def obtener_publicado_por_id(self, evento_id: str):
+        self.lecturas_publicadas.append(evento_id)
+        return self.repositorio.obtener_publicado_por_id(evento_id)
 
 
 class RepositorioConError:
@@ -166,6 +171,9 @@ class RepositorioConError:
         self.error = error
 
     def listar_publicados(self, page: int, size: int):
+        raise self.error
+
+    def obtener_publicado_por_id(self, evento_id: str):
         raise self.error
 
 

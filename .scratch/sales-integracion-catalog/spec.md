@@ -1,6 +1,6 @@
 # Spec: integración de sales con los eventos de catalog
 
-Status: en curso — quedan los issues 01 (solo la semilla demo), 03 y 05; el 04 ya está terminado y el 07 quedó fuera de alcance (ver Comments del 2026-12-11)
+Status: en curso — queda el issue 01 (solo la semilla demo) y la decisión del 03; el 04 y el 05 ya están terminados y el 07 quedó fuera de alcance (ver Comments del 2026-12-11)
 
 Etapa I. Surge de la revisión de sales contra catalog del 2026-11-23 (ver `docs/sales/modelo-de-datos.md`,
 puntos abiertos 1 a 3).
@@ -43,7 +43,7 @@ tiene. El evento demo de sales desaparece. Cuando catalog publique los datos que
 |---|---|---|
 | Fin del evento | Real: `fecha_fin`/`hora_fin` en el modelo, la API y el listado; sales lo usa como `finaliza_en`. El fallback inicio + `SALES_DURACION_EVENTO_HORAS` queda solo para eventos sin fin (anteriores o del dataset) | issue 04 (`done`) |
 | Asientos de un sector numerado | Real: catalog modela los asientos con id determinista y expone `asientos_por_fila`; sales genera sus ids UUID5 estables desde ese layout | issue 06 (`done`) |
-| Ventana de venta | Provisorio: de `inicio_venta` al inicio del evento | issue 05 (pendiente) |
+| Ventana de venta | desde `inicio_venta`, con cierre fijo de sales una hora antes del inicio (sin campo en catalog) | issue 05 (`done`) |
 | Estado | Definitivo para esta entrega: en venta mientras el evento está en el listado; si deja de aparecer, la venta se detiene sin borrar reservas ni tickets. No habrá estados cancelado/suspendido: no se llevará a cabo la Etapa III | issue 07 (`wontfix`) |
 | Aviso de cambios | Real: catalog avisa a sales con `PUT /api/v1/events/{id}/inventory` al publicar, y el polling periódico sigue reconciliando | issue 08 (`done`) |
 | Owner del evento | Real: `owner_id` (el `sub` del organizador en identity) en el modelo y en el listado. `SALES_OWNER_PROVISORIO_ID` queda solo como fallback si un evento no lo trae | issue 02 (`done`) |

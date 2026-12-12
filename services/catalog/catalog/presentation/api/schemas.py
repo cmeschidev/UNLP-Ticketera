@@ -18,6 +18,7 @@ from catalog.domain.evento import (
     DatosEdicionEvento,
     Evento,
     TipoEvento,
+    inicio_utc_de,
     normalizar_texto_obligatorio,
 )
 from catalog.domain.sector import (
@@ -262,6 +263,63 @@ class PaginaEventos(BaseModel):
             page=resultado.page,
             size=resultado.size,
             total=resultado.total,
+        )
+
+
+class EventoPublicadoOut(BaseModel):
+    """Contrato `catalog/event-contract` para otros servicios: datos de un evento publicado.
+
+    Incluye la configuración mínima para que sales sincronice el inventario sin recorrer el
+    listado (`inicio_venta` y `sectores` con su layout), además de los datos del evento en UTC.
+    `version_evento` vale hoy siempre 1: un evento publicado no cambia (no se edita ni se
+    reprograma), así que no hay contador persistido; el campo queda en el contrato para cuando
+    existan cambios posteriores a la publicación.
+    """
+
+    evento_id: str = Field(examples=["e-1"])
+    owner_id: str = Field(
+        description="Id del organizador: el `sub` de su usuario en identity",
+        examples=["00000000-0000-4000-8000-000000000101"],
+    )
+    nombre: str = Field(examples=["Concierto de primavera"])
+    estado: Literal["publicado"] = Field(examples=["publicado"])
+    inicio: datetime = Field(
+        description="Inicio en UTC, convertido desde la hora de Argentina en que se cargó",
+        examples=["2026-12-15T23:00:00Z"],
+    )
+    fin: datetime | None = Field(
+        description="Fin en UTC, o null si el evento no tiene fecha de fin",
+        examples=["2026-12-16T02:00:00Z", None],
+    )
+    version_evento: int = Field(
+        description="Versión del evento publicado; hoy siempre 1 porque publicado no cambia",
+        examples=[1],
+    )
+    inicio_venta: datetime = Field(
+        description="Apertura de la venta en UTC",
+        examples=["2026-11-01T00:00:00Z"],
+    )
+    moneda: Literal["ARS"] = Field(
+        default=MONEDA, description="Moneda de los precios de `sectores`: siempre pesos argentinos"
+    )
+    sectores: list[SectorOut] = Field(description="Configuración comercial del evento para sincronizar el inventario")
+
+    @classmethod
+    def de(cls, evento: Evento) -> EventoPublicadoOut:
+        return cls(
+            evento_id=evento.id,
+            owner_id=evento.owner_id,
+            nombre=evento.nombre,
+            estado="publicado",
+            inicio=inicio_utc_de(evento.fecha_inicio, evento.hora_inicio),
+            fin=(
+                None
+                if evento.fecha_fin is None or evento.hora_fin is None
+                else inicio_utc_de(evento.fecha_fin, evento.hora_fin)
+            ),
+            version_evento=1,
+            inicio_venta=evento.inicio_venta,
+            sectores=[SectorOut.de(sector) for sector in evento.sectores],
         )
 
 

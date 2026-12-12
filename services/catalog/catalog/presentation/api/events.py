@@ -1,11 +1,18 @@
-"""`GET /api/v1/events`: listado público de eventos publicados del catálogo, con búsqueda opcional."""
+"""`GET /api/v1/events`: listado público de eventos publicados del catálogo, con búsqueda opcional.
+
+`GET /api/v1/events/{evento_id}`: consulta entre servicios de un evento publicado (contrato
+`catalog/event-contract`), con token de servicio `catalog:reader` o usuario `admin`. No devuelve
+la configuración comercial del evento (sectores, precios, inicio de venta): para eso están el
+listado público y la gestión del organizador.
+"""
 
 from datetime import date
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
-from catalog.application.use_cases import TEXTO_BUSQUEDA_MAX, ListarEventos
-from catalog.presentation.api.schemas import ErrorConCampoOut, ErrorOut, PaginaEventos
+from catalog.application.use_cases import TEXTO_BUSQUEDA_MAX, ListarEventos, ObtenerEventoPublicado
+from catalog.presentation.api.schemas import ErrorConCampoOut, ErrorOut, EventoPublicadoOut, PaginaEventos
+from ticketera_auth import AUTH_RESPONSES, Principal, require_roles
 
 router = APIRouter(prefix="/api/v1", tags=["events"])
 
@@ -14,6 +21,13 @@ RESPUESTAS = {
         "model": ErrorConCampoOut,
         "description": "Parámetros de paginación o de búsqueda inválidos (por ejemplo, `desde` posterior a `hasta`)",
     },
+    503: {"model": ErrorOut, "description": "Catálogo no disponible"},
+    500: {"model": ErrorOut, "description": "Error interno"},
+}
+
+RESPUESTAS_DETALLE = {
+    **AUTH_RESPONSES,
+    404: {"model": ErrorOut, "description": "Evento inexistente o en borrador"},
     503: {"model": ErrorOut, "description": "Catálogo no disponible"},
     500: {"model": ErrorOut, "description": "Error interno"},
 }
@@ -45,3 +59,25 @@ def listar_eventos(
     contenedor = request.app.state.container
     resultado = ListarEventos(contenedor.repositorio_eventos)(page=page, size=size, texto=q, desde=desde, hasta=hasta)
     return PaginaEventos.de(resultado)
+
+
+@router.get(
+    "/events/{evento_id}",
+    summary="Consultar un evento publicado por id",
+    description=(
+        "Devuelve los datos actuales de un evento publicado para otros servicios, con `inicio` y `fin` "
+        "en UTC (`fin` es null si el evento no tiene fecha de fin), la apertura de venta y los sectores "
+        "para sincronizar el inventario sin recorrer el listado. Exige un token de servicio con el rol "
+        "`catalog:reader` o un usuario `admin`. Un evento inexistente o en borrador responde 404."
+    ),
+    response_model=EventoPublicadoOut,
+    responses=RESPUESTAS_DETALLE,
+)
+def consultar_evento(
+    evento_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles("admin", "catalog:reader", servicios=True)),
+) -> EventoPublicadoOut:
+    contenedor = request.app.state.container
+    evento = ObtenerEventoPublicado(contenedor.repositorio_eventos)(evento_id)
+    return EventoPublicadoOut.de(evento)
