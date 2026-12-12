@@ -299,18 +299,29 @@ class Container:
             owner_id=self.settings.owner_provisorio_id,
         )
 
-    def catalogo(self) -> CatalogoDeEventos | ListadoDeEventos:
-        """Cliente del listado público de catalog, con reintentos y circuit breaker. Sin token: el
-        listado es público (design D1 de etapa1-sales-eventos-catalog)."""
+    async def catalogo(self) -> CatalogoDeEventos | ListadoDeEventos:
+        """Cliente de catalog, con reintentos y circuit breaker. El listado es público (sin token,
+        design D1); la consulta individual por evento usa el token de servicio (`catalog:reader`).
+        Sin token disponible devuelve el cliente sin token: el listado sigue funcionando y la
+        consulta individual fallará como rechazo, sin tumbar la reconciliación periódica."""
         if self._catalogo is not None:
             return self._catalogo
+        try:
+            valor = await self.service_tokens.get_token()
+            token = TokenDeServicio(valor, self._renovar_token, asyncio.get_running_loop())
+        except (ServiceTokenUnavailable, AuthConfigError):
+            token = None
         http = CatalogoHttp(
-            self.settings.catalog_api_url, provisorios=self.provisorios, client=self._catalog_http_client
+            self.settings.catalog_api_url,
+            provisorios=self.provisorios,
+            client=self._catalog_http_client,
+            token=token,
         )
-        return CatalogoResiliente(http, self.catalog_breaker)
+        self._catalogo = CatalogoResiliente(http, self.catalog_breaker)
+        return self._catalogo
 
-    def sincronizar_catalogo(self) -> SincronizarCatalogo:
-        return SincronizarCatalogo(self.uow, self.catalogo(), self.provisorios)
+    async def sincronizar_catalogo(self) -> SincronizarCatalogo:
+        return SincronizarCatalogo(self.uow, await self.catalogo(), self.provisorios)
 
     # --- payments --------------------------------------------------------------------------------
 

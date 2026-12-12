@@ -49,13 +49,24 @@ def envio_de_confirmaciones(container: Container):
     return trabajo
 
 
+def sincronizacion_catalogo(container: Container):
+    """Trabajo asíncrono de la tarea de sincronización: pide el token de servicio en el event
+    loop (para la consulta individual) y corre el ciclo desde el listado en un hilo."""
+
+    async def trabajo() -> int:
+        caso = await container.sincronizar_catalogo()
+        return await asyncio.to_thread(caso.ejecutar)
+
+    return trabajo
+
+
 def tareas(container: Container) -> list[TareaPeriodica]:
     """La sincronización con catalog corre primero al arrancar y después cada
     `CATALOG_SYNC_INTERVALO_SEGUNDOS`; si catalog no responde, reintenta con backoff."""
     return [
         TareaPeriodica(
             "sincronizacion_catalog",
-            container.sincronizar_catalogo().ejecutar,
+            sincronizacion_catalogo(container),
             float(container.settings.catalog_sync_intervalo_segundos),
         ),
         TareaPeriodica(
