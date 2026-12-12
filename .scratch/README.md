@@ -9,7 +9,7 @@ del sistema se propone e implementa como changes de OpenSpec (`/opsx:propose`).
 
 ## Índice
 
-Estado al 2026-12-11. Cada archivo tiene su propia línea `Status:`, que es la que manda.
+Estado al 2026-12-12. Cada archivo tiene su propia línea `Status:`, que es la que manda.
 
 | Carpeta | Tema | Etapa | Estado |
 |---|---|---|---|
@@ -26,4 +26,5 @@ Estado al 2026-12-11. Cada archivo tiene su propia línea `Status:`, que es la q
 | [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent (servicio hecho con `etapa2-notifications-cola-plantillas`; faltan identity y sales) |
 | [dataset-eventos-ar](dataset-eventos-ar/spec.md) | Dataset de eventos de Argentina (semillas y corpus de recomendaciones) | II | fase 1 done (`etapa2-platform-dataset-eventos`); fase 2 ready-for-agent |
 | [compra-sin-sesion](compra-sin-sesion/spec.md) | Compra de entradas sin iniciar sesión (comprador invitado) | II | en curso; issues: 01 y 02 done (PRs #169 y #170), 03 ready-for-agent, 04 blocked |
-| [simulador-stress](simulador-stress/spec.md) | Simulador y stress test (informe en la III) | II | ready-for-agent |
+| [simulador-stress](simulador-stress/spec.md) | Simulador y stress test, con la comparación con y sin caché | II | ready-for-agent |
+| [estrategia-de-cache](estrategia-de-cache/spec.md) | Estrategia de caché (listado de catalog y disponibilidad de sales); ver ADR-0003 | II | ready-for-agent; issues: 01, 02 y 03 ready-for-agent (ADR-0003 aceptado) |
