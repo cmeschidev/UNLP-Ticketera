@@ -380,6 +380,16 @@ def test_evento_no_a_la_venta_y_desconocido(mundo):
     assert [i.codigo_error for i in mundo.registro.intentos] == ["EVENT_NOT_ON_SALE", "EVENT_NOT_FOUND"]
 
 
+def test_cierre_fijo_una_hora_antes_del_inicio(mundo):
+    inv = mundo.base.inventario
+    mundo.reloj.valor = inv.inicia_en - timedelta(hours=1, minutes=1)
+    assert mundo.caso().ejecutar(U1, k(), "101", items(A1)).nueva
+
+    mundo.reloj.valor = inv.inicia_en - timedelta(hours=1)
+    with pytest.raises(EventoNoALaVenta):
+        mundo.caso().ejecutar(U1, k(), "101", items(A2))
+
+
 def test_reintento_despues_de_un_rechazo(mundo):
     otro = mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A1)).reserva
     clave = k()
@@ -504,6 +514,12 @@ def invitado(mundo, pedido, clave=None, its=None, **kw):
     emitidos = []
     r = mundo.caso(**kw).ejecutar_invitado(pedido, clave or k(), "101", its or items(A1), al_emitir=emitidos.append)
     return r, emitidos
+
+
+def test_invitado_no_reserva_en_la_ultima_hora(mundo):
+    mundo.reloj.valor = mundo.base.inventario.inicia_en - timedelta(minutes=30)
+    with pytest.raises(EventoNoALaVenta):
+        invitado(mundo, PedidoDeInvitado(None, IP))
 
 
 def test_usuario_sin_limites_de_invitado(mundo):

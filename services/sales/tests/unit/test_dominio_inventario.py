@@ -182,6 +182,17 @@ def test_a_la_venta():
     assert not replace(inv, estado=EstadoVenta.SUSPENDIDO).a_la_venta(AHORA)
 
 
+def test_cierre_fijo_una_hora_antes_del_inicio():
+    inv = InventarioDeEvento.desde_configuracion(config())
+    cierre = inv.inicia_en - timedelta(hours=1)
+
+    assert inv.cierra_venta_en == cierre
+    assert inv.a_la_venta(cierre - timedelta(seconds=1))
+    assert not inv.a_la_venta(cierre)  # límite exclusivo del cierre fijo
+    assert not inv.a_la_venta(inv.inicia_en - timedelta(minutes=30))
+    assert not inv.a_la_venta(inv.inicia_en)
+
+
 # --- conciliador ---------------------------------------------------------------------------
 
 
