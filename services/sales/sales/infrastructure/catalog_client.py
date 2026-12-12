@@ -1,11 +1,14 @@
 """Adaptadores de catalog: el listado público de eventos (etapa1-sales-eventos-catalog, design D1).
 
 - `CatalogoHttp`: lee `GET /api/v1/events?page=N&size=100` hasta cubrir `total`, sin token (el
-  listado es público). `listar()` devuelve los eventos tal como llegan y si se leyeron todas las
-  páginas; `obtener_configuracion(evento_id)` busca un evento en el listado y lo convierte con los
-  datos provisorios (`sales.domain.listado`). Timeout, error de red o 5xx → `CatalogoNoDisponible`;
-  otro 4xx → `CatalogoRechazo`; cuerpo fuera de contrato → `ConfiguracionInvalida`. Una página que
-  falla después de la primera deja el listado incompleto (`completo=False`) en lugar de fallar.
+  listado es público), para la reconciliación periódica (`listar()`); y, para la sincronización
+  individual, consulta `GET /api/v1/events/{evento_id}` directamente por id con el token de
+  servicio (`catalog:reader`), sin recorrer el listado. `obtener_configuracion(evento_id)` usa
+  esa consulta individual y convierte la respuesta con los datos provisorios
+  (`sales.domain.listado`). Timeout, error de red o 5xx → `CatalogoNoDisponible`; 404 del
+  evento → `EventoNoEncontrado`; otro 4xx → `CatalogoRechazo`; cuerpo fuera de contrato →
+  `ConfiguracionInvalida`. Una página que falla después de la primera deja el listado incompleto
+  (`completo=False`) en lugar de fallar.
 - `CatalogoResiliente`: reintentos con backoff exponencial (`tenacity`, solo ante
   `CatalogoNoDisponible`: son lecturas, por eso idempotentes) dentro de un `pybreaker` con estado
   en Redis (`sales:breaker:catalog`). Una consulta con los reintentos agotados cuenta como una
@@ -16,7 +19,9 @@ Son sincrónicos (`httpx.Client`): la sincronización corre en un hilo.
 """
 
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import Any, TypeVar
+from urllib.parse import quote
 
 import httpx
 import pybreaker
@@ -25,8 +30,9 @@ from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait
 
 from sales.domain.configuracion import ConfiguracionDeVenta
 from sales.domain.errores import CatalogoNoDisponible, CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
-from sales.domain.listado import ParametrosProvisorios, configuracion_desde_listado
+from sales.domain.listado import HORA_ARGENTINA, ParametrosProvisorios, configuracion_desde_listado
 from sales.domain.puertos import ListadoDeCatalog
+from sales.infrastructure.payments_client import TokenDeServicio
 from ticketera_logging import get_logger, outgoing_headers
 
 log = get_logger("sales.catalog")
@@ -48,10 +54,12 @@ class CatalogoHttp:
         timeout_seconds: float = 5.0,
         client: httpx.Client | None = None,
         page_size: int = PAGE_SIZE,
+        token: TokenDeServicio | None = None,
     ) -> None:
         self.base = base_url.rstrip("/")
         self.provisorios = provisorios
         self.page_size = page_size
+        self.token = token
         self.client = client or httpx.Client(timeout=httpx.Timeout(timeout_seconds, connect=min(2.0, timeout_seconds)))
 
     def _pagina(self, page: int) -> tuple[list[Mapping[str, Any]], int]:
@@ -93,14 +101,69 @@ class CatalogoHttp:
             eventos.extend(items)
         return ListadoDeCatalog(tuple(eventos), completo=True)
 
+    def _una_vez(self, evento_id: str) -> httpx.Response:
+        headers = outgoing_headers()
+        if self.token is not None:
+            headers["Authorization"] = f"Bearer {self.token.valor}"
+        try:
+            return self.client.get(f"{self.base}/api/v1/events/{quote(evento_id, safe='')}", headers=headers)
+        except httpx.HTTPError as exc:
+            raise CatalogoNoDisponible(f"catalog no respondió: {type(exc).__name__}") from exc
+
     def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
-        listado = self.listar()
-        item = next((e for e in listado.eventos if isinstance(e, Mapping) and e.get("id") == evento_id), None)
-        if item is None:
-            if listado.completo:
-                raise EventoNoEncontrado("catalog no publica el evento")
-            raise CatalogoNoDisponible("no se pudo leer el listado completo de catalog")
+        """Consulta individual por id (sin recorrer el listado) y conversión a configuración de venta."""
+        response = self._una_vez(evento_id)
+        if response.status_code == 401 and self.token is not None:
+            try:
+                self.token.renovar()
+            except Exception as exc:  # noqa: BLE001 (renovar lanza PagosNoDisponible y afines)
+                raise CatalogoNoDisponible("no se pudo renovar el token de servicio para catalog") from exc
+            response = self._una_vez(evento_id)
+        if response.status_code == 404:
+            raise EventoNoEncontrado("catalog no publica el evento")
+        if response.status_code >= 500:
+            raise CatalogoNoDisponible(f"catalog respondió HTTP {response.status_code}")
+        if response.status_code >= 400:
+            error = CatalogoRechazo(f"catalog rechazó la consulta del evento con HTTP {response.status_code}")
+            error.status_code = response.status_code  # type: ignore[attr-defined]  # lo lee la API
+            raise error
+        try:
+            datos = response.json()
+            if not isinstance(datos, Mapping) or datos.get("evento_id") != evento_id:
+                raise TypeError("evento_id de la respuesta no coincide con el pedido")
+            item = _item_desde_evento(datos)
+        except (ValueError, TypeError, AttributeError, KeyError) as exc:
+            raise ConfiguracionInvalida(f"evento {evento_id} de catalog fuera de contrato: {exc}") from exc
         return configuracion_desde_listado(item, self.provisorios)
+
+
+def _fecha_hora_art(valor: Any) -> tuple[str, str]:
+    """Instante ISO de catalog (UTC) -> (fecha, hora) en hora de Argentina para el mapeo actual."""
+    instante = datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+    if instante.tzinfo is None:
+        raise ValueError(f"instante sin zona horaria: {valor!r}")
+    en_art = instante.astimezone(HORA_ARGENTINA)
+    return en_art.date().isoformat(), en_art.time().strftime("%H:%M:%S")
+
+
+def _item_desde_evento(datos: Mapping[str, Any]) -> dict[str, Any]:
+    """Respuesta de `GET /api/v1/events/{id}` -> ítem con la forma del listado, sin duplicar mapeo."""
+    fecha_inicio, hora_inicio = _fecha_hora_art(datos["inicio"])
+    item: dict[str, Any] = {
+        "id": datos["evento_id"],
+        "nombre": datos["nombre"],
+        "fecha_inicio": fecha_inicio,
+        "hora_inicio": hora_inicio,
+        "fecha_fin": None,
+        "hora_fin": None,
+        "inicio_venta": datos["inicio_venta"],
+        "owner_id": datos.get("owner_id"),
+        "moneda": datos.get("moneda", "ARS"),
+        "sectores": datos["sectores"],
+    }
+    if datos.get("fin") is not None:
+        item["fecha_fin"], item["hora_fin"] = _fecha_hora_art(datos["fin"])
+    return item
 
 
 def crear_breaker(client: redis.Redis | None) -> pybreaker.CircuitBreaker:
