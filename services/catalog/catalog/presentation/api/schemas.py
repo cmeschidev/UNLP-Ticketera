@@ -267,12 +267,13 @@ class PaginaEventos(BaseModel):
 
 
 class EventoPublicadoOut(BaseModel):
-    """Contrato `catalog/event-contract` para otros servicios: solo datos de un evento publicado.
+    """Contrato `catalog/event-contract` para otros servicios: datos de un evento publicado.
 
-    Sin sectores ni precios (eso es el listado público y la gestión del organizador), y con
-    `inicio`/`fin` en UTC. `version_evento` vale hoy siempre 1: un evento publicado no cambia
-    (no se edita ni se reprograma), así que no hay contador persistido; el campo queda en el
-    contrato para cuando existan cambios posteriores a la publicación.
+    Incluye la configuración mínima para que sales sincronice el inventario sin recorrer el
+    listado (`inicio_venta` y `sectores` con su layout), además de los datos del evento en UTC.
+    `version_evento` vale hoy siempre 1: un evento publicado no cambia (no se edita ni se
+    reprograma), así que no hay contador persistido; el campo queda en el contrato para cuando
+    existan cambios posteriores a la publicación.
     """
 
     evento_id: str = Field(examples=["e-1"])
@@ -294,6 +295,14 @@ class EventoPublicadoOut(BaseModel):
         description="Versión del evento publicado; hoy siempre 1 porque publicado no cambia",
         examples=[1],
     )
+    inicio_venta: datetime = Field(
+        description="Apertura de la venta en UTC",
+        examples=["2026-11-01T00:00:00Z"],
+    )
+    moneda: Literal["ARS"] = Field(
+        default=MONEDA, description="Moneda de los precios de `sectores`: siempre pesos argentinos"
+    )
+    sectores: list[SectorOut] = Field(description="Configuración comercial del evento para sincronizar el inventario")
 
     @classmethod
     def de(cls, evento: Evento) -> EventoPublicadoOut:
@@ -309,6 +318,8 @@ class EventoPublicadoOut(BaseModel):
                 else inicio_utc_de(evento.fecha_fin, evento.hora_fin)
             ),
             version_evento=1,
+            inicio_venta=evento.inicio_venta,
+            sectores=[SectorOut.de(sector) for sector in evento.sectores],
         )
 
 

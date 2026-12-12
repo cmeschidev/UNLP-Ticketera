@@ -447,6 +447,26 @@ async def test_consulta_con_token_de_servicio_devuelve_el_contrato(fabrica_conte
         "inicio": "2026-01-10T23:00:00Z",
         "fin": None,
         "version_evento": 1,
+        "inicio_venta": "2026-01-01T00:00:00Z",
+        "moneda": "ARS",
+        "sectores": [
+            {
+                "id": "s-api-a1",
+                "nombre": "Platea numerada",
+                "es_numerado": True,
+                "capacidad": 50,
+                "precio": "100.00",
+                "asientos_por_fila": 10,
+            },
+            {
+                "id": "s-api-a2",
+                "nombre": "Platea numerada",
+                "es_numerado": True,
+                "capacidad": 50,
+                "precio": "50.00",
+                "asientos_por_fila": 10,
+            },
+        ],
     }
 
 
