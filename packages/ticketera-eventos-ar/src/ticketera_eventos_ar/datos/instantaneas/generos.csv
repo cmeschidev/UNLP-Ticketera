@@ -1,4 +1,9 @@
 id,categoria,nombre,tipo_catalog
+cultura/aniversario,cultura,aniversario,folk
+cultura/artistica,cultura,artistica,teatro
+cultura/gastronomica,cultura,gastronomica,folk
+cultura/general,cultura,general,folk
+cultura/productiva,cultura,productiva,folk
 danza/ballet,danza,ballet,danza
 danza/contemporanea,danza,contemporanea,danza
 danza/folklorica,danza,folklorica,danza
@@ -15,6 +20,10 @@ musica/pop,musica,pop,concierto
 musica/rock,musica,rock,concierto
 musica/tango,musica,tango,folk
 musica/trap,musica,trap,concierto
+fiesta/carnaval,fiesta,carnaval,folk
+fiesta/originarios,fiesta,originarios,folk
+fiesta/patronal,fiesta,patronal,folk
+fiesta/tradicional,fiesta,tradicional,folk
 teatro/circo,teatro,circo,teatro
 teatro/comedia,teatro,comedia,teatro
 teatro/drama,teatro,drama,teatro
