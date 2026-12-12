@@ -23,13 +23,15 @@ El catálogo es público:
 - `GET /api/v1/events/{evento_id}`: consulta entre servicios de un evento publicado (contrato
   `catalog/event-contract`), separada de la gestión del organizador. Exige un token de servicio
   con el rol `catalog:reader` o un usuario `admin` (sin token 401; sin esos roles 403) y devuelve
-  únicamente `evento_id`, `owner_id`, `nombre`, `estado` (`publicado`), `inicio` y `fin` en UTC
-  (`fin` es `null` si el evento no tiene fecha de fin) y `version_evento`. Hoy `version_evento`
+  `evento_id`, `owner_id`, `nombre`, `estado` (`publicado`), `inicio` y `fin` en UTC
+  (`fin` es `null` si el evento no tiene fecha de fin), `version_evento`, `inicio_venta`,
+  `moneda` (`ARS`) y `sectores` (con `asientos_por_fila`): la configuración mínima para que
+  sales sincronice el inventario por ID sin recorrer el listado. Hoy `version_evento`
   vale siempre `1` y no se persiste: un evento publicado no cambia, así que no hay contador que
   incrementar hasta que existan cambios posteriores a la publicación (stream/outbox). Un evento
-  inexistente o en borrador responde el mismo 404. No devuelve la configuración comercial
-  (sectores, precios ni inicio de venta): eso sigue saliendo del listado público y de la gestión
-  del organizador, así que este endpoint por sí solo no reemplaza la sincronización de sales.
+  inexistente o en borrador responde el mismo 404. La gestión del organizador sigue en
+  `/api/v1/owner/*`; sales usa este endpoint solo para la sincronización individual y mantiene
+  la reconciliación periódica desde el listado público.
 - Página `/events`: la landing pública, que no llama a `resolve_page_session`. Es la entrada a toda
   la aplicación. Tiene un buscador en el encabezado (formulario GET con `q`, `desde` y `hasta` en la
   URL), un hero con los próximos eventos que tienen imagen (o el respaldo de marca), las filas

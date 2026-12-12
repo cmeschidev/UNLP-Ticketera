@@ -265,6 +265,18 @@ async def test_consulta_publicado_con_fin_devuelve_el_contrato_en_utc():
         "inicio": "2026-12-01T21:00:00Z",
         "fin": "2026-12-02T01:00:00Z",
         "version_evento": 1,
+        "inicio_venta": "2026-11-01T00:00:00Z",
+        "moneda": "ARS",
+        "sectores": [
+            {
+                "id": "s-1",
+                "nombre": "Platea numerada",
+                "es_numerado": True,
+                "capacidad": 100,
+                "precio": "100.00",
+                "asientos_por_fila": 10,
+            }
+        ],
     }
     assert repositorio.lecturas_publicadas == ["7"]
 
@@ -279,7 +291,18 @@ async def test_consulta_publicado_sin_fin_devuelve_fin_null():
     cuerpo = respuesta.json()
     assert cuerpo["fin"] is None
     assert cuerpo["inicio"] == "2026-12-15T23:00:00Z"
-    assert set(cuerpo) == {"evento_id", "owner_id", "nombre", "estado", "inicio", "fin", "version_evento"}
+    assert set(cuerpo) == {
+        "evento_id",
+        "owner_id",
+        "nombre",
+        "estado",
+        "inicio",
+        "fin",
+        "version_evento",
+        "inicio_venta",
+        "moneda",
+        "sectores",
+    }
 
 
 async def test_consultas_repetidas_son_iguales_y_no_mutan_el_evento():
@@ -342,15 +365,18 @@ async def test_matriz_de_autorizacion_de_la_consulta(cabeceras, esperado):
         assert repositorio.lecturas_publicadas == []
 
 
-async def test_la_consulta_no_expone_la_configuracion_comercial():
+async def test_la_consulta_expone_solo_la_configuracion_para_inventario():
+    """`sectores` e `inicio_venta` sí van (sales los necesita); el resto del dominio, no."""
     repositorio = RepositorioEventosEnMemoria([evento()])
 
     async with client(contenedor(repositorio)) as c:
         respuesta = await c.get("/api/v1/events/e-1", headers=bearer(token_servicio()))
 
     assert respuesta.status_code == 200
-    campos = set(respuesta.json())
-    assert not campos & {"publicado", "sectores", "precio_desde", "inicio_venta", "lugar", "descripcion", "id"}
+    cuerpo = respuesta.json()
+    assert not set(cuerpo) & {"publicado", "precio_desde", "lugar", "descripcion", "id"}
+    assert cuerpo["sectores"][0]["asientos_por_fila"] == 10
+    assert cuerpo["inicio_venta"] == "2026-11-01T00:00:00Z"
 
 
 def test_openapi_documenta_la_consulta_por_id():
@@ -376,5 +402,8 @@ def test_openapi_documenta_la_consulta_por_id():
         "inicio",
         "fin",
         "version_evento",
+        "inicio_venta",
+        "sectores",
     }
+    assert publicado_out["properties"]["moneda"]["const"] == "ARS"
     assert publicado_out["properties"]["version_evento"]["examples"] == [1]
