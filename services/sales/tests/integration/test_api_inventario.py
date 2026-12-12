@@ -227,38 +227,61 @@ async def test_catalog_caido_con_evento_conocido(api, evento_id):
     assert r.status_code == 503 and despues == antes and despues["estado"] == "HABILITADO"
 
 
-async def test_el_listado_no_pide_token_de_servicio(api, engine):
-    """El listado de catalog es público: sin credenciales del cliente `sales`, la notificación igual
-    sincroniza, y el pedido a catalog no lleva `Authorization` (etapa1-sales-eventos-catalog D1)."""
+async def test_la_consulta_individual_pide_token_de_servicio(api, engine):
+    """La sincronización individual consulta `GET /api/v1/events/{id}` con el token de servicio
+    (`catalog:reader`), sin recorrer el listado paginado."""
     from datetime import timedelta
 
     from sales.domain.listado import ParametrosProvisorios
     from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 
+    class TokenFalso:
+        valor = "tok-test"
+
+        def renovar(self):
+            return self.valor
+
     pedidos: list[httpx.Request] = []
-    item = {
-        "id": "e-71",
+    contrato = {
+        "evento_id": "e-71",
+        "owner_id": "o-1",
         "nombre": "Listado",
-        "fecha_inicio": "2027-03-10",
-        "hora_inicio": "21:00:00",
+        "estado": "publicado",
+        "inicio": "2027-03-11T00:00:00Z",
+        "fin": None,
+        "version_evento": 1,
         "inicio_venta": "2026-11-01T00:00:00Z",
-        "sectores": [{"id": "e-71-c", "nombre": "Campo", "es_numerado": False, "capacidad": 10, "precio": "1.00"}],
+        "moneda": "ARS",
+        "sectores": [
+            {
+                "id": "e-71-c",
+                "nombre": "Campo",
+                "es_numerado": False,
+                "capacidad": 10,
+                "precio": "1.00",
+                "asientos_por_fila": None,
+            }
+        ],
     }
 
     def catalog(request: httpx.Request) -> httpx.Response:
         pedidos.append(request)
-        return httpx.Response(200, json={"items": [item], "page": 1, "size": 100, "total": 1})
+        return httpx.Response(200, json=contrato)
 
     http = CatalogoHttp(
         "http://catalog:8002",
         provisorios=ParametrosProvisorios(timedelta(hours=3), "o-1"),
         client=httpx.Client(transport=httpx.MockTransport(catalog)),
+        token=TokenFalso(),
     )
     try:
         async with api(CatalogoResiliente(http, crear_breaker(None)), service_client=ServiceClientConfig()) as c:
             r = await c.put("/api/v1/events/e-71/inventory", headers=auth())
         assert r.status_code == 200 and r.json()["resultado"] == "creado"
-        assert pedidos and all("Authorization" not in p.headers for p in pedidos)
+        assert len(pedidos) == 1
+        assert pedidos[0].url.path == "/api/v1/events/e-71"
+        assert not pedidos[0].url.params
+        assert pedidos[0].headers["Authorization"] == "Bearer tok-test"
     finally:
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM estado_venta_evento WHERE evento_id = 'e-71'"))

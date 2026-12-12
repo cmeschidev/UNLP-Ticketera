@@ -30,6 +30,7 @@ class RepositorioEventosEnMemoria:
         self.filtros: list[FiltroEventos | None] = []
         self.llamadas_owner: list[tuple[str, int, int]] = []
         self.lecturas: list[tuple[str, str | None]] = []
+        self.lecturas_publicadas: list[str] = []
         self.escrituras: list[tuple[str, str | None]] = []
         self.datos_edicion: list[tuple[str, str | None, DatosEdicionEvento]] = []
         self.publicaciones_atomicas: list[tuple[str, str | None]] = []
@@ -67,6 +68,12 @@ class RepositorioEventosEnMemoria:
         self.lecturas.append((evento_id, owner_id))
         self._comprobar_error()
         evento = self._buscar(evento_id, owner_id)
+        return deepcopy(evento) if evento is not None else None
+
+    def obtener_publicado_por_id(self, evento_id: str) -> Evento | None:
+        self.lecturas_publicadas.append(evento_id)
+        self._comprobar_error()
+        evento = next((e for e in self._eventos if e.id == evento_id and e.esta_publicado()), None)
         return deepcopy(evento) if evento is not None else None
 
     def listar_por_owner(self, owner_id: str, page: int, size: int) -> tuple[Sequence[Evento], int]:

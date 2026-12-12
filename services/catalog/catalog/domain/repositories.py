@@ -52,6 +52,14 @@ class RepositorioEventos(Protocol):
         """Evento por id dentro del alcance indicado; `None` si no es visible."""
         ...
 
+    def obtener_publicado_por_id(self, evento_id: str) -> Evento | None:
+        """Evento publicado por id, sin alcance de propietario; `None` si no existe o es borrador.
+
+        Es la lectura del contrato entre servicios: el filtro de publicación vive en el
+        repositorio, así el borrador es indistinguible del inexistente para quien consulta.
+        """
+        ...
+
     def listar_por_owner(self, owner_id: str, page: int, size: int) -> tuple[Sequence[Evento], int]:
         """Página de eventos de un propietario concreto, incluyendo borradores."""
         ...

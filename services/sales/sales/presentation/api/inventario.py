@@ -82,7 +82,8 @@ async def sincronizar_inventario(
 ):
     c = request.app.state.container
     try:
-        r = await asyncio.to_thread(SincronizarInventario(c.uow).ejecutar, event_id, c.catalogo())
+        catalogo = await c.catalogo()
+        r = await asyncio.to_thread(SincronizarInventario(c.uow).ejecutar, event_id, catalogo)
     except ErrorDeSales as exc:
         log.warning(
             "sincronizacion_rechazada", evento_id=event_id, code=exc.code, motivo=str(exc), cliente=principal.user_id
