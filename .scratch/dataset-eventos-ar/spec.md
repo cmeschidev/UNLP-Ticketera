@@ -316,3 +316,8 @@ paquete del workspace. Ningún servicio lo usa en producción: es un dataset fue
   manos de la Etapa II. Lo único que queda fuera de la entrega final es lo exclusivamente previsto
   para la Etapa III, que podrá incorporarse en una evolución futura del sistema orientada a un
   entorno productivo o a necesidades reales de negocio.
+- **2026-12-12:** fase 2 hecha con el change `etapa2-platform-dataset-fuentes` (incrementos A/B/C
+  y generador): fuentes reales (sitemap de Ticketek, Wikidata y SINCA), dataset ampliado 1.500
+  eventos en `datos/generado/` (parametrizable a 5.000), descripciones por plantillas en vez de
+  LLM, y validación integral + carga controlada verificadas. Queda pendiente la carga de los
+  1.500 en un entorno real y la operación de la caché/recomendaciones que consumen el dataset.
