@@ -271,6 +271,8 @@ class EventoPublicadoOut(BaseModel):
 
     Incluye la configuración mínima para que sales sincronice el inventario sin recorrer el
     listado (`inicio_venta` y `sectores` con su layout), además de los datos del evento en UTC.
+    `lugar`, `imagen_hero` e `imagen_tile` son descriptivos: sales los guarda para mostrar las
+    entradas del cliente.
     `version_evento` vale hoy siempre 1: un evento publicado no cambia (no se edita ni se
     reprograma), así que no hay contador persistido; el campo queda en el contrato para cuando
     existan cambios posteriores a la publicación.
@@ -303,6 +305,15 @@ class EventoPublicadoOut(BaseModel):
         default=MONEDA, description="Moneda de los precios de `sectores`: siempre pesos argentinos"
     )
     sectores: list[SectorOut] = Field(description="Configuración comercial del evento para sincronizar el inventario")
+    lugar: str = Field(examples=["Teatro Argentino"])
+    imagen_hero: str | None = Field(
+        description="Ruta relativa a los assets de catalog de la imagen horizontal, o null",
+        examples=["eventos/jazz-hero.jpg", None],
+    )
+    imagen_tile: str | None = Field(
+        description="Ruta relativa a los assets de catalog del póster 4:5, o null",
+        examples=["eventos/jazz-tile.jpg", None],
+    )
 
     @classmethod
     def de(cls, evento: Evento) -> EventoPublicadoOut:
@@ -320,6 +331,9 @@ class EventoPublicadoOut(BaseModel):
             version_evento=1,
             inicio_venta=evento.inicio_venta,
             sectores=[SectorOut.de(sector) for sector in evento.sectores],
+            lugar=evento.lugar,
+            imagen_hero=evento.imagen_hero,
+            imagen_tile=evento.imagen_tile,
         )
 
 

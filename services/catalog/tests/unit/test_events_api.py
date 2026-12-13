@@ -249,6 +249,7 @@ async def test_consulta_publicado_con_fin_devuelve_el_contrato_en_utc():
                 fecha_fin=date(2026, 12, 1),
                 hora_fin=time(22, 0),
                 owner_id=OWNER_CONTRATO,
+                imagen_tile="eventos/recital-tile.webp",
             )
         ]
     )
@@ -277,6 +278,9 @@ async def test_consulta_publicado_con_fin_devuelve_el_contrato_en_utc():
                 "asientos_por_fila": 10,
             }
         ],
+        "lugar": "Teatro Argentino",
+        "imagen_hero": None,
+        "imagen_tile": "eventos/recital-tile.webp",
     }
     assert repositorio.lecturas_publicadas == ["7"]
 
@@ -302,6 +306,9 @@ async def test_consulta_publicado_sin_fin_devuelve_fin_null():
         "inicio_venta",
         "moneda",
         "sectores",
+        "lugar",
+        "imagen_hero",
+        "imagen_tile",
     }
 
 
@@ -365,8 +372,8 @@ async def test_matriz_de_autorizacion_de_la_consulta(cabeceras, esperado):
         assert repositorio.lecturas_publicadas == []
 
 
-async def test_la_consulta_expone_solo_la_configuracion_para_inventario():
-    """`sectores` e `inicio_venta` sí van (sales los necesita); el resto del dominio, no."""
+async def test_la_consulta_expone_solo_lo_que_usa_sales():
+    """Inventario (`sectores`, `inicio_venta`) y lo descriptivo de mis entradas; el resto, no."""
     repositorio = RepositorioEventosEnMemoria([evento()])
 
     async with client(contenedor(repositorio)) as c:
@@ -374,7 +381,7 @@ async def test_la_consulta_expone_solo_la_configuracion_para_inventario():
 
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
-    assert not set(cuerpo) & {"publicado", "precio_desde", "lugar", "descripcion", "id"}
+    assert not set(cuerpo) & {"publicado", "precio_desde", "direccion", "descripcion", "tipo", "id"}
     assert cuerpo["sectores"][0]["asientos_por_fila"] == 10
     assert cuerpo["inicio_venta"] == "2026-11-01T00:00:00Z"
 
@@ -404,6 +411,9 @@ def test_openapi_documenta_la_consulta_por_id():
         "version_evento",
         "inicio_venta",
         "sectores",
+        "lugar",
+        "imagen_hero",
+        "imagen_tile",
     }
     assert publicado_out["properties"]["moneda"]["const"] == "ARS"
     assert publicado_out["properties"]["version_evento"]["examples"] == [1]
