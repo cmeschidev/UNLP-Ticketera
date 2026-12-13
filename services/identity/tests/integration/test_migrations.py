@@ -186,6 +186,44 @@ def test_customer_minimo_repara_las_cuentas_sin_rol_de_negocio(engine, database_
     assert result.returncode == 0, result.stderr
 
 
+def test_streams_con_punto_renombra_el_outbox_y_vuelve(engine, database_url):
+    """La migración pasa las filas del outbox a `identity.<agregado>` y el downgrade las devuelve."""
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", "673363b0e71b")
+    assert result.returncode == 0, result.stderr
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM outbox WHERE event_id LIKE 'ev-mig-%'"))
+            for i, stream in enumerate(("identity:events:usuario", "identity:events:solicitud_rol")):
+                conn.execute(
+                    text(
+                        "INSERT INTO outbox (event_id, event_type, version, stream, payload, occurred_at)"
+                        " VALUES (:id, 'X', 1, :stream, '{}', now())"
+                    ),
+                    {"id": f"ev-mig-{i}", "stream": stream},
+                )
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+
+    def streams():
+        with engine.connect() as conn:
+            filas = conn.execute(text("SELECT stream FROM outbox WHERE event_id LIKE 'ev-mig-%' ORDER BY event_id"))
+            return [s for (s,) in filas]
+
+    try:
+        assert streams() == ["identity.usuario", "identity.solicitud_rol"]
+        result = run_migrations(database_url, "downgrade", "673363b0e71b")
+        assert result.returncode == 0, result.stderr
+        assert streams() == ["identity:events:usuario", "identity:events:solicitud_rol"]
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM outbox WHERE event_id LIKE 'ev-mig-%'"))
+
+
 def test_el_modelo_coincide_con_las_migraciones(database_url):
     from conftest import run_migrations
 

@@ -1228,6 +1228,20 @@ Se modificaron `payments/payment-intents` y `payments/checkout`.
 - Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
   sin arrancar; hubo que bajar esa migración antes de cambiar.
 
+## 2026-12-13 — etapa2-identity-nombres-redis (Etapa 2)
+
+**Resumen:** identity adopta la convención de nombres en Redis de ADR-0004 (issue 01 de
+`nombres-en-redis`). Sus streams de eventos pasan a `identity.usuario` e `identity.solicitud_rol`, y
+el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modificaron
+`identity/role-management` e `identity/role-requests`.
+
+**Decisiones:**
+- El outbox guarda el stream en cada fila, así que una migración de datos (`e5b2c8d1f047`) renombra
+  las filas: los eventos pendientes al desplegar salen por el stream nuevo. Tiene downgrade.
+- Sin `RENAME` en Redis: ningún servicio consume estos streams todavía.
+
+**Problemas:**
+- Ninguno.
 ## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
 
 **Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
