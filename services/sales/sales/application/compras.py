@@ -488,6 +488,8 @@ class VistaCompra:
     tickets: list[TicketVista] = field(default_factory=list)
     # True solo cuando se consultó a payments en esta carga; habilita el link "Continuar el pago".
     pago_consultado: bool = False
+    # Fecha, lugar e imagen para el banner de la página (etapa2-sales-compra-visual); None si no existe.
+    evento: DatosDeEvento | None = None
 
 
 class ActualizarCompra:
@@ -538,7 +540,7 @@ class ActualizarCompra:
         with self.lectura() as repo:
             orden = repo.obtener_orden(orden_id)
             tickets = repo.tickets_de_orden(orden_id)
-        return VistaCompra(orden, reserva, evento.nombre if evento else "", tickets, pago_consultado)
+        return VistaCompra(orden, reserva, evento.nombre if evento else "", tickets, pago_consultado, evento)
 
 
 class EnviarConfirmaciones:

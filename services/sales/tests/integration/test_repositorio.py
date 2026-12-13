@@ -9,6 +9,7 @@ import pytest
 from fabricas import AHORA, config, reprogramar, sector_general, sector_numerado
 from sqlalchemy import text
 
+from sales.domain.configuracion import DatosDescriptivos
 from sales.domain.errores import CatalogoNoDisponible, ConfiguracionInvalida
 from sales.domain.valores import EstadoVenta
 from sales.infrastructure.sql import LecturaSql, UnidadDeTrabajoSql
@@ -81,6 +82,26 @@ def test_actualizar_estado_fechas_y_nombres(engine, evento_id):
     assert inv.estado is EstadoVenta.CANCELADO and inv.inicia_en == nuevo.inicia_en
     assert [s.nombre for s in inv.sectores] == ["Platea", "Campo VIP"]
     assert len(inv.sectores[0].asientos) == 10
+
+
+def test_descriptivos_se_guardan_actualizan_y_conservan(engine, evento_id):
+    uow = UnidadDeTrabajoSql(engine)
+    with uow() as repo:
+        repo.crear(cfg(evento_id), AHORA)  # sin descriptivos informados: nulos
+    with LecturaSql(engine)() as repo:
+        assert repo.obtener(evento_id).descriptivos == DatosDescriptivos()
+
+    informados = DatosDescriptivos("Teatro Argentino", "eventos/h.jpg", "eventos/t.webp")
+    with uow() as repo:
+        repo.actualizar(replace(cfg(evento_id), descriptivos=informados), AHORA)
+    with LecturaSql(engine)() as repo:
+        assert repo.obtener(evento_id).descriptivos == informados
+
+    with uow() as repo:  # un catalog anterior no los informa: quedan los guardados
+        repo.actualizar(cfg(evento_id, nombre="Otro"), AHORA)
+    with LecturaSql(engine)() as repo:
+        inv = repo.obtener(evento_id)
+    assert (inv.nombre, inv.descriptivos) == ("Otro", informados)
 
 
 def test_ids_de_otro_evento_es_configuracion_invalida(engine, evento_id):

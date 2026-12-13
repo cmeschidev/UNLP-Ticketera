@@ -163,6 +163,10 @@ def _item_desde_evento(datos: Mapping[str, Any]) -> dict[str, Any]:
     }
     if datos.get("fin") is not None:
         item["fecha_fin"], item["hora_fin"] = _fecha_hora_art(datos["fin"])
+    if "lugar" in datos:  # un catalog anterior no los informa y sales conserva los guardados
+        item["lugar"] = datos["lugar"]
+        item["imagen_hero"] = datos.get("imagen_hero")
+        item["imagen_tile"] = datos.get("imagen_tile")
     return item
 
 

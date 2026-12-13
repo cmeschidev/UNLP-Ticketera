@@ -98,6 +98,10 @@ class SincronizarInventario:
         with self.uow() as repo:
             repo.bloquear_evento(evento_id)
             config = catalogo.obtener_configuracion(evento_id)
+            if config.descriptivos is not None and config.descriptivos.descartadas:
+                log.warning(
+                    "imagen_de_catalog_descartada", evento_id=evento_id, campos=list(config.descriptivos.descartadas)
+                )
             actual = repo.obtener(evento_id)
             if actual is not None and actual.estado is EstadoVenta.CANCELADO:
                 config = replace(config, estado=EstadoVenta.CANCELADO)

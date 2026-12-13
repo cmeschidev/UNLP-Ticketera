@@ -21,7 +21,11 @@ Base común de los servicios:
 Modelo de datos: [`docs/sales/modelo-de-datos.md`](../../docs/sales/modelo-de-datos.md). Tablas
 `estado_venta_evento`, `inventario_sector` e `inventario_asiento`, con las invariantes (sin
 sobreventa, ids de catalog únicos, asiento reservado con reserva y vencimiento) garantizadas por
-la base.
+la base. `estado_venta_evento` guarda también el lugar y las rutas `imagen_hero` e `imagen_tile`
+que informa catalog: son datos descriptivos para "Mis entradas", se actualizan como el nombre o las
+fechas y no cuentan como cambio comercial. Una ruta de imagen inválida queda nula (log
+`imagen_de_catalog_descartada`); si la consulta individual de catalog no trae `lugar` (una versión
+anterior), sales conserva lo guardado.
 
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
@@ -60,7 +64,7 @@ la base.
 | `CATALOG_SYNC_INTERVALO_SEGUNDOS` | `60` | Cada cuánto se sincroniza el listado de catalog |
 | `SALES_DURACION_EVENTO_HORAS` | `3` | Duración provisoria de un evento (su fin = inicio + duración) |
 | `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner de respaldo si el listado de catalog no trae `owner_id` (lo recibe payments) |
-| `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets |
+| `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets, y raíz de las imágenes de los eventos |
 | `SALES_CACHE_HABILITADA` | `true` | Copia de la disponibilidad en Redis; con `false`, siempre se lee la base |
 | `CACHE_TIMEOUT_SEGUNDOS` | `0.5` | Timeout de cada operación de la caché en Redis (la conexión, 0,2 s) |
 
@@ -276,6 +280,23 @@ por SMS (`etapa2-sales-compra-confirmada`). En local el mail se ve en Mailpit
 
 - Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]`, `/mis-entradas`, `/entradas` (detalle
   de una entrada) y `/mi-compra` ("Ver mi compra" de un invitado).
+- `/mis-entradas` (mockup `docs/mockups/sales/mis-entradas.svg`) destaca arriba el próximo evento
+  con su `imagen_hero`, la cuenta regresiva en días de Argentina ("Hoy", "Mañana", "Faltan N días")
+  y sus entradas; debajo van los demás próximos por fecha, con su `imagen_tile` y las entradas en un
+  desplegable, y al final los pasados (ya terminados), atenuados y plegados. Las imágenes se piden a
+  la interfaz de catalog (`CATALOG_UI_URL`); un evento sin imagen, o cuya imagen no carga, muestra
+  la inicial de su nombre.
+- `/compra/{id}` (mockup `docs/mockups/sales/compra.svg`) usa el mismo banner: la `imagen_hero`, un
+  chip con el estado ("Compra confirmada", "Procesando tu pago", "El pago venció", "Compra
+  cancelada"), el nombre, la fecha y el lugar. Debajo van la cantidad de entradas y el total, y lo de
+  cada estado: con el pago pendiente, "Actualizar" y "Continuar el pago"; con la compra pagada, los
+  talones y "Ver mis entradas" (o "Ver mi compra" para un invitado) más "Seguir explorando eventos";
+  con el pago vencido, "Volver al evento". El banner y los talones viven en `componentes_evento.py`.
+- `/entradas` (mockup `docs/mockups/sales/entrada.svg`) usa el mismo banner con un chip por estado
+  ("Válida", "Cancelada", "Devuelta") y muestra la entrada como un ticket: sector, ubicación y precio
+  arriba de la línea de corte, y abajo el código con "Copiar" (lo copia al portapapeles del navegador
+  y muestra "Copiado" 2 s). Una entrada cancelada o devuelta se ve apagada, con el código tachado y
+  sin "Copiar". El portapapeles del navegador exige `localhost` o HTTPS.
 - El detalle de un ticket usa `POST` aunque es una lectura sin efectos: así el código (que en la
   Etapa III va a ser el contenido del QR) no queda en la URL, en el historial ni en la bitácora de
   solicitudes. Por lo mismo, la página `/entradas` no lleva el código en la URL: la entrada se elige

@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from sales.domain.configuracion import ConfiguracionDeVenta
+from sales.domain.configuracion import ConfiguracionDeVenta, DatosDescriptivos
 from sales.domain.errores import CatalogoNoDisponible, ConfiguracionInvalida
 from sales.domain.inventario import AsientoInventario, InventarioDeEvento, SectorInventario
 from sales.domain.valores import EstadoAsiento, EstadoVenta, Precio, TipoSector, VentanaDeVentas
@@ -75,6 +75,7 @@ class SqlInventario:
             inicia_en=ev.inicia_en,
             finaliza_en=ev.finaliza_en,
             ventas=VentanaDeVentas(ev.ventas_desde, ev.ventas_hasta),
+            descriptivos=DatosDescriptivos(ev.lugar, ev.imagen_hero, ev.imagen_tile),
             sectores=tuple(
                 SectorInventario(
                     sector_evento_id=s.sector_evento_id,
@@ -176,7 +177,7 @@ class SqlInventario:
 
 
 def _datos_evento(config: ConfiguracionDeVenta) -> dict:
-    return {
+    datos = {
         "evento_id": config.evento_id,
         "nombre": config.nombre,
         "owner_id": config.owner_id,
@@ -186,6 +187,11 @@ def _datos_evento(config: ConfiguracionDeVenta) -> dict:
         "ventas_desde": config.ventas.desde,
         "ventas_hasta": config.ventas.hasta,
     }
+    if config.descriptivos is not None:  # sin informar, se conservan los guardados
+        datos["lugar"] = config.descriptivos.lugar
+        datos["imagen_hero"] = config.descriptivos.imagen_hero
+        datos["imagen_tile"] = config.descriptivos.imagen_tile
+    return datos
 
 
 class UnidadDeTrabajoSql:
