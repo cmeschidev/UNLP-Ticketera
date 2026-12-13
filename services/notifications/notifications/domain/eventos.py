@@ -115,6 +115,8 @@ def regla_cortesia_emitida(evento: Envoltorio, contexto: ContextoReglas) -> Avis
 # (event_type, version) → regla; el stream de cada tipo de evento; y lo que cada regla usa de su plantilla.
 REGLAS: dict[tuple[str, int], Regla] = {("sales.cortesia.emitida", 1): regla_cortesia_emitida}
 STREAMS: dict[str, str] = {"sales.cortesia": "sales.cortesia.emitida"}
+# Streams cuyo productor llega en la Etapa III: no se crean ni se leen hasta entonces (ADR-0004).
+STREAMS_ETAPA_III: frozenset[str] = frozenset({"sales.cortesia"})
 USOS: tuple[UsoDePlantilla, ...] = (
     UsoDePlantilla(
         CORTESIA_EMITIDA.nombre, Canal.EMAIL, frozenset({"evento_nombre", "inicio_evento", "link_registro"})
@@ -126,8 +128,9 @@ def usos_de(plantilla: str) -> list[UsoDePlantilla]:
     return [u for u in USOS if u.plantilla == plantilla]
 
 
-def streams_con_regla() -> list[str]:
-    return sorted(STREAMS)
+def streams_con_regla(*, incluir_etapa_iii: bool = False) -> list[str]:
+    """Los streams que el consumidor lee: los que tienen regla, sin los de la Etapa III salvo que se pidan."""
+    return sorted(s for s in STREAMS if incluir_etapa_iii or s not in STREAMS_ETAPA_III)
 
 
 def aplicar_regla(evento: Envoltorio, contexto: ContextoReglas) -> AvisoAGenerar | None:

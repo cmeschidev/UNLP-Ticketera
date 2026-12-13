@@ -92,6 +92,8 @@ class NotificationsSettings:
     backoff_segundos: int = 30
     max_intentos: int = 6
     reclamo_segundos: int = 60
+    # Leer también los streams de la Etapa III (`sales.cortesia`), para probar las cortesías a mano
+    consumir_etapa_iii: bool = False
     lote_entrega: int = 20
     # Secretos de los envíos pendientes (MultiFernet)
     claves_cifrado: tuple[str, ...] = (CLAVE_CIFRADO_DESARROLLO,)
@@ -118,6 +120,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> NotificationsSettings
         backoff_segundos=_int(env, "NOTIFICATIONS_BACKOFF_SEGUNDOS", d.backoff_segundos),
         max_intentos=_int(env, "NOTIFICATIONS_MAX_INTENTOS", d.max_intentos),
         reclamo_segundos=_int(env, "NOTIFICATIONS_RECLAMO_SEGUNDOS", d.reclamo_segundos),
+        consumir_etapa_iii=_bool(env, "NOTIFICATIONS_CONSUMIR_ETAPA_III", d.consumir_etapa_iii),
         lote_entrega=_int(env, "NOTIFICATIONS_LOTE_ENTREGA", d.lote_entrega),
         claves_cifrado=_claves_fernet(env, "NOTIFICATIONS_CLAVE_CIFRADO", d.claves_cifrado),
         sms_url=_url(env, "NOTIFICATIONS_SMS_URL", d.sms_url),
