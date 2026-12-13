@@ -15,4 +15,4 @@
 
 - [x] 3.1 README de sales (página `/entradas`).
 - [x] 3.2 Suite de sales, `ruff check`, `ruff format --check` y `openspec validate etapa2-sales-entrada-visual --strict`.
-- [ ] 3.3 Desde un clon limpio y solo con Docker, `docker compose up --build` levanta todo y `/entradas` funciona como dice el README.
+- [x] 3.3 Desde un clon limpio y solo con Docker, `docker compose up --build` levanta todo y `/entradas` funciona como dice el README.

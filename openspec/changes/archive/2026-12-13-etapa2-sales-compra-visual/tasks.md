@@ -13,7 +13,7 @@
 
 - [x] 3.1 Armar la vista de la compra: chip y color por estado, resumen con la cantidad de ítems y el total, textos y acciones de cada estado; verificar con tests unitarios de los cuatro estados, con sesión y de invitado.
 - [x] 3.2 `compra.py` y el CSS según el mockup: banner, talones compactos, botón principal y link; el aviso del código de compra del invitado no cambia.
-- [ ] 3.3 Verificar en el navegador con el stack de Docker, en escritorio y celular: compra confirmada, pago pendiente y pago vencido.
+- [x] 3.3 Verificar en el navegador con el stack de Docker, en escritorio y celular: compra confirmada, pago pendiente y pago vencido.
 
 ## 4. Cierre
 
