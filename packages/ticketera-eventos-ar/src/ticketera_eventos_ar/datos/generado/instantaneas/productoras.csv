@@ -1,0 +1,41 @@
+id,nombre,perfil
+acorde-sur,Acorde Sur,Música clásica y de cámara en salas líricas
+cuyo-escena,Cuyo Escena,Teatro y música en salas de Mendoza y San Juan
+estadios-del-plata,Estadios del Plata,Grandes recitales en estadios y arenas
+la-noche-larga,La Noche Larga,Electrónica y fiestas en clubes y boliches
+mediterranea-shows,Mediterránea Shows,Cuarteto y música popular en Córdoba
+pena-federal,Peña Federal,Folklore y tango en teatros de todo el país
+risa-en-sala,Risa en Sala,Stand-up y comedia en teatros de la calle Corrientes
+sur-produce,Sur Produce,Rock e indie en teatros y clubes
+tres-por-cuatro,Tres por Cuatro,Jazz y músicas de improvisación en salas chicas
+urbano-live,Urbano Live,Trap y pop urbano para público joven
+prod-sur-rock-1,Producciones Sur Rock,"rock en la región sur, con foco en sur"
+prod-norte-rock-1,Producciones Norte Rock,"rock en la región norte, con foco en norte"
+prod-pampa-rock-1,Producciones Pampa Rock,"rock en la región pampa, con foco en pampa"
+prod-litoral-rock-1,Producciones Litoral Rock,"rock en la región litoral, con foco en litoral"
+prod-cuyo-rock-1,Producciones Cuyo Rock,"rock en la región cuyo, con foco en cuyo"
+prod-patagonia-rock-1,Producciones Patagonia Rock,"rock en la región patagonia, con foco en patagonia"
+prod-centro-rock-1,Producciones Centro Rock,"rock en la región centro, con foco en centro"
+prod-nea-rock-1,Producciones Nea Rock,"rock en la región nea, con foco en nea"
+prod-noa-rock-1,Producciones Noa Rock,"rock en la región noa, con foco en noa"
+prod-oeste-rock-1,Producciones Oeste Rock,"rock en la región oeste, con foco en oeste"
+prod-sur-folklore-1,Producciones Sur Folklore,"folklore en la región sur, con foco en sur"
+prod-norte-folklore-1,Producciones Norte Folklore,"folklore en la región norte, con foco en norte"
+prod-pampa-folklore-1,Producciones Pampa Folklore,"folklore en la región pampa, con foco en pampa"
+prod-litoral-folklore-1,Producciones Litoral Folklore,"folklore en la región litoral, con foco en litoral"
+prod-cuyo-folklore-1,Producciones Cuyo Folklore,"folklore en la región cuyo, con foco en cuyo"
+prod-patagonia-folklore-1,Producciones Patagonia Folklore,"folklore en la región patagonia, con foco en patagonia"
+prod-centro-folklore-1,Producciones Centro Folklore,"folklore en la región centro, con foco en centro"
+prod-nea-folklore-1,Producciones Nea Folklore,"folklore en la región nea, con foco en nea"
+prod-noa-folklore-1,Producciones Noa Folklore,"folklore en la región noa, con foco en noa"
+prod-oeste-folklore-1,Producciones Oeste Folklore,"folklore en la región oeste, con foco en oeste"
+prod-sur-teatro-1,Producciones Sur Teatro,"teatro en la región sur, con foco en sur"
+prod-norte-teatro-1,Producciones Norte Teatro,"teatro en la región norte, con foco en norte"
+prod-pampa-teatro-1,Producciones Pampa Teatro,"teatro en la región pampa, con foco en pampa"
+prod-litoral-teatro-1,Producciones Litoral Teatro,"teatro en la región litoral, con foco en litoral"
+prod-cuyo-teatro-1,Producciones Cuyo Teatro,"teatro en la región cuyo, con foco en cuyo"
+prod-patagonia-teatro-1,Producciones Patagonia Teatro,"teatro en la región patagonia, con foco en patagonia"
+prod-centro-teatro-1,Producciones Centro Teatro,"teatro en la región centro, con foco en centro"
+prod-nea-teatro-1,Producciones Nea Teatro,"teatro en la región nea, con foco en nea"
+prod-noa-teatro-1,Producciones Noa Teatro,"teatro en la región noa, con foco en noa"
+prod-oeste-teatro-1,Producciones Oeste Teatro,"teatro en la región oeste, con foco en oeste"

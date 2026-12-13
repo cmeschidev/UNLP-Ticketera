@@ -1448,3 +1448,37 @@ entrada cancelada o devuelta se ve apagada, con el código tachado y sin "Copiar
   importa `EntradaState` dentro de la función.
 - El portapapeles del navegador exige `localhost` o HTTPS: en otro host sin HTTPS "Copiar" puede no
   funcionar, aunque el código sigue visible.
+## 2026-12-12 — etapa2-platform-dataset-fuentes (Etapa 2)
+
+**Resumen:** fase 2 del dataset de eventos. Se agregan las etapas de construcción por fuentes
+reales al paquete `ticketera-eventos-ar`: pares artista–lugar desde el sitemap de Ticketek
+(12.783 únicos), resolución contra Wikidata de lugares y artistas (controles de 50/100 y
+resolución dirigida de los 200 artistas más frecuentes), instantáneas nacionales del SINCA
+(salas, centros, casas y 3.243 fiestas/festivales con provincias INDEC, coordenadas y
+procedencia CC-BY-4.0 preservadas), semillas de fiestas con mapeo temático honesto y el
+generador reproducible que produce el dataset ampliado de 1.500 eventos en `datos/generado/`
+(1.295 de fiestas y 174 de pares, determinista byte a byte, con reporte de trazabilidad). La
+carga integral de los 1.500 en un entorno aislado verificó correspondencia completa con sales
+y midió la degradación del escaneo por listado, que motivó la sincronización directa por ID
+(entrega de Catalog/Sales aparte). Se ajustaron las reglas de calidad para eventos sin artistas
+y lugares sintéticos con referencia, sin tocar el esquema SQLite.
+
+**Decisiones:**
+- Orden de fuentes: SINCA como fuente principal de lugares y fiestas, Ticketek para los pares
+  artista–lugar y Wikidata como enriquecimiento; YVERA/SINTA descartada por inaccesible por
+  programa (Cloudflare), con el hallazgo asentado en el design.
+- Carnaval no es cuarteto ni las temáticas comunitarias se fuerzan a géneros musicales: nueve
+  géneros temáticos nuevos (`fiesta/*`, `cultura/*`) cuya correspondencia con los seis tipos de
+  Catalog es una aproximación documentada existente.
+- Las asociaciones fiesta–recinto por proximidad se identifican como sintéticas, nunca como
+  verificadas; los asistentes históricos no se usan como capacidad simultánea (factor 0,25
+  acotado cuando la generación estima).
+
+**Problemas:**
+- El dataset de fiestas perdía la localidad por un nombre de columna mal escrito en la
+  normalización del incremento A; se corrigió regenerando desde los crudos, sin descargar de
+  nuevo.
+- Los códigos de provincia del SINCA difieren del INDEC estándar en cuatro códigos (14/18/22/26);
+  se verificó contra texto y coordenadas fila por fila antes de mapearlos.
+- Varias temáticas del SINCA (religiosa, cívica, productiva) no tienen género honesto en la
+  taxonomía clásica: quedan en géneros temáticos nuevos en vez de forzarse a folklore o cuarteto.
