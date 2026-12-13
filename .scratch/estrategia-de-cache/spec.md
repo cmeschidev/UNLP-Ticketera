@@ -54,9 +54,9 @@ Numeradas como las preguntas de la entrevista.
 - **Dónde (Q4).** Redis es la única caché de datos. No hay caché en la memoria del proceso. El
   listado responde `Cache-Control: public, max-age=10` y la disponibilidad sigue con `no-store`.
 - **Fallas (Q5).** Si Redis falla, se lee de la base y se loguea `cache_no_disponible`. Una
-  invalidación fallida se ignora porque el TTL la corrige. Un circuit breaker (`pybreaker`, como el
-  que sales ya usa con catalog y payments) deja de consultar Redis después de 5 fallos seguidos y
-  vuelve a probar a los 10 s. Ese breaker guarda su estado en la memoria del proceso, no en Redis.
+  invalidación fallida se ignora porque el TTL la corrige. Un circuit breaker deja de consultar Redis
+  después de 5 fallos seguidos y vuelve a probar a los 10 s. No es `pybreaker`, que serializa las
+  llamadas (ver ADR-0003). Ese breaker guarda su estado en la memoria del proceso, no en Redis.
 - **Disponibilidad (Q6).** Write-through: después del commit de cada cambio de inventario
   (reserva, vencimiento, resultado del pago y sincronización con catalog), sales recalcula la
   disponibilidad de ese evento y la escribe en Redis con un TTL de 5 s. La copia guarda el
@@ -66,8 +66,8 @@ Numeradas como las preguntas de la entrevista.
   defecto, con un aviso al arrancar si están apagados. Apagado, el servicio lee de la base, no
   escribe ni invalida nada en Redis y no cambia los headers HTTP.
 - **Estadísticas (Q8).** Contadores en Redis por dato, en la carpeta de cada servicio
-  (`catalog:cache:stats:listado:hit`, `catalog:cache:stats:listado:miss`,
-  `sales:cache:stats:disponibilidad:hit`, ...), que se incrementan en el mismo pipeline de la
+  (`catalog:cache:stats:listado:aciertos`, `catalog:cache:stats:listado:fallos`,
+  `sales:cache:stats:disponibilidad:aciertos`, ...), que se incrementan en el mismo pipeline de la
   lectura. Los errores de Redis se cuentan en la memoria del proceso. Cada servicio los expone en
   `GET /api/v1/cache/estadisticas`, para un usuario `admin` o `<servicio>:admin`, o con un token de
   servicio con `<servicio>:stats_reader` (como define la spec del dashboard), con el formato común del
@@ -80,7 +80,7 @@ Numeradas como las preguntas de la entrevista.
   En la entrevista se había elegido un paquete compartido `ticketera-cache` como primer paso; se
   cambió al revisar el ADR para no bloquear a catalog y sales detrás de platform.
 - **Timeout (Q10).** 0.5 s por operación por defecto y 0.2 s para conectar. Los timeouts cuentan
-  como errores.
+  como errores. Los 0.5 s son el plazo total, con el DNS incluido (ajustado al implementar sales).
 - **Un solo Redis (Q11).** El del compose, con prefijo por servicio. `CACHE_TIMEOUT_SEGUNDOS` se
   define una vez en `.env` y el compose lo pasa a cada servicio. Toda clave de caché lleva TTL.
   Redis queda con `maxmemory 512mb` y `maxmemory-policy noeviction`: nunca borra claves por su

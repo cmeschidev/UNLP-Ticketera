@@ -27,4 +27,5 @@ Estado al 2026-12-13. Cada archivo tiene su propia línea `Status:`, que es la q
 | [compra-sin-sesion](compra-sin-sesion/spec.md) | Compra de entradas sin iniciar sesión (comprador invitado) | II | en curso; issues: 01 y 02 done (PRs #169 y #170), 03 ready-for-agent, 04 blocked |
 | [simulador-stress](simulador-stress/spec.md) | Simulador y stress test, con la comparación con y sin caché | II | ready-for-agent |
 | [estrategia-de-cache](estrategia-de-cache/spec.md) | Estrategia de caché (listado de catalog y disponibilidad de sales); ver ADR-0003 | II | ready-for-agent; issues: 01, 02 y 03 ready-for-agent (ADR-0003 aceptado) |
+| [nombres-en-redis](nombres-en-redis/spec.md) | Nombres y vida de las claves en Redis; ver ADR-0004 | II | needs-triage; issues 01–03 needs-triage (ADR-0004 propuesta) |
 | [entradas-de-cortesia](entradas-de-cortesia/spec.md) | Cortesías y transferencia | III | ready-for-agent |

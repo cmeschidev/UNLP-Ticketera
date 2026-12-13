@@ -52,15 +52,22 @@ misma caché, con su propia fila en esta tabla.
   cuando Redis falla.
 - **Timeout:** 0.5 s por operación (`CACHE_TIMEOUT_SEGUNDOS`, una sola variable en `.env` que el
   compose pasa a cada servicio) y 0.2 s para conectar. Un timeout cuenta como error en las
-  estadísticas.
+  estadísticas. Los 0.5 s son el **plazo total** de la operación, con la resolución DNS, la
+  conexión y el comando: los timeouts del socket no cubren el DNS, que con el contenedor de Redis
+  detenido tarda unos 4 s en fallar (medido en sales).
+- **El breaker no serializa:** `pybreaker` mantiene un lock durante toda la llamada protegida, así
+  que dentro de un proceso las operaciones pasan de a una. Con Redis caído, 10 lecturas simultáneas
+  de sales tardaron 19 s cada una. La caché usa un breaker propio que solo protege los cambios de
+  estado y deja pasar una sola prueba al reabrir (sales: `CorteDeCache`).
 - **Interruptor de caché** por servicio: `CATALOG_CACHE_HABILITADA` y `SALES_CACHE_HABILITADA`,
   encendidos por defecto. Apagado, el servicio lee de la base, no escribe ni invalida nada en Redis y
   avisa al arrancar. Los headers HTTP no cambian. Permite comparar en el stress test tres corridas:
   sin caché, solo catalog, y catalog y sales.
 - **Estadísticas:** contadores de aciertos y fallos por dato en la carpeta de cada servicio
-  (`catalog:cache:stats:listado:hit`, `catalog:cache:stats:listado:miss`,
-  `sales:cache:stats:disponibilidad:hit`, ...). Los errores de Redis, incluidos los timeouts, se
-  cuentan en la memoria del proceso, porque con Redis caído no se pueden guardar ahí. Cada servicio
+  (`catalog:cache:stats:listado:aciertos`, `catalog:cache:stats:listado:fallos`,
+  `sales:cache:stats:disponibilidad:aciertos`, ...), con las mismas palabras que el endpoint de
+  estadísticas. Los errores de Redis, incluidos los timeouts, se cuentan en la memoria del proceso,
+  porque con Redis caído no se pueden guardar ahí. Cada servicio
   los expone en `GET /api/v1/cache/estadisticas`, para un usuario `admin` o `<servicio>:admin`, o con un
   token de servicio con el rol `<servicio>:stats_reader` (la misma autorización que define la spec
   del dashboard para las estadísticas de cada servicio), con este
