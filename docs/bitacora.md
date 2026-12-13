@@ -1155,3 +1155,20 @@ Se modificaron `payments/payment-intents` y `payments/checkout`.
   corría el payments viejo, que manda todo al login. Se resolvió levantándolo desde el worktree.
 - Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
   sin arrancar; hubo que bajar esa migración antes de cambiar.
+
+## 2026-12-13 — etapa2-payments-nombres-redis (Etapa 2)
+
+**Resumen:** payments adopta la convención de nombres en Redis de ADR-0004 (issue 03 de
+`nombres-en-redis`). La configuración de fallas de las pasarelas simuladas pasa a
+`payments:simulador_de_pagos:<pasarela>:fallas` y el stream `payments.pago` se publica con un tope
+aproximado de 10.000 mensajes. Se modificaron `payments/simulator` y `payments/payment-intents`.
+
+**Decisiones:**
+- Sin migrar la clave vieja: la configuración de fallas es de prueba y se reinicializa desde
+  `FAKE_GW_*`.
+- `MAXLEN ~ 10000` aproximado: Redis recorta por bloques, y la fuente durable de cada evento es el
+  outbox.
+
+**Problemas:**
+- Con un tope aproximado chico Redis no recorta, así que el test del tope verifica los argumentos
+  del `XADD` con un cliente espía en lugar de contar mensajes.

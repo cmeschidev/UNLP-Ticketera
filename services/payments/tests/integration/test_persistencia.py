@@ -255,6 +255,23 @@ def test_relay_publica_en_el_stream(db, redis_client):
     assert json.loads(campos["data"]) == {"intento_id": "i-1", "orden_id": "orden-1"}
 
 
+def test_relay_publica_con_tope(db, redis_client):
+    from payments.infrastructure.outbox import MAXLEN_STREAM
+
+    llamadas = []
+
+    class Espia:
+        def xadd(self, stream, campos, **kwargs):
+            llamadas.append(kwargs)
+            return redis_client.xadd(stream, campos, **kwargs)
+
+    registrar_evento(db)
+    assert OutboxRelay(db, Espia()).publicar_pendientes() == 1
+
+    assert MAXLEN_STREAM == 10_000
+    assert llamadas == [{"maxlen": MAXLEN_STREAM, "approximate": True}]
+
+
 def test_redis_caido_publica_cuando_vuelve(db, redis_client):
     from payments.infrastructure.redis_client import crear_cliente_redis
 
