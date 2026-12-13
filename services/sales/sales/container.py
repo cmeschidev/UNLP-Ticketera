@@ -23,7 +23,7 @@ from sales.application.compras import (
     EnviarConfirmaciones,
     IniciarCheckout,
 )
-from sales.application.inventario import SincronizarCatalogo
+from sales.application.inventario import ConsultarDisponibilidad, SincronizarCatalogo, SincronizarInventario
 from sales.application.reservas import (
     ConsultarReserva,
     ListarReservasDelUsuario,
@@ -35,6 +35,7 @@ from sales.domain.codigo_compra import CodigosDeCompra
 from sales.domain.comprador import CodigosDeVerificacion
 from sales.domain.listado import ParametrosProvisorios
 from sales.domain.puertos import (
+    CacheDeInventario,
     CatalogoDeEventos,
     CuentasDeIdentity,
     LimitadorDeConsultas,
@@ -43,7 +44,9 @@ from sales.domain.puertos import (
     LocksRapidos,
     Notificador,
     PasarelaDePagos,
+    SinCache,
 )
+from sales.infrastructure.cache_inventario import OPERACIONES_EN_CURSO, CacheDeInventarioRedis
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.compras_sql import LecturaDeComprasSql, UnidadDeTrabajoComprasSql
 from sales.infrastructure.identity_client import CuentasHttp
@@ -69,6 +72,9 @@ from ticketera_auth import (
     get_auth_config,
     load_service_client_config,
 )
+from ticketera_logging import get_logger
+
+log = get_logger("sales.container")
 
 
 class Container:
@@ -89,6 +95,7 @@ class Container:
         notificador: Notificador | None = None,
         limitador_mi_compra: LimitadorDeConsultas | None = None,
         cuentas: CuentasDeIdentity | None = None,
+        cache: CacheDeInventario | None = None,
     ) -> None:
         self.settings = settings or load_settings()
         self.auth_config = auth_config or get_auth_config()
@@ -104,6 +111,7 @@ class Container:
         self._notificador = notificador
         self._limitador_mi_compra = limitador_mi_compra
         self._cuentas = cuentas
+        self._cache = cache
 
     @cached_property
     def engine(self) -> Engine:
@@ -137,6 +145,42 @@ class Container:
     @cached_property
     def lectura(self) -> LecturaSql:
         return LecturaSql(self.engine)
+
+    # --- caché de la disponibilidad (etapa2-sales-cache-disponibilidad, design D5) -------------
+
+    @cached_property
+    def cache_redis(self) -> CacheDeInventarioRedis:
+        """Caché en Redis con un cliente propio: `CACHE_TIMEOUT_SEGUNDOS` es el plazo total de cada
+        operación, DNS incluido (design D9), y el pool tiene tantas conexiones como operaciones en
+        curso. Existe aunque la caché esté apagada: las estadísticas leen sus contadores igual."""
+        if isinstance(self._cache, CacheDeInventarioRedis):
+            return self._cache
+        s = self.settings
+        client = crear_cliente_redis(
+            s.redis_url,
+            timeout_seconds=s.cache_timeout_segundos,
+            connect_timeout_seconds=min(0.2, s.cache_timeout_segundos),
+            decode_responses=False,
+            max_connections=OPERACIONES_EN_CURSO,
+        )
+        return CacheDeInventarioRedis(client, plazo_segundos=s.cache_timeout_segundos)
+
+    @cached_property
+    def cache_inventario(self) -> CacheDeInventario:
+        """La caché que usan los casos de uso: `cache_redis`, o `SinCache` con
+        `SALES_CACHE_HABILITADA=false`."""
+        if self._cache is not None:
+            return self._cache
+        if not self.settings.cache_habilitada:
+            log.warning("cache_deshabilitada", variable="SALES_CACHE_HABILITADA")
+            return SinCache()
+        return self.cache_redis
+
+    def consultar_disponibilidad(self) -> ConsultarDisponibilidad:
+        return ConsultarDisponibilidad(self.lectura, self.cache_inventario)
+
+    def sincronizar_inventario(self) -> SincronizarInventario:
+        return SincronizarInventario(self.uow, cache=self.cache_inventario)
 
     # --- reservas ---------------------------------------------------------------------------
 
@@ -181,6 +225,7 @@ class Container:
             limitador=self.limitador_invitados,
             max_reservas_activas_invitado=s.invitado_max_reservas_activas,
             vigencia_token_horas=s.invitado_token_ttl_horas,
+            cache=self.cache_inventario,
         )
 
     def token_para_entregar(self) -> TokenParaEntregar:
@@ -193,7 +238,7 @@ class Container:
         return ListarReservasDelUsuario(self.uow_compras)
 
     def vencer_reservas(self) -> VencerReservas:
-        return VencerReservas(self.uow_reservas)
+        return VencerReservas(self.uow_reservas, lectura_inventario=self.lectura, cache=self.cache_inventario)
 
     # --- compras ------------------------------------------------------------------------------
 
@@ -232,11 +277,21 @@ class Container:
 
     def consultar_pagos_en_curso(self) -> ConsultarPagosEnCurso:
         return ConsultarPagosEnCurso(
-            self.uow_compras, sales_ui_url=self.settings.sales_ui_url, codigos=self.codigos_compra
+            self.uow_compras,
+            sales_ui_url=self.settings.sales_ui_url,
+            codigos=self.codigos_compra,
+            lectura_inventario=self.lectura,
+            cache=self.cache_inventario,
         )
 
     def actualizar_compra(self) -> ActualizarCompra:
-        return ActualizarCompra(self.uow_compras, self.lectura_compras, codigos=self.codigos_compra)
+        return ActualizarCompra(
+            self.uow_compras,
+            self.lectura_compras,
+            codigos=self.codigos_compra,
+            lectura_inventario=self.lectura,
+            cache=self.cache_inventario,
+        )
 
     @cached_property
     def codigos_compra(self) -> CodigosDeCompra:
@@ -321,7 +376,7 @@ class Container:
         return self._catalogo
 
     async def sincronizar_catalogo(self) -> SincronizarCatalogo:
-        return SincronizarCatalogo(self.uow, await self.catalogo(), self.provisorios)
+        return SincronizarCatalogo(self.uow, await self.catalogo(), self.provisorios, cache=self.cache_inventario)
 
     # --- payments --------------------------------------------------------------------------------
 

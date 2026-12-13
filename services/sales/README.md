@@ -21,12 +21,17 @@ Base común de los servicios:
 Modelo de datos: [`docs/sales/modelo-de-datos.md`](../../docs/sales/modelo-de-datos.md). Tablas
 `estado_venta_evento`, `inventario_sector` e `inventario_asiento`, con las invariantes (sin
 sobreventa, ids de catalog únicos, asiento reservado con reserva y vencimiento) garantizadas por
-la base.
+la base. `estado_venta_evento` guarda también el lugar y las rutas `imagen_hero` e `imagen_tile`
+que informa catalog: son datos descriptivos para "Mis entradas", se actualizan como el nombre o las
+fechas y no cuentan como cambio comercial. Una ruta de imagen inválida queda nula (log
+`imagen_de_catalog_descartada`); si la consulta individual de catalog no trae `lugar` (una versión
+anterior), sales conserva lo guardado.
 
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
 | `PUT /api/v1/events/{event_id}/inventory` | token de servicio con el rol `sales:inventario` (cliente `catalog`) | "Sincronizá ya" de un evento: sales consulta ese evento directamente por ID (`GET /api/v1/events/{evento_id}` de catalog, con su token `catalog:reader`) y lo aplica con la misma conciliación que el ciclo periódico. 200 (`creado`, `actualizado`, `sin_cambios`), 401, 403, 404 `EVENT_NOT_FOUND`, 409 `IMMUTABLE_CONFIGURATION`, 422, 502 `CATALOG_INVALID_CONFIGURATION` / `CATALOG_REJECTED`, 503 `CATALOG_UNAVAILABLE` |
-| `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, con `Cache-Control: no-store`. 200, 404, 422 |
+| `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, desde una copia en Redis de hasta 5 s (ver abajo), con `Cache-Control: no-store`. 200, 404, 422 |
+| `GET /api/v1/cache/estadisticas` | usuario `admin` o `sales:admin`, o token de servicio con `sales:stats_reader` | Aciertos, fallos y tasa de aciertos de la copia, y fallas de Redis del proceso. Con Redis caído, los contadores vienen en `null`. 200, 401, 403 |
 | Página `/eventos/[evento_id]` | pública (reserva un `customer` o, sin sesión, un comprador invitado) | La misma disponibilidad con el plano de asientos y, si el evento está a la venta, la selección y la reserva ([mockups](../../docs/mockups/sales/README.md)) |
 
 - **Sincronización desde el listado de catalog (`etapa1-sales-eventos-catalog`).** Al arrancar y
@@ -59,7 +64,51 @@ la base.
 | `CATALOG_SYNC_INTERVALO_SEGUNDOS` | `60` | Cada cuánto se sincroniza el listado de catalog |
 | `SALES_DURACION_EVENTO_HORAS` | `3` | Duración provisoria de un evento (su fin = inicio + duración) |
 | `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner de respaldo si el listado de catalog no trae `owner_id` (lo recibe payments) |
-| `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets |
+| `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets, y raíz de las imágenes de los eventos |
+| `SALES_CACHE_HABILITADA` | `true` | Copia de la disponibilidad en Redis; con `false`, siempre se lee la base |
+| `CACHE_TIMEOUT_SEGUNDOS` | `0.5` | Timeout de cada operación de la caché en Redis (la conexión, 0,2 s) |
+
+### Caché de la disponibilidad (Etapa II)
+
+Estrategia en [ADR-0003](../../docs/adr/0003-estrategia-de-cache.md); change
+`etapa2-sales-cache-disponibilidad`.
+
+- **Copia de hasta 5 s.** La disponibilidad de un evento sale de una copia de su inventario en
+  Redis (`sales:cache:disponibilidad:<evento_id>`, vence a los 5 s). Sin copia, se lee la base y se
+  guarda. `a_la_venta` se calcula en cada consulta con la hora actual.
+- **Write-through.** Después de confirmar un cambio de inventario (reservar, vencer una reserva,
+  aprobar o vencer un pago, vencer una orden sin intento, sincronizar con catalog y suspender),
+  sales vuelve a leer el inventario de la base y reescribe la copia: un cambio se ve enseguida.
+  Un cambio hecho a mano en la base, fuera de esos casos de uso, se ve cuando vence la copia.
+- **La copia no decide una reserva.** La reserva valida siempre contra la base, con sus locks: una
+  copia vieja nunca permite reservar un asiento ocupado.
+- **Si Redis falla, sigue con la base.** Cada operación de la caché tiene un plazo total de
+  `CACHE_TIMEOUT_SEGUNDOS` (0,5 s), que incluye la resolución del nombre `redis`, la conexión y el
+  comando. Corre en un pool de 8 hilos: con Redis colgado nunca hay más de 8 operaciones ni 8
+  conexiones vivas. Cada falla se loguea como `cache_no_disponible` y se cuenta en las
+  estadísticas. Tras 5 fallas seguidas, el corte deja de consultar Redis por 10 s y después vuelve
+  a probar con una sola consulta a la vez.
+- **Escrituras ordenadas.** Cada copia lleva la marca del momento en que se leyó la base: un
+  refresco lento, o una consulta sin copia que leyó antes de una reserva, no pisa una copia más
+  nueva.
+- **Pendiente, para un change aparte de resiliencia de Redis en sales:** los locks rápidos de las
+  reservas y los límites de invitados y de "Ver mi compra" tienen timeouts de socket que no cubren
+  la resolución del nombre. Con el contenedor de Redis detenido, una reserva puede esperar unos 4 s
+  antes de seguir sin locks ni límites. Además, los breakers de catalog y payments (`pybreaker`)
+  hacen sus llamadas de a una por proceso. Este change no los modifica.
+- **Estadísticas.** Los contadores `sales:cache:stats:disponibilidad:aciertos` y `...:fallos` se
+  ven en `GET /api/v1/cache/estadisticas`, por ejemplo con el token de un admin:
+
+  ```bash
+  curl -H "Authorization: Bearer $TOKEN" http://localhost:8003/api/v1/cache/estadisticas
+  ```
+
+- **Apagarla en local**, para comparar el stress test con y sin caché:
+
+  ```bash
+  SALES_CACHE_HABILITADA=false docker compose up -d sales
+  docker compose exec redis redis-cli KEYS 'sales:cache:disponibilidad:*'   # vacío
+  ```
 
 ## Reservas (Etapa I)
 
@@ -231,6 +280,23 @@ por SMS (`etapa2-sales-compra-confirmada`). En local el mail se ve en Mailpit
 
 - Páginas: `/reservas/[reserva_id]`, `/compra/[orden_id]`, `/mis-entradas`, `/entradas` (detalle
   de una entrada) y `/mi-compra` ("Ver mi compra" de un invitado).
+- `/mis-entradas` (mockup `docs/mockups/sales/mis-entradas.svg`) destaca arriba el próximo evento
+  con su `imagen_hero`, la cuenta regresiva en días de Argentina ("Hoy", "Mañana", "Faltan N días")
+  y sus entradas; debajo van los demás próximos por fecha, con su `imagen_tile` y las entradas en un
+  desplegable, y al final los pasados (ya terminados), atenuados y plegados. Las imágenes se piden a
+  la interfaz de catalog (`CATALOG_UI_URL`); un evento sin imagen, o cuya imagen no carga, muestra
+  la inicial de su nombre.
+- `/compra/{id}` (mockup `docs/mockups/sales/compra.svg`) usa el mismo banner: la `imagen_hero`, un
+  chip con el estado ("Compra confirmada", "Procesando tu pago", "El pago venció", "Compra
+  cancelada"), el nombre, la fecha y el lugar. Debajo van la cantidad de entradas y el total, y lo de
+  cada estado: con el pago pendiente, "Actualizar" y "Continuar el pago"; con la compra pagada, los
+  talones y "Ver mis entradas" (o "Ver mi compra" para un invitado) más "Seguir explorando eventos";
+  con el pago vencido, "Volver al evento". El banner y los talones viven en `componentes_evento.py`.
+- `/entradas` (mockup `docs/mockups/sales/entrada.svg`) usa el mismo banner con un chip por estado
+  ("Válida", "Cancelada", "Devuelta") y muestra la entrada como un ticket: sector, ubicación y precio
+  arriba de la línea de corte, y abajo el código con "Copiar" (lo copia al portapapeles del navegador
+  y muestra "Copiado" 2 s). Una entrada cancelada o devuelta se ve apagada, con el código tachado y
+  sin "Copiar". El portapapeles del navegador exige `localhost` o HTTPS.
 - El detalle de un ticket usa `POST` aunque es una lectura sin efectos: así el código (que en la
   Etapa III va a ser el contenido del QR) no queda en la URL, en el historial ni en la bitácora de
   solicitudes. Por lo mismo, la página `/entradas` no lleva el código en la URL: la entrada se elige

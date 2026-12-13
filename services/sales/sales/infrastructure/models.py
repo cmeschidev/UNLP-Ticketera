@@ -79,6 +79,10 @@ class EstadoVentaEventoRow(SQLModel, table=True):
     finaliza_en: datetime = _ts()
     ventas_desde: datetime = _ts()
     ventas_hasta: datetime = _ts()
+    # Descriptivos para mis entradas (etapa2-sales-mis-entradas-visual): nulos hasta que catalog los informe.
+    lugar: str | None = Field(default=None, sa_column=Column(String(200), nullable=True))
+    imagen_hero: str | None = Field(default=None, sa_column=Column(String(200), nullable=True))
+    imagen_tile: str | None = Field(default=None, sa_column=Column(String(200), nullable=True))
     creado_en: datetime = _ts()
     actualizado_en: datetime = _ts()
 

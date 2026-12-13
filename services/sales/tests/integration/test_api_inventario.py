@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sales.container import Container
 from sales.domain.errores import CatalogoRechazo, ConfiguracionInvalida, EventoNoEncontrado
 from sales.domain.listado import ParametrosProvisorios
+from sales.domain.puertos import SinCache
 from sales.domain.valores import EstadoVenta, Precio
 from sales.infrastructure.catalog_client import CatalogoHttp, CatalogoResiliente, crear_breaker
 from sales.infrastructure.redis_client import crear_cliente_redis
@@ -357,7 +358,8 @@ async def test_eventos_distintos_en_paralelo(api, evento_id, engine):
 
 
 async def test_disponibilidad_publica(api, evento_id, engine):
-    async with api(CatalogoFalso(cfg(evento_id))) as c:
+    # Cambia la base por SQL, sin pasar por los casos de uso: sin caché, para leerlo de la base.
+    async with api(CatalogoFalso(cfg(evento_id)), cache=SinCache()) as c:
         await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
         with engine.begin() as conn:
             conn.execute(
@@ -390,7 +392,9 @@ async def test_disponibilidad_cerrada_en_la_ultima_hora(api, evento_id):
 
 
 async def test_cambio_de_asiento_se_ve_enseguida(api, evento_id, engine):
-    async with api(CatalogoFalso(cfg(evento_id))) as c:
+    """Sin caché, un cambio hecho directo en la base se ve en la consulta siguiente. Con la caché,
+    los cambios de los casos de uso reescriben la copia: test_cache_disponibilidad.py."""
+    async with api(CatalogoFalso(cfg(evento_id)), cache=SinCache()) as c:
         await c.put(f"/api/v1/events/{evento_id}/inventory", headers=auth())
         antes = (await c.get(f"/api/v1/events/{evento_id}/availability")).json()
         primero = antes["sectores"][0]["asientos"][0]["asiento_evento_id"]

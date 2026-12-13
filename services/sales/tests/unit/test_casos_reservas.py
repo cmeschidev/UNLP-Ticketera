@@ -7,7 +7,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from fabricas import AHORA, config, sector_general, sector_numerado
+from fabricas import AHORA, CacheFalsa, config, sector_general, sector_numerado
 
 from sales.application.reservas import (
     ConsultarReserva,
@@ -254,6 +254,7 @@ def mundo():
             limitador=kw.get("limitador"),
             max_reservas_activas_invitado=kw.get("max_activas", 2),
             vigencia_token_horas=24,
+            cache=kw.get("cache"),
         )
 
     return type(
@@ -669,3 +670,73 @@ def test_consultar_como_invitado(mundo):
     # Quien reservó como invitado y después inició sesión en el mismo navegador sigue viéndola.
     assert consultar.ejecutar(rid, U1, False, primera.token_emitido).reserva.id == rid
     assert consultar.ejecutar(rid, uuid.uuid4(), True).reserva.id == rid  # admin
+
+
+# --- write-through de la disponibilidad (etapa2-sales-cache-disponibilidad) --------------------
+
+
+def test_reserva_nueva_refresca_la_copia_con_el_estado_confirmado(mundo):
+    cache = CacheFalsa()
+    mundo.caso(cache=cache).ejecutar(U1, k(), "101", items(A1, campo=2))
+    assert cache.escrituras == ["101"]
+    platea, campo = cache.copias["101"].sectores
+    assert platea.cantidad_reservada == 1 and campo.cantidad_reservada == 2
+
+
+def test_reserva_de_invitado_refresca_la_copia(mundo):
+    cache = CacheFalsa()
+    invitado(mundo, PedidoDeInvitado(None, IP), cache=cache)
+    assert cache.escrituras == ["101"]
+
+
+def test_reintento_idempotente_no_refresca(mundo):
+    cache, clave = CacheFalsa(), k()
+    mundo.caso(cache=cache).ejecutar(U1, clave, "101", items(A1))
+    mundo.caso(cache=cache).ejecutar(U1, clave, "101", items(A1))
+    assert cache.escrituras == ["101"]
+
+
+def test_rechazo_no_refresca(mundo):
+    cache = CacheFalsa()
+    mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A1))
+    with pytest.raises(AsientosNoDisponibles):
+        mundo.caso(cache=cache).ejecutar(U1, k(), "101", items(A1))
+    with pytest.raises(EventoNoEncontrado):
+        mundo.caso(cache=cache).ejecutar(U1, k(), "999", items(A2))
+    assert cache.escrituras == []
+
+
+def test_cache_caida_no_cambia_el_resultado_de_la_reserva(mundo):
+    r = mundo.caso(cache=CacheFalsa(caida=True)).ejecutar(U1, k(), "101", items(A1))
+    assert r.nueva and mundo.base.asientos[A1] == (EstadoAsiento.RESERVADO, r.reserva.id)
+    assert mundo.registro.intentos[-1].resultado is ResultadoIntento.EXITO
+
+
+def test_refresco_que_falla_no_cambia_el_resultado_de_la_reserva(mundo):
+    class CacheQueExplota(CacheFalsa):
+        def escribir(self, inventario):
+            raise RuntimeError("no debería pasar, pero si pasa no corta")
+
+    r = mundo.caso(cache=CacheQueExplota()).ejecutar(U1, k(), "101", items(A1))
+    assert r.nueva and mundo.registro.intentos[-1].resultado is ResultadoIntento.EXITO
+
+
+def test_vencer_refresca_solo_si_vencio(mundo):
+    r = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    cache = CacheFalsa()
+    vencer = VencerReservas(uow_de(mundo.base), mundo.reloj, lectura_inventario=lectura_de(mundo.base), cache=cache)
+    assert vencer.vencer(r.id) == 0  # todavía vigente
+    assert cache.escrituras == []
+
+    mundo.reloj.valor = r.vence_en
+    assert vencer.vencer(r.id) == 1
+    assert cache.escrituras == ["101"]
+    assert cache.copias["101"].sectores[0].cantidad_reservada == 0
+
+    assert vencer.vencer(r.id) == 0  # ya vencida: no hay cambio
+    assert cache.escrituras == ["101"]
+
+
+def test_vencer_con_cache_exige_la_lectura(mundo):
+    with pytest.raises(ValueError):
+        VencerReservas(uow_de(mundo.base), mundo.reloj, cache=CacheFalsa())
