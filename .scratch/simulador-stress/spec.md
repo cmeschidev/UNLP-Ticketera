@@ -3,7 +3,7 @@
 Status: ready-for-agent
 
 Etapa II (adelantada el 2026-12-09). El enunciado pedía el informe del stress test en la Etapa III,
-pero no hay Etapa III: el informe se presenta en la Etapa II. Surge de una entrevista con `/grill-me` del 2026-11-22. Depende de APIs que todavía no existen: la creación de eventos en catalog y la compra
+pero se presenta en la Etapa II. Surge de una entrevista con `/grill-me` del 2026-11-22. Depende de APIs que todavía no existen: la creación de eventos en catalog y la compra
 de entradas en sales.
 
 ## Problem Statement
@@ -86,7 +86,7 @@ Al terminar, se verifica que ninguna entrada se haya vendido dos veces.
 
 ## Further Notes
 
-- Entregable "stress test" de `docs/requerimientos.pdf`, que el enunciado ubica en la Etapa III. Como no hay Etapa III, el simulador y el informe con escenarios y resultados se presentan en la Etapa II.
+- Entregable "stress test" de `docs/requerimientos.pdf`, que el enunciado ubica en la Etapa III. El simulador y el informe con escenarios y resultados se presentan en la Etapa II.
 - **Comparación con y sin caché** ([ADR-0003](../../docs/adr/0003-estrategia-de-cache.md), [`estrategia-de-cache`](../estrategia-de-cache/spec.md)): el mismo escenario se corre tres veces, con los interruptores de caché de catalog y sales (`CATALOG_CACHE_HABILITADA`, `SALES_CACHE_HABILITADA`) en: los dos apagados, solo catalog encendido, y los dos encendidos. Antes y después de cada corrida se lee `GET /api/v1/cache/estadisticas` de cada servicio, y el informe compara latencias, requests por segundo, errores y tasa de aciertos.
 - Orden sugerido: la base del servicio con los escenarios de usuarios y pagos, el estado para el dashboard y el entorno separado; después los escenarios de eventos y compras cuando catalog y sales tengan sus APIs.
 - Se relaciona con la spec del dashboard (`.scratch/dashboard-de-estado/spec.md`), que define el contrato genérico de estadísticas.
@@ -111,3 +111,5 @@ Al terminar, se verifica que ninguna entrada se haya vendido dos veces.
   la comparación con y sin caché de ADR-0003 (tres corridas con los interruptores de caché y lectura
   de `GET /api/v1/cache/estadisticas`), definida en la entrevista con `/grilling` de
   `.scratch/estrategia-de-cache/`.
+- 2026-12-13: vuelve a haber Etapa III, con las entradas de cortesía
+  (`.scratch/entradas-de-cortesia/`). El simulador y el informe del stress test siguen en la Etapa II.
