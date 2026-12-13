@@ -37,8 +37,9 @@ from identity.infrastructure.models import (
     UsuarioRow,
 )
 
-STREAM_USUARIO = "identity:events:usuario"
-STREAM_SOLICITUD_ROL = "identity:events:solicitud_rol"
+# Streams de eventos de dominio: `<servicio>.<agregado>` (ADR-0004).
+STREAM_USUARIO = "identity.usuario"
+STREAM_SOLICITUD_ROL = "identity.solicitud_rol"
 # Clave del advisory lock que serializa la sincronización de clientes de servicio entre réplicas.
 LOCK_SINCRONIZAR_CLIENTES = 0x7C5E_0001
 

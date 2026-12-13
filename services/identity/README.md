@@ -134,10 +134,10 @@ resumen, un link al detalle y una referencia. Un administrador lo decide en `/ad
 - El resumen y la referencia **no deben llevar datos personales**: la referencia viaja en los eventos. El
   link tiene que apuntar a un origen de `AUTH_ALLOWED_ORIGINS`.
 
-**Eventos** (versión 1, stream `identity:events:solicitud_rol`): `SolicitudRolCreada`,
+**Eventos** (versión 1, stream `identity.solicitud_rol`): `SolicitudRolCreada`,
 `SolicitudRolAprobada`, `SolicitudRolRechazada` y `SolicitudRolCancelada`, con `solicitud_id`, `user_id`,
 `rol`, `servicio`, `referencia` y, en las decisiones, `decidida_por`. Los cambios de roles siguen en
-`identity:events:usuario` (`RolAsignado`, `RolRevocado`); entre los dos streams no hay orden garantizado.
+`identity.usuario` (`RolAsignado`, `RolRevocado`); entre los dos streams no hay orden garantizado.
 En una baja hecha por un servicio, `revocado_por` es `svc:<client_id>`.
 
 **Habilitar un rol nuevo** es solo configuración, en el cliente del servicio dueño:
