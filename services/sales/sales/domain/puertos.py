@@ -378,6 +378,10 @@ class TicketVista:
     usuario_id: uuid.UUID | None = None  # dueño del ticket, para decidir el acceso (no se expone)
     evento_finaliza_en: datetime | None = None
     invitado_id: uuid.UUID | None = None  # o el invitado dueño (etapa2-sales-checkout-invitado)
+    # Descriptivos del evento para mis entradas (etapa2-sales-mis-entradas-visual); nulos si catalog no los informó.
+    evento_lugar: str | None = None
+    evento_imagen_hero: str | None = None
+    evento_imagen_tile: str | None = None
 
 
 class LecturaDeCompras(Protocol):

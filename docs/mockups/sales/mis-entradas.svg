@@ -1,18 +1,156 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560" viewBox="0 0 800 560" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1180" viewBox="0 0 800 1180" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>sales - /mis-entradas</title>
-  <rect width="800" height="560" fill="#0d1117"/>
+  <defs>
+    <!-- Imágenes simuladas: en la página son imagen_hero e imagen_tile del evento, servidas por catalog -->
+    <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d5090"/>
+      <stop offset="0.55" stop-color="#3a2a6e"/>
+      <stop offset="1" stop-color="#7a2e5c"/>
+    </linearGradient>
+    <linearGradient id="velo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.2" stop-color="#0d1117" stop-opacity="0"/>
+      <stop offset="0.6" stop-color="#0d1117" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#0d1117" stop-opacity="0.94"/>
+    </linearGradient>
+    <linearGradient id="tile1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f6f5c"/>
+      <stop offset="1" stop-color="#0d3b4f"/>
+    </linearGradient>
+    <linearGradient id="tile3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6b4a1f"/>
+      <stop offset="1" stop-color="#3b2a12"/>
+    </linearGradient>
+    <radialGradient id="luz" cx="0.5" cy="0" r="0.8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="recorteHero"><path d="M40 292 V142 Q40 132 50 132 H750 Q760 132 760 142 V292 Z"/></clipPath>
+  </defs>
+
+  <rect width="800" height="1180" fill="#0d1117"/>
+
+  <!-- Encabezado común -->
   <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
   <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
   <circle cx="762" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="762" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M755 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
-  <text x="40" y="90" fill="#e8edf4" font-size="24" font-weight="bold">Mis entradas</text>
-  <rect x="40" y="112" width="720" height="250" rx="8" fill="#161b24" stroke="#263042"/>
-  <text x="64" y="146" fill="#e8edf4" font-size="16" font-weight="bold">Recital demo tiketeAR</text>
-  <text x="64" y="178" fill="#8b98ab" font-size="13">Platea · Fila A, asiento 1 · $ 15.000,00 · VALIDO</text>
-  <text x="64" y="200" fill="#e8edf4" font-size="12">a3f8c12d-....</text>
-  <text x="64" y="234" fill="#8b98ab" font-size="13">Campo · General · $ 8.000,00 · VALIDO</text>
-  <text x="64" y="256" fill="#e8edf4" font-size="12">4bd921ee-....</text>
-  <rect x="40" y="382" width="720" height="110" rx="8" fill="#161b24" stroke="#263042"/>
-  <text x="64" y="416" fill="#e8edf4" font-size="16" font-weight="bold">Sin entradas</text>
-  <text x="64" y="444" fill="#8b98ab" font-size="13">Todavía no tenés entradas</text>
-  <text x="64" y="472" fill="#4fa8dc" font-size="13">Ir al evento demo →</text>
+
+  <text x="40" y="96" fill="#e8edf4" font-size="26" font-weight="bold">Mis entradas</text>
+  <text x="40" y="118" fill="#9aa6b8" font-size="13">6 entradas en 4 eventos</text>
+
+  <!-- 1. El próximo evento, destacado: banner bajo (imagen_hero) con el título encima -->
+  <rect x="40" y="132" width="720" height="410" rx="10" fill="#161b24" stroke="#263042"/>
+  <g clip-path="url(#recorteHero)">
+    <rect x="40" y="132" width="720" height="160" fill="url(#hero)"/>
+    <ellipse cx="250" cy="132" rx="140" ry="130" fill="url(#luz)"/>
+    <ellipse cx="560" cy="132" rx="120" ry="115" fill="url(#luz)"/>
+    <path d="M40 272 L140 250 L230 264 L330 244 L430 262 L540 248 L640 260 L760 250 L760 292 L40 292 Z" fill="#0d1117" fill-opacity="0.55"/>
+    <rect x="40" y="132" width="720" height="160" fill="url(#velo)"/>
+  </g>
+  <text x="740" y="152" fill="#e8edf4" fill-opacity="0.7" font-size="11" text-anchor="end">imagen_hero · encuadre arriba</text>
+  <rect x="60" y="206" width="198" height="24" rx="12" fill="#4fa8dc"/>
+  <text x="159" y="222" fill="#0d1117" font-size="12" font-weight="bold" text-anchor="middle" letter-spacing="0.6">PRÓXIMO · FALTAN 8 DÍAS</text>
+  <text x="60" y="256" fill="#ffffff" font-size="26" font-weight="bold">Concierto de primavera</text>
+  <text x="60" y="279" fill="#d5dde8" font-size="14">Lun 21/12/2026 · 20:00 h  ·  Teatro Argentino</text>
+
+  <text x="60" y="320" fill="#9aa6b8" font-size="12" font-weight="bold" letter-spacing="1">TUS 2 ENTRADAS · PLATEA NUMERADA</text>
+
+  <g transform="translate(0,-60)">
+  <!-- Talón de entrada (estilo tk-entrada: muescas y línea punteada) -->
+  <g>
+    <rect x="60" y="394" width="330" height="188" rx="12" fill="#12263f" stroke="#263042"/>
+    <circle cx="60" cy="432" r="11" fill="#161b24" stroke="#263042"/>
+    <circle cx="390" cy="432" r="11" fill="#161b24" stroke="#263042"/>
+    <rect x="48" y="420" width="12" height="24" fill="#161b24"/>
+    <rect x="390" y="420" width="12" height="24" fill="#161b24"/>
+    <line x1="80" y1="432" x2="370" y2="432" stroke="#4fa8dc" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="6 5"/>
+    <text x="82" y="418" fill="#4fa8dc" font-size="11" font-weight="bold" letter-spacing="1.5">ENTRADA</text>
+    <rect x="312" y="404" width="58" height="20" rx="10" fill="#4cc38a" fill-opacity="0.18"/>
+    <text x="341" y="418" fill="#4cc38a" font-size="11" text-anchor="middle">Válida</text>
+    <text x="82" y="462" fill="#e8edf4" font-size="15" font-weight="bold">Platea numerada</text>
+    <text x="82" y="484" fill="#e8edf4" font-size="13">Fila A · Asiento 3</text>
+    <text x="82" y="506" fill="#9aa6b8" font-size="12">$ 100,00</text>
+    <text x="82" y="528" fill="#9aa6b8" font-size="11" font-family="monospace">a3f8c12d-5e4b-…</text>
+    <rect x="82" y="542" width="130" height="28" rx="6" fill="#4fa8dc" fill-opacity="0.16"/>
+    <text x="147" y="561" fill="#4fa8dc" font-size="12" text-anchor="middle">Ver la entrada</text>
+  </g>
+  <g>
+    <rect x="410" y="394" width="330" height="188" rx="12" fill="#12263f" stroke="#263042"/>
+    <circle cx="410" cy="432" r="11" fill="#161b24" stroke="#263042"/>
+    <circle cx="740" cy="432" r="11" fill="#161b24" stroke="#263042"/>
+    <rect x="398" y="420" width="12" height="24" fill="#161b24"/>
+    <rect x="740" y="420" width="12" height="24" fill="#161b24"/>
+    <line x1="430" y1="432" x2="720" y2="432" stroke="#4fa8dc" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="6 5"/>
+    <text x="432" y="418" fill="#4fa8dc" font-size="11" font-weight="bold" letter-spacing="1.5">ENTRADA</text>
+    <rect x="662" y="404" width="58" height="20" rx="10" fill="#4cc38a" fill-opacity="0.18"/>
+    <text x="691" y="418" fill="#4cc38a" font-size="11" text-anchor="middle">Válida</text>
+    <text x="432" y="462" fill="#e8edf4" font-size="15" font-weight="bold">Platea numerada</text>
+    <text x="432" y="484" fill="#e8edf4" font-size="13">Fila A · Asiento 4</text>
+    <text x="432" y="506" fill="#9aa6b8" font-size="12">$ 100,00</text>
+    <text x="432" y="528" fill="#9aa6b8" font-size="11" font-family="monospace">7c01be93-2a6f-…</text>
+    <rect x="432" y="542" width="130" height="28" rx="6" fill="#4fa8dc" fill-opacity="0.16"/>
+    <text x="497" y="561" fill="#4fa8dc" font-size="12" text-anchor="middle">Ver la entrada</text>
+  </g>
+  </g>
+
+  <g transform="translate(0,-60)">
+  <!-- 2. Próximos -->
+  <text x="40" y="644" fill="#e8edf4" font-size="18" font-weight="bold">Próximos</text>
+  <text x="128" y="644" fill="#9aa6b8" font-size="13">ordenados por fecha</text>
+
+  <!-- Evento con imagen_tile, desplegado -->
+  <rect x="40" y="660" width="720" height="236" rx="10" fill="#161b24" stroke="#263042"/>
+  <rect x="56" y="676" width="96" height="96" rx="8" fill="url(#tile1)"/>
+  <circle cx="104" cy="716" r="22" fill="#ffffff" fill-opacity="0.12"/>
+  <path d="M68 772 L94 744 L112 760 L128 742 L152 772 Z" fill="#0d1117" fill-opacity="0.4"/>
+  <text x="104" y="767" fill="#e8edf4" fill-opacity="0.7" font-size="9" text-anchor="middle">imagen_tile</text>
+  <text x="172" y="700" fill="#e8edf4" font-size="17" font-weight="bold">Festival de verano</text>
+  <text x="172" y="724" fill="#9aa6b8" font-size="13">Dom 10/01/2027 · 22:00 h  ·  Estadio Único</text>
+  <text x="172" y="750" fill="#e8edf4" font-size="13">2 entradas · Campo</text>
+  <rect x="644" y="684" width="100" height="22" rx="11" fill="#4fa8dc" fill-opacity="0.14"/>
+  <text x="694" y="699" fill="#4fa8dc" font-size="11" text-anchor="middle">Faltan 28 días</text>
+  <text x="744" y="730" fill="#4fa8dc" font-size="13" text-anchor="end">Ocultar entradas ▴</text>
+  <line x1="56" y1="792" x2="744" y2="792" stroke="#263042"/>
+  <!-- Entradas en filas compactas, con el mismo talón en miniatura -->
+  <rect x="56" y="804" width="688" height="36" rx="8" fill="#12263f"/>
+  <circle cx="56" cy="822" r="7" fill="#161b24"/><circle cx="744" cy="822" r="7" fill="#161b24"/>
+  <text x="76" y="827" fill="#4fa8dc" font-size="10" font-weight="bold" letter-spacing="1.2">ENTRADA</text>
+  <text x="150" y="827" fill="#e8edf4" font-size="13">Campo · General · $ 50,00</text>
+  <text x="420" y="827" fill="#9aa6b8" font-size="11" font-family="monospace">4bd921ee-…</text>
+  <text x="540" y="827" fill="#4cc38a" font-size="12">Válida</text>
+  <text x="728" y="827" fill="#4fa8dc" font-size="12" text-anchor="end">Ver la entrada</text>
+  <rect x="56" y="848" width="688" height="36" rx="8" fill="#12263f"/>
+  <circle cx="56" cy="866" r="7" fill="#161b24"/><circle cx="744" cy="866" r="7" fill="#161b24"/>
+  <text x="76" y="871" fill="#4fa8dc" font-size="10" font-weight="bold" letter-spacing="1.2">ENTRADA</text>
+  <text x="150" y="871" fill="#e8edf4" font-size="13">Campo · General · $ 50,00</text>
+  <text x="420" y="871" fill="#9aa6b8" font-size="11" font-family="monospace">9e33a0c4-…</text>
+  <text x="540" y="871" fill="#4cc38a" font-size="12">Válida</text>
+  <text x="728" y="871" fill="#4fa8dc" font-size="12" text-anchor="end">Ver la entrada</text>
+
+  <!-- Evento sin imagen: inicial sobre el color del tipo de evento, plegado -->
+  <rect x="40" y="908" width="720" height="128" rx="10" fill="#161b24" stroke="#263042"/>
+  <rect x="56" y="924" width="96" height="96" rx="8" fill="#12263f" stroke="#4fa8dc" stroke-opacity="0.35"/>
+  <text x="104" y="986" fill="#4fa8dc" font-size="40" font-weight="bold" text-anchor="middle">O</text>
+  <text x="172" y="948" fill="#e8edf4" font-size="17" font-weight="bold">Obra de teatro independiente</text>
+  <text x="172" y="972" fill="#9aa6b8" font-size="13">Mar 02/02/2027 · 19:30 h  ·  Sala Ópera</text>
+  <text x="172" y="998" fill="#e8edf4" font-size="13">1 entrada · Fila C · Asiento 12</text>
+  <rect x="644" y="932" width="100" height="22" rx="11" fill="#4fa8dc" fill-opacity="0.14"/>
+  <text x="694" y="947" fill="#4fa8dc" font-size="11" text-anchor="middle">Faltan 51 días</text>
+  <text x="744" y="978" fill="#4fa8dc" font-size="13" text-anchor="end">Ver entradas ▾</text>
+  <text x="172" y="1020" fill="#9aa6b8" font-size="11">Sin imagen en catalog: la inicial del evento ocupa el lugar de la foto</text>
+
+  <!-- 3. Pasados, plegados y atenuados -->
+  <text x="40" y="1080" fill="#e8edf4" font-size="18" font-weight="bold">Pasados</text>
+  <text x="116" y="1080" fill="#9aa6b8" font-size="13">(1)</text>
+  <text x="760" y="1080" fill="#4fa8dc" font-size="13" text-anchor="end">Ocultar ▴</text>
+  <g opacity="0.55">
+    <rect x="40" y="1096" width="720" height="88" rx="10" fill="#161b24" stroke="#263042"/>
+    <rect x="56" y="1108" width="64" height="64" rx="8" fill="url(#tile3)"/>
+    <text x="140" y="1132" fill="#e8edf4" font-size="15" font-weight="bold">Noche de jazz</text>
+    <text x="140" y="1156" fill="#9aa6b8" font-size="13">Dom 15/11/2026 · 21:00 h  ·  Pasaje Dardo Rocha  ·  1 entrada</text>
+    <rect x="652" y="1122" width="88" height="22" rx="11" fill="#9aa6b8" fill-opacity="0.16"/>
+    <text x="696" y="1137" fill="#9aa6b8" font-size="11" text-anchor="middle">Finalizado</text>
+  </g>
+
+  <text x="40" y="1214" fill="#9aa6b8" font-size="11">imagen_hero en el banner del destacado e imagen_tile en la lista, rutas de catalog. Sin entradas: "Todavía no tenés entradas", como hoy.</text>
+  </g>
 </svg>

@@ -582,6 +582,7 @@ def test_actualizar_compra_consulta_y_aplica(m):
     vista = ActualizarCompra(m.uow, m.lectura, m.reloj).ejecutar(orden.id, U1, False, pagos)
     assert vista.orden.estado is EstadoOrden.PAGADA and len(vista.tickets) == 4
     assert vista.reserva.id == r.id and vista.evento_nombre == "Recital X"
+    assert vista.evento is m.e.evento  # fecha, lugar e imagen para el banner de la página
 
 
 def test_actualizar_compra_con_payments_caido(m):
@@ -589,6 +590,7 @@ def test_actualizar_compra_con_payments_caido(m):
     pagos.fallar = [PagosNoDisponible("x")]
     vista = ActualizarCompra(m.uow, m.lectura, m.reloj).ejecutar(orden.id, U1, False, pagos)
     assert vista.orden.pendiente and vista.tickets == []
+    assert vista.evento.nombre == "Recital X"  # el banner no depende de payments
 
 
 def test_actualizar_compra_ajena(m):

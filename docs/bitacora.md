@@ -1379,3 +1379,72 @@ informa aciertos, fallos y errores. Se agregó `sales/cache` y se modificó `sal
 - Queda pendiente un change aparte sobre la resiliencia de Redis en sales: con Redis detenido, una
   reserva de invitado tarda 12,2 s por los locks y los límites, y los breakers de catalog y payments
   siguen con `pybreaker`.
+
+## 2026-12-13 — etapa2-sales-mis-entradas-visual (Etapa 2)
+
+**Resumen:** `/mis-entradas` destaca arriba el próximo evento, con su `imagen_hero` en un banner, la
+cuenta regresiva en días de Argentina y sus entradas como talones; debajo van los demás próximos por
+fecha y, al final, los pasados, atenuados y plegados. Para eso sales guarda el lugar y las dos rutas
+de imagen de cada evento en `estado_venta_evento` (migración `a9d3f6b2c8e5`) y catalog los suma a la
+consulta individual. Se modificaron `sales/tickets`, `sales/inventory-sync` y
+`catalog/event-contract`.
+
+**Decisiones:**
+- Guardar en sales y no consultar a catalog al mostrar: la página no depende de que catalog responda.
+- El lugar y las imágenes son datos descriptivos: se actualizan como el nombre y no bloquean la venta.
+  Una ruta que no pasa la validación se descarta con el warning `imagen_de_catalog_descartada`.
+- Un catalog anterior, sin los campos nuevos, se toma como "no informado": sales conserva lo
+  guardado en lugar de borrarlo.
+- Sin imagen, o si no carga, se ve la inicial del evento por CSS, sin `onerror`.
+- El destacado pasó de una imagen grande a un banner bajo con el título encima de la foto, encuadrado
+  más arriba (`center 30%`), después de verlo en el navegador.
+- La etiqueta de cada entrada dice "Válida", "Cancelada" o "Devuelta", como en `/entradas`.
+
+**Problemas:**
+- Un `rx.foreach` le pasa el índice como segundo argumento a la función: `tarjeta_evento(e,
+  pasado=False)` recibía el índice en `pasado`. Se separó en `tarjeta_proxima` y `tarjeta_pasada`.
+- Los días de la semana de los tests y del mockup estaban mal calculados; se corrigieron.
+- En el render de Reflex los acentos van escapados (`\u00d3`): las aserciones buscan clases o textos
+  sin acentos.
+
+## 2026-12-13 — etapa2-sales-compra-visual (Etapa 2)
+
+**Resumen:** `/compra/{id}` usa el mismo banner del evento, con un chip por estado ("Compra
+confirmada", "Procesando tu pago", "El pago venció", "Compra cancelada"), una línea con la cantidad
+de entradas y el total, y lo de cada estado: con el pago pendiente, "Actualizar" y "Continuar el
+pago"; con la compra pagada, los talones, "Ver mis entradas" (o "Ver mi compra" para un invitado) y
+"Seguir explorando eventos"; con el pago vencido, "Volver al evento". Se modificaron
+`sales/checkout` y `sales/tickets`.
+
+**Decisiones:**
+- El banner, el talón compacto y los formatos pasaron de `mis_entradas.py` a
+  `componentes_evento.py`, que usan las tres páginas.
+- `DatosDeEvento` suma el lugar y la imagen, y `VistaCompra` lo lleva completo. El pedido a payments
+  no cambia: se arma campo por campo.
+- La cantidad sale de los ítems de la reserva, porque con el pago pendiente todavía no hay tickets.
+- En esta página los talones van en una sola columna: la tarjeta es más angosta que la de mis
+  entradas y en dos columnas quedaban apretados.
+
+**Problemas:**
+- La tabla de tickets anterior no entraba en el celular; los talones la reemplazan.
+
+## 2026-12-13 — etapa2-sales-entrada-visual (Etapa 2)
+
+**Resumen:** `/entradas` usa el mismo banner con un chip por estado y muestra la entrada como un
+ticket: sector, ubicación y precio arriba de la línea de corte, y abajo el código con "Copiar". Una
+entrada cancelada o devuelta se ve apagada, con el código tachado y sin "Copiar". Se modificó
+`sales/tickets`.
+
+**Decisiones:**
+- Se dejó de mostrar la hora de fin ("a 00:00 h"), que confundía y ninguna otra página muestra.
+- "Copiar" usa `rx.set_clipboard` y vuelve a decir "Copiar" a los 2 s con un evento en segundo plano;
+  un contador hace que una segunda copia reinicie la espera.
+- En el celular el código se parte por el guion del medio, en dos partes, y no en cualquier
+  carácter.
+
+**Problemas:**
+- `componentes_evento.py` importaba `TEXTOS_ESTADO` y `EntradaState` de `entrada.py`, y ahora
+  `entrada.py` importa de él: los textos de estado pasaron a `componentes_evento.py` y el talón
+  importa `EntradaState` dentro de la función.
+- El portapapeles del navegador exige `localhost` o HTTPS: en otro host sin HTTPS "Copiar" puede no
+  funcionar, aunque el código sigue visible.

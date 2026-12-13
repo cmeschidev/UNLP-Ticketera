@@ -64,6 +64,7 @@ class RepoMemoria:
             finaliza_en=config.finaliza_en,
             ventas=config.ventas,
             sectores=tuple(replace(s, nombre=nombres[s.sector_evento_id]) for s in actual.sectores),
+            descriptivos=config.descriptivos if config.descriptivos is not None else actual.descriptivos,
         )
 
     def eventos_habilitados(self):
@@ -128,6 +129,40 @@ def test_notificacion_repetida_sin_cambios(base):
     antes = copy.deepcopy(base.datos)
     assert sincronizar(base, config()).resultado is Resultado.SIN_CAMBIOS
     assert base.datos == antes
+
+
+def test_lugar_cambiado_actualiza_sin_tocar_el_inventario(base):
+    from sales.domain.configuracion import DatosDescriptivos
+
+    sincronizar(base, replace(config(), descriptivos=DatosDescriptivos("Teatro Argentino")))
+    sectores = base.datos["101"].sectores
+    r = sincronizar(base, replace(config(), descriptivos=DatosDescriptivos("Sala Ópera", None, "eventos/e.webp")))
+    assert r.resultado is Resultado.ACTUALIZADO
+    assert base.datos["101"].descriptivos == DatosDescriptivos("Sala Ópera", None, "eventos/e.webp")
+    assert base.datos["101"].sectores == sectores
+
+
+def test_catalog_sin_descriptivos_los_conserva(base):
+    from sales.domain.configuracion import DatosDescriptivos
+
+    sincronizar(base, replace(config(), descriptivos=DatosDescriptivos("Teatro Argentino")))
+    assert sincronizar(base, config()).resultado is Resultado.SIN_CAMBIOS
+    assert base.datos["101"].descriptivos.lugar == "Teatro Argentino"
+
+
+def test_ruta_descartada_se_registra(base):
+    from structlog.testing import capture_logs
+
+    from sales.domain.configuracion import DatosDescriptivos
+
+    descriptivos = DatosDescriptivos.desde_catalog("Teatro", "https://otro.sitio/x.png", None)
+    with capture_logs() as logs:
+        r = sincronizar(base, replace(config(), descriptivos=descriptivos))
+    assert r.resultado is Resultado.CREADO
+    aviso = [entrada for entrada in logs if entrada["event"] == "imagen_de_catalog_descartada"]
+    assert aviso == [
+        {"event": "imagen_de_catalog_descartada", "evento_id": "101", "campos": ["imagen_hero"], "log_level": "warning"}
+    ]
 
 
 def test_reprogramacion_actualiza_fechas(base):

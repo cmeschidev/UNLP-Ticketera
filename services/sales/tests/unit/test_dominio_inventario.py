@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fabricas import AHORA, config, reprogramar, sector_general, sector_numerado
 
-from sales.domain.configuracion import AsientoConfig, SectorConfig
+from sales.domain.configuracion import AsientoConfig, DatosDescriptivos, SectorConfig
 from sales.domain.errores import ConfiguracionInmutable, ConfiguracionInvalida
 from sales.domain.inventario import ConciliadorDeInventario, InventarioDeEvento, Resultado, SectorInventario
 from sales.domain.valores import EstadoVenta, Precio, TipoSector, VentanaDeVentas
@@ -242,6 +242,26 @@ def test_cambio_de_nombre_de_sector_actualiza():
     platea, campo = c.sectores
     nuevo = replace(c, sectores=(platea, replace(campo, nombre="Campo VIP")))
     assert conciliar(InventarioDeEvento.desde_configuracion(c), nuevo) is Resultado.ACTUALIZADO
+
+
+def test_cambio_de_lugar_o_imagen_actualiza_sin_tocar_el_inventario():
+    c = replace(config(), descriptivos=DatosDescriptivos("Teatro Argentino", None, "eventos/e1.webp"))
+    inv = InventarioDeEvento.desde_configuracion(c)
+    assert conciliar(inv, c) is Resultado.SIN_CAMBIOS
+    assert conciliar(inv, replace(c, descriptivos=DatosDescriptivos("Sala Ópera", None, "eventos/e1.webp"))) is (
+        Resultado.ACTUALIZADO
+    )
+    assert conciliar(inv, replace(c, descriptivos=DatosDescriptivos("Teatro Argentino"))) is Resultado.ACTUALIZADO
+
+
+def test_catalog_sin_descriptivos_conserva_los_guardados():
+    guardado = replace(config(), descriptivos=DatosDescriptivos("Teatro Argentino", "eventos/h.jpg", None))
+    inv = InventarioDeEvento.desde_configuracion(guardado)
+    assert conciliar(inv, replace(guardado, descriptivos=None)) is Resultado.SIN_CAMBIOS
+
+
+def test_descartadas_no_cuentan_al_comparar():
+    assert DatosDescriptivos("A", descartadas=("imagen_hero",)) == DatosDescriptivos("A")
 
 
 def test_precio_cambiado_es_inmutable():
