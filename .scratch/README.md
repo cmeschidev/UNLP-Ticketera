@@ -22,7 +22,8 @@ Estado al 2026-12-13. Cada archivo tiene su propia línea `Status:`, que es la q
 | [sales-menu-usuario](sales-menu-usuario/spec.md) | Header de sales con el menú de usuario | I | done |
 | [solicitudes-de-roles](solicitudes-de-roles/spec.md) | Solicitudes de roles en identity | I | done (el change de catalog, `etapa2-catalog-solicitud-event-owner`, pasa a la Etapa II) |
 | [dashboard-de-estado](dashboard-de-estado/spec.md) | Dashboard de estado y estadísticas | II | ready-for-agent |
-| [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent (servicio hecho con `etapa2-notifications-cola-plantillas`; faltan identity y sales) |
+| [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent (servicio hecho con `etapa2-notifications-cola-plantillas`; sales ya integrado; identity en `notificaciones-identity`) |
+| [notificaciones-identity](notificaciones-identity/spec.md) | Avisos de identity y recuperación de contraseña | II | ready-for-agent |
 | [dataset-eventos-ar](dataset-eventos-ar/spec.md) | Dataset de eventos de Argentina (semillas y corpus de recomendaciones) | II | fase 1 done (`etapa2-platform-dataset-eventos`); fase 2 ready-for-agent |
 | [compra-sin-sesion](compra-sin-sesion/spec.md) | Compra de entradas sin iniciar sesión (comprador invitado) | II | en curso; issues: 01 y 02 done (PRs #169 y #170), 03 ready-for-agent, 04 blocked |
 | [simulador-stress](simulador-stress/spec.md) | Simulador y stress test, con la comparación con y sin caché | II | ready-for-agent |
