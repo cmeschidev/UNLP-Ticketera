@@ -26,7 +26,8 @@ la base.
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
 | `PUT /api/v1/events/{event_id}/inventory` | token de servicio con el rol `sales:inventario` (cliente `catalog`) | "Sincronizá ya" de un evento: sales consulta ese evento directamente por ID (`GET /api/v1/events/{evento_id}` de catalog, con su token `catalog:reader`) y lo aplica con la misma conciliación que el ciclo periódico. 200 (`creado`, `actualizado`, `sin_cambios`), 401, 403, 404 `EVENT_NOT_FOUND`, 409 `IMMUTABLE_CONFIGURATION`, 422, 502 `CATALOG_INVALID_CONFIGURATION` / `CATALOG_REJECTED`, 503 `CATALOG_UNAVAILABLE` |
-| `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, con `Cache-Control: no-store`. 200, 404, 422 |
+| `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, desde una copia en Redis de hasta 5 s (ver abajo), con `Cache-Control: no-store`. 200, 404, 422 |
+| `GET /api/v1/cache/estadisticas` | usuario `admin` o `sales:admin`, o token de servicio con `sales:stats_reader` | Aciertos, fallos y tasa de aciertos de la copia, y fallas de Redis del proceso. Con Redis caído, los contadores vienen en `null`. 200, 401, 403 |
 | Página `/eventos/[evento_id]` | pública (reserva un `customer` o, sin sesión, un comprador invitado) | La misma disponibilidad con el plano de asientos y, si el evento está a la venta, la selección y la reserva ([mockups](../../docs/mockups/sales/README.md)) |
 
 - **Sincronización desde el listado de catalog (`etapa1-sales-eventos-catalog`).** Al arrancar y
@@ -60,6 +61,50 @@ la base.
 | `SALES_DURACION_EVENTO_HORAS` | `3` | Duración provisoria de un evento (su fin = inicio + duración) |
 | `SALES_OWNER_PROVISORIO_ID` | `00000000-0000-4000-8000-000000000001` | Owner de respaldo si el listado de catalog no trae `owner_id` (lo recibe payments) |
 | `CATALOG_UI_URL` | `http://localhost:3002` | Catálogo al que enlaza "Mis entradas" sin tickets |
+| `SALES_CACHE_HABILITADA` | `true` | Copia de la disponibilidad en Redis; con `false`, siempre se lee la base |
+| `CACHE_TIMEOUT_SEGUNDOS` | `0.5` | Timeout de cada operación de la caché en Redis (la conexión, 0,2 s) |
+
+### Caché de la disponibilidad (Etapa II)
+
+Estrategia en [ADR-0003](../../docs/adr/0003-estrategia-de-cache.md); change
+`etapa2-sales-cache-disponibilidad`.
+
+- **Copia de hasta 5 s.** La disponibilidad de un evento sale de una copia de su inventario en
+  Redis (`sales:cache:disponibilidad:<evento_id>`, vence a los 5 s). Sin copia, se lee la base y se
+  guarda. `a_la_venta` se calcula en cada consulta con la hora actual.
+- **Write-through.** Después de confirmar un cambio de inventario (reservar, vencer una reserva,
+  aprobar o vencer un pago, vencer una orden sin intento, sincronizar con catalog y suspender),
+  sales vuelve a leer el inventario de la base y reescribe la copia: un cambio se ve enseguida.
+  Un cambio hecho a mano en la base, fuera de esos casos de uso, se ve cuando vence la copia.
+- **La copia no decide una reserva.** La reserva valida siempre contra la base, con sus locks: una
+  copia vieja nunca permite reservar un asiento ocupado.
+- **Si Redis falla, sigue con la base.** Cada operación de la caché tiene un plazo total de
+  `CACHE_TIMEOUT_SEGUNDOS` (0,5 s), que incluye la resolución del nombre `redis`, la conexión y el
+  comando. Corre en un pool de 8 hilos: con Redis colgado nunca hay más de 8 operaciones ni 8
+  conexiones vivas. Cada falla se loguea como `cache_no_disponible` y se cuenta en las
+  estadísticas. Tras 5 fallas seguidas, el corte deja de consultar Redis por 10 s y después vuelve
+  a probar con una sola consulta a la vez.
+- **Escrituras ordenadas.** Cada copia lleva la marca del momento en que se leyó la base: un
+  refresco lento, o una consulta sin copia que leyó antes de una reserva, no pisa una copia más
+  nueva.
+- **Pendiente, para un change aparte de resiliencia de Redis en sales:** los locks rápidos de las
+  reservas y los límites de invitados y de "Ver mi compra" tienen timeouts de socket que no cubren
+  la resolución del nombre. Con el contenedor de Redis detenido, una reserva puede esperar unos 4 s
+  antes de seguir sin locks ni límites. Además, los breakers de catalog y payments (`pybreaker`)
+  hacen sus llamadas de a una por proceso. Este change no los modifica.
+- **Estadísticas.** Los contadores `sales:cache:stats:disponibilidad:aciertos` y `...:fallos` se
+  ven en `GET /api/v1/cache/estadisticas`, por ejemplo con el token de un admin:
+
+  ```bash
+  curl -H "Authorization: Bearer $TOKEN" http://localhost:8003/api/v1/cache/estadisticas
+  ```
+
+- **Apagarla en local**, para comparar el stress test con y sin caché:
+
+  ```bash
+  SALES_CACHE_HABILITADA=false docker compose up -d sales
+  docker compose exec redis redis-cli KEYS 'sales:cache:disponibilidad:*'   # vacío
+  ```
 
 ## Reservas (Etapa I)
 

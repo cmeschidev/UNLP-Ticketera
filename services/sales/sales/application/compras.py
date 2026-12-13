@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sales.application.inventario import RelojSistema
+from sales.application.inventario import RefrescarDisponibilidad, RelojSistema
 from sales.application.reservas import invitado_vigente
 from sales.domain.codigo_compra import CLAVE_DESARROLLO, CodigosDeCompra, es_valido
 from sales.domain.comprador import DatosDeCuenta
@@ -48,6 +48,7 @@ from sales.domain.errores import (
     TicketNoEncontrado,
 )
 from sales.domain.puertos import (
+    CacheDeInventario,
     CuentasDeIdentity,
     FabricaLecturaDeCompras,
     LimitadorDeConsultas,
@@ -55,6 +56,7 @@ from sales.domain.puertos import (
     PasarelaDePagos,
     Reloj,
     TicketVista,
+    UnidadDeTrabajo,
     UnidadDeTrabajoCompras,
 )
 from sales.domain.reservas import ClaveIdempotencia, Reserva, reserva_vencida
@@ -227,11 +229,15 @@ class AplicarResultadoDePago:
         reloj: Reloj | None = None,
         emisor: EmisorDeTickets | None = None,
         codigos: CodigosDeCompra | None = None,
+        *,
+        lectura_inventario: UnidadDeTrabajo | None = None,
+        cache: CacheDeInventario | None = None,
     ) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
         self.emisor = emisor or EmisorDeTickets()
         self.codigos = codigos or CodigosDeCompra(CLAVE_DESARROLLO)
+        self.refrescar = RefrescarDisponibilidad(lectura_inventario, cache)
 
     def ejecutar(self, orden: Orden, resultado: ResultadoDePago) -> str:
         """Devuelve `pagada`, `vencida`, `sin_cambios` o `anomalia`."""
@@ -270,6 +276,8 @@ class AplicarResultadoDePago:
                     return "sin_cambios"
                 _vencer(repo, reserva, actual, ahora)
                 desenlace = "vencida"
+        # Pagada (reservado -> vendido) o vencida (se libera): el inventario cambió.
+        self.refrescar.ejecutar(reserva.evento_id)
         log.info("resultado_de_pago_aplicado", orden_id=orden.id, intento_id=resultado.intento_id, resultado=desenlace)
         return desenlace
 
@@ -298,9 +306,17 @@ def _vencer(repo, reserva: Reserva, orden: Orden, ahora) -> None:
 class VencerOrdenSinIntento:
     """Una orden sin intento cuya reserva llegó a `vence_en` se vence localmente (design D5)."""
 
-    def __init__(self, uow: UnidadDeTrabajoCompras, reloj: Reloj | None = None) -> None:
+    def __init__(
+        self,
+        uow: UnidadDeTrabajoCompras,
+        reloj: Reloj | None = None,
+        *,
+        lectura_inventario: UnidadDeTrabajo | None = None,
+        cache: CacheDeInventario | None = None,
+    ) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
+        self.refrescar = RefrescarDisponibilidad(lectura_inventario, cache)
 
     def ejecutar(self, orden: Orden) -> bool:
         with self.uow() as repo:
@@ -317,6 +333,7 @@ class VencerOrdenSinIntento:
             ):
                 return False
             _vencer(repo, reserva, actual, ahora)
+        self.refrescar.ejecutar(reserva.evento_id)
         log.info("orden_sin_intento_vencida", orden_id=orden.id, reserva_id=orden.reserva_id)
         return True
 
@@ -335,13 +352,16 @@ class ConsultarPagosEnCurso:
         reloj: Reloj | None = None,
         lote: int = LOTE_PAGOS,
         codigos: CodigosDeCompra | None = None,
+        lectura_inventario: UnidadDeTrabajo | None = None,
+        cache: CacheDeInventario | None = None,
     ) -> None:
         self.uow = uow
         self.reloj = reloj or RelojSistema()
         self.lote = lote
-        self.aplicar = AplicarResultadoDePago(uow, self.reloj, codigos=codigos)
+        refresco = {"lectura_inventario": lectura_inventario, "cache": cache}
+        self.aplicar = AplicarResultadoDePago(uow, self.reloj, codigos=codigos, **refresco)
         self.completar = CompletarIntento(uow, sales_ui_url, self.reloj)
-        self.vencer = VencerOrdenSinIntento(uow, self.reloj)
+        self.vencer = VencerOrdenSinIntento(uow, self.reloj, **refresco)
 
     def hay_ordenes_en_curso(self) -> bool:
         with self.uow() as repo:
@@ -481,11 +501,16 @@ class ActualizarCompra:
         lectura: FabricaLecturaDeCompras,
         reloj: Reloj | None = None,
         codigos: CodigosDeCompra | None = None,
+        *,
+        lectura_inventario: UnidadDeTrabajo | None = None,
+        cache: CacheDeInventario | None = None,
     ) -> None:
         self.uow = uow
         self.lectura = lectura
         self.reloj = reloj or RelojSistema()
-        self.aplicar = AplicarResultadoDePago(uow, reloj, codigos=codigos)
+        self.aplicar = AplicarResultadoDePago(
+            uow, reloj, codigos=codigos, lectura_inventario=lectura_inventario, cache=cache
+        )
 
     def ejecutar(
         self,

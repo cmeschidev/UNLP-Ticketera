@@ -1345,3 +1345,37 @@ ni cookie. Se agregó `sales/purchase-confirmation` y se modificaron `sales/gues
 - En la página de la compra, el botón "Ver" de cada entrada abre el detalle por el token o la
   sesión, que no existen desde otro dispositivo: `/mi-compra` muestra sector, lugar y código sin ese
   botón.
+
+## 2026-12-13 — etapa2-sales-cache-disponibilidad (Etapa 2)
+
+**Resumen:** la disponibilidad de un evento (`GET /api/v1/events/{id}/availability` y la página del
+evento) se lee de una copia en Redis con TTL de 5 s, según ADR-0003 y el issue 03 de
+`estrategia-de-cache`. Sales la reescribe después del commit de cada cambio de inventario: reserva,
+vencimiento, resultado del pago, sincronización con catalog y suspensión. Si Redis falla, se lee de
+la base sin cortar el pedido. `SALES_CACHE_HABILITADA` la apaga y `GET /api/v1/cache/estadisticas`
+informa aciertos, fallos y errores. Se agregó `sales/cache` y se modificó `sales/availability`.
+
+**Decisiones:**
+- Write-through y no invalidación: con muchas reservas por segundo, borrar la clave dejaría la caché
+  casi siempre vacía. `a_la_venta` se calcula en cada lectura, así la apertura y el cierre de la
+  venta no esperan a que venza la copia.
+- `CACHE_TIMEOUT_SEGUNDOS` es el plazo total de cada operación, con el DNS incluido: cada operación
+  corre en un pool de 8 hilos y se espera con plazo. Con todo ocupado, se sigue con la base.
+- Corte propio (`CorteDeCache`) en lugar de `pybreaker`: 5 fallas lo abren 10 s y después deja pasar
+  una sola prueba a la vez. El lock solo protege los cambios de estado.
+- Escritura ordenada: la copia guarda la marca de tiempo de su lectura de la base, y un script Lua
+  descarta una escritura más vieja que la guardada.
+- En una consulta sin copia, la escritura va en segundo plano para no sumar un segundo plazo a la
+  respuesta. El write-through después de una reserva sí espera, para que el cambio se vea enseguida.
+- Los contadores se llaman `aciertos` y `fallos`, como en la API; ADR-0003 se corrigió en platform.
+
+**Problemas:**
+- Con el contenedor de Redis detenido, resolver `redis` tarda unos 4 s y los timeouts del socket no
+  lo cubren. `pybreaker` además serializa las llamadas con su lock: 10 consultas simultáneas tardaban
+  19,4 s cada una. Con el plazo total y el corte propio, 0,57 s.
+- Redis 7 deshabilita `DEBUG SLEEP`: para simular un Redis lento se usó `CLIENT PAUSE`.
+- Una copia de otro test con el mismo id de evento hacía fallar una prueba: las de integración usan
+  ids propios y borran la copia al empezar.
+- Queda pendiente un change aparte sobre la resiliencia de Redis en sales: con Redis detenido, una
+  reserva de invitado tarda 12,2 s por los locks y los límites, y los breakers de catalog y payments
+  siguen con `pybreaker`.
