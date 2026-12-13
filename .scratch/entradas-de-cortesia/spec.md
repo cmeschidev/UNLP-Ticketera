@@ -2,8 +2,8 @@
 
 Status: ready-for-agent
 
-Etapa II (alcance adicional: no figura en `docs/requerimientos.pdf` y no desplaza las recomendaciones
-ni la cache, que son lo obligatorio de esa etapa). Surge de una entrevista con `/grill-me` del 2026-11-22.
+Etapa III (movida desde la Etapa II el 2026-12-13). Alcance adicional: no figura en
+`docs/requerimientos.pdf`. Surge de una entrevista con `/grill-me` del 2026-11-22.
 
 ## Problem Statement
 
@@ -111,6 +111,10 @@ transferencia o marcadas como de ingreso no admitido.
 
 ## Further Notes
 
-- Este alcance no figura en `docs/requerimientos.pdf`; los changes de OpenSpec que lo implementen tienen que declararlo como alcance adicional de la Etapa II.
+- Este alcance no figura en `docs/requerimientos.pdf`; los changes de OpenSpec que lo implementen tienen que declararlo como alcance adicional de la Etapa III.
 - La implementación se divide en un change por servicio (identity, catalog, sales), en ese orden: identity primero porque sales depende del usuario provisional, y el contrato de catalog antes de que sales lo consuma.
 - Las decisiones salen de una entrevista con `/grill-me` del 2026-11-22, que recorrió el árbol de decisiones hasta no dejar preguntas abiertas.
+
+## Comments
+
+- 2026-12-13: pasa de la Etapa II a la Etapa III.

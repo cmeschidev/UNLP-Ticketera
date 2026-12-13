@@ -321,3 +321,6 @@ paquete del workspace. Ningún servicio lo usa en producción: es un dataset fue
   eventos en `datos/generado/` (parametrizable a 5.000), descripciones por plantillas en vez de
   LLM, y validación integral + carga controlada verificadas. Queda pendiente la carga de los
   1.500 en un entorno real y la operación de la caché/recomendaciones que consumen el dataset.
+- **2026-12-13:** vuelve a haber Etapa III, con las entradas de cortesía
+  (`.scratch/entradas-de-cortesia/`). No cambia nada de este dataset ni de los pendientes de la Etapa II
+  que lo usan.

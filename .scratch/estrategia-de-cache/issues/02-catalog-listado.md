@@ -16,10 +16,10 @@ Ver [la spec](../spec.md) y [ADR-0003](../../../docs/adr/0003-estrategia-de-cach
 - `GET /api/v1/events` responde `Cache-Control: public, max-age=10`.
 - **Base de la caché del servicio**, según las reglas de ADR-0003: cliente de Redis con timeout
   (`CACHE_TIMEOUT_SEGUNDOS`, 0.5 s por defecto) y 0.2 s de conexión; get y set con TTL que nunca
-  lanzan y loguean `cache_no_disponible`; circuit breaker (`pybreaker`, 5 fallos
+  lanzan y loguean `cache_no_disponible`; circuit breaker propio, no `pybreaker` (ver ADR-0003; 5 fallos
   seguidos lo abren y vuelve a probar a los 10 s), con su estado en la memoria del proceso (no en Redis
   como los breakers de los clientes HTTP); contadores
-  `catalog:cache:stats:listado:hit|miss` en el mismo pipeline de la lectura y errores en la memoria
+  `catalog:cache:stats:listado:aciertos|fallos` en el mismo pipeline de la lectura y errores en la memoria
   del proceso.
 - `CATALOG_CACHE_HABILITADA`, encendida por defecto, con aviso al arrancar si está apagada.
 - `GET /api/v1/cache/estadisticas`, para un usuario `admin` o `catalog:admin`, o con un token de
@@ -53,3 +53,12 @@ Ninguna. Puede ir en paralelo con los issues 01 y 03.
 - 2026-12-12: creado a partir de la entrevista con `/grilling`. Bloqueado hasta validar ADR-0003 en el PR
   de documentación.
 - 2026-12-12: ready-for-agent. ADR-0003 aceptado después de revisarlo punto por punto.
+- 2026-12-13: ajustes que salieron de implementar la caché de sales
+  (`etapa2-sales-cache-disponibilidad`), con sus mediciones en Docker:
+  - El timeout es un plazo total por operación, con el DNS incluido. Sales corre cada operación en
+    un pool acotado de hilos y espera el resultado con plazo, para no acumular hilos ni conexiones.
+  - El breaker no puede ser `pybreaker`: su lock serializa las llamadas. Con Redis caído, 10
+    lecturas simultáneas tardaban 19 s cada una; con el breaker propio, 0,57 s.
+  - Los contadores se llaman `aciertos` y `fallos`, como en el endpoint de estadísticas.
+  - El código de sales (`sales/infrastructure/cache_inventario.py`: `CorteDeCache` y
+    `EjecutorConPlazo`) sirve de referencia, o para extraer un paquete común si se repite.

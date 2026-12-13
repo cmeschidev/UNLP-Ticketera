@@ -21,10 +21,10 @@ Ver [la spec](../spec.md) y [ADR-0003](../../../docs/adr/0003-estrategia-de-cach
   reserva.
 - **Base de la caché del servicio**, según las reglas de ADR-0003: cliente de Redis con timeout
   (`CACHE_TIMEOUT_SEGUNDOS`, 0.5 s por defecto) y 0.2 s de conexión; get y set con TTL que nunca
-  lanzan y loguean `cache_no_disponible`; circuit breaker (`pybreaker`, 5 fallos
+  lanzan y loguean `cache_no_disponible`; circuit breaker propio, no `pybreaker` (ver ADR-0003; 5 fallos
   seguidos lo abren y vuelve a probar a los 10 s), con su estado en la memoria del proceso (no en Redis
   como los breakers de los clientes HTTP); contadores
-  `sales:cache:stats:disponibilidad:hit|miss` en el mismo pipeline de la lectura y errores en la memoria
+  `sales:cache:stats:disponibilidad:aciertos|fallos` en el mismo pipeline de la lectura y errores en la memoria
   del proceso.
 - `SALES_CACHE_HABILITADA`, encendida por defecto, con aviso al arrancar si está apagada.
 - `GET /api/v1/cache/estadisticas`, para un usuario `admin` o `sales:admin`, o con un token de
