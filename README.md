@@ -483,7 +483,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
        declarada se marca junto al campo y no se guarda. Lo mismo está en la API
        (`/api/v1/plantillas`, ver Swagger).
-    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
+    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa III. Se puede simular
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.

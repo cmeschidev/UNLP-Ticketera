@@ -9,7 +9,7 @@ del sistema se propone e implementa como changes de OpenSpec (`/opsx:propose`).
 
 ## Índice
 
-Estado al 2026-12-12. Cada archivo tiene su propia línea `Status:`, que es la que manda.
+Estado al 2026-12-13. Cada archivo tiene su propia línea `Status:`, que es la que manda.
 
 | Carpeta | Tema | Etapa | Estado |
 |---|---|---|---|
@@ -22,9 +22,9 @@ Estado al 2026-12-12. Cada archivo tiene su propia línea `Status:`, que es la q
 | [sales-menu-usuario](sales-menu-usuario/spec.md) | Header de sales con el menú de usuario | I | done |
 | [solicitudes-de-roles](solicitudes-de-roles/spec.md) | Solicitudes de roles en identity | I | done (el change de catalog, `etapa2-catalog-solicitud-event-owner`, pasa a la Etapa II) |
 | [dashboard-de-estado](dashboard-de-estado/spec.md) | Dashboard de estado y estadísticas | II | ready-for-agent |
-| [entradas-de-cortesia](entradas-de-cortesia/spec.md) | Cortesías y transferencia | II | ready-for-agent |
 | [servicio-de-notificaciones](servicio-de-notificaciones/spec.md) | Notificaciones | II | ready-for-agent (servicio hecho con `etapa2-notifications-cola-plantillas`; faltan identity y sales) |
 | [dataset-eventos-ar](dataset-eventos-ar/spec.md) | Dataset de eventos de Argentina (semillas y corpus de recomendaciones) | II | fase 1 done (`etapa2-platform-dataset-eventos`); fase 2 ready-for-agent |
 | [compra-sin-sesion](compra-sin-sesion/spec.md) | Compra de entradas sin iniciar sesión (comprador invitado) | II | en curso; issues: 01 y 02 done (PRs #169 y #170), 03 ready-for-agent, 04 blocked |
 | [simulador-stress](simulador-stress/spec.md) | Simulador y stress test, con la comparación con y sin caché | II | ready-for-agent |
 | [estrategia-de-cache](estrategia-de-cache/spec.md) | Estrategia de caché (listado de catalog y disponibilidad de sales); ver ADR-0003 | II | ready-for-agent; issues: 01, 02 y 03 ready-for-agent (ADR-0003 aceptado) |
+| [entradas-de-cortesia](entradas-de-cortesia/spec.md) | Cortesías y transferencia | III | ready-for-agent |
