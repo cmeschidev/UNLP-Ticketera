@@ -26,7 +26,9 @@ El catálogo es público:
   `evento_id`, `owner_id`, `nombre`, `estado` (`publicado`), `inicio` y `fin` en UTC
   (`fin` es `null` si el evento no tiene fecha de fin), `version_evento`, `inicio_venta`,
   `moneda` (`ARS`) y `sectores` (con `asientos_por_fila`): la configuración mínima para que
-  sales sincronice el inventario por ID sin recorrer el listado. Hoy `version_evento`
+  sales sincronice el inventario por ID sin recorrer el listado. Suma, como datos descriptivos,
+  `lugar` y las rutas `imagen_hero` e `imagen_tile` (o `null`), que sales guarda para mostrar las
+  entradas del cliente. Hoy `version_evento`
   vale siempre `1` y no se persiste: un evento publicado no cambia, así que no hay contador que
   incrementar hasta que existan cambios posteriores a la publicación (stream/outbox). Un evento
   inexistente o en borrador responde el mismo 404. La gestión del organizador sigue en

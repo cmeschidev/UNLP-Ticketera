@@ -467,6 +467,9 @@ async def test_consulta_con_token_de_servicio_devuelve_el_contrato(fabrica_conte
                 "asientos_por_fila": 10,
             },
         ],
+        "lugar": "Sala de integración",
+        "imagen_hero": None,
+        "imagen_tile": None,
     }
 
 
