@@ -1,6 +1,6 @@
 # Claves internas de notifications
 
-Status: needs-triage
+Status: done
 
 Ver [la spec](../spec.md) y [ADR-0004](../../../docs/adr/0004-nombres-de-claves-en-redis.md).
 
@@ -37,3 +37,4 @@ pierda: los workers igual revisan la tabla periódicamente.
 ## Comments
 
 - 2026-12-13: creado. needs-triage hasta revisar ADR-0004.
+- 2026-12-13: done con el PR #221 (`etapa2-notifications-nombres-redis`). ADR-0004 aceptado.

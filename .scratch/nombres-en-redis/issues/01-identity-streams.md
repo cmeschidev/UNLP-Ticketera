@@ -1,6 +1,6 @@
 # Streams de identity con punto y con tope
 
-Status: needs-triage
+Status: done
 
 Ver [la spec](../spec.md) y [ADR-0004](../../../docs/adr/0004-nombres-de-claves-en-redis.md).
 
@@ -29,3 +29,5 @@ Ninguna. No hay consumidores, así que no hace falta `RENAME`.
 ## Comments
 
 - 2026-12-13: creado. needs-triage hasta revisar ADR-0004.
+- 2026-12-13: done con el PR #222 (`etapa2-identity-nombres-redis`): los streams pasan a `identity.usuario` e
+  `identity.solicitud_rol`, con tope. ADR-0004 aceptado.

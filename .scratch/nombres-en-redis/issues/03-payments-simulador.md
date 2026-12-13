@@ -1,6 +1,6 @@
 # Simulador de pagos y tope del stream de payments
 
-Status: needs-triage
+Status: done
 
 Ver [la spec](../spec.md) y [ADR-0004](../../../docs/adr/0004-nombres-de-claves-en-redis.md).
 
@@ -30,3 +30,4 @@ por defecto.
 ## Comments
 
 - 2026-12-13: creado. needs-triage hasta revisar ADR-0004.
+- 2026-12-13: done con el PR #220 (`etapa2-payments-nombres-redis`). ADR-0004 aceptado.

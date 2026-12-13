@@ -1,6 +1,6 @@
 # Spec: nombres y vida de las claves en Redis
 
-Status: needs-triage
+Status: done
 
 Etapa II. Surge de revisar Redis con Redis Insight el 2026-12-13, durante el change de la caché de
 sales. La decisión está en [ADR-0004](../../docs/adr/0004-nombres-de-claves-en-redis.md), que está en
@@ -43,9 +43,9 @@ etapa. Cada servicio renombra lo suyo en un issue chico e independiente.
 
 | # | Issue | Servicio | Estado |
 |---|---|---|---|
-| 01 | [Streams de identity con punto y con tope](issues/01-identity-streams.md) | identity | needs-triage |
-| 02 | [Claves internas de notifications](issues/02-notifications-claves.md) | notifications | needs-triage |
-| 03 | [Simulador de pagos y tope del stream de payments](issues/03-payments-simulador.md) | payments | needs-triage |
+| 01 | [Streams de identity con punto y con tope](issues/01-identity-streams.md) | identity | done (#222) |
+| 02 | [Claves internas de notifications](issues/02-notifications-claves.md) | notifications | done (#221) |
+| 03 | [Simulador de pagos y tope del stream de payments](issues/03-payments-simulador.md) | payments | done (#220) |
 
 Sales no tiene issue: los contadores de la caché ya se llaman `aciertos` y `fallos` en el change
 `etapa2-sales-cache-disponibilidad`, y el resto de sus claves cumple.
@@ -68,3 +68,4 @@ Sales no tiene issue: los contadores de la caché ya se llaman `aciertos` y `fal
 
 - 2026-12-13: creado a partir de la revisión de Redis con el usuario. needs-triage hasta que el
   equipo revise ADR-0004.
+- 2026-12-13: done. ADR-0004 aceptado y los issues 01, 02 y 03 hechos en los PRs #222, #221 y #220.
