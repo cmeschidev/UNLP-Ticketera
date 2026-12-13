@@ -9,6 +9,8 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from sales.domain.codigo_compra import CLAVE_DESARROLLO
+
 
 class SettingsError(ValueError):
     """Una variable tiene un valor inválido. El mensaje nombra la variable."""
@@ -74,6 +76,20 @@ def _entero_positivo(env: Mapping[str, str], name: str, default: int) -> int:
 # etapa1-sales-eventos-catalog). Es el que usaba el evento demo.
 OWNER_PROVISORIO_ID = "00000000-0000-4000-8000-000000000001"
 
+# Clave de desarrollo del hash del código de verificación (design D3 de etapa2-sales-checkout-invitado).
+# En producción no se acepta.
+VERIFICACION_SECRET_DESARROLLO = "sales-verificacion-solo-desarrollo"
+COMPRA_SECRET_DESARROLLO = CLAVE_DESARROLLO
+COMPRA_SECRET_MINIMO = 32
+ENTORNOS = ("desarrollo", "produccion")
+
+
+def _entorno(env: Mapping[str, str], name: str, default: str) -> str:
+    raw = _str(env, name, default).lower()
+    if raw not in ENTORNOS:
+        raise SettingsError(f"{name} debe ser desarrollo o produccion (valor recibido: {raw!r})")
+    return raw
+
 
 @dataclass(frozen=True)
 class SalesSettings:
@@ -106,12 +122,27 @@ class SalesSettings:
     # Atributos de la cookie del invitado, con los mismos nombres que identity.
     cookie_secure: bool = False
     cookie_domain: str | None = None
+    # Compra de invitados (design D5 y D6 de etapa2-sales-checkout-invitado).
+    entorno: str = "desarrollo"
+    verificacion_email: bool = True
+    verificacion_secret: str = VERIFICACION_SECRET_DESARROLLO
+    notifications_api_url: str = "http://notifications:8005"
+    notifications_timeout_seconds: float = 3.0
+    # Compra confirmada y "Ver mi compra" (design D10 de etapa2-sales-compra-confirmada).
+    compra_secret: str = COMPRA_SECRET_DESARROLLO
+    confirmaciones_intervalo_segundos: int = 5
+    mi_compra_intentos: int = 5
+    mi_compra_ventana_minutos: int = 15
+    identity_api_url: str = "http://identity:8001"
+    # Caché de la disponibilidad en Redis (ADR-0003, etapa2-sales-cache-disponibilidad).
+    cache_habilitada: bool = True
+    cache_timeout_segundos: float = 0.5
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
     env = os.environ if env is None else env
     d = SalesSettings()
-    return SalesSettings(
+    s = SalesSettings(
         database_url=_str(env, "DATABASE_URL", d.database_url),
         redis_url=_str(env, "REDIS_URL", d.redis_url),
         catalog_api_url=_url(env, "CATALOG_API_URL", d.catalog_api_url),
@@ -148,4 +179,30 @@ def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
         ),
         cookie_secure=_bool(env, "COOKIE_SECURE", d.cookie_secure),
         cookie_domain=(env.get("COOKIE_DOMAIN") or "").strip() or None,
+        entorno=_entorno(env, "SALES_ENTORNO", d.entorno),
+        verificacion_email=_bool(env, "SALES_VERIFICACION_EMAIL", d.verificacion_email),
+        verificacion_secret=(env.get("SALES_VERIFICACION_SECRET") or "").strip() or d.verificacion_secret,
+        notifications_api_url=_url(env, "NOTIFICATIONS_API_URL", d.notifications_api_url),
+        notifications_timeout_seconds=_positivo(env, "NOTIFICATIONS_TIMEOUT_SECONDS", d.notifications_timeout_seconds),
+        compra_secret=(env.get("SALES_COMPRA_SECRET") or "").strip() or d.compra_secret,
+        confirmaciones_intervalo_segundos=_entero_positivo(
+            env, "SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS", d.confirmaciones_intervalo_segundos
+        ),
+        mi_compra_intentos=_entero_positivo(env, "SALES_MI_COMPRA_INTENTOS", d.mi_compra_intentos),
+        mi_compra_ventana_minutos=_entero_positivo(env, "SALES_MI_COMPRA_VENTANA_MINUTOS", d.mi_compra_ventana_minutos),
+        identity_api_url=_url(env, "IDENTITY_API_URL", d.identity_api_url),
+        cache_habilitada=_bool(env, "SALES_CACHE_HABILITADA", d.cache_habilitada),
+        cache_timeout_segundos=_positivo(env, "CACHE_TIMEOUT_SEGUNDOS", d.cache_timeout_segundos),
     )
+    if s.entorno == "produccion":
+        if not s.verificacion_email:
+            raise SettingsError("SALES_VERIFICACION_EMAIL=false no se acepta con SALES_ENTORNO=produccion")
+        if s.verificacion_secret == VERIFICACION_SECRET_DESARROLLO:
+            raise SettingsError("SALES_VERIFICACION_SECRET debe definirse con SALES_ENTORNO=produccion")
+        if s.compra_secret == COMPRA_SECRET_DESARROLLO:
+            raise SettingsError("SALES_COMPRA_SECRET debe definirse con SALES_ENTORNO=produccion")
+        if len(s.compra_secret) < COMPRA_SECRET_MINIMO:
+            raise SettingsError(
+                f"SALES_COMPRA_SECRET debe tener al menos {COMPRA_SECRET_MINIMO} caracteres en produccion"
+            )
+    return s

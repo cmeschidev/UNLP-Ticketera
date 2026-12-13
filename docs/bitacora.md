@@ -1242,3 +1242,257 @@ el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modifi
 
 **Problemas:**
 - Ninguno.
+## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
+
+**Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
+el mensaje `catalog.evento.publicado` en el stream `catalog.evento`, con outbox, y la consulta
+`GET /api/v1/events/{evento_id}` para servicios con `catalog:reader` y para `admin`. Es solo
+contrato: lo implementa un change posterior de catalog. Se creó `catalog/event-contract`.
+
+**Decisiones:**
+- El alcance se recortó a la publicación: reprogramar y cancelar pasan a la Etapa III (minuta del
+  2026-12-09) y llegarán como tipos de mensaje nuevos en el mismo stream, compatibles con este
+  contrato.
+- La ruta va en inglés, como el resto de la API de catalog, y no en español como proponía el
+  borrador.
+- Ids string; `inicio` y `fin` en UTC desde la hora de Argentina, con `fin` `null` si el evento no
+  tiene fecha de fin. En la Etapa II `estado` siempre es `publicado`.
+- `version_evento` entra ahora aunque en la Etapa II vale siempre 1: ordena los cambios de un evento
+  en la Etapa III sin cambiar `version` del contrato. El change que lo implemente agrega el contador
+  al evento.
+- El aviso HTTP a sales al publicar (`etapa2-catalog-layouts-y-publicacion`) sigue vigente; el
+  stream no lo reemplaza.
+
+**Problemas:**
+- El recorte estaba sin commitear en la rama de platform; se pasó a su propia rama desde
+  `service/catalog`.
+- Quedan desactualizados fuera de este change los issues 01 y 03 de `sales-integracion-catalog` y
+  `docs/sales/modelo-de-datos.md` §8; se corrigen en platform y en sales para no chocar con `dev`.
+
+## 2026-12-11 — etapa2-identity-customer-minimo (Etapa 2)
+
+**Resumen:** toda cuenta de identity conserva un rol de negocio (`admin`, `event_owner` o
+`customer`). Revocar `customer` responde 409, `/admin/usuarios` ya no ofrece quitarlo, y la migración
+`673363b0e71b` le asigna `customer` a las cuentas que habían quedado sin rol de negocio. Sale del issue
+04 de `.scratch/admin-sin-customer/`. Se modificó `identity/role-management`.
+
+**Decisiones:**
+- La regla vive en el agregado `Usuario`, con el error `CustomerObligatorio`, que la API ya traduce a
+  409; como `customer` nunca convive con `admin` ni `event_owner`, revocarlo siempre falla mientras la
+  cuenta lo tenga como único rol de negocio. Los permisos `<servicio>:<rol>` no cuentan.
+- Sin código de error propio: `ErrorOut` de identity solo tiene `detail`, y el 409 se distingue por el
+  mensaje.
+- La migración incluye cuentas desactivadas, no publica eventos y su downgrade no hace nada, igual que
+  la de roles excluyentes.
+- La concurrencia con una asignación de `event_owner` la resuelve el lock de la cuenta que ya existía.
+
+**Problemas:**
+- Se encontró en la prueba local de la compra sin sesión: `cliente@ticketera.local` estaba activo y
+  sin roles por cambios hechos antes de la regla de roles excluyentes.
+- Para la prueba local se levantó el stack desde el worktree de sales y solo identity desde este
+  worktree, porque `service/identity` trae el sales anterior, que no conoce la migración de sales que
+  ya tenía la base. Mientras esta rama no llegue a `dev`, un identity de otra rama no arranca sobre esa
+  base.
+
+## 2026-12-11 — etapa2-sales-checkout-invitado (Etapa 2)
+
+**Resumen:** un invitado ya puede pagar su reserva sin cuenta (issue 04 de `compra-sin-sesion`,
+parte 04a). La página de la reserva pide los datos del comprador, verifica el email con un código y
+recién después muestra "Pagar". La compra y sus entradas se ven sin sesión con la cookie del
+invitado. Se modificaron `sales/checkout`, `sales/guest-buyer`, `sales/reservations` y
+`sales/tickets`.
+
+**Decisiones:**
+- El código de verificación es de 6 dígitos, vence en 10 minutos, admite 5 intentos y se puede
+  reenviar cada 60 segundos. En la base se guarda solo su HMAC, y ni el código ni el token aparecen
+  en los logs. Lo manda notifications con la plantilla `verificacion-email`.
+- `SALES_VERIFICACION_EMAIL=false` apaga la verificación para desarrollo: alcanzan los datos del
+  comprador.
+- Checkout, órdenes y tickets aceptan la sesión o el token del invitado. Sin ninguno de los dos
+  responden 401. Un `admin` o `event_owner` recibe 403 aunque mande un token, y un invitado que paga
+  sin verificar su email recibe 409 `BUYER_NOT_VERIFIED`.
+- Un `customer` con sesión puede pagar una reserva hecha como invitado desde su mismo navegador. Un
+  token solo no alcanza para ver ni pagar una reserva de usuario: responde 404.
+- El acceso del invitado a su compra dura lo que el token, 24 h. El mail de compra confirmada, el
+  código de compra y `/mi-compra` quedan para 04b (`etapa2-sales-compra-confirmada`).
+
+**Problemas:**
+- El checkout sin credenciales respondía 400 por la clave de idempotencia antes de responder 401: se
+  verifica la identidad primero.
+- Los handlers de Reflex se prueban con `SimpleNamespace`, que no tiene los métodos auxiliares del
+  state: se pasaron a funciones del módulo.
+- En la prueba local el mail del código no llegó a la casilla real porque Mailpit lo atrapa (se ve
+  en `http://localhost:8025`). También quedó a la vista que, si el invitado cierra la ventana sin
+  guardar la URL de la compra, no tiene cómo volver: lo resuelve 04b.
+- Con `SALES_VERIFICACION_EMAIL=false` el formulario seguía diciendo "Enviar el código" y avisando
+  de un código que no se manda: el botón pasó a "Continuar", como dice la spec, y el aviso del
+  código sale solo con la verificación prendida.
+
+## 2026-12-11 — etapa2-sales-compra-confirmada (Etapa 2)
+
+**Resumen:** con el pago aprobado, el comprador recibe la confirmación por mail y, si cargó
+teléfono, por SMS (issue 04 de `compra-sin-sesion`, parte 04b). El invitado recibe además un código
+de compra con el que vuelve a ver su compra en `/mi-compra` desde cualquier dispositivo, sin sesión
+ni cookie. Se agregó `sales/purchase-confirmation` y se modificaron `sales/guest-buyer` y
+`sales/checkout`.
+
+**Decisiones:**
+- El código de compra se deriva con HMAC de `SALES_COMPRA_SECRET` y el id de la orden: no hace
+  falta guardarlo para reenviarlo, el mail y el SMS llevan el mismo y la orden guarda solo su hash.
+- Los envíos se encolan en `envio_confirmacion` en la misma transacción que aprueba el pago, y una
+  tarea los manda con reintentos y backoff hasta 20 intentos. Así la compra no depende de
+  notifications y un reintento no manda dos mails (`Idempotency-Key` `<orden_id>-<canal>`).
+- El email del `customer` se lee de identity en el checkout con su propio token. Si identity no
+  responde, la compra sigue y solo se pierde el mail.
+- "Ver mi compra" responde el mismo 404 para cualquier dato incorrecto y cuenta solo los intentos
+  fallidos por IP y por email u orden: suma antes de consultar y devuelve el intento si acierta.
+- El link del mail lleva el código en la URL, pero la página lo consulta al abrirse y redirige a
+  `/mi-compra` con `replace`, así no queda en el historial.
+
+**Problemas:**
+- `confirmaciones` y `puertos` se importaban entre sí: la vista de tickets se importa solo para los
+  tipos.
+- El asiento se armaba como "Fila A, asiento 1", pero la plantilla ya escribe ", asiento": se manda
+  "A1".
+- La prueba del limitador con Redis caído tardaba más de un minuto en esperar el timeout: se usa un
+  cliente falso que falla enseguida.
+- En la página de la compra, el botón "Ver" de cada entrada abre el detalle por el token o la
+  sesión, que no existen desde otro dispositivo: `/mi-compra` muestra sector, lugar y código sin ese
+  botón.
+
+## 2026-12-13 — etapa2-sales-cache-disponibilidad (Etapa 2)
+
+**Resumen:** la disponibilidad de un evento (`GET /api/v1/events/{id}/availability` y la página del
+evento) se lee de una copia en Redis con TTL de 5 s, según ADR-0003 y el issue 03 de
+`estrategia-de-cache`. Sales la reescribe después del commit de cada cambio de inventario: reserva,
+vencimiento, resultado del pago, sincronización con catalog y suspensión. Si Redis falla, se lee de
+la base sin cortar el pedido. `SALES_CACHE_HABILITADA` la apaga y `GET /api/v1/cache/estadisticas`
+informa aciertos, fallos y errores. Se agregó `sales/cache` y se modificó `sales/availability`.
+
+**Decisiones:**
+- Write-through y no invalidación: con muchas reservas por segundo, borrar la clave dejaría la caché
+  casi siempre vacía. `a_la_venta` se calcula en cada lectura, así la apertura y el cierre de la
+  venta no esperan a que venza la copia.
+- `CACHE_TIMEOUT_SEGUNDOS` es el plazo total de cada operación, con el DNS incluido: cada operación
+  corre en un pool de 8 hilos y se espera con plazo. Con todo ocupado, se sigue con la base.
+- Corte propio (`CorteDeCache`) en lugar de `pybreaker`: 5 fallas lo abren 10 s y después deja pasar
+  una sola prueba a la vez. El lock solo protege los cambios de estado.
+- Escritura ordenada: la copia guarda la marca de tiempo de su lectura de la base, y un script Lua
+  descarta una escritura más vieja que la guardada.
+- En una consulta sin copia, la escritura va en segundo plano para no sumar un segundo plazo a la
+  respuesta. El write-through después de una reserva sí espera, para que el cambio se vea enseguida.
+- Los contadores se llaman `aciertos` y `fallos`, como en la API; ADR-0003 se corrigió en platform.
+
+**Problemas:**
+- Con el contenedor de Redis detenido, resolver `redis` tarda unos 4 s y los timeouts del socket no
+  lo cubren. `pybreaker` además serializa las llamadas con su lock: 10 consultas simultáneas tardaban
+  19,4 s cada una. Con el plazo total y el corte propio, 0,57 s.
+- Redis 7 deshabilita `DEBUG SLEEP`: para simular un Redis lento se usó `CLIENT PAUSE`.
+- Una copia de otro test con el mismo id de evento hacía fallar una prueba: las de integración usan
+  ids propios y borran la copia al empezar.
+- Queda pendiente un change aparte sobre la resiliencia de Redis en sales: con Redis detenido, una
+  reserva de invitado tarda 12,2 s por los locks y los límites, y los breakers de catalog y payments
+  siguen con `pybreaker`.
+
+## 2026-12-13 — etapa2-sales-mis-entradas-visual (Etapa 2)
+
+**Resumen:** `/mis-entradas` destaca arriba el próximo evento, con su `imagen_hero` en un banner, la
+cuenta regresiva en días de Argentina y sus entradas como talones; debajo van los demás próximos por
+fecha y, al final, los pasados, atenuados y plegados. Para eso sales guarda el lugar y las dos rutas
+de imagen de cada evento en `estado_venta_evento` (migración `a9d3f6b2c8e5`) y catalog los suma a la
+consulta individual. Se modificaron `sales/tickets`, `sales/inventory-sync` y
+`catalog/event-contract`.
+
+**Decisiones:**
+- Guardar en sales y no consultar a catalog al mostrar: la página no depende de que catalog responda.
+- El lugar y las imágenes son datos descriptivos: se actualizan como el nombre y no bloquean la venta.
+  Una ruta que no pasa la validación se descarta con el warning `imagen_de_catalog_descartada`.
+- Un catalog anterior, sin los campos nuevos, se toma como "no informado": sales conserva lo
+  guardado en lugar de borrarlo.
+- Sin imagen, o si no carga, se ve la inicial del evento por CSS, sin `onerror`.
+- El destacado pasó de una imagen grande a un banner bajo con el título encima de la foto, encuadrado
+  más arriba (`center 30%`), después de verlo en el navegador.
+- La etiqueta de cada entrada dice "Válida", "Cancelada" o "Devuelta", como en `/entradas`.
+
+**Problemas:**
+- Un `rx.foreach` le pasa el índice como segundo argumento a la función: `tarjeta_evento(e,
+  pasado=False)` recibía el índice en `pasado`. Se separó en `tarjeta_proxima` y `tarjeta_pasada`.
+- Los días de la semana de los tests y del mockup estaban mal calculados; se corrigieron.
+- En el render de Reflex los acentos van escapados (`\u00d3`): las aserciones buscan clases o textos
+  sin acentos.
+
+## 2026-12-13 — etapa2-sales-compra-visual (Etapa 2)
+
+**Resumen:** `/compra/{id}` usa el mismo banner del evento, con un chip por estado ("Compra
+confirmada", "Procesando tu pago", "El pago venció", "Compra cancelada"), una línea con la cantidad
+de entradas y el total, y lo de cada estado: con el pago pendiente, "Actualizar" y "Continuar el
+pago"; con la compra pagada, los talones, "Ver mis entradas" (o "Ver mi compra" para un invitado) y
+"Seguir explorando eventos"; con el pago vencido, "Volver al evento". Se modificaron
+`sales/checkout` y `sales/tickets`.
+
+**Decisiones:**
+- El banner, el talón compacto y los formatos pasaron de `mis_entradas.py` a
+  `componentes_evento.py`, que usan las tres páginas.
+- `DatosDeEvento` suma el lugar y la imagen, y `VistaCompra` lo lleva completo. El pedido a payments
+  no cambia: se arma campo por campo.
+- La cantidad sale de los ítems de la reserva, porque con el pago pendiente todavía no hay tickets.
+- En esta página los talones van en una sola columna: la tarjeta es más angosta que la de mis
+  entradas y en dos columnas quedaban apretados.
+
+**Problemas:**
+- La tabla de tickets anterior no entraba en el celular; los talones la reemplazan.
+
+## 2026-12-13 — etapa2-sales-entrada-visual (Etapa 2)
+
+**Resumen:** `/entradas` usa el mismo banner con un chip por estado y muestra la entrada como un
+ticket: sector, ubicación y precio arriba de la línea de corte, y abajo el código con "Copiar". Una
+entrada cancelada o devuelta se ve apagada, con el código tachado y sin "Copiar". Se modificó
+`sales/tickets`.
+
+**Decisiones:**
+- Se dejó de mostrar la hora de fin ("a 00:00 h"), que confundía y ninguna otra página muestra.
+- "Copiar" usa `rx.set_clipboard` y vuelve a decir "Copiar" a los 2 s con un evento en segundo plano;
+  un contador hace que una segunda copia reinicie la espera.
+- En el celular el código se parte por el guion del medio, en dos partes, y no en cualquier
+  carácter.
+
+**Problemas:**
+- `componentes_evento.py` importaba `TEXTOS_ESTADO` y `EntradaState` de `entrada.py`, y ahora
+  `entrada.py` importa de él: los textos de estado pasaron a `componentes_evento.py` y el talón
+  importa `EntradaState` dentro de la función.
+- El portapapeles del navegador exige `localhost` o HTTPS: en otro host sin HTTPS "Copiar" puede no
+  funcionar, aunque el código sigue visible.
+## 2026-12-12 — etapa2-platform-dataset-fuentes (Etapa 2)
+
+**Resumen:** fase 2 del dataset de eventos. Se agregan las etapas de construcción por fuentes
+reales al paquete `ticketera-eventos-ar`: pares artista–lugar desde el sitemap de Ticketek
+(12.783 únicos), resolución contra Wikidata de lugares y artistas (controles de 50/100 y
+resolución dirigida de los 200 artistas más frecuentes), instantáneas nacionales del SINCA
+(salas, centros, casas y 3.243 fiestas/festivales con provincias INDEC, coordenadas y
+procedencia CC-BY-4.0 preservadas), semillas de fiestas con mapeo temático honesto y el
+generador reproducible que produce el dataset ampliado de 1.500 eventos en `datos/generado/`
+(1.295 de fiestas y 174 de pares, determinista byte a byte, con reporte de trazabilidad). La
+carga integral de los 1.500 en un entorno aislado verificó correspondencia completa con sales
+y midió la degradación del escaneo por listado, que motivó la sincronización directa por ID
+(entrega de Catalog/Sales aparte). Se ajustaron las reglas de calidad para eventos sin artistas
+y lugares sintéticos con referencia, sin tocar el esquema SQLite.
+
+**Decisiones:**
+- Orden de fuentes: SINCA como fuente principal de lugares y fiestas, Ticketek para los pares
+  artista–lugar y Wikidata como enriquecimiento; YVERA/SINTA descartada por inaccesible por
+  programa (Cloudflare), con el hallazgo asentado en el design.
+- Carnaval no es cuarteto ni las temáticas comunitarias se fuerzan a géneros musicales: nueve
+  géneros temáticos nuevos (`fiesta/*`, `cultura/*`) cuya correspondencia con los seis tipos de
+  Catalog es una aproximación documentada existente.
+- Las asociaciones fiesta–recinto por proximidad se identifican como sintéticas, nunca como
+  verificadas; los asistentes históricos no se usan como capacidad simultánea (factor 0,25
+  acotado cuando la generación estima).
+
+**Problemas:**
+- El dataset de fiestas perdía la localidad por un nombre de columna mal escrito en la
+  normalización del incremento A; se corrigió regenerando desde los crudos, sin descargar de
+  nuevo.
+- Los códigos de provincia del SINCA difieren del INDEC estándar en cuatro códigos (14/18/22/26);
+  se verificó contra texto y coordenadas fila por fila antes de mapearlos.
+- Varias temáticas del SINCA (religiosa, cívica, productiva) no tienen género honesto en la
+  taxonomía clásica: quedan en géneros temáticos nuevos en vez de forzarse a folklore o cuarteto.

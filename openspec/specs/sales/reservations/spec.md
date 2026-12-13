@@ -235,9 +235,10 @@ responder 422 `TOO_MANY_TICKETS`.
 - **THEN** responde 200 con la misma reserva, sin reservar de nuevo
 
 ### Requirement: Solo eventos a la venta
-Sales SHALL reservar solo entradas de eventos `HABILITADO` dentro de su ventana de ventas
-`[ventas_desde, ventas_hasta)`. Un evento desconocido SHALL responder 404 `EVENT_NOT_FOUND`, y
-uno que no está a la venta, 409 `EVENT_NOT_ON_SALE`.
+Sales SHALL reservar solo entradas de eventos `HABILITADO` dentro de su ventana de ventas efectiva
+`[ventas_desde, ventas_hasta)`, con el cierre fijo una hora antes del inicio (sin campo en catalog).
+Un evento desconocido SHALL responder 404 `EVENT_NOT_FOUND`, y uno que no está a la venta, 409
+`EVENT_NOT_ON_SALE`.
 
 #### Scenario: Evento inexistente
 - **WHEN** un `customer` reserva en el evento 999999
@@ -251,6 +252,21 @@ uno que no está a la venta, 409 `EVENT_NOT_ON_SALE`.
 #### Scenario: Venta cerrada
 - **WHEN** un `customer` reserva exactamente en `ventas_hasta`
 - **THEN** responde 409 `EVENT_NOT_ON_SALE`
+
+#### Scenario: Cierre fijo una hora antes del inicio
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un `customer` reserva a las 19:00
+- **THEN** responde 409 `EVENT_NOT_ON_SALE` y no se crea ninguna reserva
+
+#### Scenario: Un minuto antes del cierre fijo
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un `customer` reserva a las 18:59
+- **THEN** responde 201 con la reserva creada
+
+#### Scenario: Invitado en el cierre fijo
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un visitante sin sesión reserva a las 19:30
+- **THEN** responde 409 `EVENT_NOT_ON_SALE`, sin crear la reserva ni emitir token de invitado
 
 #### Scenario: Cancelación durante una reserva
 - **GIVEN** una sincronización que cancela el evento y una reserva del mismo evento en curso
@@ -480,9 +496,9 @@ puede comprar entradas." sin reservar.
 ### Requirement: Página de la reserva
 La página `/reservas/{reserva_id}` SHALL mostrar a su dueño, por sesión o por la cookie de invitado,
 o a un `admin`, el evento, los ítems con su precio, el total, el estado y el tiempo restante hasta
-`vence_en`. Para una reserva de usuario `PENDIENTE` vigente SHALL ofrecer "Pagar", que lleva al
-checkout de payments; para una de invitado, todavía no. A quien no es el dueño SHALL mostrarle
-"Reserva no encontrada" con sesión, o llevarlo al login sin sesión.
+`vence_en`. Para una reserva `PENDIENTE` vigente SHALL ofrecer "Pagar", que lleva al checkout de
+payments; a un invitado, después de cargar sus datos y verificar su email. A quien no es el dueño
+SHALL mostrarle "Reserva no encontrada" con sesión, o llevarlo al login sin sesión.
 
 #### Scenario: Reserva vigente
 - **WHEN** el dueño abre la página de su reserva `PENDIENTE`
@@ -490,8 +506,35 @@ checkout de payments; para una de invitado, todavía no. A quien no es el dueño
 
 #### Scenario: Reserva vigente de un invitado
 - **WHEN** un invitado abre sin sesión la página de su reserva `PENDIENTE`, con su cookie
-- **THEN** ve los ítems, el total y el tiempo restante, y un aviso de que el pago sin cuenta todavía
-  no está disponible, sin "Pagar"
+- **THEN** ve los ítems, el total, el tiempo restante y el formulario con nombre, apellido, email,
+  la repetición del email y teléfono opcional, sin "Pagar"
+
+#### Scenario: Emails distintos
+- **WHEN** el invitado escribe dos emails distintos y presiona "Continuar"
+- **THEN** la página muestra "Los emails no coinciden" y no se envía ningún código
+
+#### Scenario: Código enviado
+- **WHEN** el invitado completa el formulario y presiona "Continuar"
+- **THEN** la página pide el código enviado a su email, con "Reenviar el código" habilitado a los
+  60 segundos
+
+#### Scenario: Código verificado
+- **WHEN** el invitado escribe el código correcto
+- **THEN** la página muestra su email como verificado y el botón "Pagar" habilitado
+
+#### Scenario: Código erróneo
+- **WHEN** el invitado escribe un código equivocado
+- **THEN** la página muestra "El código no es correcto" con los intentos restantes
+
+#### Scenario: Envío del código fallido
+- **GIVEN** notifications no responde
+- **WHEN** el invitado presiona "Continuar"
+- **THEN** la página muestra "No pudimos enviar el código, probá de nuevo"
+
+#### Scenario: Verificación apagada
+- **GIVEN** `SALES_VERIFICACION_EMAIL=false`
+- **WHEN** el invitado completa el formulario y presiona "Continuar"
+- **THEN** la página muestra "Pagar" habilitado sin pedir ningún código
 
 #### Scenario: Pagar
 - **WHEN** el dueño presiona "Pagar"

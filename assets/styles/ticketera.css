@@ -364,3 +364,133 @@ body {
   .tk-boleto:hover { transform: none; }
   .tk-hero__pista, .tk-fila { scroll-behavior: auto; }
 }
+
+/* Mis entradas (sales): próximo evento destacado, lista de próximos y pasados atenuados. */
+.tk-me-imagen {
+  position: relative; display: grid; place-items: center; overflow: hidden;
+  background: var(--tk-color-primario-claro); border-radius: calc(var(--tk-radio) - 2px);
+}
+/* Banner del destacado: franja baja con el título sobre la foto y un degradado para que se lea. */
+.tk-me-imagen--banner {
+  display: flex; align-items: flex-end; width: 100%; min-height: 180px;
+  border-radius: var(--tk-radio) var(--tk-radio) 0 0;
+}
+.tk-me-banner__texto {
+  position: relative; display: grid; gap: 6px; width: 100%; padding: 56px 24px 18px;
+  background: linear-gradient(to top, rgb(13 17 23 / 0.94), rgb(13 17 23 / 0.6) 55%, rgb(13 17 23 / 0));
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+.tk-me-banner__texto .tk-me-chip { text-shadow: none; }
+.tk-me-banner__texto .tk-me-dato { color: #d5dde8; }
+/* Encuadre más arriba: en las fotos de escenario lo importante suele estar en la parte superior. */
+.tk-me-imagen--banner .tk-me-imagen__foto { background-position: center 30%; }
+.tk-me-imagen--tile { aspect-ratio: 4 / 5; width: 88px; flex-shrink: 0; }
+.tk-me-imagen__inicial { font-size: 2.4rem; font-weight: 800; color: var(--tk-color-primario); }
+/* Sin foto, la inicial va a la derecha para no quedar debajo del título. */
+.tk-me-imagen--banner .tk-me-imagen__inicial {
+  position: absolute; right: 28px; top: 50%; transform: translateY(-50%); font-size: 6rem; opacity: 0.35;
+}
+/* Encima de la inicial: si la imagen no carga, el fondo queda transparente y la inicial se ve. */
+.tk-me-imagen__foto { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.tk-me-destacado { width: 100%; padding: 0; overflow: hidden; }
+.tk-me-destacado__cuerpo { display: grid; gap: 10px; padding: 16px 24px 24px; }
+.tk-me-chip {
+  justify-self: start; padding: 4px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--tk-color-fondo); background: var(--tk-color-primario);
+}
+.tk-me-dato { color: var(--tk-color-texto-suave); font-size: 0.9rem; }
+.tk-me-chip { display: inline-flex; align-items: center; gap: 6px; }
+.tk-me-chip--exito { background: var(--tk-color-exito); }
+.tk-me-chip--error { background: var(--tk-color-error); }
+.tk-me-chip--neutro { background: var(--tk-color-texto-suave); }
+.tk-me-rotulo { margin-top: 6px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--tk-color-texto-suave); }
+.tk-me-talones { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.tk-me-tarjeta .tk-me-talones { margin-top: 14px; }
+/* En el destacado, dos talones por fila si entran (una columna en celular). */
+.tk-me-destacado .tk-me-talones { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.tk-cp .tk-me-talones { grid-template-columns: 1fr; }
+.tk-me-codigo { overflow-wrap: anywhere; }
+.tk-me-seccion { display: grid; gap: 12px; width: 100%; }
+.tk-me-seccion__titulo { display: flex; align-items: baseline; gap: 12px; }
+.tk-me-tarjeta { width: 100%; }
+.tk-me-tarjeta__fila { display: flex; gap: 16px; align-items: center; }
+.tk-me-tarjeta__datos { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.tk-me-tarjeta__acciones { display: grid; gap: 8px; justify-items: end; }
+.tk-me-tarjeta--pasado { opacity: 0.62; }
+.tk-me-tarjeta--pasado .tk-me-imagen { filter: grayscale(1); }
+/* Talón compacto de una fila: mismas muescas, sin la línea punteada del encabezado. */
+.tk-entrada--fila {
+  display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center; padding: 12px 22px;
+}
+.tk-entrada--fila::before { display: none; }
+.tk-entrada--fila .tk-entrada__muesca { top: calc(50% - 10px); width: 20px; height: 20px; }
+.tk-entrada--fila .tk-entrada__etiqueta { padding-right: 12px; border-right: 2px dashed color-mix(in srgb, var(--tk-color-primario) 45%, transparent); }
+.tk-me-fila__datos { display: grid; gap: 2px; min-width: 0; }
+/* Página de la compra (sales): resumen, bloque de cada estado y acciones. */
+.tk-cp-resumen {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  padding-bottom: 12px; border-bottom: 1px solid var(--tk-color-borde);
+}
+.tk-cp-bloque { display: grid; gap: 12px; }
+.tk-cp-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 6px; }
+.tk-me-chip--aviso { background: var(--tk-color-aviso); }
+/* Detalle de una entrada (sales): el ticket grande con línea de corte y el código para copiar. */
+.tk-ticket {
+  position: relative; display: grid; gap: 18px; padding: 20px 24px;
+  background: var(--tk-color-primario-claro); border: 1px solid var(--tk-color-borde); border-radius: 14px;
+}
+.tk-ticket__datos { display: grid; grid-template-columns: 1.3fr 1.3fr 1fr; gap: 14px 20px; }
+.tk-ticket__dato { display: grid; gap: 4px; min-width: 0; }
+.tk-ticket__etiqueta {
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--tk-color-texto-suave);
+}
+.tk-ticket__etiqueta--codigo { color: var(--tk-color-primario); }
+.tk-ticket__valor { font-size: 1.25rem; font-weight: 700; color: var(--tk-color-texto); }
+.tk-ticket__corte {
+  position: relative; margin: 0 -24px;
+  border-top: 2px dashed color-mix(in srgb, var(--tk-color-primario) 45%, transparent);
+}
+.tk-ticket__corte::before, .tk-ticket__corte::after {
+  content: ""; position: absolute; top: -12px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--tk-color-superficie); border: 1px solid var(--tk-color-borde);
+}
+.tk-ticket__corte::before { left: -12px; }
+.tk-ticket__corte::after { right: -12px; }
+.tk-ticket__pie { display: grid; gap: 10px; }
+.tk-ticket__fila-codigo { display: flex; gap: 12px; align-items: stretch; }
+.tk-ticket__codigo {
+  display: flex; flex-wrap: wrap; align-items: center; flex: 1; min-width: 0; padding: 10px 18px;
+  font-family: Consolas, "SFMono-Regular", Menlo, monospace; font-size: 1.1rem; letter-spacing: 0.03em;
+  color: var(--tk-color-texto); background: var(--tk-color-fondo);
+  border: 1px solid var(--tk-color-borde); border-radius: 8px;
+}
+.tk-ticket__copiar { height: auto; min-height: 44px; }
+.tk-ticket__compra { margin-left: auto; color: var(--tk-color-texto-suave); }
+/* Entrada cancelada o devuelta: banner atenuado y ticket compacto, apagado y con el código tachado. */
+.tk-entrada-banner--anulado .tk-me-imagen__foto { filter: grayscale(0.7) brightness(0.6); }
+.tk-ticket--anulado { display: grid; gap: 4px; padding: 12px 22px; opacity: 0.55; }
+.tk-ticket--anulado::before { display: none; }
+.tk-ticket--anulado .tk-entrada__muesca { top: calc(50% - 10px); width: 20px; height: 20px; }
+.tk-ticket__codigo-anulado { font-family: Consolas, monospace; font-size: 0.85rem; color: var(--tk-color-texto-suave); }
+@media (max-width: 640px) {
+  .tk-me-destacado__cuerpo { padding: 14px 18px 20px; }
+  .tk-me-imagen--banner { min-height: 160px; }
+  .tk-me-banner__texto { padding: 48px 18px 14px; }
+  .tk-me-imagen--banner .tk-me-imagen__inicial { font-size: 4.5rem; right: 18px; }
+  .tk-me-imagen--tile { width: 64px; }
+  .tk-me-tarjeta__fila { flex-wrap: wrap; }
+  .tk-me-tarjeta__acciones { grid-auto-flow: column; justify-items: start; width: 100%; }
+  .tk-entrada--fila { grid-template-columns: 1fr auto; padding: 12px 18px; }
+  .tk-entrada--fila .tk-entrada__etiqueta { display: none; }
+  .tk-cp-boton, .tk-cp-boton button { width: 100%; }
+  .tk-ticket { padding: 16px 18px; }
+  .tk-ticket__corte { margin: 0 -18px; }
+  .tk-ticket__datos { grid-template-columns: 1fr auto; }
+  .tk-ticket__datos .tk-ticket__dato:first-child { grid-column: 1 / -1; }
+  .tk-ticket__valor { font-size: 1.05rem; }
+  .tk-ticket__fila-codigo { flex-direction: column; }
+  .tk-ticket__codigo { flex-direction: column; align-items: flex-start; font-size: 1rem; padding: 10px 14px; }
+  .tk-ticket__copiar { width: 100%; min-height: 40px; }
+  .tk-ticket__compra { margin-left: 0; }
+}
