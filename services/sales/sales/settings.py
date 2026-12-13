@@ -134,6 +134,9 @@ class SalesSettings:
     mi_compra_intentos: int = 5
     mi_compra_ventana_minutos: int = 15
     identity_api_url: str = "http://identity:8001"
+    # Caché de la disponibilidad en Redis (ADR-0003, etapa2-sales-cache-disponibilidad).
+    cache_habilitada: bool = True
+    cache_timeout_segundos: float = 0.5
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
@@ -188,6 +191,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> SalesSettings:
         mi_compra_intentos=_entero_positivo(env, "SALES_MI_COMPRA_INTENTOS", d.mi_compra_intentos),
         mi_compra_ventana_minutos=_entero_positivo(env, "SALES_MI_COMPRA_VENTANA_MINUTOS", d.mi_compra_ventana_minutos),
         identity_api_url=_url(env, "IDENTITY_API_URL", d.identity_api_url),
+        cache_habilitada=_bool(env, "SALES_CACHE_HABILITADA", d.cache_habilitada),
+        cache_timeout_segundos=_positivo(env, "CACHE_TIMEOUT_SEGUNDOS", d.cache_timeout_segundos),
     )
     if s.entorno == "produccion":
         if not s.verificacion_email:
