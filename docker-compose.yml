@@ -38,6 +38,9 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Tope de memoria sin desalojo (ADR-0003): Redis es compartido y guarda locks de butacas, así que
+    # nunca borra claves por su cuenta; las claves de caché y los límites tienen TTL.
+    command: ["redis-server", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -156,6 +159,9 @@ services:
       <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:-catalog}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
+      # Caché en Redis (ADR-0003): se apaga para las corridas sin caché del stress test.
+      CATALOG_CACHE_HABILITADA: ${CATALOG_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
@@ -203,6 +209,9 @@ services:
       <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://sales:${SALES_DB_PASSWORD:-sales}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
+      # Caché en Redis (ADR-0003): se apaga para las corridas sin caché del stress test.
+      SALES_CACHE_HABILITADA: ${SALES_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}

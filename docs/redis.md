@@ -17,12 +17,12 @@ para cosas distintas:
 | Locks | Una butaca o un sector tomado mientras se reserva | `sales:lock:asiento:<id>` | sí |
 | Límites de pedidos | Cuántos intentos hizo alguien en una ventana | `sales:ratelimit:invitado:...` | sí |
 | Circuit breakers | Si un servicio externo está fallando | `sales:breaker:catalog:pybreaker:state` | no; tamaño fijo |
-| Simuladores | Configuración de fallas de las pasarelas y del SMS simulados | `payments:fakegw:modo:fallas` (pasa a `payments:simulador_de_pagos:...`) | no |
+| Simuladores | Configuración de fallas de las pasarelas y del SMS simulados | `payments:simulador_de_pagos:modo:fallas` | no |
 
 ## Cómo leer un nombre
 
-El separador dice quién lee la clave. Algunas claves todavía no siguen esta regla; la tabla de
-ADR-0004 dice cuáles cambian.
+El separador dice quién lee la clave. Todas las claves siguen esta regla desde ADR-0004; la tabla de
+ADR-0004 dice cuáles cambiaron.
 
 **Con dos puntos: clave interna de un servicio.** Se lee de lo general a lo particular:
 
@@ -86,6 +86,32 @@ máquina.
 
 Las copias de la disponibilidad duran 5 s: hay que refrescar la vista justo después de consultar
 el evento.
+
+## Memoria
+
+Redis arranca con un tope de 512 MB y `noeviction` (ADR-0003): al llegar al tope rechaza las
+escrituras en lugar de borrar claves por su cuenta, porque guarda locks de butacas y streams. Por
+eso toda clave temporal tiene TTL. Para verlo con el entorno levantado:
+
+```bash
+docker compose exec redis redis-cli CONFIG GET maxmemory*
+```
+
+## Claves con nombres anteriores
+
+Un Redis que ya tenía datos antes de ADR-0004 conserva las claves con los nombres viejos
+(`identity:events:*`, `notifications.cola`, `payments:fakegw:*`, `notifications:fake-sms:*` y los
+contadores `hit` y `miss` de la caché de sales). Ningún servicio las usa y no vencen solas. Se
+borran una vez, con el entorno levantado:
+
+```bash
+docker compose exec redis redis-cli DEL identity:events:usuario identity:events:solicitud_rol \
+  notifications.cola sales:cache:stats:disponibilidad:hit sales:cache:stats:disponibilidad:miss
+docker compose exec redis sh -c "redis-cli --scan --pattern 'payments:fakegw:*' | xargs -r redis-cli DEL"
+docker compose exec redis sh -c "redis-cli --scan --pattern 'notifications:fake-sms:*' | xargs -r redis-cli DEL"
+```
+
+Un entorno nuevo, o uno reseteado con `docker compose down -v`, no las tiene.
 
 ## Qué no borrar
 
