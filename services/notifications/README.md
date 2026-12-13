@@ -100,7 +100,8 @@ formateadas: notifications no formatea fechas ni montos.
 ## Cola, entrega y reintentos
 
 - **La cola es la tabla `notificacion`** (durable): encolar es insertar una fila `pendiente`. Después
-  del commit se avisa por el stream `notifications.cola` de Redis (`XADD … MAXLEN ~ 1000`).
+  del commit se avisa por el stream `notifications:cola` de Redis (`XADD … MAXLEN ~ 1000`). Es una
+  señal interna del servicio, no un evento de dominio: por eso lleva dos puntos (ADR-0004).
 - El **worker de entrega** espera ese aviso con `XREAD BLOCK`; si no llega, entrega igual por sondeo
   cada `NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS`, también con Redis caído. Al arrancar entrega lo
   que haya quedado pendiente. Toma cada envío con `SELECT … FOR UPDATE SKIP LOCKED`, así varias
@@ -129,7 +130,8 @@ proveedor" bajo `/fake-sms/api` y el canal SMS la llama por HTTP, como a un prov
 | `GET` / `DELETE /fake-sms/api/mensajes` | bandeja (más reciente primero, hasta 500) / vaciarla |
 | `GET` / `PUT /fake-sms/api/fallas` | `{caido, latencia_ms, tasa_error}`: caído responde 503, la tasa de error 500 |
 
-La bandeja vive en Redis y se vacía al arrancar el servicio. La página `http://localhost:3005/fake-sms`
+La bandeja vive en Redis (`notifications:simulador_de_sms:bandeja`, con las fallas en
+`notifications:simulador_de_sms:fallas`) y se vacía al arrancar el servicio. La página `http://localhost:3005/fake-sms`
 la muestra y permite cambiar las fallas (no pide sesión, como Mailpit). Deshabilitado, todo responde 404.
 
 ## Cómo agregar una notificación por evento
@@ -137,7 +139,9 @@ la muestra y permite cambiar las fallas (no pide sesión, como Mailpit). Deshabi
 1. Crear la plantilla por API o en el editor (o en la migración si es del sistema, con `sistema=true`).
 2. Una regla en `notifications/domain/eventos.py`: una función que valida `data` y devuelve
    `AvisoAGenerar`, registrada en `REGLAS` con su `(event_type, version)`, el stream en `STREAMS` y lo
-   que usa de la plantilla en `USOS` (así el editor no deja romperla).
+   que usa de la plantilla en `USOS` (así el editor no deja romperla). Si el productor del evento
+   llega en una etapa posterior, sumar el stream a `STREAMS_ETAPA_III`: el consumidor no lo crea ni
+   lo lee hasta que se active `NOTIFICATIONS_CONSUMIR_ETAPA_III`.
 3. Tests de la regla. Los productores no cambian.
 
 ## Variables
@@ -155,7 +159,8 @@ la muestra y permite cambiar las fallas (no pide sesión, como Mailpit). Deshabi
 | `NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS` | `10` | sondeo de la cola si no llega el aviso |
 | `NOTIFICATIONS_BACKOFF_SEGUNDOS` | `30` | base del backoff |
 | `NOTIFICATIONS_MAX_INTENTOS` | `6` | intentos antes de `fallida` |
-| `NOTIFICATIONS_RECLAMO_SEGUNDOS` | `60` | inactividad para reclamar eventos sin confirmar |
+| `NOTIFICATIONS_RECLAMO_SEGUNDOS` | `60` | inactividad para reclamar eventos sin confirmar y para borrar consumidores viejos sin pendientes |
+| `NOTIFICATIONS_CONSUMIR_ETAPA_III` | `false` | lee también los streams de la Etapa III (`sales.cortesia`), para probar las cortesías a mano |
 
 Para rotar la clave de cifrado sin perder envíos pendientes: `NOTIFICATIONS_CLAVE_CIFRADO=nueva,vieja`,
 y quitar la vieja cuando no queden pendientes cifrados con ella.

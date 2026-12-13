@@ -79,7 +79,8 @@ def test_inicio_no_iso_se_deja_como_vino():
 
 
 def test_streams_con_regla():
-    assert streams_con_regla() == ["sales.cortesia"]
+    assert streams_con_regla() == []  # sales.cortesia es de la Etapa III
+    assert streams_con_regla(incluir_etapa_iii=True) == ["sales.cortesia"]
 
 
 def test_la_regla_de_cortesia_declara_lo_que_usa_de_su_plantilla():

@@ -161,9 +161,9 @@ y un botón "Plantillas" que lleva a `/plantillas`. Sin el rol `admin` MUST most
 ### Requirement: Cola durable con aviso de encolado
 Todo envío, directo o generado por un evento, SHALL quedar en la cola durable de la base como
 `pendiente` antes de entregarse. Después de confirmar la transacción, el servicio SHALL publicar un
-aviso en el stream de Redis `notifications.cola` para que un worker entregue sin esperar el próximo
-ciclo. Si Redis falla, el envío MUST quedar encolado igual, y el worker MUST seguir entregando por
-sondeo periódico.
+aviso en el stream interno de Redis `notifications:cola` para que un worker entregue sin esperar el
+próximo ciclo. Si Redis falla, el envío MUST quedar encolado igual, y el worker MUST seguir
+entregando por sondeo periódico.
 
 #### Scenario: Entrega inmediata
 - **GIVEN** el worker esperando, con Redis disponible

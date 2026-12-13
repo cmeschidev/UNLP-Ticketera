@@ -11,6 +11,7 @@ def test_valores_por_defecto_para_el_compose():
     assert (s.smtp_host, s.smtp_port) == ("mailpit", 1025)
     assert s.identity_url == "http://identity:8001"
     assert (s.backoff_segundos, s.max_intentos, s.reclamo_segundos) == (30, 6, 60)
+    assert s.consumir_etapa_iii is False
     assert s.claves_cifrado == (CLAVE_CIFRADO_DESARROLLO,)
     assert (s.sms_url, s.sms_timeout_segundos, s.sms_simulador) == ("http://localhost:8005/fake-sms/api", 3, True)
 
@@ -27,6 +28,7 @@ def test_variables_de_entorno():
             "AUTH_IDENTITY_UI_URL": "http://localhost:3001/",
             "NOTIFICATIONS_MAX_INTENTOS": "3",
             "NOTIFICATIONS_BACKOFF_SEGUNDOS": "1",
+            "NOTIFICATIONS_CONSUMIR_ETAPA_III": "true",
         }
     )
     assert s.database_url == "postgresql+psycopg://x:y@h:1/d"
@@ -35,6 +37,7 @@ def test_variables_de_entorno():
     assert s.identity_url == "http://id:9000"
     assert s.identity_ui_url == "http://localhost:3001"
     assert (s.max_intentos, s.backoff_segundos) == (3, 1)
+    assert s.consumir_etapa_iii is True
 
 
 @pytest.mark.parametrize(
@@ -85,4 +88,4 @@ def test_el_contenedor_arma_los_adaptadores_reales_sin_conectarse():
     assert isinstance(c.canales[Canal.EMAIL], CanalSmtp) and isinstance(c.canales[Canal.SMS], CanalSmsHttp)
     assert isinstance(c.directorio, DirectorioIdentity) and isinstance(c.cifrador, CifradorFernet)
     assert isinstance(c.aviso, AvisoRedis) and c.worker_entrega.lote == 20
-    assert c.deps.max_intentos == 6 and c.consumidor.streams == ["sales.cortesia"]
+    assert c.deps.max_intentos == 6 and c.consumidor.streams == []  # sales.cortesia, en la Etapa III

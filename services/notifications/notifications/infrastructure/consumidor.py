@@ -1,6 +1,8 @@
 """Consumidor de Redis Streams con el grupo `notifications`.
 
-- Al arrancar crea el grupo de cada stream con regla (`XGROUP CREATE ... $ MKSTREAM`, ignora `BUSYGROUP`).
+- Al arrancar crea el grupo de cada stream con regla (`XGROUP CREATE ... $ MKSTREAM`, ignora `BUSYGROUP`) y
+  borra los consumidores de reinicios anteriores que no tienen mensajes pendientes (el nombre cambia con el
+  pid, así que cada reinicio deja uno). Sin streams que leer, no hace nada hasta que se detiene.
 - Lee con `XREADGROUP` y confirma (`XACK`) recién después de registrar el resultado. Si la base falla,
   no confirma: el mensaje queda pendiente y se vuelve a procesar.
 - Cada `intervalo_reclamo` reclama (`XAUTOCLAIM`) los mensajes que otro consumidor dejó sin confirmar por
@@ -62,6 +64,19 @@ class ConsumidorDeEventos:
             except redis.ResponseError as exc:
                 if "BUSYGROUP" not in str(exc):
                     raise
+            self._borrar_consumidores_viejos(stream)
+
+    def _borrar_consumidores_viejos(self, stream: str) -> None:
+        """Borra los consumidores sin pendientes que no leen hace más de `reclamo_ms`. Uno con pendientes se
+        conserva: sus mensajes los reclama `XAUTOCLAIM`."""
+        borrados = 0
+        for info in self.client.xinfo_consumers(stream, GRUPO):
+            nombre = _texto(info["name"])
+            if nombre != self.consumidor and int(info["pending"]) == 0 and int(info["idle"]) >= self.reclamo_ms:
+                self.client.xgroup_delconsumer(stream, GRUPO, nombre)
+                borrados += 1
+        if borrados:
+            log.info("consumidores_borrados", stream=stream, cantidad=borrados)
 
     def procesar_lote(self) -> int:
         respuesta = self.client.xreadgroup(
@@ -110,6 +125,10 @@ class ConsumidorDeEventos:
         self.client.xack(stream, GRUPO, message_id)
 
     async def run(self, stop: asyncio.Event) -> None:
+        if not self.streams:
+            log.info("consumidor_sin_streams")
+            await stop.wait()
+            return
         espera = 0.0
         grupos_listos = False
         ultimo_reclamo = 0.0

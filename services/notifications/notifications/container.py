@@ -172,7 +172,7 @@ class Container:
         return ConsumidorDeEventos(
             self.redis_consumo,
             self.caso(uc.RegistrarNotificacionDeEvento),
-            streams_con_regla(),
+            streams_con_regla(incluir_etapa_iii=self.settings.consumir_etapa_iii),
             reclamo_ms=self.settings.reclamo_segundos * 1000,
         )
 

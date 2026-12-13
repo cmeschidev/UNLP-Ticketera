@@ -85,6 +85,41 @@ def test_crea_el_grupo_aunque_no_exista_el_stream(redis_url, redis_client, deps)
     assert redis_client.xinfo_groups(STREAM)[0]["name"] == GRUPO
 
 
+def test_borra_los_consumidores_viejos_sin_pendientes(redis_url, redis_client, deps):
+    viejo = consumidor(redis_url, deps, nombre="host-1")
+    viejo.asegurar_grupos()
+    publicar(redis_client, "e-1")
+    redis_client.xreadgroup(GRUPO, "host-2", {STREAM: ">"})  # host-2 queda con un pendiente
+    viejo.procesar_lote()  # host-1 existe y no tiene pendientes
+
+    consumidor(redis_url, deps, nombre="host-3", reclamo_ms=0).asegurar_grupos()
+
+    nombres = {c["name"] for c in redis_client.xinfo_consumers(STREAM, GRUPO)}
+    assert nombres == {"host-2"}  # host-1 borrado; host-2 conserva su pendiente para XAUTOCLAIM
+
+
+def test_no_borra_consumidores_recientes(redis_url, redis_client, deps):
+    consumidor(redis_url, deps, nombre="host-1").asegurar_grupos()
+    redis_client.xreadgroup(GRUPO, "host-1", {STREAM: ">"})
+
+    consumidor(redis_url, deps, nombre="host-2").asegurar_grupos()  # reclamo_ms de 60 s
+
+    assert {c["name"] for c in redis_client.xinfo_consumers(STREAM, GRUPO)} == {"host-1"}
+
+
+async def test_sin_streams_espera_sin_tocar_redis(redis_url, redis_client, deps):
+    c = ConsumidorDeEventos(
+        crear_cliente_redis(redis_url, timeout_seconds=5), uc.RegistrarNotificacionDeEvento(deps), []
+    )
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(c.run(stop))
+    await asyncio.sleep(0.3)
+    assert not tarea.done()
+    stop.set()
+    await asyncio.wait_for(tarea, 1)
+    assert not redis_client.exists(STREAM)
+
+
 def test_evento_con_regla_se_registra_y_confirma(redis_url, redis_client, deps, db):
     c = consumidor(redis_url, deps)
     c.asegurar_grupos()

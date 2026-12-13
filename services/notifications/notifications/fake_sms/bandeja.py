@@ -1,8 +1,8 @@
 """Datos del gateway SMS simulado, en Redis (compartidos por todos los procesos).
 
-- Bandeja: lista `notifications:fake-sms:bandeja`, la más reciente primero, hasta 500 (`LPUSH` + `LTRIM`).
+- Bandeja: lista `notifications:simulador_de_sms:bandeja`, la más reciente primero, hasta 500 (`LPUSH` + `LTRIM`).
   Se vacía al arrancar el servicio: nada queda entre reinicios, como en Mailpit.
-- Fallas: hash `notifications:fake-sms:fallas` con `caido`, `latencia_ms` y `tasa_error`.
+- Fallas: hash `notifications:simulador_de_sms:fallas` con `caido`, `latencia_ms` y `tasa_error`.
 
 Los números que terminan en `0000` no existen: el simulador los rechaza con 404, para probar
 `destinatario_rechazado`.
@@ -15,8 +15,8 @@ from datetime import UTC, datetime
 
 import redis
 
-CLAVE_BANDEJA = "notifications:fake-sms:bandeja"
-CLAVE_FALLAS = "notifications:fake-sms:fallas"
+CLAVE_BANDEJA = "notifications:simulador_de_sms:bandeja"
+CLAVE_FALLAS = "notifications:simulador_de_sms:fallas"
 MAX_BANDEJA = 500
 SUFIJO_INEXISTENTE = "0000"
 
