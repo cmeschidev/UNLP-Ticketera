@@ -67,6 +67,7 @@ class Container:
             self.cache,
             timeout_segundos=self.settings.timeout_segundos,
             mailpit_url=self.settings.mailpit_url,
+            token_timeout_segundos=self.settings.token_timeout_segundos,
             transport=self._transport,
         )
 
