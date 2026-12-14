@@ -13,9 +13,8 @@ x-menu-usuario: &menu-usuario
   TICKETERA_SALES_UI_URL: http://localhost:${SALES_UI_PORT:-3003}
   TICKETERA_PAYMENTS_UI_URL: http://localhost:${PAYMENTS_UI_PORT:-3004}
   TICKETERA_NOTIFICATIONS_UI_URL: http://localhost:${NOTIFICATIONS_UI_PORT:-3005}
-  TICKETERA_DASHBOARD_UI_URL: ${TICKETERA_DASHBOARD_UI_URL:-http://localhost:3006}
-  # Activar cuando exista el dashboard.
-  TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-false}
+  TICKETERA_DASHBOARD_UI_URL: http://localhost:${DASHBOARD_UI_PORT:-3007}
+  TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-true}
   # Activar cuando exista `/owner/events` de catalog.
   TICKETERA_MENU_MIS_EVENTOS: ${TICKETERA_MENU_MIS_EVENTOS:-true}
 
@@ -110,7 +109,7 @@ services:
       LOGIN_FALLOS_POR_EMAIL: ${LOGIN_FALLOS_POR_EMAIL:-5}
       LOGIN_VENTANA_EMAIL_SEGUNDOS: ${LOGIN_VENTANA_EMAIL_SEGUNDOS:-900}
       # Clientes de servicio (client credentials); secretos solo de desarrollo
-      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity,recommendations}
+      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity,recommendations,dashboard}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
       SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader,notifications:send}
       SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
@@ -127,6 +126,9 @@ services:
       # recommendations lee catalog y los agregados de sales para el motor (incrementos siguientes).
       SERVICE_CLIENT_RECOMMENDATIONS_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
       SERVICE_CLIENT_RECOMMENDATIONS_ROLES: ${SERVICE_CLIENT_RECOMMENDATIONS_ROLES:-catalog:reader,sales:recommendations_reader}
+      # El dashboard lee GET /api/v1/estadisticas de cada servicio (cuando lo publique).
+      SERVICE_CLIENT_DASHBOARD_SECRET: ${SERVICE_CLIENT_DASHBOARD_SECRET:-dev-dashboard-secret-change-me}
+      SERVICE_CLIENT_DASHBOARD_ROLES: ${SERVICE_CLIENT_DASHBOARD_ROLES:-identity:stats_reader,catalog:stats_reader,sales:stats_reader,payments:stats_reader,notifications:stats_reader}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
       # Envío directo del link de recuperación de contraseña (con el cliente identity, notifications:send)
       NOTIFICATIONS_URL: ${NOTIFICATIONS_URL:-http://notifications:8005}
@@ -460,6 +462,50 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8005/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # Dashboard de estado (N = 7): interfaz Reflex en :3007 y API en :8007, solo para admin. Consulta en
+  # vivo el /health/ready y GET /api/v1/estadisticas de cada servicio (token de servicio `dashboard`)
+  # y el /readyz de Mailpit. Sin base ni Redis: no depende de los servicios que muestra.
+  dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Dockerfile
+      args:
+        DASHBOARD_API_URL: http://localhost:${DASHBOARD_API_PORT:-8007}
+        DASHBOARD_UI_URL: http://localhost:${DASHBOARD_UI_PORT:-3007}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      <<: *menu-usuario
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      SERVICE_CLIENT_ID: dashboard
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_DASHBOARD_SECRET:-dev-dashboard-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      # Servicios del panel (nombre=url interna, separados por coma) y chequeo del mail
+      DASHBOARD_SERVICIOS: ${DASHBOARD_SERVICIOS:-identity=http://identity:8001,catalog=http://catalog:8002,sales=http://sales:8003,payments=http://payments:8004,notifications=http://notifications:8005}
+      DASHBOARD_MAILPIT_URL: ${DASHBOARD_MAILPIT_URL-http://mailpit:8025}
+      DASHBOARD_TIMEOUT_SEGUNDOS: ${DASHBOARD_TIMEOUT_SEGUNDOS:-3}
+      DASHBOARD_CACHE_SEGUNDOS: ${DASHBOARD_CACHE_SEGUNDOS:-25}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: "false"
+    ports:
+      - "${DASHBOARD_UI_PORT:-3007}:3007"
+      - "${DASHBOARD_API_PORT:-8007}:8007"
+    volumes:
+      - ./logs:/app/services/dashboard/logs
+    depends_on:
+      identity:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8007/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 12

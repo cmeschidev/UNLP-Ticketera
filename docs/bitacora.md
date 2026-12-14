@@ -1646,3 +1646,31 @@ interfaz web de Locust o sin interfaz, con CSV y HTML por corrida, en un entorno
 - `cargar-eventos --eventos 200` cargó 31 eventos. Queda para revisar en el cargador.
 - Locust ya antepone la operación al motivo de una falla: el motivo quedó solo con el código HTTP.
 
+
+## 2026-12-14 — etapa2-platform-dashboard-central (Etapa 2)
+
+**Resumen:** servicio nuevo `services/dashboard` (N = 7, interfaz :3007 y API :8007), solo para `admin`.
+Muestra en una página si cada servicio está disponible, sus dependencias (PostgreSQL, Redis), los
+indicadores que publica y el estado del mail simulado. El paquete nuevo `ticketera-estadisticas` define el
+contrato de `GET /api/v1/estadisticas` que cada servicio va a publicar. Se agregaron las specs
+`platform/service-statistics` y `dashboard/status-panel`, y la entrada "Dashboard" del menú quedó
+habilitada.
+
+**Decisiones:**
+- El dashboard no tiene base ni Redis propios. Consulta en vivo y en paralelo:
+  - el `/health/ready` de cada servicio;
+  - las estadísticas, con el token de servicio del cliente `dashboard` (`<servicio>:stats_reader`);
+  - el `/readyz` de Mailpit.
+- Un servicio sin la ruta de estadísticas (404) sigue disponible: solo sus indicadores dicen
+  "todavía no publica estadísticas". Ninguno la publica todavía; cada servicio la suma en su change.
+- Caché de 25 s por servicio y consulta, con una sola consulta en curso por clave. "Refrescar" la ignora
+  y la página se actualiza sola cada 30 s durante dos horas como máximo.
+- Los servicios del panel salen de `DASHBOARD_SERVICIOS` (`nombre=url`): sumar uno no cambia código.
+- Puertos 3007/8007, porque 3006/8006 son de recommendations.
+
+**Problemas y hallazgos:**
+- Con sales detenido, el motivo es `timeout` y no "error de conexión": Docker tarda en resolver el nombre
+  de un contenedor detenido. El README acepta los dos.
+- Con los puertos corridos, el login falla si `AUTH_ALLOWED_ORIGINS` no incluye los orígenes 1300x.
+- `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
+  el `up --build` completo falla. La verificación levantó solo los servicios necesarios.
