@@ -27,7 +27,8 @@
 
 ## 4. Fuera de alcance (diseño aprobado, incrementos siguientes)
 
-- [ ] Microservicio `recommendations`: persistencia, preferencias, visualizaciones (24 h),
-  motor ponderado con las tres estrategias y caché según ADR-0003.
-- [ ] Endpoints internos de historial/estadísticas en Sales.
-- [ ] Integración UI en tres bloques (populares en tu zona, recomendados para vos, porque viste).
+- El servicio base, el motor y la caché de `recommendations` se entregaron en sus propios
+  changes `etapa2-recommendations-servicio-base`, `etapa2-recommendations-motor` y
+  `etapa2-recommendations-cache`.
+- Historial y estadísticas de Sales se entregaron en `etapa2-sales-recommendations-contratos`.
+- La UI de tres bloques se entregó en `etapa2-catalog-recomendaciones-ui`.
