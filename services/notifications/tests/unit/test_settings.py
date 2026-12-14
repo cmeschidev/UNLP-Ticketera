@@ -10,6 +10,7 @@ def test_valores_por_defecto_para_el_compose():
     assert s.database_url == "postgresql+psycopg://notifications:notifications@db:5432/ticketera"
     assert (s.smtp_host, s.smtp_port) == ("mailpit", 1025)
     assert s.identity_url == "http://identity:8001"
+    assert s.catalog_ui_url == "http://localhost:3002"
     assert (s.backoff_segundos, s.max_intentos, s.reclamo_segundos) == (30, 6, 60)
     assert s.consumir_etapa_iii is False
     assert s.claves_cifrado == (CLAVE_CIFRADO_DESARROLLO,)
@@ -26,6 +27,7 @@ def test_variables_de_entorno():
             "NOTIFICATIONS_REMITENTE": "Prueba <p@x>",
             "NOTIFICATIONS_IDENTITY_URL": "http://id:9000/",
             "AUTH_IDENTITY_UI_URL": "http://localhost:3001/",
+            "TICKETERA_CATALOG_UI_URL": "https://eventos.example.com/",
             "NOTIFICATIONS_MAX_INTENTOS": "3",
             "NOTIFICATIONS_BACKOFF_SEGUNDOS": "1",
             "NOTIFICATIONS_CONSUMIR_ETAPA_III": "true",
@@ -36,6 +38,7 @@ def test_variables_de_entorno():
     assert (s.smtp_host, s.smtp_port, s.remitente) == ("smtp.local", 2525, "Prueba <p@x>")
     assert s.identity_url == "http://id:9000"
     assert s.identity_ui_url == "http://localhost:3001"
+    assert s.catalog_ui_url == "https://eventos.example.com"
     assert (s.max_intentos, s.backoff_segundos) == (3, 1)
     assert s.consumir_etapa_iii is True
 
@@ -46,6 +49,7 @@ def test_variables_de_entorno():
         ("NOTIFICATIONS_SMTP_PORT", "puerto"),
         ("NOTIFICATIONS_MAX_INTENTOS", "0"),
         ("NOTIFICATIONS_IDENTITY_URL", "identity:8001"),
+        ("TICKETERA_CATALOG_UI_URL", "localhost:3002"),
         ("NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS", "-1"),
         ("NOTIFICATIONS_CLAVE_CIFRADO", "no-es-una-clave"),
         ("NOTIFICATIONS_CLAVE_CIFRADO", " , "),
@@ -88,4 +92,8 @@ def test_el_contenedor_arma_los_adaptadores_reales_sin_conectarse():
     assert isinstance(c.canales[Canal.EMAIL], CanalSmtp) and isinstance(c.canales[Canal.SMS], CanalSmsHttp)
     assert isinstance(c.directorio, DirectorioIdentity) and isinstance(c.cifrador, CifradorFernet)
     assert isinstance(c.aviso, AvisoRedis) and c.worker_entrega.lote == 20
-    assert c.deps.max_intentos == 6 and c.consumidor.streams == []  # sales.cortesia, en la Etapa III
+    assert c.deps.contexto_reglas.catalog_ui_url == "http://localhost:3002"
+    assert c.deps.max_intentos == 6 and c.consumidor.streams == [
+        "identity.solicitud_rol",
+        "identity.usuario",
+    ]  # sin sales.cortesia (Etapa III)

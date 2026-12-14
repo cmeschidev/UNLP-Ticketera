@@ -87,6 +87,8 @@ class NotificationsSettings:
     identity_url: str = "http://identity:8001"
     identity_ui_url: str = "http://localhost:3001"
     identity_timeout_segundos: int = 2
+    # catalog: link a la cartelera (`/events`) en la bienvenida
+    catalog_ui_url: str = "http://localhost:3002"
     # Entrega y consumo
     intervalo_entrega_segundos: int = 10
     backoff_segundos: int = 30
@@ -116,6 +118,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> NotificationsSettings
         identity_url=_url(env, "NOTIFICATIONS_IDENTITY_URL", d.identity_url),
         identity_ui_url=_url(env, "AUTH_IDENTITY_UI_URL", d.identity_ui_url),
         identity_timeout_segundos=_int(env, "NOTIFICATIONS_IDENTITY_TIMEOUT_SEGUNDOS", d.identity_timeout_segundos),
+        catalog_ui_url=_url(env, "TICKETERA_CATALOG_UI_URL", d.catalog_ui_url),
         intervalo_entrega_segundos=_int(env, "NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS", d.intervalo_entrega_segundos),
         backoff_segundos=_int(env, "NOTIFICATIONS_BACKOFF_SEGUNDOS", d.backoff_segundos),
         max_intentos=_int(env, "NOTIFICATIONS_MAX_INTENTOS", d.max_intentos),
