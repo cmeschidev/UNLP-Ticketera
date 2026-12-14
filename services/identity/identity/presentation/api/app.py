@@ -21,7 +21,7 @@ from identity.application.errors import (
     TokenRecuperacionInvalido,
 )
 from identity.container import Container, get_container
-from identity.presentation.api import auth, health, oauth, role_requests, users
+from identity.presentation.api import auth, estadisticas, health, oauth, role_requests, users
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("identity.api")
@@ -96,6 +96,7 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(role_requests.servicios)
     app.include_router(role_requests.bajas)
     app.include_router(role_requests.administracion)
+    app.include_router(estadisticas.router)
     _error_handlers(app)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     # Va por fuera de la bitácora: le saca el `Authorization: Basic` al endpoint de token.
