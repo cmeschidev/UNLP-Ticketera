@@ -569,25 +569,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     3. En `packages/ticketera-eventos-ar`, `uv run pytest -k versionado` pasa: el SQLite versionado tiene
        el mismo contenido que el que se ensambla de las instantáneas.
 
-23. Avisos de identity por email (`notifications`, con identity y Mailpit en `http://localhost:8025`):
-    1. Registrarse en `http://localhost:3001/registro` con un email nuevo, por ejemplo
-       `lucia@ejemplo.com`: llega "Te damos la bienvenida a tiketeAR" con un botón a
-       `http://localhost:3002/events`. Los usuarios demo no recibieron bienvenida al arrancar.
-    2. Pedir para Lucía el rol de organizador con el token de catalog, como en el paso 19.1 pero con su
-       email en `?email=lucia@`. A `admin@ticketera.local` le llega "Nueva solicitud de rol: organizador
-       de eventos", con el nombre y el email de Lucía y un botón a `http://localhost:3001/admin/solicitudes`.
-    3. Aprobarla ahí como `admin@ticketera.local` / `admin1234`: a Lucía le llega un solo mail, "Te
-       aprobaron el rol de organizador de eventos" (no otro de "Ahora tenés el rol…").
-    4. Recuperar la contraseña de Lucía como en el paso 22: llega "Restablecé tu contraseña de tiketeAR"
-       y, después de cambiarla, "Cambiaste tu contraseña de tiketeAR" con un botón al login.
-    5. Como admin, en `http://localhost:3005/plantillas/bienvenida`, "Desactivar": un registro nuevo ya no
-       recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
-       siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
 22. Recuperación de contraseña (`identity`, con notificaciones y Mailpit). La plantilla
-    `recuperar-contrasena` la va a sembrar notificaciones (`etapa2-notifications-avisos-identity`); hasta
-    entonces se crea una vez en `http://localhost:3005/plantillas`, como admin: nombre
-    `recuperar-contrasena`, variables `nombre`, `link` (secreta) y `vigencia_minutos`, y una variante email
-    con el link.
+    `recuperar-contrasena` es del sistema: la carga la migración de notifications.
     1. En `http://localhost:3001/login`, "¿Olvidaste tu contraseña?" lleva a `/recuperar`. Con
        `cliente@ticketera.local` se ve "Si el email corresponde a una cuenta, te mandamos un link…", y en
        `http://localhost:8025` aparece el mail con el link. Con un email que no existe se ve el mismo
@@ -611,6 +594,21 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
        Responde la lista con `admin@ticketera.local`. `GET /api/v1/users/{id}/contact` devuelve el email
        y el nombre de una cuenta, y sin ese cliente responde 403.
+
+23. Avisos de identity por email (`notifications`, con identity y Mailpit en `http://localhost:8025`):
+    1. Registrarse en `http://localhost:3001/registro` con un email nuevo, por ejemplo
+       `lucia@ejemplo.com`: llega "Te damos la bienvenida a tiketeAR" con un botón a
+       `http://localhost:3002/events`. Los usuarios demo no recibieron bienvenida al arrancar.
+    2. Pedir para Lucía el rol de organizador con el token de catalog, como en el paso 19.1 pero con su
+       email en `?email=lucia@`. A `admin@ticketera.local` le llega "Nueva solicitud de rol: organizador
+       de eventos", con el nombre y el email de Lucía y un botón a `http://localhost:3001/admin/solicitudes`.
+    3. Aprobarla ahí como `admin@ticketera.local` / `admin1234`: a Lucía le llega un solo mail, "Te
+       aprobaron el rol de organizador de eventos" (no otro de "Ahora tenés el rol…").
+    4. Recuperar la contraseña de Lucía como en el paso 22: llega "Restablecé tu contraseña de tiketeAR"
+       y, después de cambiarla, "Cambiaste tu contraseña de tiketeAR" con un botón al login.
+    5. Como admin, en `http://localhost:3005/plantillas/bienvenida`, "Desactivar": un registro nuevo ya no
+       recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
+       siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
 
 ### Detener y resetear
 
