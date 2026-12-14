@@ -1,13 +1,12 @@
 ## MODIFIED Requirements
 
 ### Requirement: Búsqueda de eventos por texto y fechas
-`GET /api/v1/events` SHALL aceptar los filtros opcionales `q` (texto de 1 a 100 caracteres que
-coincide, sin distinguir mayúsculas, con el nombre o el lugar), `desde` y `hasta` (fechas ISO
-inclusivas sobre `fecha_inicio`), `provincia` y `ciudad` (texto de hasta 100 caracteres, sin
-distinguir mayúsculas, sobre los campos estructurados del evento), y `tipo` (uno de los seis
-tipos vigentes), combinables entre sí y con `page` y `size`. `total` SHALL contar los publicados
-que cumplen los filtros. Un texto vacío o de más de 100 caracteres, una fecha mal formada, un
-`tipo` inválido o `desde` posterior a `hasta` SHALL responder 422.
+`GET /api/v1/events` SHALL combinar `q` (1–100 caracteres en nombre o lugar), `desde` y
+`hasta` (fechas ISO inclusivas de `fecha_inicio`), `provincia` y `ciudad` (campos
+estructurados, hasta 100 caracteres), y `tipo` (uno de los seis vigentes), con `page` y
+`size`. Los filtros de texto no distinguen mayúsculas. `total` SHALL contar los publicados
+que coincidan. Parámetros inválidos, incluida una fecha `desde` posterior a `hasta`,
+SHALL responder 422.
 
 #### Scenario: Texto en el nombre o en el lugar
 - **GIVEN** un evento publicado "Jazz bajo las estrellas" y otro en el "Teatro Coliseo"
