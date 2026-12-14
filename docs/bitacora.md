@@ -1751,3 +1751,41 @@ no disponibles" de `dashboard/status-panel`.
   El tercer intento anduvo.
 - En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
   servicios que usan Redis `degradado` y sin indicadores por `timeout`.
+
+## 2026-12-14 — etapa2-notifications-estadisticas (Etapa 2)
+
+**Resumen:** notifications publica `GET /api/v1/estadisticas` con el contrato de `ticketera-estadisticas`
+y el dashboard muestra sus indicadores:
+- envíos pendientes;
+- el pendiente más antiguo, en minutos;
+- enviados y fallidos de las últimas 24 h;
+- la tabla por canal (`email` y `sms`).
+
+Además de `postgres` y `redis`, informa `smtp`, `sms` e `identity` según su circuit breaker. La salud
+queda así:
+- `caido` con la base caída: responde 200 sin indicadores;
+- `degradado` con Redis caído o un circuito abierto;
+- `ok` en los demás casos.
+
+Pueden leerla el token de servicio con `notifications:stats_reader` y los usuarios con `admin` o
+`notifications:admin`. Se agregó la capability `notifications/service-statistics`.
+
+**Decisiones:**
+- La ventana de 24 h se mide por `creada_en`, porque tiene índice y la tabla no guarda la fecha de la
+  falla. Los pendientes se cuentan todos, sin importar la fecha.
+- El estado de los circuitos se lee de los breakers en Redis. Sin Redis no se lee: se informa "sin datos
+  del circuito", porque pybreaker devolvería `closed` como si lo supiera y la lectura sumaría otra espera
+  de Redis.
+- El circuito no prueba la conexión al SMTP. Refleja las entregas reales, y el panel ya consulta Mailpit
+  directamente.
+- La autorización estricta se repite en notifications, igual que en identity, en lugar de moverla a
+  `ticketera-estadisticas`, que es solo el formato.
+
+**Problemas y hallazgos:**
+- El primer build de la verificación se colgó unos 20 minutos en el `reflex export` de recommendations.
+  El reintento anduvo.
+- En el entorno de verificación se cambió por error `NOTIFICATIONS_SMTP_PORT`, que es el puerto SMTP
+  interno y no uno publicado, y las entregas fallaron. Al quitarlo, la verificación pasó entera.
+- Al levantar Mailpit después de abrir el circuito, la cola tardó unos 70 s en vaciarse: cada envío
+  espera su reintento con backoff. El README dice "uno o dos minutos".
+- El paso 26 del README raíz tenía un párrafo duplicado del merge de #265 y #266. Se reescribió.

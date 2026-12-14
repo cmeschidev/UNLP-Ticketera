@@ -62,6 +62,10 @@ def test_openapi_documenta_los_endpoints():
     detalle = spec["paths"]["/api/v1/envios/{envio_id}"]["get"]
     assert {"200", "401", "403", "404"} <= set(detalle["responses"])
     assert sesion["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/SesionOut")
+    estadisticas = spec["paths"]["/api/v1/estadisticas"]["get"]
+    assert estadisticas["tags"] == ["estadisticas"]
+    assert {"200", "401", "403"} <= set(estadisticas["responses"])
+    assert estadisticas["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/EstadoServicio")
 
 
 def test_openapi_documenta_las_plantillas():
