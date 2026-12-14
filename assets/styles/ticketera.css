@@ -75,6 +75,8 @@ body {
   background: var(--tk-color-superficie);
   border-bottom: 1px solid var(--tk-color-borde);
 }
+/* Encabezado fijo al hacer scroll (solo la landing de catalog, que lleva el buscador). */
+.tk-encabezado--sticky { position: sticky; top: 0; z-index: 50; }
 
 .tk-logo-link {
   display: inline-flex;
@@ -269,12 +271,27 @@ body {
   flex: 0 0 auto; background: var(--tk-color-primario); color: var(--tk-color-fondo); font: inherit; font-weight: 700;
 }
 .tk-buscador__etiqueta { font-size: 12px; color: var(--tk-color-texto-suave); }
+/* Filtros de fecha del buscador: siempre visibles en escritorio; desplegable en móvil. */
+.tk-buscador__detalle { min-width: 0; }
+.tk-buscador__filtros-titulo { display: none; }
+.tk-buscador__filtros { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 720px) {
-  .tk-encabezado { flex-wrap: wrap; }
-  .tk-buscador { order: 3; flex-basis: 100%; }
+  /* Encabezado móvil compacto: logo y sesión en una fila, buscador debajo. */
+  .tk-encabezado { flex-wrap: wrap; padding: 8px 12px; gap: 8px 12px; }
+  .tk-buscador { order: 3; flex-basis: 100%; gap: 8px; }
+  .tk-buscador__filtros-titulo {
+    display: inline-flex; align-items: center; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+    font-size: 0.85rem; font-weight: 700; color: var(--tk-color-texto);
+    background: var(--tk-color-primario-claro); border: 1px solid var(--tk-color-borde);
+    list-style: none;
+  }
+  .tk-buscador__filtros-titulo::after { content: " ▾"; }
+  .tk-buscador__detalle[open] .tk-buscador__filtros-titulo::after { content: " ▴"; }
+  .tk-buscador__filtros { display: none; flex-wrap: wrap; padding-top: 8px; }
+  .tk-buscador__detalle[open] .tk-buscador__filtros { display: flex; }
 }
 
-.tk-landing { width: 100%; max-width: 76em; margin: 0 auto; padding: 24px 16px 48px;
+.tk-landing { width: 96%; max-width: 1800px; margin: 0 auto; padding: 24px 16px 48px;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
 .tk-seccion { display: grid; gap: 16px; min-width: 0; }
 .tk-seccion__titulo { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; }
@@ -301,7 +318,13 @@ body {
 .tk-hero__nombre { font-size: clamp(1.4rem, 3.2vw, 2.4rem); font-weight: 800; line-height: 1.1; }
 .tk-hero__fecha { color: var(--tk-color-texto); opacity: 0.9; }
 .tk-hero__slide:focus-visible { outline: 3px solid var(--tk-color-primario); outline-offset: -3px; }
-.tk-hero__flechas { position: absolute; right: 16px; top: 16px; z-index: 2; display: flex; gap: 8px; }
+.tk-hero__flechas { position: absolute; right: 16px; top: 16px; z-index: 2; display: flex; gap: 8px; align-items: center; }
+.tk-hero__punto {
+  width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%;
+  background: rgb(255 255 255 / 0.45); cursor: pointer;
+}
+.tk-hero__punto--activo { background: #fff; transform: scale(1.3); }
+.tk-hero__punto:focus-visible { outline: 2px solid var(--tk-color-primario); outline-offset: 3px; }
 
 /* Filas desplazables y grilla. */
 .tk-fila {
@@ -309,12 +332,92 @@ body {
   gap: 20px; overflow-x: auto; padding: 4px 4px 12px; scroll-snap-type: x proximity;
 }
 .tk-fila > * { scroll-snap-align: start; }
-.tk-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 24px 20px; }
+.tk-grilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 20px; }
+@media (min-width: 1600px) {
+  .tk-grilla { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .tk-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 480px) {
   .tk-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
   .tk-fila { grid-auto-columns: 70vw; }
 }
 .tk-ver-mas { justify-self: center; }
+
+/* Recomendaciones (landing de catalog): columna lateral izquierda bajo el carrusel. */
+.tk-landing__con-reco { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 28px; align-items: start; }
+.tk-landing__principal { display: grid; gap: 40px; min-width: 0; }
+/* Scroll vertical independiente: la columna no supera el alto bajo el encabezado sticky. */
+.tk-reco {
+  display: grid; gap: 14px; align-content: start; min-width: 0; position: sticky; top: 84px;
+  max-height: calc(100vh - 100px); overflow-y: auto; padding-right: 4px;
+}
+.tk-reco__intereses-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tk-reco__acciones { display: inline-flex; gap: 4px; }
+.tk-reco__icono {
+  width: 30px; height: 30px; padding: 0; border-radius: 8px; cursor: pointer; font-size: 0.95rem;
+  background: var(--tk-color-primario-claro); color: var(--tk-color-texto); border: 1px solid var(--tk-color-borde);
+}
+.tk-reco__icono:focus-visible { outline: 2px solid var(--tk-color-primario); outline-offset: 2px; }
+.tk-reco__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tk-reco__chip {
+  padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+  background: var(--tk-color-primario-claro); border: 1px solid var(--tk-color-borde);
+}
+.tk-reco__confirmacion { font-size: 0.85rem; font-weight: 700; color: var(--tk-color-exito, #4cc38a); }
+.tk-reco__principal { font-size: 1.1rem; font-weight: 800; }
+.tk-reco__campo { display: grid; gap: 4px; font-size: 0.82rem; font-weight: 600; color: var(--tk-color-texto-suave); }
+.tk-reco__select, .tk-reco__input {
+  width: 100%; padding: 8px 10px; border-radius: 8px; font: inherit;
+  background: var(--tk-color-primario-claro); color: var(--tk-color-texto);
+  border: 1px solid var(--tk-color-borde, #2a3340);
+}
+.tk-reco__bloque { display: grid; gap: 10px; min-width: 0; }
+.tk-reco__titulo { font-size: 1rem; font-weight: 800; }
+.tk-reco__aviso { font-size: 0.8rem; color: var(--tk-color-texto-suave); }
+.tk-reco__tarjeta {
+  display: flex; gap: 12px; align-items: center; min-width: 0;
+  padding: 8px; border-radius: 12px; text-decoration: none; color: var(--tk-color-texto);
+  background: var(--tk-color-primario-claro);
+}
+.tk-reco__tarjeta:hover { filter: brightness(1.15); }
+.tk-reco__tarjeta:focus-visible { outline: 3px solid var(--tk-color-primario); outline-offset: 2px; }
+.tk-reco__mini { width: 56px; height: 56px; flex: 0 0 auto; object-fit: cover; border-radius: 8px; }
+.tk-reco__datos { display: grid; gap: 1px; min-width: 0; }
+.tk-reco__nombre { font-weight: 700; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-reco__localidad, .tk-reco__fecha { font-size: 0.78rem; color: var(--tk-color-texto-suave); }
+.tk-reco__motivo { font-size: 0.78rem; color: var(--tk-color-primario, #7dd3fc); }
+.tk-reco__tipos { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; padding: 0; }
+.tk-reco__check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+/* Pestañas catálogo/recomendaciones: solo en pantallas chicas (debajo del carrusel). */
+.tk-tabs { display: none; }
+.tk-landing__flujo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; min-width: 0; }
+.tk-volver-todos { justify-self: start; font-weight: 600; }
+@media (max-width: 900px) {
+  /* Al hacer scroll, las pestañas quedan pegadas bajo el encabezado sticky —junto al
+     buscador, sin fila nueva— y vuelven a su lugar bajo el carrusel al volver arriba. */
+  .tk-tabs {
+    display: flex; gap: 8px; position: sticky; top: 59px; z-index: 40;
+    padding-block: 8px; background: var(--tk-color-fondo);
+  }
+  .tk-tabs__btn {
+    flex: 1; padding: 10px 12px; border-radius: 10px; cursor: pointer; font: inherit; font-weight: 700;
+    background: var(--tk-color-primario-claro); color: var(--tk-color-texto-suave);
+    border: 1px solid var(--tk-color-borde);
+  }
+  .tk-tabs__btn--activo { color: var(--tk-color-texto); border-color: var(--tk-color-primario); }
+  /* ≤720 px el encabezado ocupa dos filas (~86 px): las pestañas se pegan debajo de él. */
+  @media (max-width: 720px) {
+    .tk-tabs { top: 86px; }
+  }
+  .tk-landing__con-reco { grid-template-columns: minmax(0, 1fr); }
+  .tk-landing__principal { order: 1; }
+  .tk-reco { order: 2; position: static; max-height: none; overflow-y: visible; }
+  /* Una sola vista por pestaña: catálogo por defecto, o «Para vos» con la columna. */
+  .tk-landing__con-reco--catalogo .tk-reco { display: none; }
+  .tk-landing__con-reco--reco .tk-landing__principal { display: none; }
+}
 
 /* Boleto: póster 4:5 arriba, perforación con muescas y talón con los datos sobre el color del tipo. */
 .tk-boleto {

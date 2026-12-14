@@ -11,10 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from catalog.application.use_cases import ResultadoListado
 from catalog.domain.errors import DatoInvalido
 from catalog.domain.evento import (
+    CIUDAD_MAX,
     DESCRIPCION_MAX,
     DIRECCION_MAX,
     LUGAR_MAX,
     NOMBRE_MAX,
+    PROVINCIA_MAX,
     DatosEdicionEvento,
     Evento,
     TipoEvento,
@@ -204,6 +206,16 @@ class EventoOut(BaseModel):
     )
     lugar: str = Field(examples=["Teatro Argentino"])
     direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
+    ciudad: str | None = Field(
+        default=None,
+        description="Ciudad del evento (localidad estructurada), o null si no se cargó",
+        examples=["La Plata"],
+    )
+    provincia: str | None = Field(
+        default=None,
+        description="Provincia del evento (localidad estructurada), o null si no se cargó",
+        examples=["Buenos Aires"],
+    )
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
     precio_desde: str | None = Field(
         description="Precio mínimo con dos decimales, o null si el evento no tiene sectores",
@@ -240,6 +252,8 @@ class EventoOut(BaseModel):
             hora_fin=evento.hora_fin,
             lugar=evento.lugar,
             direccion=evento.direccion,
+            ciudad=evento.ciudad,
+            provincia=evento.provincia,
             inicio_venta=evento.inicio_venta,
             precio_desde=None if evento.precio_desde is None else _importe_como_cadena(evento.precio_desde),
             tipo=evento.tipo,
@@ -291,6 +305,16 @@ class EventoPublicadoOut(BaseModel):
         description="Fin en UTC, o null si el evento no tiene fecha de fin",
         examples=["2026-12-16T02:00:00Z", None],
     )
+    ciudad: str | None = Field(
+        default=None,
+        description="Ciudad del evento (localidad estructurada), o null si no se cargó",
+        examples=["La Plata"],
+    )
+    provincia: str | None = Field(
+        default=None,
+        description="Provincia del evento (localidad estructurada), o null si no se cargó",
+        examples=["Buenos Aires"],
+    )
     version_evento: int = Field(
         description="Versión del evento publicado; hoy siempre 1 porque publicado no cambia",
         examples=[1],
@@ -318,6 +342,8 @@ class EventoPublicadoOut(BaseModel):
                 else inicio_utc_de(evento.fecha_fin, evento.hora_fin)
             ),
             version_evento=1,
+            ciudad=evento.ciudad,
+            provincia=evento.provincia,
             inicio_venta=evento.inicio_venta,
             sectores=[SectorOut.de(sector) for sector in evento.sectores],
         )
@@ -332,6 +358,18 @@ class EventoGestionIn(BaseModel):
     descripcion: str = Field(min_length=1, max_length=DESCRIPCION_MAX, examples=["Una noche de jazz"])
     lugar: str = Field(min_length=1, max_length=LUGAR_MAX, examples=["Teatro Argentino"])
     direccion: str = Field(min_length=1, max_length=DIRECCION_MAX, examples=["Av. Colón 1234"])
+    ciudad: str | None = Field(
+        default=None,
+        max_length=CIUDAD_MAX,
+        description="Ciudad del evento (localidad estructurada); opcional, vacío o null la deja sin cargar",
+        examples=["La Plata"],
+    )
+    provincia: str | None = Field(
+        default=None,
+        max_length=PROVINCIA_MAX,
+        description="Provincia del evento (localidad estructurada); opcional, vacío o null la deja sin cargar",
+        examples=["Buenos Aires"],
+    )
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
     fecha_fin: date | None = Field(
@@ -371,6 +409,21 @@ class EventoGestionIn(BaseModel):
         except DatoInvalido as exc:
             raise ValueError(exc.mensaje) from exc
 
+    @field_validator("ciudad", "provincia")
+    @classmethod
+    def localidad_opcional_valida(cls, valor: str | None, info: ValidationInfo) -> str | None:
+        """Localidad opcional: recorta, convierte vacío en None y rechaza caracteres de control."""
+        if valor is None:
+            return None
+        maximo = CIUDAD_MAX if info.field_name == "ciudad" else PROVINCIA_MAX
+        try:
+            texto = normalizar_texto_obligatorio(valor, info.field_name or "", maximo)
+        except DatoInvalido:
+            if not valor.strip():
+                return None
+            raise
+        return texto
+
     @field_validator("inicio_venta")
     @classmethod
     def inicio_venta_con_zona(cls, valor: datetime) -> datetime:
@@ -391,7 +444,17 @@ class EventoGestionIn(BaseModel):
             tipo=self.tipo,
             fecha_fin=self.fecha_fin,
             hora_fin=self.hora_fin,
+            ciudad=self.ciudad,
+            provincia=self.provincia,
         )
+
+    def incluye_ciudad(self) -> bool:
+        """`True` si el cuerpo trae `ciudad` (aunque sea en null): omitirla conserva la guardada."""
+        return "ciudad" in self.model_fields_set
+
+    def incluye_provincia(self) -> bool:
+        """`True` si el cuerpo trae `provincia` (aunque sea en null): omitirla la conserva."""
+        return "provincia" in self.model_fields_set
 
     def incluye_fin(self) -> bool:
         """`True` si el cuerpo trae `fecha_fin` y/o `hora_fin` (aunque sea en `null`).
@@ -420,6 +483,8 @@ class EventoGestionOut(BaseModel):
     hora_fin: time | None = Field(default=None, examples=["23:00:00"])
     lugar: str = Field(examples=["Teatro Argentino"])
     direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
+    ciudad: str | None = Field(default=None, examples=["La Plata"])
+    provincia: str | None = Field(default=None, examples=["Buenos Aires"])
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
     tipo: TipoEvento | None = Field(default=None, examples=["jazz"])
     owner_id: str = Field(examples=["3f9a4c2e-1b5d-4e6f-8a90-1234567890ab"])

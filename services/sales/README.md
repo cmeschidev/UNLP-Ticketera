@@ -26,6 +26,8 @@ la base.
 | Endpoint | Acceso | Qué hace |
 |---|---|---|
 | `PUT /api/v1/events/{event_id}/inventory` | token de servicio con el rol `sales:inventario` (cliente `catalog`) | "Sincronizá ya" de un evento: sales consulta ese evento directamente por ID (`GET /api/v1/events/{evento_id}` de catalog, con su token `catalog:reader`) y lo aplica con la misma conciliación que el ciclo periódico. 200 (`creado`, `actualizado`, `sin_cambios`), 401, 403, 404 `EVENT_NOT_FOUND`, 409 `IMMUTABLE_CONFIGURATION`, 422, 502 `CATALOG_INVALID_CONFIGURATION` / `CATALOG_REJECTED`, 503 `CATALOG_UNAVAILABLE` |
+| `GET /api/v1/usuarios/{usuario_id}/historial` | token de servicio con el rol `sales:recommendations_reader` (cliente `recommendations`) | Historial de compras confirmadas del usuario por evento (tickets `VALIDO`, incluye eventos pasados; pendientes y no confirmadas no cuentan), con la última compra. 200, 401, 403, 422 |
+| `GET /api/v1/estadisticas/eventos` | token de servicio con el rol `sales:recommendations_reader` (cliente `recommendations`) | Entradas efectivamente vendidas por evento (solo tickets `VALIDO`), de mayor a menor. 200, 401, 403 |
 | `GET /api/v1/events/{event_id}/availability` | pública | Disponibilidad por sector y asientos de los numerados, con `Cache-Control: no-store`. 200, 404, 422 |
 | Página `/eventos/[evento_id]` | pública (reserva un `customer` o, sin sesión, un comprador invitado) | La misma disponibilidad con el plano de asientos y, si el evento está a la venta, la selección y la reserva ([mockups](../../docs/mockups/sales/README.md)) |
 

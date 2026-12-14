@@ -112,6 +112,8 @@ async def test_respuesta_ejemplo_del_contrato():
                 "hora_fin": None,
                 "lugar": "Teatro Argentino",
                 "direccion": None,
+                "ciudad": None,
+                "provincia": None,
                 "inicio_venta": "2026-11-01T00:00:00Z",
                 "precio_desde": "100.00",
                 "tipo": None,
@@ -238,6 +240,27 @@ def test_openapi_documenta_owner_y_moneda():
 OWNER_CONTRATO = "00000000-0000-4000-8000-000000000101"
 
 
+async def test_listado_filtra_por_provincia_ciudad_y_tipo():
+    repositorio = RepositorioEventosEnMemoria(
+        [
+            evento(id="e-1", ciudad="La Plata", provincia="Buenos Aires", tipo="folk"),
+            evento(id="e-2", nombre="Rock en el sur", ciudad="Rosario", provincia="Santa Fe", tipo="concierto"),
+            evento(id="e-3", nombre="Otra fecha", ciudad="rosario", provincia="santa fe", tipo="folk"),
+        ]
+    )
+
+    async with client(contenedor(repositorio)) as c:
+        por_provincia = await c.get("/api/v1/events", params={"provincia": " santa fe "})
+        por_ciudad_y_tipo = await c.get("/api/v1/events", params={"ciudad": "ROSARIO", "tipo": "folk"})
+        tipo_invalido = await c.get("/api/v1/events", params={"tipo": "sinfonia"})
+
+    assert [e["id"] for e in por_provincia.json()["items"]] == ["e-2", "e-3"]
+    assert por_provincia.json()["total"] == 2
+    assert [e["id"] for e in por_ciudad_y_tipo.json()["items"]] == ["e-3"]
+    assert por_ciudad_y_tipo.json()["items"][0]["ciudad"] == "rosario"
+    assert tipo_invalido.status_code == 422
+
+
 async def test_consulta_publicado_con_fin_devuelve_el_contrato_en_utc():
     repositorio = RepositorioEventosEnMemoria(
         [
@@ -264,6 +287,8 @@ async def test_consulta_publicado_con_fin_devuelve_el_contrato_en_utc():
         "estado": "publicado",
         "inicio": "2026-12-01T21:00:00Z",
         "fin": "2026-12-02T01:00:00Z",
+        "ciudad": None,
+        "provincia": None,
         "version_evento": 1,
         "inicio_venta": "2026-11-01T00:00:00Z",
         "moneda": "ARS",
@@ -298,6 +323,8 @@ async def test_consulta_publicado_sin_fin_devuelve_fin_null():
         "estado",
         "inicio",
         "fin",
+        "ciudad",
+        "provincia",
         "version_evento",
         "inicio_venta",
         "moneda",

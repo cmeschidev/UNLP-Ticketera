@@ -446,6 +446,8 @@ async def test_consulta_con_token_de_servicio_devuelve_el_contrato(fabrica_conte
         "estado": "publicado",
         "inicio": "2026-01-10T23:00:00Z",
         "fin": None,
+        "ciudad": None,
+        "provincia": None,
         "version_evento": 1,
         "inicio_venta": "2026-01-01T00:00:00Z",
         "moneda": "ARS",
@@ -522,6 +524,44 @@ async def test_consulta_con_base_caida_devuelve_503(fabrica_contenedor_api, moto
 
     assert respuesta.status_code == 503
     assert respuesta.json() == {"detail": CatalogoNoDisponible.MENSAJE}
+
+
+async def test_listado_filtra_por_localidad_y_tipo(fabrica_contenedor_api, engine):
+    from datetime import UTC, date, datetime, time
+
+    from sqlalchemy import delete, insert
+
+    with engine.begin() as conn:
+        conn.execute(
+            insert(EventoRow).values(
+                id="api-loc",
+                nombre="Evento con localidad",
+                descripcion=None,
+                fecha_inicio=date(2026, 2, 1),
+                hora_inicio=time(20, 0),
+                lugar="Sala Local",
+                direccion="Calle 1, Rosario, Santa Fe",
+                ciudad="Rosario",
+                provincia="Santa Fe",
+                inicio_venta=datetime(2026, 1, 1, tzinfo=UTC),
+                owner_id="o-api",
+                publicado=True,
+                tipo="folk",
+            )
+        )
+    try:
+        async with cliente_api(fabrica_contenedor_api()) as cliente:
+            por_provincia = await cliente.get("/api/v1/events", params={"provincia": "santa fe"})
+            por_ciudad_y_tipo = await cliente.get("/api/v1/events", params={"ciudad": "ROSARIO", "tipo": "folk"})
+            tipo_ausente = await cliente.get("/api/v1/events", params={"provincia": "Santa Fe", "tipo": "jazz"})
+    finally:
+        with engine.begin() as conn:
+            conn.execute(delete(EventoRow).where(EventoRow.id == "api-loc"))
+
+    assert "api-loc" in ids_de(por_provincia)
+    assert ids_de(por_ciudad_y_tipo) == ["api-loc"]
+    assert por_ciudad_y_tipo.json()["items"][0]["provincia"] == "Santa Fe"
+    assert tipo_ausente.json()["total"] == 0
 
 
 async def test_openapi_documenta_la_consulta_por_id_en_integracion(fabrica_contenedor_api):

@@ -56,12 +56,13 @@ services:
       dockerfile: docker/platform-tools/Dockerfile
     environment:
       POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
-      SERVICES: ${SERVICES:-identity,catalog,sales,payments,notifications}
+      SERVICES: ${SERVICES:-identity,catalog,sales,payments,notifications,recommendations}
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
       NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications}
+      RECOMMENDATIONS_DB_PASSWORD: ${RECOMMENDATIONS_DB_PASSWORD:-recommendations}
       # Carga opcional del dataset de eventos, a demanda y con el sistema levantado:
       #   docker compose run --rm db-init cargar-eventos --todos
       TICKETERA_IDENTITY_URL: http://identity:8001
@@ -100,7 +101,7 @@ services:
       ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
       DEMO_DATA: ${DEMO_DATA:-true}
       # Clientes de servicio (client credentials); secretos solo de desarrollo
-      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity}
+      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity,recommendations}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
       SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader,notifications:send}
       SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
@@ -114,6 +115,9 @@ services:
       SERVICE_CLIENT_NOTIFICATIONS_ROLES: ${SERVICE_CLIENT_NOTIFICATIONS_ROLES:-identity:contact_reader}
       SERVICE_CLIENT_IDENTITY_SECRET: ${SERVICE_CLIENT_IDENTITY_SECRET:-dev-identity-secret-change-me}
       SERVICE_CLIENT_IDENTITY_ROLES: ${SERVICE_CLIENT_IDENTITY_ROLES:-notifications:send}
+      # recommendations lee catalog y los agregados de sales para el motor (incrementos siguientes).
+      SERVICE_CLIENT_RECOMMENDATIONS_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
+      SERVICE_CLIENT_RECOMMENDATIONS_ROLES: ${SERVICE_CLIENT_RECOMMENDATIONS_ROLES:-catalog:reader,sales:recommendations_reader}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
@@ -164,6 +168,8 @@ services:
       # Publicación: notifica a sales con `PUT /api/v1/events/{id}/inventory` usando un token de
       # servicio. Si sales no responde, la publicación sigue válida y el ciclo periódico reconcilia.
       SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      # Columna de recomendaciones de la landing: el backend de Reflex pide al motor server-side.
+      RECOMMENDATIONS_API_URL: ${RECOMMENDATIONS_API_URL:-http://recommendations:8006}
       SERVICE_CLIENT_ID: catalog
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
       AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
@@ -394,6 +400,63 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8005/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  # Recomendaciones (N = 6): interfaz Reflex en :3006 y API en :8006. Valida los tokens con el JWKS
+  # de identity. En este incremento solo expone preferencias y registro de vistas; el motor de
+  # recomendación y su interfaz llegan después. No usa Redis todavía.
+  recommendations:
+    build:
+      context: .
+      dockerfile: services/recommendations/Dockerfile
+      args:
+        RECOMMENDATIONS_API_URL: http://localhost:${RECOMMENDATIONS_API_PORT:-8006}
+        RECOMMENDATIONS_UI_URL: http://localhost:${RECOMMENDATIONS_UI_PORT:-3006}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      <<: *menu-usuario
+      DATABASE_URL: postgresql+psycopg://recommendations:${RECOMMENDATIONS_DB_PASSWORD:-recommendations}@db:5432/${POSTGRES_DB:-ticketera}
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      SERVICE_CLIENT_ID: recommendations
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
+      # El motor (incremento siguiente) consume catalog y sales con este token; en este
+      # incremento el servicio todavía no llama a otros servicios.
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      CATALOG_API_URL: ${CATALOG_API_URL:-http://catalog:8002}
+      SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      RECOMMENDATIONS_RETENCION_VISTAS_DIAS: ${RECOMMENDATIONS_RETENCION_VISTAS_DIAS:-30}
+      RECOMMENDATIONS_MAXIMO_CANDIDATOS: ${RECOMMENDATIONS_MAXIMO_CANDIDATOS:-500}
+      RECOMMENDATIONS_VENTANA_PERFIL_DIAS: ${RECOMMENDATIONS_VENTANA_PERFIL_DIAS:-90}
+      RECOMMENDATIONS_VENTANA_PERFIL_MAX_DIAS: ${RECOMMENDATIONS_VENTANA_PERFIL_MAX_DIAS:-365}
+      REDIS_URL: redis://redis:6379/0
+      RECOMMENDATIONS_CACHE_HABILITADA: ${RECOMMENDATIONS_CACHE_HABILITADA:-true}
+      RECOMMENDATIONS_CACHE_TTL_SEGUNDOS: ${RECOMMENDATIONS_CACHE_TTL_SEGUNDOS:-60}
+      RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS: ${RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS:-0.5}
+      RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS: ${RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS:-300}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${RECOMMENDATIONS_UI_PORT:-3006}:3006"
+      - "${RECOMMENDATIONS_API_PORT:-8006}:8006"
+    volumes:
+      - ./logs:/app/services/recommendations/logs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8006/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 12
