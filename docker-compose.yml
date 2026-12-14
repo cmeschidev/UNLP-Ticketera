@@ -102,6 +102,12 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
       ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
       DEMO_DATA: ${DEMO_DATA:-true}
+      # Límite de login: intentos por IP y fallos por email, cada uno con su ventana. No se apaga;
+      # el stress test los sube en su propio entorno (toda su carga sale de la misma IP).
+      LOGIN_INTENTOS_POR_IP: ${LOGIN_INTENTOS_POR_IP:-30}
+      LOGIN_VENTANA_IP_SEGUNDOS: ${LOGIN_VENTANA_IP_SEGUNDOS:-60}
+      LOGIN_FALLOS_POR_EMAIL: ${LOGIN_FALLOS_POR_EMAIL:-5}
+      LOGIN_VENTANA_EMAIL_SEGUNDOS: ${LOGIN_VENTANA_EMAIL_SEGUNDOS:-900}
       # Clientes de servicio (client credentials); secretos solo de desarrollo
       SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
