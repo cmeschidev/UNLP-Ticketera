@@ -1,12 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: Notificación de sincronización
-`PUT /api/v1/events/{event_id}/inventory`, sin cuerpo, SHALL sincronizar ese evento desde catalog
-y responder 200 con el id del evento, su estado local, la cantidad de sectores y de asientos y el
-resultado (`creado`, `actualizado` o `sin_cambios`). Solo SHALL aceptar tokens de servicio con el
-rol `sales:inventario`. La sincronización individual SHALL consultar el evento directamente por id
-(`GET /api/v1/events/{evento_id}` de catalog, con el rol `catalog:reader`), sin recorrer el listado
-paginado; la reconciliación periódica sigue siendo desde el listado completo.
+`PUT /api/v1/events/{event_id}/inventory` (sin cuerpo, rol de servicio `sales:inventario`)
+SHALL sincronizar por `GET /api/v1/events/{evento_id}` de Catalog con `catalog:reader`,
+sin recorrer el listado. SHALL responder 200 con ID, estado local, cantidad de sectores
+y asientos y resultado (`creado`, `actualizado` o `sin_cambios`). La reconciliación
+periódica sigue usando el listado completo.
 
 #### Scenario: Primera notificación de un evento
 - **GIVEN** catalog publica el evento 101 con un sector numerado y uno general
