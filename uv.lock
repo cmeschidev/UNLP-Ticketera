@@ -9,6 +9,7 @@ members = [
     "identity",
     "notifications",
     "payments",
+    "recommendations",
     "sales",
     "simulador",
     "ticketera",
@@ -1162,6 +1163,43 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b4/37/c4cf124d820495c5549b3f606b1292949c9e2053467309a7e1baaf0c3784/pyzmq-27.3.0-pp312-pypy312_pp80-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:51e1358fabf41920d69cab170495b6e263680797ac5b80ace1b5cf1eb2d89642", size = 761485, upload-time = "2026-11-04T00:31:17.817Z" },
     { url = "https://files.pythonhosted.org/packages/a7/cf/caa0bd5f7a1b139b9240faf3b34586867656f682774364101572e8e84f80/pyzmq-27.3.0-pp312-pypy312_pp80-manylinux_2_28_i686.whl", hash = "sha256:cdb5efd4c23465573e928fb8429e40996ac0e1a4809365efe19e2753112b6ee1", size = 821382, upload-time = "2026-11-04T00:31:19.451Z" },
     { url = "https://files.pythonhosted.org/packages/8e/34/81fa1d9701024eb4f48949ba5f93da3a063ab997e0e0c9787ff37f11ecda/pyzmq-27.3.0-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:1b7ab96158dd50d7e6e430e6e4f744aaccee1df2e9d167ace9e7d2f3e3051712", size = 564187, upload-time = "2026-11-04T00:31:21.486Z" },
+]
+
+[[package]]
+name = "recommendations"
+version = "0.1.0"
+source = { editable = "services/recommendations" }
+dependencies = [
+    { name = "httpx" },
+    { name = "redis" },
+    { name = "reflex", extra = ["db"] },
+    { name = "ticketera-assets" },
+    { name = "ticketera-auth" },
+    { name = "ticketera-logging" },
+    { name = "ticketera-ui" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "testcontainers", extra = ["redis"] },
+    { name = "ticketera-dbtools" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "redis", specifier = ">=6.4" },
+    { name = "reflex", extras = ["db"], specifier = "==0.11.0" },
+    { name = "ticketera-assets", editable = "packages/ticketera-assets" },
+    { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-logging", editable = "packages/ticketera-logging" },
+    { name = "ticketera-ui", editable = "packages/ticketera-ui" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "testcontainers", extras = ["postgres", "redis"], specifier = ">=4.8" },
+    { name = "ticketera-dbtools", editable = "packages/ticketera-dbtools" },
 ]
 
 [[package]]

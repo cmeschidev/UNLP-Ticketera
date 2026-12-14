@@ -32,7 +32,7 @@ def test_evento_gestion_in_acepta_solo_campos_editables():
 
     assert datos.a_datos().nombre == "Concierto de primavera"
     assert datos.a_datos().inicio_venta == datetime(2026, 11, 1, tzinfo=UTC)
-    assert set(datos.model_dump()) == set(CUERPO) | {"tipo", "sectores", "fecha_fin", "hora_fin"}
+    assert set(datos.model_dump()) == set(CUERPO) | {"tipo", "sectores", "fecha_fin", "hora_fin", "ciudad", "provincia"}
 
 
 @pytest.mark.parametrize("campo", ["owner_id", "publicado", "estado", "id"])
@@ -147,6 +147,18 @@ def test_evento_gestion_in_exige_campos_obligatorios(campo):
 
     with pytest.raises(ValidationError):
         EventoGestionIn.model_validate(cuerpo)
+
+
+def test_evento_gestion_in_localidad_opcional():
+    cuerpo = EventoGestionIn.model_validate({**CUERPO, "ciudad": "  La Plata ", "provincia": "Buenos Aires"})
+    assert (cuerpo.ciudad, cuerpo.provincia) == ("La Plata", "Buenos Aires")
+    assert cuerpo.a_datos().ciudad == "La Plata"
+
+    vacio = EventoGestionIn.model_validate({**CUERPO, "ciudad": "   ", "provincia": None})
+    assert (vacio.ciudad, vacio.provincia) == (None, None)
+
+    salida = EventoGestionOut.de(evento(ciudad="La Plata", provincia="Buenos Aires"))
+    assert (salida.ciudad, salida.provincia) == ("La Plata", "Buenos Aires")
 
 
 def test_evento_gestion_in_rechaza_inicio_venta_naive():

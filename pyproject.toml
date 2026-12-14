@@ -1,7 +1,7 @@
-[project]
+﻿[project]
 name = "ticketera"
 version = "0.1.0"
-description = "Monorepo de la Ticketera (UNLP - Tópicos II 2026)"
+description = "Monorepo de la Ticketera (UNLP - TÃ³picos II 2026)"
 requires-python = ">=3.12,<3.13"
 dependencies = []
 
@@ -19,21 +19,21 @@ lint = [
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: requiere Docker (PostgreSQL efímero con testcontainers); excluir con -m \"not integration\"",
+    "integration: requiere Docker (PostgreSQL efÃ­mero con testcontainers); excluir con -m \"not integration\"",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.uv]
 package = false
-# `uv sync` instala también ruff (grupo lint); la CI de lint instala solo ese grupo
+# `uv sync` instala tambiÃ©n ruff (grupo lint); la CI de lint instala solo ese grupo
 default-groups = ["dev", "lint"]
 
 [tool.uv.workspace]
 members = ["services/*", "packages/*"]
 
 [tool.ruff]
-# Configuración única de lint y formato para todo el monorepo (ver CONTRIBUTE.md).
+# ConfiguraciÃ³n Ãºnica de lint y formato para todo el monorepo (ver CONTRIBUTE.md).
 # Los miembros del workspace no tienen [tool.ruff]: desde cualquier carpeta se aplica esta.
 line-length = 120
 target-version = "py312"
@@ -41,25 +41,26 @@ target-version = "py312"
 extend-exclude = ["**/.web", "**/reflex.lock", "openspec"]
 
 [tool.ruff.lint]
-# F errores · E/W estilo · I orden de imports · UP sintaxis moderna · B bugs probables
-# SIM simplificaciones · BLE except amplios · PGH004 noqa sin código de regla
+# F errores Â· E/W estilo Â· I orden de imports Â· UP sintaxis moderna Â· B bugs probables
+# SIM simplificaciones Â· BLE except amplios Â· PGH004 noqa sin cÃ³digo de regla
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "BLE", "PGH004"]
-# El formateador mantiene el código en 120; lo que queda son strings y comentarios largos.
+# El formateador mantiene el cÃ³digo en 120; lo que queda son strings y comentarios largos.
 ignore = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
-# Las dependencias de FastAPI en valores por defecto son el patrón del framework, no un bug.
+# Las dependencias de FastAPI en valores por defecto son el patrÃ³n del framework, no un bug.
 extend-immutable-calls = [
     "fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Path",
     "fastapi.Body", "fastapi.Form", "fastapi.Cookie", "fastapi.Security",
-    # fábricas de ticketera-auth que devuelven un Depends
+    # fÃ¡bricas de ticketera-auth que devuelven un Depends
     "ticketera_auth.require_roles", "ticketera_auth.require_service",
     "ticketera_auth.fastapi.require_roles", "ticketera_auth.fastapi.require_service",
 ]
 
 [tool.ruff.lint.isort]
 known-first-party = [
-    "identity", "catalog", "sales", "payments", "notifications", "simulador",
+    "identity", "catalog", "sales", "payments", "notifications", "recommendations", "simulador",
     "ticketera_auth", "ticketera_logging", "ticketera_dbtools", "ticketera_assets", "ticketera_ui",
     "ticketera_eventos_ar", "ticketera_estadisticas", "dashboard",
 ]
+

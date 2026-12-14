@@ -12,7 +12,17 @@ from fastapi import FastAPI
 
 from sales.container import Container, get_container
 from sales.infrastructure.tareas import TareaPeriodica
-from sales.presentation.api import cache, comprador, compras, health, inventario, invitado, reservas, sesion
+from sales.presentation.api import (
+    cache,
+    comprador,
+    compras,
+    health,
+    interno,
+    inventario,
+    invitado,
+    reservas,
+    sesion,
+)
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("sales.api")
@@ -125,6 +135,7 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(invitado.router)
     app.include_router(comprador.router)
     app.include_router(compras.router)
+    app.include_router(interno.router)
     app.include_router(cache.router)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app
