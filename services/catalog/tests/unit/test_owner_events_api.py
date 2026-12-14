@@ -153,6 +153,8 @@ async def test_respuesta_ejemplo_del_contrato():
         "hora_fin",
         "lugar",
         "direccion",
+        "ciudad",
+        "provincia",
         "inicio_venta",
         "tipo",
         "owner_id",
@@ -630,6 +632,27 @@ async def test_edicion_de_un_cliente_antiguo_conserva_el_fin_y_null_explicito_lo
     assert (antiguo.json()["fecha_fin"], antiguo.json()["hora_fin"]) == ("2026-12-16", "01:30:00")
     assert quita.status_code == 200
     assert (quita.json()["fecha_fin"], quita.json()["hora_fin"]) == (None, None)
+
+
+async def test_edicion_que_omite_localidad_la_conserva_y_null_explicito_la_quita():
+    repositorio = RepositorioEventosEnMemoria([evento(ciudad="La Plata", provincia="Buenos Aires")])
+
+    async with cliente(contenedor(repositorio)[1]) as c:
+        omitida = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "nombre": "Editado sin localidad"},
+            headers=bearer(token_owner()),
+        )
+        quitada = await c.put(
+            f"/api/v1/owner/events/{ID_BORRADOR}",
+            json={**CUERPO, "ciudad": None, "provincia": None},
+            headers=bearer(token_owner()),
+        )
+
+    assert omitida.status_code == 200
+    assert (omitida.json()["ciudad"], omitida.json()["provincia"]) == ("La Plata", "Buenos Aires")
+    assert quitada.status_code == 200
+    assert (quitada.json()["ciudad"], quitada.json()["provincia"]) == (None, None)
 
 
 async def test_edicion_con_lista_reemplaza_y_con_id_conserva():

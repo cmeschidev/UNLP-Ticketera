@@ -63,6 +63,7 @@ ENDPOINTS = [
         "SolicitudAdminOut",
         {"401", "403", "404", "409"},
     ),
+    ("get", "/api/v1/estadisticas", "estadisticas", "EstadoServicio", {"401", "403"}),
     ("get", "/health", "health", "HealthOut", set()),
     ("get", "/health/ready", "health", "ReadyOut", {"503"}),
 ]

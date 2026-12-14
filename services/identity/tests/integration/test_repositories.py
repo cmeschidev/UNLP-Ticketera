@@ -434,3 +434,34 @@ def test_contactos_admin(deps, db):
     with SqlUnitOfWork(db) as uow:
         emails = [u.email.valor for u in uow.usuarios.contactos_admin()]
     assert emails == ["a-ia@example.com", "b-admin@example.com", "d-dos@example.com"]
+
+
+# --- estadísticas -------------------------------------------------------------------------------
+
+
+def test_contar_cuentas_por_estado_y_por_rol(deps, db):
+    with SqlUnitOfWork(db) as uow:
+        assert uow.usuarios.contar_por_estado() == (0, 0)
+        assert uow.usuarios.contar_activos_por_rol() == []
+    ana = registrar(deps, email="ana@example.com")
+    registrar(deps, email="beto@example.com")
+    caro = registrar(deps, email="caro@example.com")
+    AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=ana.id, rol="event_owner")
+    AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=caro.id, rol="payments:operador")
+    DesactivarUsuario(deps)(actor_id="admin", usuario_id=caro.id)
+
+    with SqlUnitOfWork(db) as uow:
+        assert uow.usuarios.contar_por_estado() == (2, 1)
+        # solo cuentas activas, ordenadas por rol; el rol de la cuenta desactivada no aparece
+        assert uow.usuarios.contar_activos_por_rol() == [("customer", 1), ("event_owner", 1)]
+
+
+def test_contar_eventos_sin_publicar(deps, db):
+    registrar(deps, email="ana@example.com")
+    registrar(deps, email="beto@example.com")
+    with db.begin() as conn:
+        primero = conn.execute(select(func.min(OutboxRow.id))).scalar_one()
+        conn.execute(OutboxRow.__table__.update().where(OutboxRow.id == primero).values(published_at=datetime.now(UTC)))
+
+    with SqlUnitOfWork(db) as uow:
+        assert uow.outbox.contar_sin_publicar() == 1

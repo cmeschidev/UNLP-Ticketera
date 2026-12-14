@@ -64,6 +64,16 @@ class RepositorioEventosEnMemoria:
         inicio = (page - 1) * size
         return tuple(deepcopy(ordenados[inicio : inicio + size])), len(publicados)
 
+    def localidades(self) -> dict[str, list[str]]:
+        self._comprobar_error()
+        mapa: dict[str, set[str]] = {}
+        for evento in self._eventos:
+            if evento.esta_publicado() and evento.provincia:
+                mapa.setdefault(evento.provincia.strip(), set())
+                if evento.ciudad:
+                    mapa[evento.provincia.strip()].add(evento.ciudad.strip())
+        return {p: sorted(cs) for p, cs in sorted(mapa.items())}
+
     def obtener_por_id(self, evento_id: str, owner_id: str | None) -> Evento | None:
         self.lecturas.append((evento_id, owner_id))
         self._comprobar_error()
@@ -160,7 +170,7 @@ class NotificadorSalesFalso:
 
 
 def _cumple(evento: Evento, filtro: FiltroEventos | None) -> bool:
-    """Mismo criterio que la consulta SQL: texto literal en nombre o lugar y rango inclusivo."""
+    """Mismo criterio que la consulta SQL: texto, rango inclusivo, localidad y tipo."""
     if filtro is None:
         return True
     if filtro.texto:
@@ -169,4 +179,10 @@ def _cumple(evento: Evento, filtro: FiltroEventos | None) -> bool:
             return False
     if filtro.desde is not None and evento.fecha_inicio < filtro.desde:
         return False
-    return not (filtro.hasta is not None and evento.fecha_inicio > filtro.hasta)
+    if filtro.hasta is not None and evento.fecha_inicio > filtro.hasta:
+        return False
+    if filtro.provincia and (evento.provincia or "").strip().casefold() != filtro.provincia.strip().casefold():
+        return False
+    if filtro.ciudad and (evento.ciudad or "").strip().casefold() != filtro.ciudad.strip().casefold():
+        return False
+    return not (filtro.tipo and (evento.tipo.value if evento.tipo else None) != filtro.tipo)
