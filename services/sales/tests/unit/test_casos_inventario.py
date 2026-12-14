@@ -6,9 +6,14 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from fabricas import AHORA, config, reprogramar
+from fabricas import AHORA, CacheFalsa, config, reprogramar
 
-from sales.application.inventario import ConsultarDisponibilidad, SincronizarCatalogo, SincronizarInventario
+from sales.application.inventario import (
+    ConsultarDisponibilidad,
+    SincronizarCatalogo,
+    SincronizarInventario,
+    SuspenderEvento,
+)
 from sales.domain.errores import (
     CatalogoNoDisponible,
     CatalogoRechazo,
@@ -59,6 +64,7 @@ class RepoMemoria:
             finaliza_en=config.finaliza_en,
             ventas=config.ventas,
             sectores=tuple(replace(s, nombre=nombres[s.sector_evento_id]) for s in actual.sectores),
+            descriptivos=config.descriptivos if config.descriptivos is not None else actual.descriptivos,
         )
 
     def eventos_habilitados(self):
@@ -123,6 +129,40 @@ def test_notificacion_repetida_sin_cambios(base):
     antes = copy.deepcopy(base.datos)
     assert sincronizar(base, config()).resultado is Resultado.SIN_CAMBIOS
     assert base.datos == antes
+
+
+def test_lugar_cambiado_actualiza_sin_tocar_el_inventario(base):
+    from sales.domain.configuracion import DatosDescriptivos
+
+    sincronizar(base, replace(config(), descriptivos=DatosDescriptivos("Teatro Argentino")))
+    sectores = base.datos["101"].sectores
+    r = sincronizar(base, replace(config(), descriptivos=DatosDescriptivos("Sala Ópera", None, "eventos/e.webp")))
+    assert r.resultado is Resultado.ACTUALIZADO
+    assert base.datos["101"].descriptivos == DatosDescriptivos("Sala Ópera", None, "eventos/e.webp")
+    assert base.datos["101"].sectores == sectores
+
+
+def test_catalog_sin_descriptivos_los_conserva(base):
+    from sales.domain.configuracion import DatosDescriptivos
+
+    sincronizar(base, replace(config(), descriptivos=DatosDescriptivos("Teatro Argentino")))
+    assert sincronizar(base, config()).resultado is Resultado.SIN_CAMBIOS
+    assert base.datos["101"].descriptivos.lugar == "Teatro Argentino"
+
+
+def test_ruta_descartada_se_registra(base):
+    from structlog.testing import capture_logs
+
+    from sales.domain.configuracion import DatosDescriptivos
+
+    descriptivos = DatosDescriptivos.desde_catalog("Teatro", "https://otro.sitio/x.png", None)
+    with capture_logs() as logs:
+        r = sincronizar(base, replace(config(), descriptivos=descriptivos))
+    assert r.resultado is Resultado.CREADO
+    aviso = [entrada for entrada in logs if entrada["event"] == "imagen_de_catalog_descartada"]
+    assert aviso == [
+        {"event": "imagen_de_catalog_descartada", "evento_id": "101", "campos": ["imagen_hero"], "log_level": "warning"}
+    ]
 
 
 def test_reprogramacion_actualiza_fechas(base):
@@ -204,7 +244,7 @@ def test_toma_el_lock_antes_de_consultar_a_catalog(base):
 
 
 def disponibilidad(base, momento=AHORA, evento_id="101"):
-    return ConsultarDisponibilidad(base, Reloj(momento)).ejecutar(evento_id)
+    return ConsultarDisponibilidad(base, reloj=Reloj(momento)).ejecutar(evento_id)
 
 
 def test_disponibilidad_con_reservados_y_vendidos(base):
@@ -237,6 +277,125 @@ def test_evento_cancelado_informa_disponibilidad(base):
 def test_evento_inexistente(base):
     with pytest.raises(EventoNoEncontrado):
         disponibilidad(base, evento_id=999)
+
+
+# --- ConsultarDisponibilidad con la copia (etapa2-sales-cache-disponibilidad) -----------------
+
+
+class BaseQueCuenta(Base):
+    def __init__(self):
+        super().__init__()
+        self.lecturas = 0
+
+    @contextmanager
+    def __call__(self):
+        self.lecturas += 1
+        with super().__call__() as repo:
+            yield repo
+
+
+def test_acierto_no_lee_la_base():
+    base, cache = BaseQueCuenta(), CacheFalsa()
+    cache.copias["101"] = InventarioDeEvento.desde_configuracion(config())
+    d = ConsultarDisponibilidad(base, cache, Reloj()).ejecutar("101")
+    assert d.inventario == cache.copias["101"] and d.a_la_venta is True
+    assert base.lecturas == 0 and cache.escrituras == []
+
+
+def test_fallo_lee_la_base_y_escribe_la_copia():
+    base, cache = BaseQueCuenta(), CacheFalsa()
+    sincronizar(base, config())
+    base.lecturas = 0
+    d = ConsultarDisponibilidad(base, cache, Reloj()).ejecutar("101")
+    assert base.lecturas == 1 and cache.escrituras == ["101"]
+    assert cache.copias["101"] == d.inventario == base.datos["101"]
+
+
+def test_evento_inexistente_no_escribe_la_copia(base):
+    cache = CacheFalsa()
+    with pytest.raises(EventoNoEncontrado):
+        ConsultarDisponibilidad(base, cache, Reloj()).ejecutar("999")
+    assert cache.escrituras == []
+
+
+def test_cache_caida_responde_desde_la_base(base):
+    sincronizar(base, config())
+    d = ConsultarDisponibilidad(base, CacheFalsa(caida=True), Reloj()).ejecutar("101")
+    assert d.inventario == base.datos["101"]
+
+
+@pytest.mark.parametrize(
+    ("momento", "a_la_venta"),
+    [
+        (AHORA - timedelta(days=2), False),  # antes de la apertura
+        (AHORA, True),
+        (config().ventas.hasta, False),  # cierre exclusivo
+    ],
+)
+def test_a_la_venta_con_la_hora_actual_sobre_la_misma_copia(momento, a_la_venta):
+    cache = CacheFalsa()
+    cache.copias["101"] = InventarioDeEvento.desde_configuracion(config())
+    assert ConsultarDisponibilidad(BaseQueCuenta(), cache, Reloj(momento)).ejecutar("101").a_la_venta is a_la_venta
+
+
+# --- RefrescarDisponibilidad desde la sincronización y la suspensión ------------------------
+
+
+def test_sincronizar_refresca_al_crear_y_al_actualizar(base):
+    cache = CacheFalsa()
+    SincronizarInventario(base, Reloj(), cache).ejecutar("101", Catalogo(config()))
+    assert cache.escrituras == ["101"] and cache.copias["101"] == base.datos["101"]
+
+    SincronizarInventario(base, Reloj(), cache).ejecutar("101", Catalogo(replace(config(), nombre="Otro")))
+    assert cache.escrituras == ["101", "101"] and cache.copias["101"].nombre == "Otro"
+
+
+def test_sincronizar_sin_cambios_no_refresca(base):
+    sincronizar(base, config())
+    cache = CacheFalsa()
+    r = SincronizarInventario(base, Reloj(), cache).ejecutar("101", Catalogo(config()))
+    assert r.resultado is Resultado.SIN_CAMBIOS and cache.escrituras == []
+
+
+def test_sincronizar_rechazado_no_refresca(base):
+    cache = CacheFalsa()
+    with pytest.raises(CatalogoNoDisponible):
+        SincronizarInventario(base, Reloj(), cache).ejecutar("101", Catalogo(CatalogoNoDisponible("caído")))
+    assert cache.escrituras == []
+
+
+def test_suspender_refresca_solo_si_suspendio(base):
+    sincronizar(base, config())
+    cache = CacheFalsa()
+    assert SuspenderEvento(base, Reloj(), cache).ejecutar("101") is True
+    assert cache.escrituras == ["101"] and cache.copias["101"].estado is EstadoVenta.SUSPENDIDO
+
+    assert SuspenderEvento(base, Reloj(), cache).ejecutar("101") is False
+    assert cache.escrituras == ["101"]
+
+
+def test_ciclo_pasa_la_cache_y_no_refresca_salteados_ni_sin_cambios(base):
+    cache = CacheFalsa()
+    SincronizarCatalogo(base, Listado(evento("e-1"), evento("e-2")), PROVISORIOS, Reloj(), cache).ciclo()
+    assert sorted(cache.escrituras) == ["e-1", "e-2"]
+
+    cache.escrituras.clear()
+    invalido = {**evento("e-3"), "sectores": "roto"}
+    cambio_comercial = evento("e-2", precio_campo="99.00")
+    r = SincronizarCatalogo(
+        base, Listado(evento("e-1"), cambio_comercial, invalido), PROVISORIOS, Reloj(), cache
+    ).ciclo()
+    assert (r.sin_cambios, r.salteados) == (1, 2)
+    assert cache.escrituras == []
+
+
+def test_ciclo_refresca_los_suspendidos(base):
+    cache = CacheFalsa()
+    SincronizarCatalogo(base, Listado(evento("e-1"), evento("e-2")), PROVISORIOS, Reloj(), cache).ciclo()
+    cache.escrituras.clear()
+    r = SincronizarCatalogo(base, Listado(evento("e-1")), PROVISORIOS, Reloj(), cache).ciclo()
+    assert r.suspendidos == 1 and cache.escrituras == ["e-2"]
+    assert cache.copias["e-2"].estado is EstadoVenta.SUSPENDIDO
 
 
 # --- SincronizarCatalogo (ciclo periódico desde el listado) -----------------------------------

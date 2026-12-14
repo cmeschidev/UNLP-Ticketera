@@ -11,6 +11,7 @@ import notifications.presentation.pages.plantillas as pag
 from notifications.application import casos as uc
 from notifications.container import Container
 from notifications.domain.eventos import ContextoReglas
+from notifications.domain.plantillas import PLANTILLAS_SISTEMA
 from notifications.presentation.pages.plantillas import CAMPOS, EditorPlantillaState, PlantillasState
 from notifications.settings import NotificationsSettings
 from ticketera_auth import KeysUnavailable, StaticKeyProvider, load_config
@@ -111,8 +112,9 @@ async def test_lista_y_filtro(datos):
     d = datos()
     s = lista()
     assert await PlantillasState.on_load.fn(s) is None
-    assert s.estado == "ok" and [f["nombre"] for f in s.filas] == ["completar-registro", "cortesia-emitida"]
-    assert s.filas[0]["canales"] == "email, sms" and s.filas[0]["sistema"] == "sí"
+    assert s.estado == "ok" and [f["nombre"] for f in s.filas] == sorted(p.nombre for p in PLANTILLAS_SISTEMA)
+    fila = next(f for f in s.filas if f["nombre"] == "completar-registro")
+    assert fila["canales"] == "email, sms" and fila["sistema"] == "sí"
     d.plantillas["completar-registro"].activa = False
     await PlantillasState.cambiar_filtro.fn(s, "inactivas")
     assert [f["nombre"] for f in s.filas] == ["completar-registro"]
@@ -257,12 +259,22 @@ async def test_activar_y_desactivar(datos):
     assert s.activa and s.version == 3
 
 
-async def test_las_del_sistema_no_se_desactivan(datos):
+async def test_las_de_envio_directo_no_se_desactivan(datos):
     datos()
     s = editor("/plantillas/completar-registro")
     await EditorPlantillaState.on_load.fn(s)
+    assert s.sistema and not s.desactivable
     await EditorPlantillaState.cambiar_activa.fn(s, False)
     assert s.activa and "del sistema" in s.error_general
+
+
+async def test_un_aviso_del_sistema_se_desactiva(datos):
+    d = datos()
+    s = editor("/plantillas/bienvenida")
+    await EditorPlantillaState.on_load.fn(s)
+    assert s.sistema and s.desactivable
+    await EditorPlantillaState.cambiar_activa.fn(s, False)
+    assert not s.activa and not d.plantillas["bienvenida"].activa and not s.error_general
 
 
 async def test_editor_sin_permiso_e_inexistente(datos):

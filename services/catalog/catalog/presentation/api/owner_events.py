@@ -114,7 +114,8 @@ def obtener_evento(
     summary="Editar un borrador",
     description="Solo edita borradores visibles para el solicitante; no modifica id, propietario "
     "ni estado. Los metadatos y los sectores se guardan en una sola transacción. Un organizador "
-    "ajeno recibe 404 y un administrador que envía `sectores` recibe 403.",
+    "ajeno recibe 404 y un administrador que envía `sectores` recibe 403. Omitir `fecha_fin` y "
+    "`hora_fin` conserva el fin guardado; enviarlos en null lo quita.",
     response_model=EventoGestionOut,
     responses=RESPUESTAS_EDICION,
 )
@@ -125,7 +126,15 @@ def editar_evento(
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    evento = EditarEvento(contenedor.repositorio_eventos)(principal, evento_id, datos.a_datos(), datos.a_sectores())
+    evento = EditarEvento(contenedor.repositorio_eventos)(
+        principal,
+        evento_id,
+        datos.a_datos(),
+        datos.a_sectores(),
+        conservar_fin=not datos.incluye_fin(),
+        conservar_ciudad=not datos.incluye_ciudad(),
+        conservar_provincia=not datos.incluye_provincia(),
+    )
     return EventoGestionOut.de(evento)
 
 

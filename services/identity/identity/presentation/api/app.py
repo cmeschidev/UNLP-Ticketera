@@ -18,9 +18,10 @@ from identity.application.errors import (
     NoEncontrado,
     NoPermitido,
     SolicitudYaDecidida,
+    TokenRecuperacionInvalido,
 )
 from identity.container import Container, get_container
-from identity.presentation.api import auth, health, oauth, role_requests, users
+from identity.presentation.api import auth, estadisticas, health, oauth, role_requests, users
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("identity.api")
@@ -66,6 +67,10 @@ def _error_handlers(app: FastAPI) -> None:
     async def credenciales(_: Request, exc: CredencialesInvalidas):
         return JSONResponse({"detail": CredencialesInvalidas.MENSAJE}, status.HTTP_401_UNAUTHORIZED)
 
+    @app.exception_handler(TokenRecuperacionInvalido)
+    async def token_recuperacion(_: Request, exc: TokenRecuperacionInvalido):
+        return JSONResponse({"detail": TokenRecuperacionInvalido.MENSAJE}, status.HTTP_400_BAD_REQUEST)
+
     @app.exception_handler(LimiteExcedido)
     async def limite(_: Request, exc: LimiteExcedido):
         return JSONResponse(
@@ -91,6 +96,7 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(role_requests.servicios)
     app.include_router(role_requests.bajas)
     app.include_router(role_requests.administracion)
+    app.include_router(estadisticas.router)
     _error_handlers(app)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     # Va por fuera de la bitácora: le saca el `Authorization: Basic` al endpoint de token.

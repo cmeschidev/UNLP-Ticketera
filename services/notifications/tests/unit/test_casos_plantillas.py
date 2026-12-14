@@ -10,7 +10,7 @@ from notifications.application import plantillas as up
 from notifications.application.errores import Conflicto, DatosInvalidos, NoEncontrado
 from notifications.domain.canales import Canal
 from notifications.domain.eventos import ContextoReglas
-from notifications.domain.plantillas import CORTESIA_EMITIDA, Variable, VarianteEmail, VarianteSms
+from notifications.domain.plantillas import CORTESIA_EMITIDA, PLANTILLAS_SISTEMA, Variable, VarianteEmail, VarianteSms
 from notifications.domain.puertos import FiltroPlantillas
 
 
@@ -54,9 +54,9 @@ def test_crear_y_consultar(entorno):
     assert (p.version, p.sistema, p.activa, p.actualizada_por) == (1, False, True, "admin-1")
     assert up.VerPlantilla(deps)("recordatorio") == p
     nombres = [x.nombre for x in up.ListarPlantillas(deps)()]
-    assert nombres == ["completar-registro", "cortesia-emitida", "recordatorio"]
+    assert nombres == sorted([*(x.nombre for x in PLANTILLAS_SISTEMA), "recordatorio"])
     solo_sms = [x.nombre for x in up.ListarPlantillas(deps)(FiltroPlantillas(canal=Canal.SMS))]
-    assert solo_sms == ["completar-registro", "recordatorio"]
+    assert solo_sms == ["completar-registro", "compra-confirmada", "recordatorio"]
     with pytest.raises(NoEncontrado):
         up.VerPlantilla(deps)("no-existe")
 
@@ -136,7 +136,6 @@ def test_se_puede_editar_el_texto_de_una_plantilla_del_sistema(entorno):
             {"email": None, "sms": VarianteSms("{{ evento_nombre }} {{ inicio_evento }} {{ link_registro }}")},
             "variante email",
         ),
-        ({"activa": False}, "no se puede desactivar"),
     ],
 )
 def test_lo_que_usan_las_reglas_esta_protegido(entorno, cambio, mensaje):
@@ -172,13 +171,52 @@ def test_desactivar(entorno):
     assert [x.nombre for x in up.ListarPlantillas(deps)(FiltroPlantillas(activa=False))] == ["recordatorio"]
 
 
-def test_no_se_desactiva_una_del_sistema_ni_una_inexistente(entorno):
-    _, deps = entorno
-    for nombre in ("cortesia-emitida", "completar-registro"):
-        with pytest.raises(Conflicto, match="del sistema"):
+def test_no_se_desactivan_las_de_envio_directo_ni_una_inexistente(entorno):
+    datos, deps = entorno
+    for nombre in ("completar-registro", "verificacion-email", "compra-confirmada", "recuperar-contrasena"):
+        with pytest.raises(Conflicto, match="la piden otros servicios"):
             up.DesactivarPlantilla(deps)(nombre, None)
+        assert datos.plantillas[nombre].activa
     with pytest.raises(NoEncontrado):
         up.DesactivarPlantilla(deps)("no-existe", None)
+
+
+@pytest.mark.parametrize("nombre", ["bienvenida", "cortesia-emitida", "solicitud-rol-nueva"])
+def test_los_avisos_del_sistema_se_desactivan_y_reactivan(entorno, nombre):
+    datos, deps = entorno
+    up.DesactivarPlantilla(deps)(nombre, "admin")
+    p = datos.plantillas[nombre]
+    assert not p.activa and p.sistema and p.version == 2
+    up.ModificarPlantilla(deps)(nombre, 2, replace(borrador_de(p), activa=True), "admin")
+    assert datos.plantillas[nombre].activa and datos.plantillas[nombre].version == 3
+
+
+def test_desactivar_por_modificacion(entorno):
+    datos, deps = entorno
+    up.ModificarPlantilla(deps)(
+        "bienvenida", 1, replace(borrador_de(datos.plantillas["bienvenida"]), activa=False), None
+    )
+    assert not datos.plantillas["bienvenida"].activa
+    with pytest.raises(Conflicto, match="la piden otros servicios"):
+        up.ModificarPlantilla(deps)(
+            "recuperar-contrasena",
+            1,
+            replace(borrador_de(datos.plantillas["recuperar-contrasena"]), activa=False),
+            None,
+        )
+
+
+def test_una_inactiva_sigue_exigiendo_las_variables_de_su_regla(entorno):
+    datos, deps = entorno
+    up.DesactivarPlantilla(deps)("bienvenida", None)
+    b = borrador_de(datos.plantillas["bienvenida"])
+    sin_link = replace(
+        b,
+        variables=tuple(v for v in b.variables if v.nombre != "link_eventos"),
+        email=VarianteEmail(asunto="Hola", html="<p>{{ nombre }}</p>", texto="{{ nombre }}"),
+    )
+    with pytest.raises(Conflicto, match="link_eventos"):
+        up.ModificarPlantilla(deps)("bienvenida", 2, sin_link, None)
 
 
 # --- vistas previas ---
@@ -205,7 +243,7 @@ def test_vista_previa_del_borrador_sin_guardar(entorno):
     datos, deps = entorno
     m = up.PrevisualizarBorrador(deps)("", BORRADOR, Canal.EMAIL, {"evento": "Recital X"})
     assert "<strong>Recital X</strong>" in m.html
-    assert "borrador" not in datos.plantillas and len(datos.plantillas) == 2
+    assert "borrador" not in datos.plantillas and len(datos.plantillas) == len(PLANTILLAS_SISTEMA)
 
 
 def test_vista_previa_del_borrador_con_errores(entorno):

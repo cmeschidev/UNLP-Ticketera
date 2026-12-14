@@ -11,6 +11,8 @@ import redis
 from sqlalchemy import Engine, create_engine
 
 from identity.application import use_cases as uc
+from identity.domain.cliente_servicio import SUB_PREFIX
+from identity.infrastructure.notificaciones import NotificacionesHttp
 from identity.infrastructure.outbox import OutboxRelay
 from identity.infrastructure.ratelimit import RedisRateLimiter, crear_cliente_redis
 from identity.infrastructure.security import Argon2Hasher, JwtTokenIssuer, load_or_create_signing_key
@@ -73,13 +75,42 @@ class Container:
             uow=lambda: SqlUnitOfWork(self.engine),
             hasher=Argon2Hasher(),
             tokens=self.issuer,
-            limiter=RedisRateLimiter(self.redis),
+            limiter=self.limiter,
             clock=SystemClock(),
             refresh_ttl=timedelta(seconds=self.settings.refresh_token_ttl_seconds),
             gracia=timedelta(seconds=self.settings.refresh_reuse_grace_seconds),
             roles_administrados={c.client_id: c.managed_roles for c in self.settings.service_clients},
             origenes_permitidos=frozenset(self.auth_config.allowed_origins),
+            notificador=self.notificador,
+            url_restablecer=f"{self.auth_config.identity_ui_url}/restablecer",
         )
+
+    @cached_property
+    def limiter(self) -> RedisRateLimiter:
+        s = self.settings
+        return RedisRateLimiter(
+            self.redis,
+            ip_limit=s.login_intentos_por_ip,
+            ip_window_seconds=s.login_ventana_ip_segundos,
+            email_limit=s.login_fallos_por_email,
+            email_window_seconds=s.login_ventana_email_segundos,
+        )
+
+    @cached_property
+    def notificador(self) -> NotificacionesHttp:
+        return NotificacionesHttp(self.settings.notifications_url, token=self.token_para_notificaciones)
+
+    def token_para_notificaciones(self) -> str | None:
+        """Token de servicio firmado acá mismo para el cliente propio de identity (`notifications:send`).
+
+        `None` si ese cliente no está configurado: el envío falla de forma controlada.
+        """
+        cliente = next(
+            (c for c in self.settings.service_clients if c.client_id == self.settings.notifications_client_id), None
+        )
+        if cliente is None or "notifications:send" not in cliente.roles:
+            return None
+        return self.issuer.emitir_servicio(SUB_PREFIX + cliente.client_id, cliente.roles).token
 
     @cached_property
     def relay(self) -> OutboxRelay:

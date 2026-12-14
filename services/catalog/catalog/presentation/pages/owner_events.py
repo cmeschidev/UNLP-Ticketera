@@ -21,11 +21,15 @@ from catalog.application import use_cases as uc
 from catalog.application.errors import SinPermiso
 from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado, PublicacionInvalida
 from catalog.domain.evento import (
+    CIUDAD_MAX,
     DESCRIPCION_MAX,
     DIRECCION_MAX,
     LUGAR_MAX,
+    MENSAJE_FIN_INCOMPLETO,
+    MENSAJE_FIN_POSTERIOR,
     MENSAJE_VENTA_ANTERIOR,
     NOMBRE_MAX,
+    PROVINCIA_MAX,
     ZONA_REFERENCIA,
     DatosEdicionEvento,
     Evento,
@@ -159,6 +163,8 @@ def _vista_evento(evento: Evento) -> dict[str, str]:
         "descripcion": evento.descripcion or "",
         "fecha_inicio": str(evento.fecha_inicio),
         "hora_inicio": str(evento.hora_inicio),
+        "fecha_fin": "" if evento.fecha_fin is None else str(evento.fecha_fin),
+        "hora_fin": "" if evento.hora_fin is None else str(evento.hora_fin),
         "lugar": evento.lugar,
         "direccion": evento.direccion or "",
         "inicio_venta": evento.inicio_venta.isoformat(),
@@ -173,8 +179,12 @@ CAMPOS_FORMULARIO = (
     "descripcion",
     "lugar",
     "direccion",
+    "ciudad",
+    "provincia",
     "fecha_inicio",
     "hora_inicio",
+    "fecha_fin",
+    "hora_fin",
     "inicio_venta",
     "tipo",
 )
@@ -183,7 +193,7 @@ OPCIONES_TIPO = tuple((tipo.value, color.etiqueta) for tipo, color in COLORES_TI
 
 
 def _campos_del_formulario(form_data: dict) -> dict[str, str]:
-    """Copia los ocho campos del submit, incluidos los valores de autofill.
+    """Copia los campos del submit, incluidos los valores de autofill.
 
     El navegador autocompleta sin disparar `on_change`, así que el estado puede no reflejar
     lo enviado: el borrador se toma siempre de `form_data`.
@@ -222,10 +232,12 @@ def _comparable(instantanea: dict) -> tuple[tuple[str, ...], tuple[tuple[str, st
 
 
 def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dict[str, str]]:
-    """Valida los ocho campos y devuelve *todos* los errores, no solo el primero.
+    """Valida los campos y devuelve *todos* los errores, no solo el primero.
 
     `inicio_venta` llega como `datetime-local` (sin zona); se interpreta en la zona de referencia
-    del proyecto para que el dominio reciba siempre un valor consciente de la zona horaria.
+    del proyecto para que el dominio reciba siempre un valor consciente de la zona horaria. El fin
+    es obligatorio en la interfaz y debe ser estrictamente posterior al inicio; el dominio y la API
+    lo siguen aceptando opcional para no romper los eventos anteriores ni la carga del dataset.
     """
     errores: dict[str, str] = {}
     textos: dict[str, str] = {}
@@ -241,6 +253,17 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
         except DatoInvalido as exc:
             errores[campo] = exc.mensaje
 
+    for campo, maximo in (("ciudad", CIUDAD_MAX), ("provincia", PROVINCIA_MAX)):
+        crudo = str(form_data.get(campo) or "").strip()
+        if not crudo:
+            textos[campo] = ""
+            continue
+        try:
+            textos[campo] = normalizar_texto_obligatorio(crudo, campo, maximo)
+        except DatoInvalido as exc:
+            errores[campo] = exc.mensaje
+            textos[campo] = ""
+
     try:
         fecha_inicio = date.fromisoformat(str(form_data.get("fecha_inicio", "")))
     except ValueError:
@@ -251,6 +274,37 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
     except ValueError:
         errores["hora_inicio"] = "Ingresá una hora válida"
         hora_inicio = None
+
+    fecha_fin: date | None = None
+    hora_fin: time | None = None
+    valor_fecha_fin = str(form_data.get("fecha_fin", "")).strip()
+    valor_hora_fin = str(form_data.get("hora_fin", "")).strip()
+    if not valor_fecha_fin and not valor_hora_fin:
+        errores["fecha_fin"] = MENSAJE_FIN_INCOMPLETO
+        errores["hora_fin"] = MENSAJE_FIN_INCOMPLETO
+    else:
+        if not valor_fecha_fin:
+            errores["fecha_fin"] = "Completá la fecha de fin"
+        else:
+            try:
+                fecha_fin = date.fromisoformat(valor_fecha_fin)
+            except ValueError:
+                errores["fecha_fin"] = "Ingresá una fecha válida"
+        if not valor_hora_fin:
+            errores["hora_fin"] = "Completá la hora de fin"
+        else:
+            try:
+                hora_fin = time.fromisoformat(valor_hora_fin)
+            except ValueError:
+                errores["hora_fin"] = "Ingresá una hora válida"
+    if (
+        fecha_fin is not None
+        and hora_fin is not None
+        and "fecha_inicio" not in errores
+        and "hora_inicio" not in errores
+        and inicio_utc_de(fecha_fin, hora_fin) <= inicio_utc_de(fecha_inicio, hora_inicio)
+    ):
+        errores["hora_fin"] = MENSAJE_FIN_POSTERIOR
 
     inicio_venta: datetime | None = None
     valor_inicio_venta = str(form_data.get("inicio_venta", "")).replace("Z", "+00:00")
@@ -290,6 +344,10 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
             hora_inicio=hora_inicio,
             inicio_venta=inicio_venta,
             tipo=tipo,
+            fecha_fin=fecha_fin,
+            hora_fin=hora_fin,
+            ciudad=textos["ciudad"] or None,
+            provincia=textos["provincia"] or None,
         ),
         {},
     )
@@ -587,8 +645,12 @@ class FormularioEventoState(rx.State):
     descripcion: str = ""
     lugar: str = ""
     direccion: str = ""
+    ciudad: str = ""
+    provincia: str = ""
     fecha_inicio: str = ""
     hora_inicio: str = ""
+    fecha_fin: str = ""
+    hora_fin: str = ""
     inicio_venta: str = ""
     tipo: str = ""
     sectores: list[dict] = []
@@ -678,8 +740,12 @@ class FormularioEventoState(rx.State):
         self.descripcion = ""
         self.lugar = ""
         self.direccion = ""
+        self.ciudad = ""
+        self.provincia = ""
         self.fecha_inicio = ""
         self.hora_inicio = ""
+        self.fecha_fin = ""
+        self.hora_fin = ""
         self.inicio_venta = ""
         self.tipo = ""
         self.sectores = [_sector_vip_sugerido()]
@@ -783,8 +849,12 @@ class FormularioEventoState(rx.State):
         self.descripcion = evento.descripcion or ""
         self.lugar = evento.lugar
         self.direccion = evento.direccion or ""
+        self.ciudad = evento.ciudad or ""
+        self.provincia = evento.provincia or ""
         self.fecha_inicio = str(evento.fecha_inicio)
         self.hora_inicio = evento.hora_inicio.strftime("%H:%M")
+        self.fecha_fin = "" if evento.fecha_fin is None else str(evento.fecha_fin)
+        self.hora_fin = "" if evento.hora_fin is None else evento.hora_fin.strftime("%H:%M")
         self.inicio_venta = evento.inicio_venta.astimezone(ZONA_REFERENCIA).strftime("%Y-%m-%dT%H:%M")
         self.tipo = "" if evento.tipo is None else evento.tipo.value
         self.sectores = [_vista_sector_de_evento(sector) for sector in evento.sectores]
@@ -814,11 +884,13 @@ class FormularioEventoState(rx.State):
                 self.errores[nombre] = errores[nombre]
             else:
                 self.errores.pop(nombre, None)
-        if campo in {"fecha_inicio", "hora_inicio", "inicio_venta"} or "inicio_venta" in anterior:
-            if "inicio_venta" in errores:
-                self.errores["inicio_venta"] = errores["inicio_venta"]
-            else:
-                self.errores.pop("inicio_venta", None)
+        dependientes = ("inicio_venta", "fecha_fin", "hora_fin")
+        if campo in {"fecha_inicio", "hora_inicio", *dependientes} or set(dependientes) & set(anterior):
+            for nombre in dependientes:
+                if nombre in errores:
+                    self.errores[nombre] = errores[nombre]
+                else:
+                    self.errores.pop(nombre, None)
         FormularioEventoState._recalcular_cambios(self)
         return None
 
@@ -1789,6 +1861,21 @@ def _formulario(on_submit) -> rx.Component:
                 ),
                 _grilla(
                     _campo(
+                        "Ciudad",
+                        "ciudad",
+                        valor=FormularioEventoState.ciudad,
+                        ayuda="Localidad del evento (opcional).",
+                    ),
+                    _campo(
+                        "Provincia",
+                        "provincia",
+                        valor=FormularioEventoState.provincia,
+                        ayuda="Provincia del evento (opcional).",
+                    ),
+                    minimo="18em",
+                ),
+                _grilla(
+                    _campo(
                         "Fecha de inicio",
                         "fecha_inicio",
                         tipo="date",
@@ -1809,6 +1896,22 @@ def _formulario(on_submit) -> rx.Component:
                     tipo="datetime-local",
                     valor=FormularioEventoState.inicio_venta,
                     ayuda=AYUDA_VENTA,
+                ),
+                _grilla(
+                    _campo(
+                        "Fecha de fin",
+                        "fecha_fin",
+                        tipo="date",
+                        valor=FormularioEventoState.fecha_fin,
+                        ayuda="Elegí la fecha en que termina el evento.",
+                    ),
+                    _campo(
+                        "Hora de fin",
+                        "hora_fin",
+                        tipo="time",
+                        valor=FormularioEventoState.hora_fin,
+                        ayuda="Elegí la hora local de fin; debe ser posterior al inicio.",
+                    ),
                 ),
                 rx.cond(
                     FormularioEventoState.puede_editar_sectores,
@@ -1892,6 +1995,12 @@ def _detalle_solo_lectura() -> rx.Component:
         rx.text(FormularioEventoState.direccion),
         _etiqueta("Fecha y hora de inicio"),
         rx.text(FormularioEventoState.fecha_inicio, " · ", FormularioEventoState.hora_inicio),
+        _etiqueta("Fecha y hora de fin"),
+        rx.cond(
+            FormularioEventoState.fecha_fin != "",
+            rx.text(FormularioEventoState.fecha_fin, " · ", FormularioEventoState.hora_fin),
+            rx.text("Sin fin definido", style={"color": CONTENEDOR_AYUDA}),
+        ),
         _etiqueta("Inicio de la venta"),
         rx.text(FormularioEventoState.inicio_venta),
         _seccion_sectores_lectura(),

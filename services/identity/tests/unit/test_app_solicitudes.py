@@ -308,6 +308,13 @@ def test_aprobar(env):
     assert roles(env, ana.id) == ["event_owner"]
     assert tipos(env) == ["SolicitudRolCreada", "SolicitudRolAprobada", "RolAsignado", "RolRevocado"]
     assert env.eventos("RolAsignado")[0].data["asignado_por"] == ADMIN.id
+    assert env.eventos("RolAsignado")[0].data["solicitud_id"] == sid
+    assert env.eventos("RolRevocado")[0].data == {
+        "user_id": ana.id,
+        "rol": "customer",
+        "revocado_por": ADMIN.id,
+        "solicitud_id": sid,
+    }
 
 
 def test_rechazar(env):
@@ -444,12 +451,23 @@ def test_asignar_cierra_la_pendiente_de_ese_rol(env):
     s = env.store.solicitudes[sid]
     assert s.estado == "aprobada" and s.decidida_por == ADMIN.id and env.store.solicitudes[otra].pendiente
     assert tipos(env)[-3:] == ["RolAsignado", "RolRevocado", "SolicitudRolAprobada"]
+    assert [e.data["solicitud_id"] for e in env.eventos("RolAsignado") + env.eventos("RolRevocado")] == [sid, sid]
 
 
 def test_asignar_sin_solicitud_no_crea_ninguna(env):
     ana = registrar(env)
     asignar(env, ana.id, "event_owner")
     assert env.store.solicitudes == {} and tipos(env) == ["RolAsignado", "RolRevocado"]
+    assert all("solicitud_id" not in e.data for e in env.eventos("RolAsignado") + env.eventos("RolRevocado"))
+
+
+def test_revocar_un_rol_no_lleva_solicitud(env):
+    ana = registrar(env)
+    asignar(env, ana.id, "event_owner")
+
+    RevocarRol(env.deps)(actor=ADMIN, usuario_id=ana.id, rol="event_owner")
+
+    assert all("solicitud_id" not in e.data for e in env.eventos("RolRevocado") + env.eventos("RolAsignado"))
 
 
 def test_asignar_un_rol_que_ya_tiene_igual_cierra_la_pendiente(env):

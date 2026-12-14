@@ -265,3 +265,55 @@ def test_intentos_registrados(container, engine, nuevo_evento):
             .all()
         )
     assert filas == ["EXITO", "REPETIDA", "RECHAZADO"]
+
+
+# --- comprador invitado (etapa2-sales-reserva-invitado) -------------------------------------------
+
+
+def reservar_invitado(container, ev, items, *, token=None, clave=None):
+    from sales.application.reservas import PedidoDeInvitado
+
+    return container.reservar().ejecutar_invitado(
+        PedidoDeInvitado(token, None), clave or ClaveIdempotencia(uuid.uuid4()), ev["id"], items
+    )
+
+
+def test_dos_invitados_por_el_mismo_asiento(container, engine, nuevo_evento):
+    ev = nuevo_evento()
+    resultados = en_paralelo(2, lambda i: reservar_invitado(container, ev, [seat(ev, 0)]))
+    assert len(nuevas(resultados)) == 1
+    (error,) = [r for r in resultados if isinstance(r, Exception)]
+    assert isinstance(error, AsientosNoDisponibles), error
+    assert contar(engine, "SELECT count(*) FROM reserva WHERE evento_id = :e", e=ev["id"]) == 1
+
+
+def test_reintentos_simultaneos_de_un_invitado(container, engine, nuevo_evento):
+    ev = nuevo_evento()
+    token = reservar_invitado(container, ev, [seat(ev, 0)]).token_emitido
+    clave = ClaveIdempotencia(uuid.uuid4())
+    resultados = en_paralelo(5, lambda i: reservar_invitado(container, ev, [seat(ev, 1)], token=token, clave=clave))
+    assert not [r for r in resultados if isinstance(r, Exception)], resultados
+    assert len(nuevas(resultados)) == 1
+    assert len({r.reserva.id for r in resultados}) == 1
+    assert contar(engine, "SELECT count(*) FROM reserva WHERE clave_idempotencia = :k", k=clave.valor) == 1
+
+
+def test_reservas_activas_simultaneas_de_un_token(container, engine, nuevo_evento):
+    from sales.domain.errores import DemasiadasReservasActivas
+
+    ev = nuevo_evento()
+    primera = reservar_invitado(container, ev, [seat(ev, 0)])
+    resultados = en_paralelo(
+        3, lambda i: reservar_invitado(container, ev, [seat(ev, i + 1)], token=primera.token_emitido)
+    )
+    assert len(nuevas(resultados)) == 1
+    errores = [r for r in resultados if isinstance(r, Exception)]
+    assert len(errores) == 2 and all(isinstance(e, DemasiadasReservasActivas) for e in errores), errores
+    assert (
+        contar(
+            engine,
+            "SELECT count(*) FROM reserva WHERE invitado_id = :i",
+            i=primera.reserva.invitado_id,
+        )
+        == 2
+    )

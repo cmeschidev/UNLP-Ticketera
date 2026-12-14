@@ -122,7 +122,7 @@ explica.
 - **Página del evento:** muestra la disponibilidad y, en lugar de la acción de reservar, "Las cuentas de organizador o administrador no pueden comprar entradas".
 - **Reversible:** al quitarle el rol, la cuenta vuelve a comprar, porque conserva `customer`. Rige el token: el cambio se ve al renovarlo.
 - **Entradas anteriores:** se conservan y se pueden usar.
-- **Cortesías y transferencias (Etapa II):** un event owner o un administrador puede recibirlas.
+- **Cortesías y transferencias (Etapa III):** un event owner o un administrador puede recibirlas.
 
 ### Cambios en otros trabajos
 

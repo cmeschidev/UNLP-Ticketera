@@ -83,6 +83,12 @@ class RepositorioEventosSQL:
             condiciones.append(EventoRow.fecha_inicio >= filtro.desde)
         if filtro is not None and filtro.hasta is not None:
             condiciones.append(EventoRow.fecha_inicio <= filtro.hasta)
+        if filtro is not None and filtro.provincia:
+            condiciones.append(func.lower(func.trim(EventoRow.provincia)) == filtro.provincia.lower())
+        if filtro is not None and filtro.ciudad:
+            condiciones.append(func.lower(func.trim(EventoRow.ciudad)) == filtro.ciudad.lower())
+        if filtro is not None and filtro.tipo:
+            condiciones.append(EventoRow.tipo == filtro.tipo)
         return and_(*condiciones)
 
     @staticmethod
@@ -118,6 +124,10 @@ class RepositorioEventosSQL:
         return select(EventoRow).where(EventoRow.id == evento_id, RepositorioEventosSQL._filtro_owner(owner_id))
 
     @staticmethod
+    def _consulta_publicado_por_id(evento_id: str) -> Select:
+        return select(EventoRow).where(EventoRow.id == evento_id, EventoRow.publicado == true())
+
+    @staticmethod
     def _valores_evento(evento: Evento) -> dict[str, object]:
         return {
             "id": evento.id,
@@ -125,8 +135,12 @@ class RepositorioEventosSQL:
             "descripcion": evento.descripcion,
             "fecha_inicio": evento.fecha_inicio,
             "hora_inicio": evento.hora_inicio,
+            "fecha_fin": evento.fecha_fin,
+            "hora_fin": evento.hora_fin,
             "lugar": evento.lugar,
             "direccion": evento.direccion,
+            "ciudad": evento.ciudad,
+            "provincia": evento.provincia,
             "inicio_venta": evento.inicio_venta,
             "owner_id": evento.owner_id,
             "publicado": evento.publicado,
@@ -149,8 +163,12 @@ class RepositorioEventosSQL:
                 descripcion=datos.descripcion,
                 fecha_inicio=datos.fecha_inicio,
                 hora_inicio=datos.hora_inicio,
+                fecha_fin=datos.fecha_fin,
+                hora_fin=datos.hora_fin,
                 lugar=datos.lugar,
                 direccion=datos.direccion,
+                ciudad=datos.ciudad,
+                provincia=datos.provincia,
                 inicio_venta=datos.inicio_venta,
                 tipo=None if datos.tipo is None else str(datos.tipo),
             )
@@ -257,10 +275,41 @@ class RepositorioEventosSQL:
 
         return [self._a_evento(fila, sectores.get(fila.id, ())) for fila in filas], total
 
+    def localidades(self) -> dict[str, list[str]]:
+        try:
+            with Session(self.engine) as session:
+                filas = session.execute(
+                    select(EventoRow.provincia, EventoRow.ciudad)
+                    .where(EventoRow.publicado.is_(True), EventoRow.provincia.is_not(None))
+                    .distinct()
+                    .order_by(EventoRow.provincia, EventoRow.ciudad)
+                ).all()
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+        mapa: dict[str, set[str]] = {}
+        for provincia, ciudad in filas:
+            if provincia:
+                mapa.setdefault(provincia.strip(), set())
+                if ciudad and ciudad.strip():
+                    mapa[provincia.strip()].add(ciudad.strip())
+        return {p: sorted(cs) for p, cs in sorted(mapa.items())}
+
     def obtener_por_id(self, evento_id: str, owner_id: str | None) -> Evento | None:
         try:
             with Session(self.engine) as session:
                 fila = session.execute(self._consulta_por_id(evento_id, owner_id)).scalars().first()
+                if fila is None:
+                    return None
+                sectores = self._sectores_por_evento(session, [fila.id])
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+        return self._a_evento(fila, sectores.get(fila.id, ()))
+
+    def obtener_publicado_por_id(self, evento_id: str) -> Evento | None:
+        try:
+            with Session(self.engine) as session:
+                fila = session.execute(self._consulta_publicado_por_id(evento_id)).scalars().first()
                 if fila is None:
                     return None
                 sectores = self._sectores_por_evento(session, [fila.id])
@@ -386,8 +435,12 @@ class RepositorioEventosSQL:
             descripcion=fila.descripcion,
             fecha_inicio=fila.fecha_inicio,
             hora_inicio=fila.hora_inicio,
+            fecha_fin=fila.fecha_fin,
+            hora_fin=fila.hora_fin,
             lugar=fila.lugar,
             direccion=fila.direccion,
+            ciudad=fila.ciudad,
+            provincia=fila.provincia,
             inicio_venta=fila.inicio_venta,
             owner_id=fila.owner_id,
             publicado=fila.publicado,

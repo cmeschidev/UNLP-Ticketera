@@ -32,13 +32,39 @@ def test_evento_gestion_in_acepta_solo_campos_editables():
 
     assert datos.a_datos().nombre == "Concierto de primavera"
     assert datos.a_datos().inicio_venta == datetime(2026, 11, 1, tzinfo=UTC)
-    assert set(datos.model_dump()) == set(CUERPO) | {"tipo", "sectores"}
+    assert set(datos.model_dump()) == set(CUERPO) | {"tipo", "sectores", "fecha_fin", "hora_fin", "ciudad", "provincia"}
 
 
 @pytest.mark.parametrize("campo", ["owner_id", "publicado", "estado", "id"])
 def test_evento_gestion_in_rechaza_campos_internos(campo):
     with pytest.raises(ValidationError):
         EventoGestionIn.model_validate({**CUERPO, campo: "inyectado"})
+
+
+def test_evento_gestion_in_convierte_el_fin_opcional():
+    datos = EventoGestionIn.model_validate({**CUERPO, "fecha_fin": "2026-12-16", "hora_fin": "01:30:00"})
+
+    assert datos.a_datos().fecha_fin == date(2026, 12, 16)
+    assert datos.a_datos().hora_fin == time(1, 30)
+    assert EventoGestionIn.model_validate(CUERPO).a_datos().fecha_fin is None
+
+
+def test_evento_gestion_in_distingue_fin_omitido_del_enviado_en_null():
+    omitido = EventoGestionIn.model_validate(CUERPO)
+    en_null = EventoGestionIn.model_validate({**CUERPO, "fecha_fin": None, "hora_fin": None})
+    con_fin = EventoGestionIn.model_validate({**CUERPO, "fecha_fin": "2026-12-16", "hora_fin": "01:30:00"})
+
+    assert omitido.incluye_fin() is False
+    assert en_null.incluye_fin() is True
+    assert con_fin.incluye_fin() is True
+
+
+def test_evento_gestion_out_expone_el_fin_cuando_existe():
+    sin_fin = EventoGestionOut.de(evento())
+    con_fin = EventoGestionOut.de(evento(fecha_fin=date(2026, 12, 16), hora_fin=time(1, 30)))
+
+    assert (sin_fin.fecha_fin, sin_fin.hora_fin) == (None, None)
+    assert (con_fin.fecha_fin, con_fin.hora_fin) == (date(2026, 12, 16), time(1, 30))
 
 
 def test_evento_gestion_in_acepta_sectores_validos_y_los_convierte():
@@ -121,6 +147,18 @@ def test_evento_gestion_in_exige_campos_obligatorios(campo):
 
     with pytest.raises(ValidationError):
         EventoGestionIn.model_validate(cuerpo)
+
+
+def test_evento_gestion_in_localidad_opcional():
+    cuerpo = EventoGestionIn.model_validate({**CUERPO, "ciudad": "  La Plata ", "provincia": "Buenos Aires"})
+    assert (cuerpo.ciudad, cuerpo.provincia) == ("La Plata", "Buenos Aires")
+    assert cuerpo.a_datos().ciudad == "La Plata"
+
+    vacio = EventoGestionIn.model_validate({**CUERPO, "ciudad": "   ", "provincia": None})
+    assert (vacio.ciudad, vacio.provincia) == (None, None)
+
+    salida = EventoGestionOut.de(evento(ciudad="La Plata", provincia="Buenos Aires"))
+    assert (salida.ciudad, salida.provincia) == ("La Plata", "Buenos Aires")
 
 
 def test_evento_gestion_in_rechaza_inicio_venta_naive():

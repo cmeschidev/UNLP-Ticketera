@@ -31,14 +31,21 @@ SERVICE_DIR = Path(__file__).resolve().parents[2]
 KEYPAIR = generate_keypair("k-int")
 TABLES = ("notificacion", "idempotencia_envio", "log_entry", "plantilla")
 MIGRACION_COLA = SERVICE_DIR / "alembic" / "versions" / "9c3e5b7a2d41_cola_y_plantillas.py"
+MIGRACION_COMPRA = SERVICE_DIR / "alembic" / "versions" / "b7e4d2a9c513_plantillas_de_compra.py"
+MIGRACION_IDENTITY = SERVICE_DIR / "alembic" / "versions" / "d4a1f7c3e925_plantillas_de_identity.py"
 
 
-def migracion_cola():
-    """El módulo de la migración que crea `plantilla` (para volver a sembrar las plantillas del sistema)."""
-    spec = importlib.util.spec_from_file_location("migracion_cola", MIGRACION_COLA)
+def _modulo(ruta: Path):
+    spec = importlib.util.spec_from_file_location(ruta.stem, ruta)
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
     return modulo
+
+
+def sembrar_plantillas_del_sistema(conn) -> None:
+    """Las doce plantillas del sistema, como las dejan las migraciones."""
+    for migracion in (MIGRACION_COLA, MIGRACION_COMPRA, MIGRACION_IDENTITY):
+        _modulo(migracion).sembrar(conn, PlantillaRow.__table__)
 
 
 def run_migrations(database_url: str) -> subprocess.CompletedProcess:
@@ -83,7 +90,7 @@ def db(engine) -> Engine:
     """La base migrada al empezar cada test: sin envíos y solo con las plantillas del sistema."""
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {', '.join(TABLES)}"))
-        migracion_cola().sembrar(conn, PlantillaRow.__table__)
+        sembrar_plantillas_del_sistema(conn)
     return engine
 
 

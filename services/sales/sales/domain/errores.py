@@ -94,6 +94,22 @@ class CupoInsuficiente(ErrorDeSales):
         super().__init__(mensaje or f"cupo insuficiente en los sectores: {self.sectores}")
 
 
+class DemasiadasReservasActivas(ErrorDeSales):
+    """El token de invitado ya tiene el máximo de reservas sin pagar (`INVITADO_MAX_RESERVAS_ACTIVAS`)."""
+
+    code = "TOO_MANY_ACTIVE_RESERVATIONS"
+
+
+class DemasiadosPedidos(ErrorDeSales):
+    """Una IP superó el límite de reservas o de tokens de invitado de su ventana."""
+
+    code = "TOO_MANY_REQUESTS"
+
+    def __init__(self, segundos: int, mensaje: str | None = None) -> None:
+        self.segundos = max(1, int(segundos))
+        super().__init__(mensaje or f"demasiados pedidos; probá de nuevo en {self.segundos} segundos")
+
+
 class ReservaNoEncontrada(ErrorDeSales):
     """La reserva no existe o es de otro usuario (no se revela cuál de los dos)."""
 
@@ -153,3 +169,84 @@ class PagosRechazo(ErrorDeSales):
 
 class TokenRechazado(PagosRechazo):
     """Payments respondió 401: el token de servicio venció o se revocó; se renueva una vez."""
+
+
+# --- Comprador invitado: datos y verificación del email (etapa2-sales-checkout-invitado) ------------
+
+
+class CompradorNoVerificado(ErrorDeSales):
+    """El checkout de una reserva de invitado sin datos del comprador o sin el email verificado."""
+
+    code = "BUYER_NOT_VERIFIED"
+
+
+class DatosDeCompradorRequeridos(ErrorDeSales):
+    """Se pidió o verificó un código sin haber guardado antes los datos del comprador."""
+
+    code = "BUYER_DATA_REQUIRED"
+
+
+class CodigoInvalido(ErrorDeSales):
+    """El código de verificación no es el vigente; informa cuántos intentos quedan."""
+
+    code = "VERIFICATION_CODE_INVALID"
+
+    def __init__(self, intentos_restantes: int) -> None:
+        self.intentos_restantes = max(0, intentos_restantes)
+        super().__init__(f"el código no es correcto; quedan {self.intentos_restantes} intentos")
+
+
+class CodigoVencido(ErrorDeSales):
+    """El código venció (o no hay uno enviado): hay que pedir otro."""
+
+    code = "VERIFICATION_CODE_EXPIRED"
+
+
+class IntentosAgotados(ErrorDeSales):
+    """Se agotaron los intentos del código vigente: hay que pedir otro."""
+
+    code = "VERIFICATION_ATTEMPTS_EXCEEDED"
+
+
+class ReenvioDemasiadoPronto(ErrorDeSales):
+    """Todavía no pasaron 60 segundos desde el último envío del código."""
+
+    code = "VERIFICATION_RESEND_TOO_SOON"
+
+    def __init__(self, segundos: int) -> None:
+        self.segundos = max(1, int(segundos))
+        super().__init__(f"podés pedir otro código en {self.segundos} segundos")
+
+
+class NotificacionesNoDisponibles(ErrorDeSales):
+    """Notifications no aceptó el envío del código (caído, 5xx, rechazo o sin token de servicio)."""
+
+    code = "NOTIFICATIONS_UNAVAILABLE"
+
+
+class InvitadoNoIdentificado(ErrorDeSales):
+    """El pedido no trae sesión ni un token de invitado vigente (la API responde 401)."""
+
+    code = "UNAUTHENTICATED"
+
+
+class CompraNoPermitida(ErrorDeSales):
+    """La sesión no puede pagar esta reserva: sin `customer`, o `admin` o `event_owner` (403)."""
+
+    code = "FORBIDDEN"
+
+
+# --- compra confirmada y "Ver mi compra" (etapa2-sales-compra-confirmada) -------------------------
+
+
+class CompraNoEncontrada(ErrorDeSales):
+    """Ninguna orden pagada de invitado coincide con el email (o la orden) y el código de compra. El
+    mismo error para cualquier combinación incorrecta, sin revelar qué dato falló (design D6)."""
+
+    code = "PURCHASE_NOT_FOUND"
+
+
+class DemasiadosIntentos(DemasiadosPedidos):
+    """Una IP o un email llegó al límite de intentos fallidos de "Ver mi compra" de su ventana."""
+
+    code = "TOO_MANY_ATTEMPTS"

@@ -399,3 +399,175 @@ async def test_la_bitacora_no_registra_el_codigo(container, engine, ev, pagos, m
     assert all(e["path"] == "/api/v1/tickets/consulta" and "query" not in e for e in http)
     assert [e.get("user_id") for e in http] == [U1, U2]
     assert codigo not in repr(capturador.entradas)
+
+
+# --- etapa2-sales-checkout-invitado, tarea 6.2: el comprador invitado ---------------------------------
+
+
+@pytest.fixture
+def notificador(container):
+    from test_api_verificacion import NotificadorFalso
+
+    n = NotificadorFalso()
+    container._notificador = n
+    return n
+
+
+@pytest.fixture
+async def invitado(container):
+    from test_api_verificacion import cliente
+
+    async with cliente(container) as c:
+        yield c
+
+
+@pytest.fixture
+async def otro_invitado(container):
+    from test_api_verificacion import cliente
+
+    async with cliente(container) as c:
+        yield c
+
+
+async def reserva_de_invitado(c, ev, asiento=0) -> int:
+    cuerpo = {
+        "evento_id": ev["id"],
+        "items": [{"sector_evento_id": ev["platea"], "asiento_evento_id": ev["asientos"][asiento]}],
+    }
+    r = await c.post("/api/v1/reservations", json=cuerpo, headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert r.status_code == 201, r.text
+    return r.json()["reserva_id"]
+
+
+async def verificado(c, rid, notificador):
+    comprador = {"nombre": "Ana", "apellido": "Pérez", "email": "ana@example.com"}
+    assert (await c.put(f"/api/v1/reservations/{rid}/comprador", json=comprador)).status_code == 200
+    codigo = notificador.ultimo
+    r = await c.post(f"/api/v1/reservations/{rid}/comprador/verificacion", json={"codigo": codigo})
+    assert r.status_code == 200
+    return codigo
+
+
+async def checkout_invitado(c, rid, **headers_extra):
+    return await c.post(
+        f"/api/v1/reservations/{rid}/checkout", headers={"Idempotency-Key": str(uuid.uuid4()), **headers_extra}
+    )
+
+
+async def pagada_por_invitado(c, container, ev, pagos, notificador, asiento=0) -> dict:
+    from sales.application.compras import AplicarResultadoDePago
+
+    rid = await reserva_de_invitado(c, ev, asiento)
+    await verificado(c, rid, notificador)
+    orden = (await checkout_invitado(c, rid)).json()
+    o = container.consultar_orden().ejecutar(orden["orden_id"], None, True)
+    pagos.aprobar(o.intento_pago_id)
+    AplicarResultadoDePago(container.uow_compras).ejecutar(o, pagos.consultar_intento(o.intento_pago_id))
+    return orden
+
+
+async def test_checkout_de_invitado(invitado, engine, ev, pagos, notificador):
+    rid = await reserva_de_invitado(invitado, ev)
+    sin_verificar = await checkout_invitado(invitado, rid)
+    assert (sin_verificar.status_code, sin_verificar.json()["code"]) == (409, "BUYER_NOT_VERIFIED")
+    assert reserva_estado(engine, rid) == "PENDIENTE"
+    await verificado(invitado, rid, notificador)
+    r = await checkout_invitado(invitado, rid)
+    assert r.status_code == 201, r.text
+    assert r.json()["estado"] == "PENDIENTE" and r.json()["checkout_url"]
+    assert reserva_estado(engine, rid) == "PROCESANDO_PAGO"
+    with engine.connect() as conn:
+        orden = conn.execute(
+            text("SELECT usuario_id, invitado_id, comprador_email FROM orden WHERE id = :o"),
+            {"o": r.json()["orden_id"]},
+        ).one()
+    assert orden.usuario_id is None and orden.invitado_id is not None and orden.comprador_email == "ana@example.com"
+    (pedido,) = pagos.pedidos
+    assert pedido.cliente_id == f"invitado:{r.json()['orden_id']}"
+    repetido = await checkout_invitado(invitado, rid)
+    assert repetido.status_code == 200 and repetido.json()["orden_id"] == r.json()["orden_id"]
+
+
+async def test_checkout_de_invitado_rechazos(
+    client, container, engine, invitado, otro_invitado, ev, pagos, notificador
+):
+    from test_api_verificacion import cliente
+
+    rid = await reserva_de_invitado(invitado, ev)
+    await verificado(invitado, rid, notificador)
+    await reserva_de_invitado(otro_invitado, ev, 1)
+    ajena = await checkout_invitado(otro_invitado, rid)
+    assert (ajena.status_code, ajena.json()["code"]) == (404, "RESERVATION_NOT_FOUND")
+    async with cliente(container) as sin_nada:
+        r = await checkout_invitado(sin_nada, rid)
+        assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+    token = invitado.cookies["tiketear_invitado"]
+    for roles in (("admin",), ("admin", "customer"), ("event_owner", "customer")):
+        r = await checkout_invitado(invitado, rid, **headers(roles=roles, clave=None))
+        assert r.status_code == 403 and r.json()["detail"] == "Tu usuario no puede comprar entradas"
+    assert (await checkout_invitado(invitado, rid, **servicio())).status_code == 403
+    # Solo un token sobre una reserva de usuario: 404, igual que una ajena.
+    de_usuario = await reservar(client, ev, asiento=2, campo=0)
+    r = await checkout_invitado(invitado, de_usuario, **{"X-Guest-Token": token})
+    assert (r.status_code, r.json()["code"]) == (404, "RESERVATION_NOT_FOUND")
+    assert reserva_estado(engine, rid) == "PENDIENTE"
+
+
+async def test_un_customer_paga_la_reserva_que_hizo_como_invitado(invitado, ev, pagos, notificador):
+    # El dueño se fija al reservar: con sesión, el token del invitado sigue habilitando el pago.
+    rid = await reserva_de_invitado(invitado, ev)
+    await verificado(invitado, rid, notificador)
+    r = await checkout_invitado(invitado, rid, **headers(sub=str(uuid.uuid4()), clave=None))
+    assert r.status_code == 201, r.text
+
+
+async def test_orden_y_tickets_del_invitado(container, invitado, otro_invitado, ev, pagos, notificador):
+    from test_api_verificacion import cliente
+
+    orden = await pagada_por_invitado(invitado, container, ev, pagos, notificador)
+    oid = orden["orden_id"]
+    r = await invitado.get(f"/api/v1/orders/{oid}")
+    assert r.status_code == 200 and r.json()["estado"] == "PAGADA"
+    tickets = await invitado.get(f"/api/v1/orders/{oid}/tickets")
+    assert tickets.status_code == 200 and len(tickets.json()) == 1
+    codigo = tickets.json()[0]["codigo_ticket"]
+    detalle = await invitado.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo})
+    assert detalle.status_code == 200 and detalle.json()["codigo_ticket"] == codigo
+    # Con el header en lugar de la cookie.
+    token = invitado.cookies["tiketear_invitado"]
+    async with cliente(container) as sin_cookie:
+        por_header = await sin_cookie.get(f"/api/v1/orders/{oid}", headers={"X-Guest-Token": token})
+        assert por_header.status_code == 200
+        assert (await sin_cookie.get(f"/api/v1/orders/{oid}")).status_code == 401
+        assert (await sin_cookie.get(f"/api/v1/orders/{oid}/tickets")).status_code == 401
+        sin = await sin_cookie.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo})
+        assert sin.status_code == 401
+    # Otro invitado: 404, igual que lo inexistente.
+    await reserva_de_invitado(otro_invitado, ev, 1)
+    assert (await otro_invitado.get(f"/api/v1/orders/{oid}")).json()["code"] == "ORDER_NOT_FOUND"
+    assert (await otro_invitado.get(f"/api/v1/orders/{oid}/tickets")).status_code == 404
+    ajeno = await otro_invitado.post("/api/v1/tickets/consulta", json={"codigo_ticket": codigo})
+    assert (ajeno.status_code, ajeno.json()["code"]) == (404, "TICKET_NOT_FOUND")
+    # Un token de servicio no consulta, ni con el token del invitado.
+    assert (await invitado.get(f"/api/v1/orders/{oid}", headers=servicio())).status_code == 403
+    # Un admin ve la orden del invitado.
+    admin = await invitado.get(f"/api/v1/orders/{oid}", headers=headers(sub=str(uuid.uuid4()), roles=("admin",)))
+    assert admin.status_code == 200
+
+
+async def test_la_bitacora_no_registra_token_ni_codigo_del_invitado(container, ev, pagos, notificador, monkeypatch):
+    from test_api_verificacion import cliente
+
+    import ticketera_logging.middleware as middleware
+
+    capturador = LoggerQueCaptura()
+    monkeypatch.setattr(middleware, "get_logger", lambda *a, **k: capturador)
+    async with cliente(container) as c:
+        rid = await reserva_de_invitado(c, ev)
+        token = c.cookies["tiketear_invitado"]
+        codigo = await verificado(c, rid, notificador)
+        orden = (await checkout_invitado(c, rid)).json()
+        await c.get(f"/api/v1/orders/{orden['orden_id']}", headers={"X-Guest-Token": token})
+    http = [e for e in capturador.entradas if e["event"] == "http_request"]
+    assert [e["status_code"] for e in http] == [201, 200, 200, 201, 200]
+    assert token not in repr(capturador.entradas) and codigo not in repr(capturador.entradas)

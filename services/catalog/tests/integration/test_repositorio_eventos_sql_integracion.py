@@ -35,6 +35,50 @@ def ids(eventos):
     return [evento.id for evento in eventos]
 
 
+def test_localidades_solo_publicados_con_provincia(engine, repositorio):
+    """Las opciones de zona de la landing salen de todos los publicados, no de una página."""
+    with engine.begin() as conn:
+        conn.execute(
+            insert(EventoRow).values(
+                id="loc-1",
+                nombre="Con localidad",
+                descripcion=None,
+                fecha_inicio=FECHA_SEMILLA,
+                hora_inicio=time(20, 0),
+                lugar="Sala",
+                direccion=None,
+                ciudad="Rosario",
+                provincia="Santa Fe",
+                inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+                owner_id="o-int",
+                publicado=True,
+            )
+        )
+        conn.execute(
+            insert(EventoRow).values(
+                id="loc-borrador",
+                nombre="Borrador con localidad",
+                descripcion=None,
+                fecha_inicio=FECHA_SEMILLA,
+                hora_inicio=time(20, 0),
+                lugar="Sala",
+                direccion=None,
+                ciudad="Mendoza",
+                provincia="Mendoza",
+                inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+                owner_id="o-int",
+                publicado=False,
+            )
+        )
+    try:
+        mapa = repositorio.localidades()
+    finally:
+        with engine.begin() as conn:
+            conn.execute(delete(EventoRow).where(EventoRow.id.in_(["loc-1", "loc-borrador"])))
+    assert mapa["Santa Fe"] == ["Rosario"]
+    assert "Mendoza" not in mapa  # el borrador no ofrece su zona
+
+
 def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True, owner_id="o-int"):
     sector_id = f"s-{id_evento}"
     with engine.begin() as conn:
@@ -219,6 +263,39 @@ def test_agregar_borrador_lo_hace_visible_solo_al_owner(engine, repositorio):
     assert guardado.sectores == []
     assert ajeno is None
     assert evento.id not in ids(publicados)
+
+
+def test_agregar_y_editar_persisten_el_fin(engine, repositorio):
+    owner = "o-gestion-fin"
+    evento = Evento.crear_borrador(
+        nombre="Evento con fin",
+        descripcion="Una noche de jazz",
+        lugar="Sala nueva",
+        direccion="Av. Colón 1234",
+        fecha_inicio=date(2026, 12, 18),
+        hora_inicio=time(20, 0),
+        inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+        owner_id=owner,
+        fecha_fin=date(2026, 12, 18),
+        hora_fin=time(23, 30),
+    )
+    try:
+        repositorio.agregar(evento)
+        guardado = repositorio.obtener_por_id(evento.id, owner)
+        assert (guardado.fecha_fin, guardado.hora_fin) == (date(2026, 12, 18), time(23, 30))
+
+        assert (
+            repositorio.editar(evento.id, owner, datos_edicion(fecha_fin=date(2026, 12, 20), hora_fin=time(1, 0)))
+            is True
+        )
+        editado = repositorio.obtener_por_id(evento.id, owner)
+        assert (editado.fecha_fin, editado.hora_fin) == (date(2026, 12, 20), time(1, 0))
+
+        assert repositorio.editar(evento.id, owner, datos_edicion()) is True
+        sin_fin = repositorio.obtener_por_id(evento.id, owner)
+        assert sin_fin.fecha_fin is None and sin_fin.hora_fin is None
+    finally:
+        borrar_eventos(engine, [evento.id])
 
 
 def test_listar_por_owner_prioriza_borradores_y_pagina(engine, repositorio):
