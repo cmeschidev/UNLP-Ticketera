@@ -18,6 +18,8 @@ EVENTO_COLUMNS = {
     "hora_fin",
     "lugar",
     "direccion",
+    "ciudad",
+    "provincia",
     "inicio_venta",
     "owner_id",
     "publicado",
@@ -94,6 +96,10 @@ def test_columnas_y_longitudes_del_diseno():
     assert EventoRow.__table__.c.nombre.type.length == 200
     assert EventoRow.__table__.c.lugar.type.length == 200
     assert EventoRow.__table__.c.direccion.type.length == 300
+    assert EventoRow.__table__.c.ciudad.type.length == 100
+    assert EventoRow.__table__.c.provincia.type.length == 100
+    assert EventoRow.__table__.c.ciudad.nullable is True
+    assert EventoRow.__table__.c.provincia.nullable is True
     assert EventoRow.__table__.c.owner_id.type.length == 64
     assert EventoRow.__table__.c.descripcion.nullable is True
     assert EventoRow.__table__.c.direccion.nullable is True
