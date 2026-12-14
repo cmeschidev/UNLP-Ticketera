@@ -1696,3 +1696,26 @@ La spec `dashboard/status-panel` suma el requisito "Todos los servicios del comp
 - El primer `up` de la verificación falló por DNS al bajar `psycopg-binary` desde PyPI. El reintento anduvo.
 - Con `recommendations` detenido, el panel lo muestra con `timeout`, por la resolución DNS lenta de
   Docker. Lo trata `etapa2-platform-dashboard-timeout`.
+
+## 2026-12-14 — etapa2-platform-dashboard-timeout (Etapa 2)
+
+**Resumen:** el plazo por defecto de cada consulta del dashboard pasa de 3 s a 6 s. El token de servicio
+se pide antes de consultar las estadísticas, con su propio plazo, `DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS`
+(10 s), que no se descuenta del de cada servicio. Con Redis detenido, los servicios ahora aparecen
+disponibles y `degradado` en lugar de no disponibles por `timeout`. Se modificó el requisito "Servicios
+no disponibles" de `dashboard/status-panel`.
+
+**Decisiones:**
+- Seis segundos cubren los ~4 s que tarda Docker en resolver el nombre de un contenedor detenido. El
+  timeout de Redis de cada servicio no cubre ese paso.
+- El token se pide en `FuenteHttp` con `asyncio.wait_for` y su plazo propio. El proveedor ya lo guarda y
+  serializa los pedidos: las consultas simultáneas de los seis servicios piden un solo token.
+- Se descartó acelerar el limitador de identity o la resolución DNS: lo primero sería un change de
+  identity y lo segundo es propio del entorno.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El build de la verificación falló dos veces por la red: el DNS de PyPI y un timeout bajando `granian`.
+  El tercer intento anduvo.
+- En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
+  servicios que usan Redis `degradado` y sin indicadores por `timeout`.

@@ -2,7 +2,8 @@
 
 Cada consulta tiene un plazo total (`asyncio.wait_for`, con el DNS incluido) y nunca lanza: una falla
 vuelve como resultado con su motivo. Las estadísticas van con el token de servicio del dashboard
-(`ServiceAuth`, que reintenta una vez ante 401). Los resultados pasan por la caché del proceso.
+(`ServiceAuth`, que reintenta una vez ante 401). El token se pide antes, con su propio plazo: una demora
+de identity no se descuenta del plazo de cada servicio. Los resultados pasan por la caché del proceso.
 """
 
 import asyncio
@@ -45,12 +46,14 @@ class FuenteHttp:
         *,
         timeout_segundos: float,
         mailpit_url: str | None,
+        token_timeout_segundos: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
         reloj: Callable[[], datetime] = _ahora,
     ) -> None:
         self.tokens = tokens
         self.cache = cache
         self.timeout = timeout_segundos
+        self.token_timeout = token_timeout_segundos
         self.mailpit_url = mailpit_url
         self._transport = transport
         self.reloj = reloj
@@ -86,7 +89,18 @@ class FuenteHttp:
 
     # --- /api/v1/estadisticas ---
 
+    async def _token_listo(self) -> bool:
+        """Pide (o reutiliza) el token con su plazo propio. El proveedor guarda el token y serializa los
+        pedidos: las consultas simultáneas de todos los servicios esperan el mismo."""
+        try:
+            await asyncio.wait_for(self.tokens.get_token(), self.token_timeout)
+            return True
+        except (TimeoutError, ServiceTokenUnavailable, AuthConfigError):
+            return False
+
     async def _consultar_estadisticas(self, servicio: ServicioConfigurado) -> p.ConsultaEstadisticas:
+        if not await self._token_listo():
+            return p.ConsultaEstadisticas(self.reloj(), False, p.SIN_TOKEN)
         try:
             r = await self._get(f"{servicio.url}{RUTA}", auth=ServiceAuth(self.tokens))
         except (ServiceTokenUnavailable, AuthConfigError):

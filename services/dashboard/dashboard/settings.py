@@ -31,8 +31,9 @@ class ServicioConfigurado:
 class DashboardSettings:
     servicios: tuple[ServicioConfigurado, ...]
     mailpit_url: str | None = "http://mailpit:8025"
-    timeout_segundos: float = 3.0
+    timeout_segundos: float = 6.0  # cubre los ~4 s del DNS de Docker con un contenedor detenido
     cache_segundos: float = 25.0
+    token_timeout_segundos: float = 10.0  # plazo propio del token de servicio, aparte del de cada servicio
 
 
 def _url_valida(valor: str) -> bool:
@@ -84,6 +85,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> DashboardSettings:
     return DashboardSettings(
         servicios=_servicios(env),
         mailpit_url=_mailpit(env),
-        timeout_segundos=_positivo(env, "DASHBOARD_TIMEOUT_SEGUNDOS", 3.0),
+        timeout_segundos=_positivo(env, "DASHBOARD_TIMEOUT_SEGUNDOS", 6.0),
         cache_segundos=_positivo(env, "DASHBOARD_CACHE_SEGUNDOS", 25.0),
+        token_timeout_segundos=_positivo(env, "DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS", 10.0),
     )
