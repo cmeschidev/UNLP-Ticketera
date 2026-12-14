@@ -492,7 +492,8 @@ services:
       # Servicios del panel (nombre=url interna, separados por coma) y chequeo del mail
       DASHBOARD_SERVICIOS: ${DASHBOARD_SERVICIOS:-identity=http://identity:8001,catalog=http://catalog:8002,sales=http://sales:8003,payments=http://payments:8004,notifications=http://notifications:8005,recommendations=http://recommendations:8006}
       DASHBOARD_MAILPIT_URL: ${DASHBOARD_MAILPIT_URL-http://mailpit:8025}
-      DASHBOARD_TIMEOUT_SEGUNDOS: ${DASHBOARD_TIMEOUT_SEGUNDOS:-3}
+      DASHBOARD_TIMEOUT_SEGUNDOS: ${DASHBOARD_TIMEOUT_SEGUNDOS:-6}
+      DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS: ${DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS:-10}
       DASHBOARD_CACHE_SEGUNDOS: ${DASHBOARD_CACHE_SEGUNDOS:-25}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: "false"

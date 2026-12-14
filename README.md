@@ -671,7 +671,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     3. `docker compose stop sales` y "Refrescar": sales aparece no disponible (con `timeout` o "error de conexión") y
        los demás siguen disponibles. `docker compose start sales` lo devuelve en la próxima
        actualización (la página se actualiza sola cada 30 s).
-    4. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
+    4. `docker compose stop redis` y "Refrescar": los servicios siguen disponibles, con salud `degradado`
+       y `redis` en `caido` (tardan unos segundos, por la resolución DNS de Docker).
+       `docker compose start redis` los devuelve a `ok`.
+    5. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
 
 ### Detener y resetear
 

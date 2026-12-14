@@ -12,12 +12,13 @@ from dashboard.settings import ServicioConfigurado
 SALES = ServicioConfigurado("sales", "http://sales:8003")
 
 
-def fuente(servicios: Servicios, tokens=None, *, timeout=0.3, mailpit="http://mailpit:8025"):
+def fuente(servicios: Servicios, tokens=None, *, timeout=0.3, mailpit="http://mailpit:8025", token_timeout=1.0):
     return FuenteHttp(
         tokens or TokensFalsos(),
         CacheDeConsultas(25),
         timeout_segundos=timeout,
         mailpit_url=mailpit,
+        token_timeout_segundos=token_timeout,
         transport=servicios.transporte(),
     )
 
@@ -110,6 +111,46 @@ async def test_sin_token_de_servicio():
     e = await fuente(sv, TokensFalsos(caido=True)).estadisticas(SALES)
     assert (e.disponibles, e.motivo) == (False, p.SIN_TOKEN)
     assert sv.consultas[("sales", "/api/v1/estadisticas")] == 0
+
+
+async def test_token_lento_no_se_descuenta_del_plazo_del_servicio():
+    sv = Servicios()
+    sv.estadisticas["sales"] = (200, estado("sales"))
+    # El token tarda más que el plazo del servicio (0.1 s) pero menos que el suyo (1 s).
+    e = await fuente(sv, TokensFalsos(demora=0.3), timeout=0.1).estadisticas(SALES)
+    assert (e.disponibles, e.motivo) == (True, None)
+
+
+async def test_token_que_no_llega_a_tiempo_es_sin_token_y_la_salud_sigue():
+    sv = Servicios()
+    sv.estadisticas["sales"] = (200, estado("sales"))
+    f = fuente(sv, TokensFalsos(demora=1.0), token_timeout=0.1)
+    e, s = await asyncio.gather(f.estadisticas(SALES), f.salud(SALES))
+    assert (e.disponibles, e.motivo) == (False, p.SIN_TOKEN)
+    assert sv.consultas[("sales", "/api/v1/estadisticas")] == 0
+    assert (s.disponible, s.salud) == (True, "ok")
+
+
+async def test_seis_servicios_simultaneos_piden_el_token_una_vez():
+    sv = Servicios()
+    nombres = ["identity", "catalog", "sales", "payments", "notifications", "recommendations"]
+    for n in nombres:
+        sv.estadisticas[n] = (200, estado(n))
+    tokens = TokensFalsos(demora=0.05)
+    f = fuente(sv, tokens)
+    resultados = await asyncio.gather(*(f.estadisticas(ServicioConfigurado(n, f"http://{n}:8000")) for n in nombres))
+    assert all(r.disponibles for r in resultados)
+    assert tokens.emitidos == 1
+
+
+async def test_servicio_que_tarda_4_s_entra_en_el_plazo_por_defecto():
+    from dashboard.settings import load_settings
+
+    sv = Servicios()
+    sv.salud["sales"] = (503, {"status": "unavailable", "database": True, "redis": False})
+    sv.demora["sales"] = 4
+    s = await fuente(sv, timeout=load_settings({}).timeout_segundos).salud(SALES)
+    assert (s.disponible, s.salud) == (True, "degradado")
 
 
 async def test_estadisticas_timeout():
