@@ -1,6 +1,7 @@
 """Settings: defaults del compose y validación de variables."""
 
 import pytest
+
 from recommendations.settings import RecommendationsSettings, SettingsError, load_settings
 
 

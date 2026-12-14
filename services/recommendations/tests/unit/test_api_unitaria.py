@@ -11,11 +11,11 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fakes import RelojFalso, RepoPreferencias, RepoVistas
+
 from recommendations.application.casos import Dependencias
 from recommendations.container import Container
 from recommendations.presentation.api.app import create_app
 from recommendations.settings import RecommendationsSettings
-
 from ticketera_auth import StaticKeyProvider, load_config
 from ticketera_auth.testing import generate_keypair, issue_service_token, issue_token
 

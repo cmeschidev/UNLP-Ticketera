@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 from fakes import RepoVistas
+
 from recommendations.domain.errores import PreferenciaInvalida, VistaInvalida
 from recommendations.domain.preferencias import DatosPreferencia, Preferencia, Vista, minuto_de
 
