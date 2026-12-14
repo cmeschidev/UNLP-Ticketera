@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -87,6 +88,42 @@ def test_limite_por_ip(db, redis_client, registrado):
 
     time.sleep(2.2)
     assert login(deps, ip="10.0.0.9").refresh
+
+
+# --- límite configurable (etapa2-identity-limite-login-configurable) ----------------------------
+
+
+def test_limite_por_ip_configurado_mas_bajo(redis_client):
+    limiter = RedisRateLimiter(redis_client, ip_limit=3, ip_window_seconds=60)
+    for i in range(3):
+        assert limiter.registrar_intento("10.0.0.20", f"x{i}@example.com") is None
+
+    retry_after = limiter.registrar_intento("10.0.0.20", "otro@example.com")
+
+    assert retry_after is not None and 1 <= retry_after <= 60
+
+
+def test_limite_por_ip_con_intentos_simultaneos(redis_client):
+    limiter = RedisRateLimiter(redis_client, ip_limit=100, ip_window_seconds=60)
+
+    # 150 intentos repartidos en 30 hilos a la vez (más hilos agotan el pool del cliente del test)
+    with ThreadPoolExecutor(max_workers=30) as pool:
+        resultados = list(pool.map(lambda i: limiter.registrar_intento("10.0.0.30", f"u{i}@example.com"), range(150)))
+
+    assert resultados.count(None) == 100
+    assert len([r for r in resultados if r is not None]) == 50
+
+
+def test_limite_por_email_configurado(db, redis_client, registrado):
+    limiter = RedisRateLimiter(redis_client, email_limit=2, email_window_seconds=300)
+    deps = make_deps(db, limiter)
+    for _ in range(2):
+        with pytest.raises(CredencialesInvalidas):
+            login(deps, password="mal")
+
+    with pytest.raises(LimiteExcedido) as exc:
+        login(deps)  # aun con la contraseña correcta
+    assert 1 <= exc.value.retry_after <= 300
 
 
 def test_redis_detenido_el_login_sigue(db, registrado, capsys):

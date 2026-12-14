@@ -75,7 +75,7 @@ class Container:
             uow=lambda: SqlUnitOfWork(self.engine),
             hasher=Argon2Hasher(),
             tokens=self.issuer,
-            limiter=RedisRateLimiter(self.redis),
+            limiter=self.limiter,
             clock=SystemClock(),
             refresh_ttl=timedelta(seconds=self.settings.refresh_token_ttl_seconds),
             gracia=timedelta(seconds=self.settings.refresh_reuse_grace_seconds),
@@ -83,6 +83,17 @@ class Container:
             origenes_permitidos=frozenset(self.auth_config.allowed_origins),
             notificador=self.notificador,
             url_restablecer=f"{self.auth_config.identity_ui_url}/restablecer",
+        )
+
+    @cached_property
+    def limiter(self) -> RedisRateLimiter:
+        s = self.settings
+        return RedisRateLimiter(
+            self.redis,
+            ip_limit=s.login_intentos_por_ip,
+            ip_window_seconds=s.login_ventana_ip_segundos,
+            email_limit=s.login_fallos_por_email,
+            email_window_seconds=s.login_ventana_email_segundos,
         )
 
     @cached_property

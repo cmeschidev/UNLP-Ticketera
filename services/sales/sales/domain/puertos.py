@@ -17,6 +17,27 @@ from sales.domain.reservas import EventoDeDominio, PlanDeReserva, Reserva
 from sales.domain.valores import EstadoReserva, ResultadoIntento
 
 
+@dataclass(frozen=True)
+class CompraResumen:
+    """Entradas efectivamente vendidas de un usuario en un evento (solo tickets VALIDO)."""
+
+    evento_id: str
+    tickets: int
+    ultima_compra: datetime
+
+
+class RepositorioHistorial(Protocol):
+    """Agregados de compra para el servicio de recomendaciones (solo lectura, en SQL)."""
+
+    def compras_de_usuario(self, usuario_id: uuid.UUID) -> list[CompraResumen]:
+        """Compras confirmadas por evento (incluye eventos pasados), lo más reciente primero."""
+        ...
+
+    def vendidos_por_evento(self) -> list[tuple[str, int]]:
+        """Entradas vendidas (tickets VALIDO) por evento, de mayor a menor."""
+        ...
+
+
 class CatalogoDeEventos(Protocol):
     def obtener_configuracion(self, evento_id: str) -> ConfiguracionDeVenta:
         """Configuración de venta vigente, con todos sus asientos.

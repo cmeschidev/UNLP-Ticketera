@@ -16,18 +16,22 @@ levanta completo con Docker.
 .
 ├── docker-compose.yml        # sistema completo: PostgreSQL, Redis, db-init y los servicios
 ├── .env.example              # variables configurables y sus valores por defecto
+├── simulador.env.example     # entorno separado del simulador de carga (proyecto ticketera-sim)
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta
 │   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
 │   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
-│   └── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
+│   ├── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
+│   ├── simulador/            # simulador de carga con Locust (perfil simulador, interfaz :8089)
+│   └── dashboard/            # estado del sistema, solo admin (interfaz :3007, API :8007)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
+│   ├── ticketera-estadisticas/ # contrato del estado y las estadísticas que lee el dashboard
 │   ├── ticketera-eventos-ar/ # dataset de espectáculos de Argentina y comando cargar-eventos
 │   ├── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
 │   └── ticketera-ui/         # logo, menú de usuario y navegación compartidos por las interfaces
@@ -95,10 +99,14 @@ docker compose up --wait
 | `payments` (API) | 8004 | `PAYMENTS_API_PORT` | `http://localhost:8004/docs` (Swagger) |
 | `notifications` (interfaz) | 3005 | `NOTIFICATIONS_UI_PORT` | `http://localhost:3005` |
 | `notifications` (API) | 8005 | `NOTIFICATIONS_API_PORT` | `http://localhost:8005/docs` (Swagger) |
+| `dashboard` (interfaz) | 3007 | `DASHBOARD_UI_PORT` | `http://localhost:3007` (solo admin) |
+| `dashboard` (API) | 8007 | `DASHBOARD_API_PORT` | `http://localhost:8007/docs` (Swagger) |
 | `mailpit` (mail simulado) | 8025 | `MAILPIT_UI_PORT` | `http://localhost:8025` (bandeja de entrada) |
+| `redisinsight` (inspector de Redis, opcional) | 5540, solo en localhost | `REDISINSIGHT_PORT` | `http://localhost:5540`; arranca solo con `--profile herramientas` (paso 24) |
+| `simulador` (Locust, solo con el perfil `simulador`) | 8089, solo en `127.0.0.1` | `SIMULADOR_PORT` | `http://127.0.0.1:8089`; en su entorno separado, `http://127.0.0.1:18089` |
 
 Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
-`payments` = 4, `notifications` = 5) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
+`payments` = 4, `notifications` = 5, `dashboard` = 7) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
 `http://localhost:800N/docs`).
 
 ### Usuarios demo
@@ -136,7 +144,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis`, `identity`, `catalog`, `sales`, `payments`, `notifications` y `mailpit` aparecen
+   `db`, `redis`, `identity`, `catalog`, `sales`, `payments`, `notifications`, `dashboard` y `mailpit` aparecen
    como `Up ... (healthy)` y
    `db-init` como `Exited (0)`.
 
@@ -610,11 +618,65 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
        siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
 
+24. Inspector de Redis (opcional, [RedisInsight](https://github.com/redis/RedisInsight)). Sirve para
+    mirar los streams, la cola de notifications, los locks y la caché; también permite modificar y
+    borrar claves del Redis que comparten todos los servicios, así que se usa solo para mirar:
+    1. Levantarlo sobre el sistema que ya está corriendo:
+       `docker compose --profile herramientas up -d --wait`. Queda `healthy` y solo escucha en
+       `http://localhost:5540` (no desde otras máquinas de la red).
+    2. Al abrirlo por primera vez pide aceptar los términos de su licencia (SSPL): cada persona los
+       acepta en la pantalla. Después aparece la conexión `ticketera`, sin configurar nada.
+    3. En `ticketera`, el stream `identity.usuario` muestra los `UsuarioRegistrado` y, en la pestaña de
+       grupos de consumidores, el grupo `notifications`. `notifications:cola` es el aviso de encolado
+       de notifications.
+    4. `docker compose --profile herramientas stop redisinsight` lo detiene sin tocar el resto. El
+       `docker compose down -v` de abajo también lo borra, con su configuración.
+
+25. Simulador de carga (`simulador`, en su propio proyecto `ticketera-sim`, sin tocar este entorno; detalle
+    en [services/simulador/README.md](services/simulador/README.md)):
+    1. `docker compose --profile simulador config --services` lista `simulador`, y
+       `docker compose config --services` no: sin el perfil, el simulador no se crea.
+    2. Levantar el entorno separado, cargarle eventos y esperar un minuto (sales los copia de catalog cada
+       60 s):
+
+       ```bash
+       cp simulador.env.example simulador.env
+       docker compose -p ticketera-sim --env-file simulador.env up --build --wait
+       docker compose -p ticketera-sim --env-file simulador.env run --rm db-init cargar-eventos --eventos 200
+       ```
+
+    3. Una corrida corta sin interfaz termina con código 0, informa en el log que "la corrida cumple los
+       umbrales" y deja `resultados-simulador/prueba1.html` y los CSV:
+
+       ```bash
+       LOCUST_HEADLESS=true LOCUST_USERS=50 LOCUST_SPAWN_RATE=10 LOCUST_RUN_TIME=60s SIM_CORRIDA=prueba1 \
+         docker compose -p ticketera-sim --env-file simulador.env --profile simulador run --rm simulador
+       ```
+
+    4. Con `docker compose -p ticketera-sim --env-file simulador.env --profile simulador up simulador`, la
+       interfaz de Locust responde en `http://127.0.0.1:18089`.
+    5. Sin `SIM_ENTORNO=simulador` (por ejemplo, `docker compose --profile simulador run --rm simulador` en
+       este entorno), el simulador no arranca y explica cómo levantar el entorno separado.
+    6. `docker compose -p ticketera-sim --env-file simulador.env --profile simulador down -v` borra el
+       entorno del simulador y deja intactos los datos de este.
+
+26. Dashboard de estado del sistema (solo admin):
+    1. Como `admin@ticketera.local` / `admin1234`, el menú de usuario muestra "Dashboard", que lleva a
+       `http://localhost:3007`. La página lista identity, catalog, sales, payments y notifications como
+       disponibles, cada uno con `postgres` y `redis` en `ok`, y el mail en `ok`. Mientras un servicio no
+       publique `GET /api/v1/estadisticas`, sus indicadores dicen "todavía no publica estadísticas".
+    2. Con `owner@ticketera.local` / `demo1234`, el menú no muestra "Dashboard" y
+       `GET http://localhost:8007/api/v1/panel` con su token responde 403; sin token, 401.
+    3. `docker compose stop sales` y "Refrescar": sales aparece no disponible (con `timeout` o "error de conexión") y
+       los demás siguen disponibles. `docker compose start sales` lo devuelve en la próxima
+       actualización (la página se actualiza sola cada 30 s).
+    4. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
+
 ### Detener y resetear
 
 ```bash
 docker compose down      # detiene el sistema y conserva los datos
-docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis y la clave de firma)
+docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis, la clave de firma y RedisInsight)
 ```
 
 Después de `docker compose down -v`, `docker compose up --build --wait` levanta el sistema como

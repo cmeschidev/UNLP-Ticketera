@@ -26,6 +26,25 @@ aunque haya una sesión vigente, con `sesion=requerida`, `error`, `registrado` o
 acepta la sesión no entra en un ciclo de redirecciones. La `/` lleva a la entrada, y el login y el
 registro conservan `next` entre sí.
 
+## Límite de login
+
+El login (`/api/v1/auth/login` y el formulario) cuenta en Redis los intentos por IP y los fallidos
+por email, con ventana fija. Al superar cualquiera de los dos responde 429 con `Retry-After`, sin
+verificar la contraseña. No bloquea la cuenta: vence solo. Si Redis no responde, el login sigue sin
+límite y se registra una advertencia.
+
+| Variable | Por defecto | Qué limita |
+|---|---|---|
+| `LOGIN_INTENTOS_POR_IP` | 30 | intentos de login desde una IP, por ventana |
+| `LOGIN_VENTANA_IP_SEGUNDOS` | 60 | ventana del límite por IP |
+| `LOGIN_FALLOS_POR_EMAIL` | 5 | intentos fallidos para un email, por ventana |
+| `LOGIN_VENTANA_EMAIL_SEGUNDOS` | 900 | ventana del límite por email |
+
+Tienen que ser enteros positivos: un `0` o un texto impiden que identity arranque, así que el límite
+no se puede apagar. El stress test sube `LOGIN_INTENTOS_POR_IP` en su propio entorno, porque toda su
+carga sale de la misma IP. No hay que subirlo en un entorno expuesto: es la protección contra la
+fuerza bruta. Los límites de `oauth/token` y de la recuperación de contraseña siguen fijos.
+
 ## Clientes de servicio
 
 Un cliente de servicio es un microservicio que llama a la API de otro, por ejemplo `sales`
