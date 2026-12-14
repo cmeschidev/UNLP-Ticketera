@@ -124,6 +124,25 @@ async def test_cookies_secure_si_esta_configurado(make_container, make_client):
     assert all("secure" in attrs(c) for c in cookies_de(response).values())
 
 
+async def test_limite_de_login_por_ip_por_defecto(client):
+    await registrar(client)
+    for _ in range(30):
+        assert (await login(client)).status_code == 200
+
+    response = await login(client)
+
+    assert response.status_code == 429 and 1 <= int(response.headers["Retry-After"]) <= 60
+
+
+async def test_limite_de_login_por_ip_configurado_mas_alto(make_container, make_client):
+    container = make_container(login_intentos_por_ip=60)
+    container.bootstrap()
+    async with make_client(container) as client:
+        await registrar(client)
+        codigos = [(await login(client)).status_code for _ in range(45)]
+    assert codigos == [200] * 45  # más de los 30 de siempre, desde la misma IP
+
+
 async def test_token_con_los_roles_de_la_cuenta(client):
     await client.post("/api/v1/auth/register", json={"email": "x@example.com", "nombre": "X", "password": "secreta123"})
     response = await login(client, email="owner@ticketera.local", password="demo1234")
