@@ -50,13 +50,17 @@ class DirectorioDeContactos(Protocol):
         """El email vigente del usuario; lanza `FallaDefinitiva` si no existe, `FallaTransitoria` si
         el directorio no está disponible."""
 
+    def contactos_admin(self) -> list[Contacto]:
+        """Los contactos de los admins activos (puede ser una lista vacía); lanza `FallaTransitoria` si el
+        directorio no está disponible o responde algo inválido."""
+
 
 class Reloj(Protocol):
     def ahora(self) -> datetime: ...
 
 
 class EventoDuplicado(Exception):
-    """Ya existe una notificación para ese `event_id` y plantilla."""
+    """Ya existe una notificación para ese `event_id`, plantilla y destinatario."""
 
 
 @dataclass(frozen=True)

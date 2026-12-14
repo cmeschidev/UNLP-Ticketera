@@ -187,7 +187,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    3. El evento quedó publicado en Redis Streams:
 
       ```bash
-      docker compose exec redis redis-cli XRANGE identity:events:usuario - +
+      docker compose exec redis redis-cli XRANGE identity.usuario - +
       ```
 
       La salida incluye un mensaje con `event_type` `RolAsignado` y su `data` (`user_id`, `rol`,
@@ -477,20 +477,24 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        `/envios` que queda `pendiente` con el error del SMTP y los intentos. `docker compose start
        mailpit`: en el próximo reintento pasa a `enviada`. En `/fake-sms`, marcar "Caído (503)" y
        guardar tiene el mismo efecto sobre los SMS, sin frenar los mails.
-    4. Plantillas: `http://localhost:3005/plantillas` lista `completar-registro`, `cortesia-emitida`,
-       `verificacion-email` y `compra-confirmada` (del sistema). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
+    4. Plantillas: `http://localhost:3005/plantillas` lista las doce del sistema: `completar-registro`,
+       `cortesia-emitida`, `verificacion-email`, `compra-confirmada`, `recuperar-contrasena` y los avisos
+       de identity (`bienvenida`, `contrasena-restablecida`, `solicitud-rol-nueva`, `solicitud-rol-aprobada`,
+       `solicitud-rol-rechazada`, `rol-actualizado` y `cuenta-estado`). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
        variable `evento` y una variante SMS `Mañana es {{ evento }}`, previsualizarla y guardarla en
        la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
        declarada se marca junto al campo y no se guarda. Lo mismo está en la API
        (`/api/v1/plantillas`, ver Swagger).
-    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa III. Se puede simular
+    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa III, y hasta entonces
+       notifications no lee ese stream. Para probarlo, levantar notifications con
+       `NOTIFICATIONS_CONSUMIR_ETAPA_III=true docker compose up -d notifications` y simular el evento
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
-       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Hasta que identity
-       exponga el contacto de los usuarios (`GET /api/v1/usuarios/{id}/contacto`, en un change de
-       identity), identity responde 404 y la notificación termina `fallida` con
-       `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
+       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Identity ya expone el
+       contacto en `GET /api/v1/users/{id}/contact`, pero notificaciones todavía lo pide en la ruta
+       vieja hasta `etapa2-notifications-avisos-identity`: identity responde 404 y la notificación
+       termina `fallida` con `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
 18. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
     de cada servicio empieza con el logo, que lleva al catálogo, conserva sus elementos propios y
     termina con un ícono de persona:
@@ -537,7 +541,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        ```
 
     4. Los eventos, sin el resumen ni el link:
-       `docker compose exec redis redis-cli XRANGE identity:events:solicitud_rol - +`.
+       `docker compose exec redis redis-cli XRANGE identity.solicitud_rol - +`.
 
 20. Navegación (todas las interfaces). La entrada a tiketeAR es `http://localhost:3002/events`:
     1. La `/` de cada interfaz, de `http://localhost:3001` a `http://localhost:3005`, lleva a la entrada,
@@ -564,6 +568,47 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     2. Repetir el mismo comando informa `salteados: 10` y no crea nada nuevo.
     3. En `packages/ticketera-eventos-ar`, `uv run pytest -k versionado` pasa: el SQLite versionado tiene
        el mismo contenido que el que se ensambla de las instantáneas.
+
+22. Recuperación de contraseña (`identity`, con notificaciones y Mailpit). La plantilla
+    `recuperar-contrasena` es del sistema: la carga la migración de notifications.
+    1. En `http://localhost:3001/login`, "¿Olvidaste tu contraseña?" lleva a `/recuperar`. Con
+       `cliente@ticketera.local` se ve "Si el email corresponde a una cuenta, te mandamos un link…", y en
+       `http://localhost:8025` aparece el mail con el link. Con un email que no existe se ve el mismo
+       mensaje y no llega nada.
+    2. El link abre `/restablecer`: con dos contraseñas iguales de 8 caracteres o más, lleva al login con
+       "Contraseña actualizada. Iniciá sesión.". La contraseña vieja ya no sirve, la sesión que estaba
+       abierta en otro navegador se cierra al renovarse y el link no sirve una segunda vez.
+    3. El evento sale por `identity.usuario` con solo el `user_id`:
+       `docker compose exec redis redis-cli XRANGE identity.usuario - +` muestra `ContrasenaRestablecida`.
+    4. Pedir otro link enseguida muestra el mismo mensaje, pero no llega un segundo mail en el minuto. Más
+       de 10 pedidos por minuto desde la misma IP muestran "Demasiados pedidos".
+    5. Con `docker compose stop notifications`, el pedido muestra el mismo mensaje y no deja un link
+       vigente; al volver a levantarlo, se puede pedir de nuevo enseguida.
+    6. Los servicios leen el contacto de un usuario con el cliente `notifications`:
+
+       ```bash
+       TOKEN=$(curl -s -u notifications:dev-notifications-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -s -H "Authorization: Bearer $TOKEN" 'http://localhost:8001/api/v1/users/contacts?role=admin'
+       ```
+
+       Responde la lista con `admin@ticketera.local`. `GET /api/v1/users/{id}/contact` devuelve el email
+       y el nombre de una cuenta, y sin ese cliente responde 403.
+
+23. Avisos de identity por email (`notifications`, con identity y Mailpit en `http://localhost:8025`):
+    1. Registrarse en `http://localhost:3001/registro` con un email nuevo, por ejemplo
+       `lucia@ejemplo.com`: llega "Te damos la bienvenida a tiketeAR" con un botón a
+       `http://localhost:3002/events`. Los usuarios demo no recibieron bienvenida al arrancar.
+    2. Pedir para Lucía el rol de organizador con el token de catalog, como en el paso 19.1 pero con su
+       email en `?email=lucia@`. A `admin@ticketera.local` le llega "Nueva solicitud de rol: organizador
+       de eventos", con el nombre y el email de Lucía y un botón a `http://localhost:3001/admin/solicitudes`.
+    3. Aprobarla ahí como `admin@ticketera.local` / `admin1234`: a Lucía le llega un solo mail, "Te
+       aprobaron el rol de organizador de eventos" (no otro de "Ahora tenés el rol…").
+    4. Recuperar la contraseña de Lucía como en el paso 22: llega "Restablecé tu contraseña de tiketeAR"
+       y, después de cambiarla, "Cambiaste tu contraseña de tiketeAR" con un botón al login.
+    5. Como admin, en `http://localhost:3005/plantillas/bienvenida`, "Desactivar": un registro nuevo ya no
+       recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
+       siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
 
 ### Detener y resetear
 

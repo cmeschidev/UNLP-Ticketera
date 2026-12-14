@@ -17,7 +17,10 @@ servicio (`http://localhost:3005/fake-sms`).
 |---|---|---|---|
 | `sales.cortesia.emitida` v1, stream `sales.cortesia` | sales → notifications | async (Redis Streams) | los mensajes esperan en el stream y se procesan al volver |
 | `POST /api/v1/envios` | servicio → notifications | sync, token de servicio (`notifications:send`); solo encola | si la base no está, 503 de readiness; el cliente reintenta con la misma clave |
-| `GET /api/v1/usuarios/{user_id}/contacto` | notifications → identity (solo envíos por evento) | sync, token de servicio (`identity:contact_reader`) | la entrega queda pendiente y se reintenta con backoff |
+| `identity.usuario` v1 (`UsuarioRegistrado`, `RolAsignado`, `RolRevocado`, `UsuarioDesactivado`, `UsuarioReactivado`, `ContrasenaRestablecida`) | identity → notifications | async (Redis Streams) | los mensajes esperan en el stream y se procesan al volver |
+| `identity.solicitud_rol` v1 (`SolicitudRolCreada`, `…Aprobada`, `…Rechazada`, `…Cancelada`) | identity → notifications | async (Redis Streams) | ídem |
+| `GET /api/v1/users/{user_id}/contact` | notifications → identity (solo envíos por evento, al entregar) | sync, token de servicio (`identity:contact_reader`) | la entrega queda pendiente y se reintenta con backoff |
+| `GET /api/v1/users/contacts?role=admin` | notifications → identity (al registrar el aviso de una solicitud de rol nueva) | sync, token de servicio (`identity:contact_reader`) | el evento no se confirma y se reintenta al reclamarlo |
 | SMTP / gateway SMS | notifications → proveedor | sync, al entregar | reintento con backoff y circuit breaker por canal: un canal caído no frena al otro |
 
 Payload de `sales.cortesia.emitida` (versión 1), además del envoltorio estándar (`event_id`,
@@ -27,6 +30,9 @@ Payload de `sales.cortesia.emitida` (versión 1), además del envoltorio estánd
 {"entrada_id": "...", "evento_id": "...", "evento_nombre": "Recital X",
  "inicio_evento": "2026-12-01T21:00:00-03:00", "user_id": "<invitado>", "owner_id": "<owner>"}
 ```
+
+**Orden de despliegue:** identity tiene que publicar los eventos con `origen` y `solicitud_id` y exponer
+las rutas `/api/v1/users/...` antes de que llegue esta versión de notifications (identity primero).
 
 ## Envío directo
 
@@ -60,6 +66,26 @@ opcional.
   quedar `enviada` o `fallida` y en el registro figuran como `[redactado]`. Si no se pueden descifrar
   (clave rotada sin conservar la anterior), el envío queda `fallida` con `secreto_ilegible`.
 
+## Avisos de identity
+
+Las reglas de `notifications/domain/eventos.py` convierten cada evento en cero, uno o varios avisos por
+email. Los roles se muestran con su nombre legible (`admin` → "administrador", `event_owner` →
+"organizador de eventos", `customer` → "cliente", `identity:admin` → "administrador de usuarios").
+
+| Evento | Aviso | A quién |
+|---|---|---|
+| `UsuarioRegistrado` con `origen=registro` | `bienvenida` | al usuario (no a los demo, al alta por admin ni al registro de compra) |
+| `ContrasenaRestablecida` | `contrasena-restablecida` | al usuario |
+| `SolicitudRolCreada` | `solicitud-rol-nueva` | a cada admin activo (si no hay ninguno, el evento se confirma sin aviso) |
+| `SolicitudRolAprobada` / `…Rechazada` | `solicitud-rol-aprobada` / `solicitud-rol-rechazada` | a quien la pidió |
+| `SolicitudRolCancelada` | ninguno | — |
+| `RolAsignado` / `RolRevocado` sin `solicitud_id` | `rol-actualizado` | al usuario (no al revocar `customer`); con `solicitud_id` ya avisó la aprobación |
+| `UsuarioDesactivado` / `UsuarioReactivado` | `cuenta-estado` | al usuario |
+
+La recuperación de contraseña no pasa por eventos: identity pide `recuperar-contrasena` por envío
+directo. Si la plantilla de un evento está inactiva, el evento se confirma sin aviso
+(`plantilla_inactiva`).
+
 ## Plantillas
 
 Viven en la tabla `plantilla` y se administran por API (`/api/v1/plantillas`, solo `admin`) o con el
@@ -74,8 +100,10 @@ editor en `http://localhost:3005/plantillas`.
 - Al guardar se valida la sintaxis, que solo se usen variables declaradas y que no haya accesos a
   atributos internos (`__class__`, `_privado`). El render corre en un sandbox inmutable.
 - Control de versión optimista: `PUT` lleva la `version` leída y responde 409 si cambió.
-- Se desactivan (baja lógica) con `DELETE` y se reactivan con `PUT`. Las **del sistema** no se pueden
-  desactivar ni perder la variante o las variables que usan las reglas de eventos.
+- Se desactivan (baja lógica) con `DELETE` y se reactivan con `PUT`. Las **del sistema** que piden
+  otros servicios por envío directo (`completar-registro`, `verificacion-email`, `compra-confirmada`,
+  `recuperar-contrasena`) no se pueden desactivar; las que solo usan las reglas de eventos sí (así se
+  apaga un aviso). Ninguna del sistema puede perder la variante o las variables que usan las reglas.
 
 | Plantilla | Sistema | Canales | Variables | Secretas |
 |---|---|---|---|---|
@@ -83,9 +111,17 @@ editor en `http://localhost:3005/plantillas`.
 | `completar-registro` | sí (la pide identity) | email, sms | `link`, `nombre` (opcional) | `link` |
 | `verificacion-email` | sí (la pide sales en la compra sin sesión) | email | `codigo`, `vigencia_minutos`, `nombre` (opcional) | `codigo` |
 | `compra-confirmada` | sí (la pide sales al aprobarse una compra) | email, sms | `evento_nombre`, `inicio_evento`, `cantidad_entradas`, `link`; opcionales `nombre`, `entradas` (lista de `{sector, asiento}`) y `codigo_compra` | `link`, `codigo_compra` |
+| `recuperar-contrasena` | sí (la pide identity) | email | `link`, `vigencia_minutos`, `nombre` (opcional) | `link` |
+| `bienvenida` | sí (regla de `UsuarioRegistrado`) | email | `nombre`, `link_eventos` | ninguna |
+| `contrasena-restablecida` | sí (regla de `ContrasenaRestablecida`) | email | `link_login` | ninguna |
+| `solicitud-rol-nueva` | sí (regla de `SolicitudRolCreada`) | email | `solicitante_nombre`, `solicitante_email`, `rol`, `servicio`, `link_solicitudes` | `solicitante_email` |
+| `solicitud-rol-aprobada` | sí (regla de `SolicitudRolAprobada`) | email | `rol`, `link_login` | ninguna |
+| `solicitud-rol-rechazada` | sí (regla de `SolicitudRolRechazada`) | email | `rol` | ninguna |
+| `rol-actualizado` | sí (reglas de `RolAsignado` y `RolRevocado`) | email | `accion` (`asignado` o `revocado`), `rol` | ninguna |
+| `cuenta-estado` | sí (reglas de `UsuarioDesactivado` y `UsuarioReactivado`) | email | `estado` (`desactivada` o `reactivada`), `link_login` | ninguna |
 
 Las migraciones las cargan con `ON CONFLICT DO NOTHING`: no pisan lo que un admin haya editado
-(`9c3e5b7a2d41` las dos primeras, `b7e4d2a9c513` las de compra). Sales manda las variables ya
+(`9c3e5b7a2d41` las dos primeras, `b7e4d2a9c513` las de compra, `d4a1f7c3e925` las de identity). Sales manda las variables ya
 formateadas: notifications no formatea fechas ni montos.
 
 | Método y ruta | Qué hace |
@@ -94,13 +130,14 @@ formateadas: notifications no formatea fechas ni montos.
 | `GET /api/v1/plantillas/{nombre}` | detalle con variables y variantes |
 | `POST /api/v1/plantillas` | alta (201; 409 si el nombre existe) |
 | `PUT /api/v1/plantillas/{nombre}` | modificación con `version` (409 si cambió o si toca lo que usa una regla) |
-| `DELETE /api/v1/plantillas/{nombre}` | desactivar (204; 409 si es del sistema) |
+| `DELETE /api/v1/plantillas/{nombre}` | desactivar (204; 409 si es del sistema y otro servicio la pide por envío directo) |
 | `POST /api/v1/plantillas/{nombre}/vista-previa` | `{canal, parametros}` → asunto, HTML (con el logo como `data:` URI) y texto, sin enviar |
 
 ## Cola, entrega y reintentos
 
 - **La cola es la tabla `notificacion`** (durable): encolar es insertar una fila `pendiente`. Después
-  del commit se avisa por el stream `notifications.cola` de Redis (`XADD … MAXLEN ~ 1000`).
+  del commit se avisa por el stream `notifications:cola` de Redis (`XADD … MAXLEN ~ 1000`). Es una
+  señal interna del servicio, no un evento de dominio: por eso lleva dos puntos (ADR-0004).
 - El **worker de entrega** espera ese aviso con `XREAD BLOCK`; si no llega, entrega igual por sondeo
   cada `NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS`, también con Redis caído. Al arrancar entrega lo
   que haya quedado pendiente. Toma cada envío con `SELECT … FOR UPDATE SKIP LOCKED`, así varias
@@ -129,15 +166,19 @@ proveedor" bajo `/fake-sms/api` y el canal SMS la llama por HTTP, como a un prov
 | `GET` / `DELETE /fake-sms/api/mensajes` | bandeja (más reciente primero, hasta 500) / vaciarla |
 | `GET` / `PUT /fake-sms/api/fallas` | `{caido, latencia_ms, tasa_error}`: caído responde 503, la tasa de error 500 |
 
-La bandeja vive en Redis y se vacía al arrancar el servicio. La página `http://localhost:3005/fake-sms`
+La bandeja vive en Redis (`notifications:simulador_de_sms:bandeja`, con las fallas en
+`notifications:simulador_de_sms:fallas`) y se vacía al arrancar el servicio. La página `http://localhost:3005/fake-sms`
 la muestra y permite cambiar las fallas (no pide sesión, como Mailpit). Deshabilitado, todo responde 404.
 
 ## Cómo agregar una notificación por evento
 
 1. Crear la plantilla por API o en el editor (o en la migración si es del sistema, con `sistema=true`).
 2. Una regla en `notifications/domain/eventos.py`: una función que valida `data` y devuelve
-   `AvisoAGenerar`, registrada en `REGLAS` con su `(event_type, version)`, el stream en `STREAMS` y lo
-   que usa de la plantilla en `USOS` (así el editor no deja romperla).
+   una lista de avisos (`AvisoAGenerar` para un usuario, `AvisoAAdmins` para cada admin activo; vacía si
+   no corresponde avisar), registrada en `REGLAS` con su `(event_type, version)`, el stream en `STREAMS` y lo
+   que usa de la plantilla en `USOS` (así el editor no deja romperla). Si el productor del evento
+   llega en una etapa posterior, sumar el stream a `STREAMS_ETAPA_III`: el consumidor no lo crea ni
+   lo lee hasta que se active `NOTIFICATIONS_CONSUMIR_ETAPA_III`.
 3. Tests de la regla. Los productores no cambian.
 
 ## Variables
@@ -151,11 +192,14 @@ la muestra y permite cambiar las fallas (no pide sesión, como Mailpit). Deshabi
 | `NOTIFICATIONS_SMS_SIMULADOR` | `true` | monta el gateway simulado y la página `/fake-sms` |
 | `NOTIFICATIONS_CLAVE_CIFRADO` | una clave de desarrollo | claves Fernet separadas por coma: la primera cifra, todas descifran |
 | `NOTIFICATIONS_IDENTITY_URL` | `http://identity:8001` | API de identity (contactos) |
+| `AUTH_IDENTITY_UI_URL` | `http://localhost:3001` | enlaces a identity en los avisos (login, solicitudes) |
+| `TICKETERA_CATALOG_UI_URL` | `http://localhost:3002` | enlace a la cartelera en la bienvenida |
 | `SERVICE_CLIENT_ID` / `SERVICE_CLIENT_SECRET` | `notifications` / el del compose | token de servicio |
 | `NOTIFICATIONS_INTERVALO_ENTREGA_SEGUNDOS` | `10` | sondeo de la cola si no llega el aviso |
 | `NOTIFICATIONS_BACKOFF_SEGUNDOS` | `30` | base del backoff |
 | `NOTIFICATIONS_MAX_INTENTOS` | `6` | intentos antes de `fallida` |
-| `NOTIFICATIONS_RECLAMO_SEGUNDOS` | `60` | inactividad para reclamar eventos sin confirmar |
+| `NOTIFICATIONS_RECLAMO_SEGUNDOS` | `60` | inactividad para reclamar eventos sin confirmar y para borrar consumidores viejos sin pendientes |
+| `NOTIFICATIONS_CONSUMIR_ETAPA_III` | `false` | lee también los streams de la Etapa III (`sales.cortesia`), para probar las cortesías a mano |
 
 Para rotar la clave de cifrado sin perder envíos pendientes: `NOTIFICATIONS_CLAVE_CIFRADO=nueva,vieja`,
 y quitar la vieja cuando no queden pendientes cifrados con ella.

@@ -1228,6 +1228,21 @@ Se modificaron `payments/payment-intents` y `payments/checkout`.
 - Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
   sin arrancar; hubo que bajar esa migración antes de cambiar.
 
+## 2026-12-13 — etapa2-identity-nombres-redis (Etapa 2)
+
+**Resumen:** identity adopta la convención de nombres en Redis de ADR-0004 (issue 01 de
+`nombres-en-redis`). Sus streams de eventos pasan a `identity.usuario` e `identity.solicitud_rol`, y
+el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modificaron
+`identity/role-management` e `identity/role-requests`.
+
+**Decisiones:**
+- El outbox guarda el stream en cada fila, así que una migración de datos (`e5b2c8d1f047`) renombra
+  las filas: los eventos pendientes al desplegar salen por el stream nuevo. Tiene downgrade.
+- Sin `RENAME` en Redis: ningún servicio consume estos streams todavía.
+
+**Problemas:**
+- Ninguno.
+
 ## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
 
 **Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
@@ -1482,3 +1497,98 @@ y lugares sintéticos con referencia, sin tocar el esquema SQLite.
   se verificó contra texto y coordenadas fila por fila antes de mapearlos.
 - Varias temáticas del SINCA (religiosa, cívica, productiva) no tienen género honesto en la
   taxonomía clásica: quedan en géneros temáticos nuevos en vez de forzarse a folklore o cuarteto.
+
+## 2026-12-13 — etapa2-notifications-nombres-redis (Etapa 2)
+
+**Resumen:** notifications adopta la convención de nombres en Redis de ADR-0004 (issue 02 de
+`nombres-en-redis`). El aviso de encolado pasa a `notifications:cola` y el simulador de SMS a
+`notifications:simulador_de_sms:*`. Los streams de la Etapa III (`sales.cortesia`) no se crean ni se
+leen salvo con `NOTIFICATIONS_CONSUMIR_ETAPA_III=true`, y al crear los grupos se borran los
+consumidores de reinicios anteriores sin pendientes. Se modificaron
+`notifications/event-notifications` y `notifications/delivery`.
+
+**Decisiones:**
+- La cortesía queda escrita y probada: `STREAMS_ETAPA_III` saca el stream de la lista que lee el
+  consumidor, y la variable lo vuelve a encender para probarla a mano.
+- Un consumidor con mensajes pendientes nunca se borra: sus mensajes los reclama `XAUTOCLAIM`.
+- El aviso de encolado no se migra: si se pierde al desplegar, el sondeo de la cola lo cubre.
+
+**Problemas:**
+- `XREADGROUP` sin streams es un error de Redis y el ciclo lo reintentaría para siempre: sin streams,
+  el consumidor espera la parada sin tocar Redis.
+- Cada reinicio dejaba un consumidor nuevo (`<host>-<pid>`) en el grupo: había 18 en
+  `sales.cortesia`.
+
+## 2026-12-13 — etapa2-notifications-avisos-identity (Etapa 2)
+
+**Resumen:** notifications consume los streams `identity.usuario` e `identity.solicitud_rol` y manda
+avisos por email: bienvenida al registrarse, contraseña restablecida, solicitud de rol nueva (a cada
+admin activo), solicitud aprobada o rechazada, cambios de rol hechos por un admin y estado de la
+cuenta. Siembra ocho plantillas del sistema, entre ellas `recuperar-contrasena`, que identity pide
+por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/users/{id}/contact` y
+`/api/v1/users/contacts?role=admin`). Spec nuevo `notifications/identity-notices`; se modificaron
+`notifications/event-notifications`, `notifications/delivery` y `notifications/templates`.
+
+**Decisiones:**
+- La idempotencia pasa a ser por destinatario: `(event_id, plantilla, user_id)`. Un evento puede
+  generar varias notificaciones, todas en una transacción.
+- La bienvenida sale solo con `origen=registro`: no a los demo, al alta por admin ni al registro de
+  compra.
+- Un `RolAsignado` o `RolRevocado` con `solicitud_id` no avisa: ya avisó la aprobación, así llega un
+  solo mail. Revocar `customer` tampoco avisa.
+- Las plantillas del sistema que solo usan las reglas de eventos se pueden desactivar (así se apaga
+  un aviso); las de envío directo (`completar-registro`, `verificacion-email`, `compra-confirmada`,
+  `recuperar-contrasena`) siguen dando 409. Con la plantilla inactiva, el evento se confirma sin aviso.
+- Sin admins activos, la solicitud se confirma sin aviso; si quien pide el rol no existe en
+  identity, el evento es inválido.
+- Los roles se nombran de forma legible ("organizador de eventos", "administrador de usuarios").
+
+**Problemas:**
+- El editor de plantillas seguía deshabilitando "Desactivar" en todas las del sistema; se habilita
+  según la misma regla que la API.
+- La verificación con Docker se hizo con otro nombre de proyecto y sin publicar los puertos de la base
+  y de Redis, porque los del stack local estaban en uso.
+- `curl` desde Git Bash rompe los JSON con tildes (`Lucía`): el 400 era de la consola, no del servicio.
+## 2026-12-13 — etapa2-identity-notificaciones (Etapa 2)
+
+**Resumen:** la parte de identity de la spec `notificaciones-identity`.
+- Identity expone los contactos de los usuarios a los servicios con `identity:contact_reader`: `GET /api/v1/users/{id}/contact` y `GET /api/v1/users/contacts?role=admin`.
+- Suma campos aditivos a sus eventos: `origen` en `UsuarioRegistrado` y `solicitud_id` en `RolAsignado` y `RolRevocado`. Publica un evento nuevo, `ContrasenaRestablecida`.
+- Agrega la recuperación de contraseña completa: API, páginas `/recuperar` y `/restablecer`, un link de un solo uso de 30 minutos, límites por IP y por email, y el envío del mail por el envío directo de notifications.
+- Capacidades nuevas: `identity/password-recovery` e `identity/user-contacts`. Se modificaron `identity/role-management` e `identity/role-requests`.
+
+**Decisiones:**
+- Los contactos usan la ruta `/api/v1/users`, como el resto de identity. El cliente de notifications, que llama a `/api/v1/usuarios/{id}/contacto`, se actualiza en `etapa2-notifications-avisos-identity`.
+- El token de recuperación es uno por cuenta: la tabla `token_recuperacion` tiene la cuenta como PK, y pedir otro link reemplaza al anterior. Solo se guarda el hash SHA-256. El consumo es atómico con `UPDATE ... RETURNING`, así dos usos simultáneos del mismo link no pueden ganar los dos.
+- El pedido responde 202 con el mismo cuerpo exista o no la cuenta. Hay dos límites:
+  - por IP: 10 por minuto, con 429;
+  - por email: uno por minuto y 5 por hora. Al superarlo no se envía nada, pero la respuesta sigue siendo la misma.
+- Si Redis no responde, los límites dejan pasar el pedido.
+- Identity firma su propio token de servicio para llamar a notifications. La llamada tiene un timeout de 3 s y un reintento ante timeout, error de red o 5xx; los 4xx no se reintentan. Si el envío falla, el token se anula y la respuesta no cambia.
+- Restablecer la contraseña cierra todas las sesiones abiertas y publica `ContrasenaRestablecida` en la misma transacción. Si la cuenta está inactiva, responde como un link inválido.
+- `solicitud_id` también va en el `RolRevocado` del `customer` que se quita al aprobar, y en la asignación directa de un rol que tenía una solicitud pendiente.
+
+**Problemas:**
+- Al archivar, el requisito "Eventos de cambios de usuarios" superó los 500 caracteres y no pasaba `openspec validate --specs --strict`; la validación del change no lo había detectado en el bloque MODIFIED. Las reglas de `origen` y `solicitud_id` pasaron a un requisito nuevo, "Origen y solicitud en los eventos de usuarios", y se actualizaron tanto la spec principal como el delta archivado.
+- Como el compose fija `name: ticketera`, la verificación desde un clon aparte corrió sobre los volúmenes locales. Se repitió con `-p tkverif` sobre volúmenes nuevos, y lo que había quedado en los volúmenes locales se limpió a mano: el usuario de prueba, la plantilla, los streams y la migración.
+- Con notifications detenido, el pedido tarda unos 7 s en responder, por el timeout y el reintento.
+
+## 2026-12-14 — etapa2-identity-limite-login-configurable (Etapa 2)
+
+**Resumen:** el límite de login de identity, que estaba fijo en el código (30 intentos por IP por
+minuto y 5 fallos por email en 15 minutos), se configura con `LOGIN_INTENTOS_POR_IP`,
+`LOGIN_VENTANA_IP_SEGUNDOS`, `LOGIN_FALLOS_POR_EMAIL` y `LOGIN_VENTANA_EMAIL_SEGUNDOS`, con los
+mismos valores por defecto. Desbloquea el stress test, cuya carga sale toda de una IP. Se modificó
+`identity/sessions`.
+
+**Decisiones:**
+- El límite no se puede apagar: un `0` o un texto impiden que identity arranque. Para una carga grande
+  se sube el valor.
+- Se configuran también los fallos por email, aunque el stress test no los necesita, para que el
+  requisito quede completo.
+- El compose deja los valores actuales; el entorno del simulador define los suyos. Los límites de
+  `oauth/token` y de la recuperación de contraseña siguen fijos.
+
+**Problemas:**
+- El test de 150 intentos simultáneos con 150 hilos agotaba el pool de conexiones del cliente de Redis
+  del test. Se corre con 30 hilos que reparten los 150 intentos.
