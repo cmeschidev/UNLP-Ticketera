@@ -1,6 +1,6 @@
 # Disponibilidad de un evento con write-through
 
-Status: ready-for-agent
+Status: done
 
 Ver [la spec](../spec.md) y [ADR-0003](../../../docs/adr/0003-estrategia-de-cache.md).
 
@@ -59,3 +59,4 @@ Ninguna. Puede ir en paralelo con los issues 01 y 02.
 - 2026-12-12: creado a partir de la entrevista con `/grilling`. Bloqueado hasta validar ADR-0003 en el PR
   de documentación.
 - 2026-12-12: ready-for-agent. ADR-0003 aceptado después de revisarlo punto por punto.
+- 2026-12-13: done con el PR #219 (`etapa2-sales-cache-disponibilidad`).

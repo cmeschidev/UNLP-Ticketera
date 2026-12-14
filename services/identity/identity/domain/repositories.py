@@ -11,6 +11,7 @@ from typing import Protocol, Self
 
 from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
+from identity.domain.recuperacion import TokenRecuperacion
 from identity.domain.sesion import RefreshToken, SesionRefresh
 from identity.domain.solicitud_rol import EstadoSolicitud, SolicitudRol
 from identity.domain.usuario import Usuario
@@ -74,6 +75,12 @@ class UsuarioRepository(Protocol):
         """Cambia `activo` solo si tenía el valor contrario."""
         ...
 
+    def cambiar_password(self, usuario_id: str, password_hash: str) -> None: ...
+
+    def contactos_admin(self) -> Sequence[Usuario]:
+        """Cuentas activas con `admin` o `identity:admin`, sin repetidos y ordenadas por email."""
+        ...
+
 
 class SesionRepository(Protocol):
     def agregar(self, sesion: SesionRefresh, token: RefreshToken) -> None: ...
@@ -133,6 +140,27 @@ class SolicitudRolRepository(Protocol):
     def contar_pendientes(self) -> int: ...
 
 
+class TokenRecuperacionRepository(Protocol):
+    def guardar(self, token: TokenRecuperacion) -> None:
+        """Guarda el token de la cuenta y reemplaza el anterior, si había."""
+        ...
+
+    def anular(self, usuario_id: str, token_hash: str) -> bool:
+        """Borra el token de la cuenta solo si es ese (no uno que lo reemplazó después)."""
+        ...
+
+    def consumir(self, token_hash: str, ahora: datetime) -> str | None:
+        """Marca usado un token vigente y devuelve su cuenta, o `None` si no existe, se usó o venció.
+
+        Es una escritura condicional: de dos consumos concurrentes, solo uno obtiene la cuenta.
+        """
+        ...
+
+    def borrar_viejos(self, antes_de: datetime) -> int:
+        """Borra los tokens vencidos o usados antes de `antes_de`."""
+        ...
+
+
 class Outbox(Protocol):
     def registrar(self, evento: EventoDominio) -> None: ...
 
@@ -144,6 +172,7 @@ class UnitOfWork(Protocol):
     sesiones: SesionRepository
     clientes: ClienteDeServicioRepository
     solicitudes: SolicitudRolRepository
+    recuperaciones: TokenRecuperacionRepository
     outbox: Outbox
 
     def __enter__(self) -> Self: ...

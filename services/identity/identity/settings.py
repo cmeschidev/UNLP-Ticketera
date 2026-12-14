@@ -118,6 +118,14 @@ class IdentitySettings:
     demo_data: bool = True
     service_clients: tuple[ConfigClienteServicio, ...] = ()
     service_token_ttl_seconds: int = 300
+    notifications_url: str = "http://notifications:8005"
+    # Cliente de servicio con el que identity firma su propio token para notifications
+    notifications_client_id: str = "identity"
+    # Límite de login (Redis, ventana fija): se puede subir para el stress test, nunca apagar
+    login_intentos_por_ip: int = 30
+    login_ventana_ip_segundos: int = 60
+    login_fallos_por_email: int = 5
+    login_ventana_email_segundos: int = 900
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> IdentitySettings:
@@ -138,4 +146,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> IdentitySettings:
         demo_data=_bool(env, "DEMO_DATA", d.demo_data),
         service_clients=_service_clients(env),
         service_token_ttl_seconds=_int(env, "SERVICE_TOKEN_TTL_SECONDS", d.service_token_ttl_seconds),
+        notifications_url=_str(env, "NOTIFICATIONS_URL", d.notifications_url),
+        login_intentos_por_ip=_int(env, "LOGIN_INTENTOS_POR_IP", d.login_intentos_por_ip),
+        login_ventana_ip_segundos=_int(env, "LOGIN_VENTANA_IP_SEGUNDOS", d.login_ventana_ip_segundos),
+        login_fallos_por_email=_int(env, "LOGIN_FALLOS_POR_EMAIL", d.login_fallos_por_email),
+        login_ventana_email_segundos=_int(env, "LOGIN_VENTANA_EMAIL_SEGUNDOS", d.login_ventana_email_segundos),
     )

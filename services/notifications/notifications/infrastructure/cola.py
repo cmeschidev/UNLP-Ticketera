@@ -1,9 +1,9 @@
 """Aviso de encolado por Redis Streams y worker de entrega.
 
-La cola es la tabla `notificacion` (durable). El stream `notifications.cola` solo despierta a los workers
+La cola es la tabla `notificacion` (durable). El stream `notifications:cola` solo despierta a los workers
 para que no esperen al próximo sondeo:
 
-- `AvisoRedis.avisar(id)`: `XADD notifications.cola MAXLEN ~ 1000 * envio_id <id>` después del commit.
+- `AvisoRedis.avisar(id)`: `XADD notifications:cola MAXLEN ~ 1000 * envio_id <id>` después del commit.
   Si Redis falla, solo registra: el sondeo entrega igual.
 - `EsperaDeAvisos.esperar(segundos)`: `XREAD BLOCK` desde el último id visto; devuelve si llegó algo.
   Si Redis falla, duerme el intervalo (sondeo).
@@ -23,7 +23,7 @@ from ticketera_logging import get_logger
 
 log = get_logger("notifications.cola")
 
-STREAM_COLA = "notifications.cola"
+STREAM_COLA = "notifications:cola"
 MAXLEN_COLA = 1000
 
 

@@ -17,6 +17,11 @@ ENDPOINTS = [
     ("post", "/api/v1/auth/refresh", "auth", "TokenOut", {"401"}),
     ("post", "/api/v1/auth/logout", "auth", None, {"303", "403"}),
     ("get", "/api/v1/auth/jwks", "auth", "JwksOut", set()),
+    ("post", "/api/v1/auth/password-reset", "auth", "RecuperacionOut", {"422", "429"}),
+    ("post", "/api/v1/auth/password-reset/form", "auth", None, {"303", "403"}),
+    ("post", "/api/v1/auth/password-reset/confirm", "auth", None, {"204", "400", "422"}),
+    ("get", "/api/v1/users/contacts", "users", None, {"401", "403", "422"}),
+    ("get", "/api/v1/users/{usuario_id}/contact", "users", "ContactoOut", {"401", "403", "404"}),
     ("get", "/api/v1/users/me", "users", "UsuarioOut", {"401"}),
     ("get", "/api/v1/users", "users", "PaginaUsuarios", {"401", "403", "422"}),
     ("get", "/api/v1/users/{usuario_id}", "users", "UsuarioOut", {"401", "403", "404"}),
@@ -89,6 +94,18 @@ def test_no_hay_endpoints_sin_documentar(spec):
     documentados = {(m, p) for m, p, *_ in ENDPOINTS}
     publicados = {(m, p) for p, ops in spec["paths"].items() for m in ops}
     assert publicados == documentados
+
+
+def test_contactos_de_admins_es_una_lista_de_contactos(spec):
+    respuesta = spec["paths"]["/api/v1/users/contacts"]["get"]["responses"]["200"]
+    schema = respuesta["content"]["application/json"]["schema"]
+    assert schema["type"] == "array" and schema["items"]["$ref"].endswith("/ContactoOut")
+    assert set(spec["components"]["schemas"]["ContactoOut"]["properties"]) == {
+        "user_id",
+        "email",
+        "nombre",
+        "registro_pendiente",
+    }
 
 
 def test_esquemas_sin_contrasenias(spec):

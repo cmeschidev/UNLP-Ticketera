@@ -2,7 +2,8 @@
 
 - Entrega: `tomar_pendiente` usa `FOR UPDATE SKIP LOCKED`, así dos procesos nunca toman la misma
   notificación y una lenta no bloquea a las demás.
-- Una notificación por evento: `UNIQUE (event_id, plantilla)`; el duplicado se traduce a `EventoDuplicado`.
+- Una notificación por evento y destinatario: `UNIQUE (event_id, plantilla, user_id)`; el duplicado se
+  traduce a `EventoDuplicado`.
 - Envío directo: `INSERT ... ON CONFLICT DO NOTHING` y luego `SELECT ... FOR UPDATE` de la clave, así
   un pedido simultáneo con la misma clave espera al primero y lee su respuesta.
 - Plantillas: el alta choca en la PK (`PlantillaDuplicada`) y la modificación es optimista

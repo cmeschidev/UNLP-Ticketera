@@ -224,7 +224,7 @@ Se implementa en dos changes de OpenSpec, en este orden:
 
 ### Notificaciones
 
-- **Streams nuevos:** consume `identity:events:usuario` e `identity:events:solicitud_rol` con su grupo,
+- **Streams nuevos:** consume `identity.usuario` e `identity.solicitud_rol` (ADR-0004) con su grupo,
   como `sales.cortesia`. El grupo se crea desde `$`, así que no hay avisos por eventos viejos.
 - **Reglas,** indexadas por tipo y versión:
 

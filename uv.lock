@@ -441,6 +441,7 @@ source = { editable = "services/identity" }
 dependencies = [
     { name = "argon2-cffi" },
     { name = "email-validator" },
+    { name = "httpx" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "redis" },
     { name = "reflex", extra = ["db"] },
@@ -460,6 +461,7 @@ dev = [
 requires-dist = [
     { name = "argon2-cffi", specifier = ">=23.1" },
     { name = "email-validator", specifier = ">=2.2" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
     { name = "redis", specifier = ">=6.4" },
     { name = "reflex", extras = ["db"], specifier = "==0.11.0" },

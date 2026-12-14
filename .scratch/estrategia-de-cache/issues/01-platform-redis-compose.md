@@ -1,6 +1,6 @@
 # Redis configurado para la caché
 
-Status: ready-for-agent
+Status: done
 
 Ver [la spec](../spec.md) y [ADR-0003](../../../docs/adr/0003-estrategia-de-cache.md).
 
@@ -34,3 +34,6 @@ Ninguna. Puede ir en paralelo con los issues 02 y 03: si llegan antes, usan sus 
   compartido `ticketera-cache`, descartado al revisar el ADR. Bloqueado hasta validar ADR-0003 en el
   PR de documentación.
 - 2026-12-12: ready-for-agent. ADR-0003 aceptado después de revisarlo punto por punto.
+- 2026-12-13: done en la rama `feature/platform/etapa2-platform-cierre-redis`: Redis arranca con
+  `--maxmemory 512mb --maxmemory-policy noeviction`, y el compose pasa a catalog y sales
+  `CACHE_TIMEOUT_SEGUNDOS` y su interruptor, con los valores de `.env.example`.
