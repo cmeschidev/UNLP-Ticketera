@@ -24,12 +24,14 @@ levanta completo con Docker.
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
 │   ├── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
-│   └── simulador/            # simulador de carga con Locust (perfil simulador, interfaz :8089)
+│   ├── simulador/            # simulador de carga con Locust (perfil simulador, interfaz :8089)
+│   └── dashboard/            # estado del sistema, solo admin (interfaz :3007, API :8007)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
+│   ├── ticketera-estadisticas/ # contrato del estado y las estadísticas que lee el dashboard
 │   ├── ticketera-eventos-ar/ # dataset de espectáculos de Argentina y comando cargar-eventos
 │   ├── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
 │   └── ticketera-ui/         # logo, menú de usuario y navegación compartidos por las interfaces
@@ -97,12 +99,14 @@ docker compose up --wait
 | `payments` (API) | 8004 | `PAYMENTS_API_PORT` | `http://localhost:8004/docs` (Swagger) |
 | `notifications` (interfaz) | 3005 | `NOTIFICATIONS_UI_PORT` | `http://localhost:3005` |
 | `notifications` (API) | 8005 | `NOTIFICATIONS_API_PORT` | `http://localhost:8005/docs` (Swagger) |
+| `dashboard` (interfaz) | 3007 | `DASHBOARD_UI_PORT` | `http://localhost:3007` (solo admin) |
+| `dashboard` (API) | 8007 | `DASHBOARD_API_PORT` | `http://localhost:8007/docs` (Swagger) |
 | `mailpit` (mail simulado) | 8025 | `MAILPIT_UI_PORT` | `http://localhost:8025` (bandeja de entrada) |
 | `redisinsight` (inspector de Redis, opcional) | 5540, solo en localhost | `REDISINSIGHT_PORT` | `http://localhost:5540`; arranca solo con `--profile herramientas` (paso 24) |
 | `simulador` (Locust, solo con el perfil `simulador`) | 8089, solo en `127.0.0.1` | `SIMULADOR_PORT` | `http://127.0.0.1:8089`; en su entorno separado, `http://127.0.0.1:18089` |
 
 Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
-`payments` = 4, `notifications` = 5) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
+`payments` = 4, `notifications` = 5, `dashboard` = 7) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
 `http://localhost:800N/docs`).
 
 ### Usuarios demo
@@ -140,7 +144,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis`, `identity`, `catalog`, `sales`, `payments`, `notifications` y `mailpit` aparecen
+   `db`, `redis`, `identity`, `catalog`, `sales`, `payments`, `notifications`, `dashboard` y `mailpit` aparecen
    como `Up ... (healthy)` y
    `db-init` como `Exited (0)`.
 
@@ -655,6 +659,18 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        este entorno), el simulador no arranca y explica cómo levantar el entorno separado.
     6. `docker compose -p ticketera-sim --env-file simulador.env --profile simulador down -v` borra el
        entorno del simulador y deja intactos los datos de este.
+
+26. Dashboard de estado del sistema (solo admin):
+    1. Como `admin@ticketera.local` / `admin1234`, el menú de usuario muestra "Dashboard", que lleva a
+       `http://localhost:3007`. La página lista identity, catalog, sales, payments y notifications como
+       disponibles, cada uno con `postgres` y `redis` en `ok`, y el mail en `ok`. Mientras un servicio no
+       publique `GET /api/v1/estadisticas`, sus indicadores dicen "todavía no publica estadísticas".
+    2. Con `owner@ticketera.local` / `demo1234`, el menú no muestra "Dashboard" y
+       `GET http://localhost:8007/api/v1/panel` con su token responde 403; sin token, 401.
+    3. `docker compose stop sales` y "Refrescar": sales aparece no disponible (con `timeout` o "error de conexión") y
+       los demás siguen disponibles. `docker compose start sales` lo devuelve en la próxima
+       actualización (la página se actualiza sola cada 30 s).
+    4. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
 
 ### Detener y resetear
 
