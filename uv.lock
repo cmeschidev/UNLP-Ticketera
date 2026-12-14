@@ -1812,6 +1812,7 @@ source = { editable = "packages/ticketera-ui" }
 dependencies = [
     { name = "reflex" },
     { name = "ticketera-auth" },
+    { name = "ticketera-estadisticas" },
     { name = "ticketera-logging" },
 ]
 
@@ -1819,6 +1820,7 @@ dependencies = [
 requires-dist = [
     { name = "reflex", specifier = "==0.11.0" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-estadisticas", editable = "packages/ticketera-estadisticas" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
 ]
 
