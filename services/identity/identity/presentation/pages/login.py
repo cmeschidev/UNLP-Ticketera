@@ -14,20 +14,32 @@ MENSAJES_ERROR = {
     "limite": "Demasiados intentos. Esperá unos minutos y volvé a intentar.",
 }
 MENSAJE_REGISTRADO = "Cuenta creada. Ya podés iniciar sesión."
+MENSAJE_RESTABLECIDA = "Contraseña actualizada. Iniciá sesión."
 
 
 def mensajes_login(query: Mapping[str, str]) -> dict[str, str]:
     """Mensajes y `next` según los parámetros de la URL."""
     return {
         "error": MENSAJES_ERROR.get(query.get("error", ""), ""),
-        "aviso": MENSAJE_REGISTRADO if query.get("registrado") == "1" else "",
+        "aviso": (
+            MENSAJE_REGISTRADO
+            if query.get("registrado") == "1"
+            else MENSAJE_RESTABLECIDA
+            if query.get("restablecida") == "1"
+            else ""
+        ),
         "next": query.get("next", ""),
     }
 
 
 def muestra_formulario(query: Mapping[str, str]) -> bool:
     """El formulario se muestra aunque haya sesión: una página no la aceptó, o hay algo para avisar."""
-    return query.get(SESSION_PARAM) == SESSION_REQUIRED or "error" in query or "registrado" in query
+    return (
+        query.get(SESSION_PARAM) == SESSION_REQUIRED
+        or "error" in query
+        or "registrado" in query
+        or "restablecida" in query  # el access token viejo puede seguir vigente unos minutos
+    )
 
 
 class LoginState(rx.State):
@@ -60,6 +72,10 @@ class LoginState(rx.State):
     def registro_href(self) -> str:
         return con_next("/registro", mensajes_login(self.router.url.query_parameters)["next"])
 
+    @rx.var
+    def recuperar_href(self) -> str:
+        return con_next("/recuperar", mensajes_login(self.router.url.query_parameters)["next"])
+
 
 def login_page() -> rx.Component:
     return pagina(
@@ -83,6 +99,9 @@ def login_page() -> rx.Component:
                 method="post",
                 on_submit=None,  # POST nativo: la respuesta 303 setea las cookies HttpOnly
                 width="100%",
+            ),
+            rx.link(
+                "¿Olvidaste tu contraseña?", href=LoginState.recuperar_href, size="2", align="center", width="100%"
             ),
             rx.text(
                 "¿No tenés cuenta? ",
