@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 
-from sqlalchemy import Engine, insert, select, text, update
+from sqlalchemy import Engine, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,7 +21,7 @@ from sales.domain.compras import DatosDeEvento, EstadoOrden, Orden, Ticket
 from sales.domain.confirmaciones import Canal, EnvioDeConfirmacion, EstadoEnvio
 from sales.domain.errores import ClaveIdempotenciaReutilizada, ReservaOcupada
 from sales.domain.invitados import Dueño, TokenInvitado
-from sales.domain.puertos import TicketVista
+from sales.domain.puertos import CompraResumen, TicketVista
 from sales.domain.reservas import Reserva
 from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta, Precio
 from sales.infrastructure.models import (
@@ -439,6 +439,33 @@ class SqlLecturaCompras:
             _select_tickets().where(TicketRow.orden_id == orden_id).order_by(TicketRow.item_reserva_id, TicketRow.id)
         ).all()
         return [_ticket(f) for f in filas]
+
+    def compras_de_usuario(self, usuario_id: uuid.UUID) -> list[CompraResumen]:
+        """Agregado en SQL por evento: solo tickets VALIDO de órdenes PAGADA (compras confirmadas;
+        las reservas pendientes y las compras no confirmadas no cuentan). Incluye eventos pasados."""
+        filas = self.s.execute(
+            select(TicketRow.evento_id, func.count().label("tickets"), func.max(TicketRow.creado_en).label("ultima"))
+            .join(OrdenRow, OrdenRow.id == TicketRow.orden_id)
+            .where(
+                TicketRow.usuario_id == usuario_id,
+                TicketRow.estado == "VALIDO",
+                OrdenRow.estado == EstadoOrden.PAGADA.value,
+            )
+            .group_by(TicketRow.evento_id)
+            .order_by(func.max(TicketRow.creado_en).desc(), TicketRow.evento_id)
+        ).all()
+        return [CompraResumen(evento_id=f[0], tickets=int(f[1]), ultima_compra=f[2]) for f in filas]
+
+    def vendidos_por_evento(self) -> list[tuple[str, int]]:
+        """Entradas efectivamente vendidas por evento (tickets VALIDO de órdenes PAGADA)."""
+        filas = self.s.execute(
+            select(TicketRow.evento_id, func.count().label("vendidos"))
+            .join(OrdenRow, OrdenRow.id == TicketRow.orden_id)
+            .where(TicketRow.estado == "VALIDO", OrdenRow.estado == EstadoOrden.PAGADA.value)
+            .group_by(TicketRow.evento_id)
+            .order_by(func.count().desc(), TicketRow.evento_id)
+        ).all()
+        return [(str(f[0]), int(f[1])) for f in filas]
 
     def tickets_de_usuario(self, usuario_id: uuid.UUID, limite: int) -> list[TicketVista]:
         filas = self.s.execute(
