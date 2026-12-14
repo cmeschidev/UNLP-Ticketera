@@ -96,6 +96,7 @@ docker compose up --wait
 | `notifications` (interfaz) | 3005 | `NOTIFICATIONS_UI_PORT` | `http://localhost:3005` |
 | `notifications` (API) | 8005 | `NOTIFICATIONS_API_PORT` | `http://localhost:8005/docs` (Swagger) |
 | `mailpit` (mail simulado) | 8025 | `MAILPIT_UI_PORT` | `http://localhost:8025` (bandeja de entrada) |
+| `redisinsight` (inspector de Redis, opcional) | 5540, solo en localhost | `REDISINSIGHT_PORT` | `http://localhost:5540`; arranca solo con `--profile herramientas` (paso 24) |
 
 Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
 `payments` = 4, `notifications` = 5) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
@@ -610,11 +611,25 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
        siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
 
+24. Inspector de Redis (opcional, [RedisInsight](https://github.com/redis/RedisInsight)). Sirve para
+    mirar los streams, la cola de notifications, los locks y la caché; también permite modificar y
+    borrar claves del Redis que comparten todos los servicios, así que se usa solo para mirar:
+    1. Levantarlo sobre el sistema que ya está corriendo:
+       `docker compose --profile herramientas up -d --wait`. Queda `healthy` y solo escucha en
+       `http://localhost:5540` (no desde otras máquinas de la red).
+    2. Al abrirlo por primera vez pide aceptar los términos de su licencia (SSPL): cada persona los
+       acepta en la pantalla. Después aparece la conexión `ticketera`, sin configurar nada.
+    3. En `ticketera`, el stream `identity.usuario` muestra los `UsuarioRegistrado` y, en la pestaña de
+       grupos de consumidores, el grupo `notifications`. `notifications:cola` es el aviso de encolado
+       de notifications.
+    4. `docker compose --profile herramientas stop redisinsight` lo detiene sin tocar el resto. El
+       `docker compose down -v` de abajo también lo borra, con su configuración.
+
 ### Detener y resetear
 
 ```bash
 docker compose down      # detiene el sistema y conserva los datos
-docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis y la clave de firma)
+docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis, la clave de firma y RedisInsight)
 ```
 
 Después de `docker compose down -v`, `docker compose up --build --wait` levanta el sistema como

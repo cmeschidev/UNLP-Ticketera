@@ -1572,3 +1572,27 @@ por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/
 - Al archivar, el requisito "Eventos de cambios de usuarios" superó los 500 caracteres y no pasaba `openspec validate --specs --strict`; la validación del change no lo había detectado en el bloque MODIFIED. Las reglas de `origen` y `solicitud_id` pasaron a un requisito nuevo, "Origen y solicitud en los eventos de usuarios", y se actualizaron tanto la spec principal como el delta archivado.
 - Como el compose fija `name: ticketera`, la verificación desde un clon aparte corrió sobre los volúmenes locales. Se repitió con `-p tkverif` sobre volúmenes nuevos, y lo que había quedado en los volúmenes locales se limpió a mano: el usuario de prueba, la plantilla, los streams y la migración.
 - Con notifications detenido, el pedido tarda unos 7 s en responder, por el timeout y el reintento.
+
+## 2026-12-14 — etapa2-platform-redisinsight (Etapa 2)
+
+**Resumen:** el `docker-compose.yml` suma RedisInsight (`redis/redisinsight:3.10.2`) como inspector
+opcional del Redis local. Arranca solo con `docker compose --profile herramientas up -d --wait`,
+escucha únicamente en `127.0.0.1:5540` (`REDISINSIGHT_PORT`) y trae la conexión `ticketera` al Redis
+del compose. Sirve para mirar los streams y sus grupos de consumidores, la cola de notifications, los
+locks, la caché con TTL y la memoria. Se modificó `platform/local-deployment`.
+
+**Decisiones:**
+- Perfil `herramientas` y no arranque por defecto: ningún servicio lo necesita, y la imagen no tiene
+  autenticación y puede escribir en el Redis compartido.
+- El puerto se publica solo en localhost, a diferencia de los demás contenedores.
+- La licencia (SSPL / EULA) no se acepta por variable: cada persona la acepta en la interfaz.
+- Versión fija de la imagen, como Mailpit. La conexión se carga con `RI_REDIS_*`, sin un JSON montado.
+
+**Problemas:**
+- El healthcheck con `localhost` daba `unhealthy`: dentro del contenedor resuelve a IPv6 y la app solo
+  escucha en IPv4. Se usa `127.0.0.1`.
+- La conexión precargada no aparecía: RedisInsight la crea recién al aceptar la EULA (está así en su
+  código). Quedó en la spec y en el README.
+- Para verificarlo con el stack local corriendo, el proyecto de prueba usó los puertos corridos por
+  variables (`13001`, `18001`…).
+- Las consultas de RedisInsight a internet fallan por TLS con el antivirus local; no afectan su uso.
