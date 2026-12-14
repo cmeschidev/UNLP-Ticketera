@@ -12,7 +12,8 @@ _NOMBRE = re.compile(r"^[a-z0-9_]+$")
 
 SERVICIOS_POR_DEFECTO = (
     "identity=http://identity:8001,catalog=http://catalog:8002,sales=http://sales:8003,"
-    "payments=http://payments:8004,notifications=http://notifications:8005"
+    "payments=http://payments:8004,notifications=http://notifications:8005,"
+    "recommendations=http://recommendations:8006"
 )
 
 
