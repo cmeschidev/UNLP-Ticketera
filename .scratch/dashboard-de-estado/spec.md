@@ -125,3 +125,8 @@ administrador las reúne todas. A los tableros se entra por un link; no son el d
   la entrada "Dashboard" del menú sigue apagada (`TICKETERA_MENU_DASHBOARD=false`) hasta que exista.
 - Orden sugerido: el contrato compartido primero; después los roles de administración por servicio en identity; luego las métricas, el endpoint y el mini dashboard de cada servicio (sales ya tiene la venta de entradas, así que sus métricas tienen datos reales); después las métricas por owner en sales y payments y el dashboard del owner en catalog; los links a cada tablero cuando exista; y el dashboard central, que puede empezar en paralelo con fakes.
 - El dashboard necesita un cliente de servicio propio en identity con los roles de lectura de estadísticas de cada servicio.
+- 2026-12-12: la estrategia de caché ([ADR-0003](../../docs/adr/0003-estrategia-de-cache.md)) agrega
+  en catalog y sales `GET /api/v1/cache/estadisticas`, con la misma autorización que esta spec
+  (`admin`, `<servicio>:admin` o `<servicio>:stats_reader`). Cuando se implemente el endpoint
+  general de estadísticas, puede sumar la tasa de aciertos de la caché como indicador y Redis en
+  dependencias.

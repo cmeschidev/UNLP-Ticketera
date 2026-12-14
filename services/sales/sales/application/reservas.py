@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
-from sales.application.inventario import RelojSistema
+from sales.application.inventario import RefrescarDisponibilidad, RelojSistema
 from sales.domain.errores import (
     AsientosNoDisponibles,
     ClaveIdempotenciaReutilizada,
@@ -23,6 +23,7 @@ from sales.domain.errores import (
 )
 from sales.domain.invitados import Dueño, TokenEmitido, TokenInvitado, emitir_token, hash_token
 from sales.domain.puertos import (
+    CacheDeInventario,
     IntentoDeReserva,
     LimitadorDeInvitados,
     LocksRapidos,
@@ -129,6 +130,7 @@ class ReservarEntradas:
         limitador: LimitadorDeInvitados | None = None,
         max_reservas_activas_invitado: int = 2,
         vigencia_token_horas: int = 24,
+        cache: CacheDeInventario | None = None,
     ) -> None:
         self.uow = uow
         self.lectura = lectura
@@ -141,6 +143,7 @@ class ReservarEntradas:
         self.limitador = limitador
         self.max_activas_invitado = max_reservas_activas_invitado
         self.vigencia_token = timedelta(hours=vigencia_token_horas)
+        self.refrescar = RefrescarDisponibilidad(lectura, cache)
 
     def ejecutar(
         self, usuario_id: uuid.UUID, clave: ClaveIdempotencia, evento_id: str, items: Sequence[ItemSolicitado]
@@ -154,6 +157,7 @@ class ReservarEntradas:
             solicitud = SolicitudDeReserva.desde_items(evento_id, items)
             self._prechequear(dueño, clave, solicitud)
             resultado = self._transaccion(dueño, clave, solicitud)
+            self._refrescar_si_nueva(resultado)
             return resultado
         except Exception as exc:
             error = exc
@@ -199,6 +203,7 @@ class ReservarEntradas:
                     if al_emitir is not None:
                         al_emitir(emitido.token)
             r = self._transaccion(dueño, clave, solicitud)
+            self._refrescar_si_nueva(r)
             resultado = replace(r, token_emitido=emitido.token if emitido else None)
             return resultado
         except Exception as exc:
@@ -206,6 +211,11 @@ class ReservarEntradas:
             raise
         finally:
             self._registrar(dueño, clave, evento_id, inicio, resultado, error)
+
+    def _refrescar_si_nueva(self, r: ResultadoReserva) -> None:
+        """Write-through después del commit y de soltar los locks; no en un reintento idempotente."""
+        if r.nueva:
+            self.refrescar.ejecutar(r.reserva.evento_id)
 
     def _consumir(self, recurso: str, ip: str | None) -> None:
         if self.limitador is not None and ip:
@@ -412,11 +422,19 @@ class VencerReservas:
     se vuelve a verificar antes de vencerla."""
 
     def __init__(
-        self, uow: UnidadDeTrabajoReservas, reloj: Reloj | None = None, *, lote: int = LOTE_VENCIMIENTO
+        self,
+        uow: UnidadDeTrabajoReservas,
+        reloj: Reloj | None = None,
+        *,
+        lote: int = LOTE_VENCIMIENTO,
+        lectura_inventario: UnidadDeTrabajo | None = None,
+        cache: CacheDeInventario | None = None,
     ) -> None:
+        """`lectura_inventario` refresca la copia de la disponibilidad; hace falta solo con caché."""
         self.uow = uow
         self.reloj = reloj or RelojSistema()
         self.lote = lote
+        self.refrescar = RefrescarDisponibilidad(lectura_inventario, cache)
 
     def ejecutar(self) -> int:
         vencidas = 0
@@ -439,5 +457,6 @@ class VencerReservas:
             vencida = reserva.vencer(ahora)
             repo.guardar_estado(vencida, ahora)
             repo.registrar_evento(reserva_vencida(vencida, ahora))
+        self.refrescar.ejecutar(reserva.evento_id)
         log.info("reserva_vencida", reserva_id=reserva_id, evento_id=reserva.evento_id)
         return 1
