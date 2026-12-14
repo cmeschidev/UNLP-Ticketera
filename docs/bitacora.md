@@ -1674,3 +1674,80 @@ habilitada.
 - Con los puertos corridos, el login falla si `AUTH_ALLOWED_ORIGINS` no incluye los orígenes 1300x.
 - `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
   el `up --build` completo falla. La verificación levantó solo los servicios necesarios.
+
+## 2026-12-14 — etapa2-identity-estadisticas (Etapa 2)
+
+**Resumen:** identity es el primer servicio que publica `GET /api/v1/estadisticas` con el contrato de
+`ticketera-estadisticas`. El dashboard ya muestra sus indicadores:
+- usuarios activos y desactivados;
+- la tabla de usuarios activos por rol;
+- las solicitudes de roles pendientes;
+- los eventos del outbox sin publicar.
+
+Se agregó la spec `identity/service-statistics`.
+
+**Decisiones:**
+- Autorización estricta: `identity:stats_reader` solo vale en un token de servicio, y `admin` o
+  `identity:admin` solo en uno de usuario. Con `require_roles(..., servicios=True)`, una persona a la que
+  le asignaran el rol de lectura podría ver las estadísticas. El README de `ticketera-estadisticas` ahora
+  recomienda esta forma.
+- La salud usa los mismos chequeos que `/health/ready`, movidos a `api/dependencias.py`:
+  - con la base y Redis disponibles, `ok`;
+  - con Redis caído, `degradado`, con indicadores;
+  - con la base caída, 200 con salud `caido` y sin indicadores.
+- Los conteos se hacen en cada pedido, sin caché en identity: el dashboard ya guarda la respuesta 25 s.
+- La rama salió de `dev`, porque `service/identity` no tenía el paquete; se sincronizó con el PR #259.
+
+**Problemas y hallazgos:**
+- Un escenario de la spec ponía `customer` y `event_owner` en la misma cuenta, cuando son excluyentes.
+  Se corrigió.
+- En `dev`, `recommendations` queda `unhealthy`: el healthcheck del compose consulta `/api/v1/health` y
+  el servicio expone `/health`. Queda para un change de platform.
+- Con Redis detenido, identity responde `degradado` en unos 4 s, porque Docker resuelve lento el nombre
+  del contenedor detenido. El dashboard corta a los 3 s y lo muestra con `timeout`, y pedir un token de
+  servicio sin Redis también es lento. Queda para un change de platform: subir el timeout del dashboard
+  o hacer que el limitador de identity falle rápido.
+## 2026-12-14 — etapa2-platform-recommendations-healthcheck (Etapa 2)
+
+**Resumen:** `recommendations` deja de quedar `unhealthy`: su healthcheck del compose pasa a
+`curl -fsS http://localhost:8006/health/ready`, como el de los demás servicios. Antes consultaba
+`/api/v1/health`, una ruta que no existe, y `docker compose up --wait` terminaba con código 1. Además,
+`recommendations` se suma al panel del dashboard:
+- `DASHBOARD_SERVICIOS` lo incluye en el compose, en `.env.example` y en el valor por defecto;
+- el cliente `dashboard` recibe `recommendations:stats_reader`.
+
+La spec `dashboard/status-panel` suma el requisito "Todos los servicios del compose en el panel".
+
+**Decisiones:**
+- El healthcheck usa `/health/ready`, que controla la base, y no `/health`.
+- Recommendations se suma solo por configuración, sin cambiar su código. Hasta que publique estadísticas,
+  el panel muestra su salud y `postgres`, porque su `ReadyOut` no informa `redis`.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El primer `up` de la verificación falló por DNS al bajar `psycopg-binary` desde PyPI. El reintento anduvo.
+- Con `recommendations` detenido, el panel lo muestra con `timeout`, por la resolución DNS lenta de
+  Docker. Lo trata `etapa2-platform-dashboard-timeout`.
+
+## 2026-12-14 — etapa2-platform-dashboard-timeout (Etapa 2)
+
+**Resumen:** el plazo por defecto de cada consulta del dashboard pasa de 3 s a 6 s. El token de servicio
+se pide antes de consultar las estadísticas, con su propio plazo, `DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS`
+(10 s), que no se descuenta del de cada servicio. Con Redis detenido, los servicios ahora aparecen
+disponibles y `degradado` en lugar de no disponibles por `timeout`. Se modificó el requisito "Servicios
+no disponibles" de `dashboard/status-panel`.
+
+**Decisiones:**
+- Seis segundos cubren los ~4 s que tarda Docker en resolver el nombre de un contenedor detenido. El
+  timeout de Redis de cada servicio no cubre ese paso.
+- El token se pide en `FuenteHttp` con `asyncio.wait_for` y su plazo propio. El proveedor ya lo guarda y
+  serializa los pedidos: las consultas simultáneas de los seis servicios piden un solo token.
+- Se descartó acelerar el limitador de identity o la resolución DNS: lo primero sería un change de
+  identity y lo segundo es propio del entorno.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El build de la verificación falló dos veces por la red: el DNS de PyPI y un timeout bajando `granian`.
+  El tercer intento anduvo.
+- En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
+  servicios que usan Redis `degradado` y sin indicadores por `timeout`.

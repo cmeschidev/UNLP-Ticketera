@@ -128,7 +128,7 @@ services:
       SERVICE_CLIENT_RECOMMENDATIONS_ROLES: ${SERVICE_CLIENT_RECOMMENDATIONS_ROLES:-catalog:reader,sales:recommendations_reader}
       # El dashboard lee GET /api/v1/estadisticas de cada servicio (cuando lo publique).
       SERVICE_CLIENT_DASHBOARD_SECRET: ${SERVICE_CLIENT_DASHBOARD_SECRET:-dev-dashboard-secret-change-me}
-      SERVICE_CLIENT_DASHBOARD_ROLES: ${SERVICE_CLIENT_DASHBOARD_ROLES:-identity:stats_reader,catalog:stats_reader,sales:stats_reader,payments:stats_reader,notifications:stats_reader}
+      SERVICE_CLIENT_DASHBOARD_ROLES: ${SERVICE_CLIENT_DASHBOARD_ROLES:-identity:stats_reader,catalog:stats_reader,sales:stats_reader,payments:stats_reader,notifications:stats_reader,recommendations:stats_reader}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
       # Envío directo del link de recuperación de contraseña (con el cliente identity, notifications:send)
       NOTIFICATIONS_URL: ${NOTIFICATIONS_URL:-http://notifications:8005}
@@ -310,24 +310,39 @@ services:
       dockerfile: services/recommendations/Dockerfile
       args:
         RECOMMENDATIONS_API_URL: http://localhost:${RECOMMENDATIONS_API_PORT:-8006}
+        RECOMMENDATIONS_UI_URL: http://localhost:${RECOMMENDATIONS_UI_PORT:-3006}
         AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
         AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
     environment:
+      <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://recommendations:${RECOMMENDATIONS_DB_PASSWORD:-recommendations}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
-      CATALOG_API_URL: ${CATALOG_API_URL:-http://catalog:8002}
-      SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      RECOMMENDATIONS_CATALOG_URL: ${RECOMMENDATIONS_CATALOG_URL:-${CATALOG_API_URL:-http://catalog:8002}}
+      RECOMMENDATIONS_SALES_URL: ${RECOMMENDATIONS_SALES_URL:-${SALES_API_URL:-http://sales:8003}}
       SERVICE_CLIENT_ID: recommendations
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
       AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
+      RECOMMENDATIONS_RETENCION_VISTAS_DIAS: ${RECOMMENDATIONS_RETENCION_VISTAS_DIAS:-30}
+      RECOMMENDATIONS_MAXIMO_CANDIDATOS: ${RECOMMENDATIONS_MAXIMO_CANDIDATOS:-500}
+      RECOMMENDATIONS_VENTANA_PERFIL_DIAS: ${RECOMMENDATIONS_VENTANA_PERFIL_DIAS:-90}
+      RECOMMENDATIONS_VENTANA_PERFIL_MAX_DIAS: ${RECOMMENDATIONS_VENTANA_PERFIL_MAX_DIAS:-365}
       RECOMMENDATIONS_CACHE_HABILITADA: ${RECOMMENDATIONS_CACHE_HABILITADA:-true}
-      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
+      RECOMMENDATIONS_CACHE_TTL_SEGUNDOS: ${RECOMMENDATIONS_CACHE_TTL_SEGUNDOS:-60}
+      RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS: ${RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS:-0.5}
+      RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS: ${RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS:-300}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
       - "${RECOMMENDATIONS_API_PORT:-8006}:8006"
-      - "${RECOMMENDATIONS_UI_PORT:-3006}:3000"
+      - "${RECOMMENDATIONS_UI_PORT:-3006}:3006"
+    volumes:
+      - ./logs:/app/services/recommendations/logs
     depends_on:
       db:
         condition: service_healthy
@@ -336,7 +351,7 @@ services:
       db-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8006/api/v1/health')"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8006/health/ready"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -490,9 +505,10 @@ services:
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_DASHBOARD_SECRET:-dev-dashboard-secret-change-me}
       AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
       # Servicios del panel (nombre=url interna, separados por coma) y chequeo del mail
-      DASHBOARD_SERVICIOS: ${DASHBOARD_SERVICIOS:-identity=http://identity:8001,catalog=http://catalog:8002,sales=http://sales:8003,payments=http://payments:8004,notifications=http://notifications:8005}
+      DASHBOARD_SERVICIOS: ${DASHBOARD_SERVICIOS:-identity=http://identity:8001,catalog=http://catalog:8002,sales=http://sales:8003,payments=http://payments:8004,notifications=http://notifications:8005,recommendations=http://recommendations:8006}
       DASHBOARD_MAILPIT_URL: ${DASHBOARD_MAILPIT_URL-http://mailpit:8025}
-      DASHBOARD_TIMEOUT_SEGUNDOS: ${DASHBOARD_TIMEOUT_SEGUNDOS:-3}
+      DASHBOARD_TIMEOUT_SEGUNDOS: ${DASHBOARD_TIMEOUT_SEGUNDOS:-6}
+      DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS: ${DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS:-10}
       DASHBOARD_CACHE_SEGUNDOS: ${DASHBOARD_CACHE_SEGUNDOS:-25}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: "false"
