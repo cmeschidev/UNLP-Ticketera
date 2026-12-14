@@ -4,11 +4,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import KEYPAIR
-from recommendations.infrastructure.models import VistaRow
-from recommendations.infrastructure.sql import SqlVistas
 from sqlalchemy import inspect, select, text
 from sqlmodel import Session
 
+from recommendations.infrastructure.models import VistaRow
+from recommendations.infrastructure.sql import SqlVistas
 from ticketera_auth.testing import issue_service_token, issue_token
 
 pytestmark = pytest.mark.integration
@@ -176,6 +176,7 @@ async def test_motor_con_preferencias_y_vistas_reales_y_sin_sesion(client, db, c
     from datetime import UTC, datetime, timedelta
 
     from fakes import ProveedorFalso, VentasFalsas, evento_fake
+
     from recommendations.application.motor import DependenciasMotor
     from recommendations.domain.eventos import CompraHistorial
     from recommendations.infrastructure.sql import SqlUnitOfWork

@@ -70,19 +70,36 @@ def _datos_guardados(evento: Evento) -> DatosEdicionEvento:
         tipo=evento.tipo,
         fecha_fin=evento.fecha_fin,
         hora_fin=evento.hora_fin,
+        ciudad=evento.ciudad,
+        provincia=evento.provincia,
     )
 
 
-def filtro_de_busqueda(texto: str | None, desde: date | None, hasta: date | None) -> FiltroEventos | None:
-    """Valida la búsqueda del listado público; `None` si no hay nada que filtrar."""
-    texto = texto.strip() if isinstance(texto, str) else None
+def _texto_filtro(valor: str | None, campo: str) -> str | None:
+    texto = valor.strip() if isinstance(valor, str) else None
     if texto and len(texto) > TEXTO_BUSQUEDA_MAX:
-        raise FiltroInvalido("q", f"La búsqueda no puede superar {TEXTO_BUSQUEDA_MAX} caracteres")
+        raise FiltroInvalido(campo, f"La búsqueda no puede superar {TEXTO_BUSQUEDA_MAX} caracteres")
+    return texto or None
+
+
+def filtro_de_busqueda(
+    texto: str | None,
+    desde: date | None,
+    hasta: date | None,
+    provincia: str | None = None,
+    ciudad: str | None = None,
+    tipo: str | None = None,
+) -> FiltroEventos | None:
+    """Valida la búsqueda del listado público; `None` si no hay nada que filtrar."""
+    texto = _texto_filtro(texto, "q")
+    provincia = _texto_filtro(provincia, "provincia")
+    ciudad = _texto_filtro(ciudad, "ciudad")
+    tipo = _texto_filtro(tipo, "tipo")
     if desde is not None and hasta is not None and desde > hasta:
         raise FiltroInvalido("desde", "La fecha desde no puede ser posterior a la fecha hasta")
-    if not texto and desde is None and hasta is None:
+    if not texto and desde is None and hasta is None and not provincia and not ciudad and not tipo:
         return None
-    return FiltroEventos(texto=texto or None, desde=desde, hasta=hasta)
+    return FiltroEventos(texto=texto, desde=desde, hasta=hasta, provincia=provincia, ciudad=ciudad, tipo=tipo)
 
 
 class ListarEventos:
@@ -99,9 +116,12 @@ class ListarEventos:
         texto: str | None = None,
         desde: date | None = None,
         hasta: date | None = None,
+        provincia: str | None = None,
+        ciudad: str | None = None,
+        tipo: str | None = None,
     ) -> ResultadoListado:
         page, size = _normalizar_paginacion(page, size)
-        filtro = filtro_de_busqueda(texto, desde, hasta)
+        filtro = filtro_de_busqueda(texto, desde, hasta, provincia, ciudad, tipo)
         if filtro is None:
             eventos, total = self.repositorio.listar_publicados(page, size)
         else:
@@ -134,6 +154,8 @@ class CrearEvento:
             sectores=sectores,
             fecha_fin=datos.fecha_fin,
             hora_fin=datos.hora_fin,
+            ciudad=datos.ciudad,
+            provincia=datos.provincia,
         )
         self.repositorio.agregar(evento)
         return evento
@@ -203,6 +225,8 @@ class EditarEvento:
         sectores: Sequence[DatosSector] | None = None,
         *,
         conservar_fin: bool = False,
+        conservar_ciudad: bool = False,
+        conservar_provincia: bool = False,
     ) -> Evento:
         alcance = alcance_para_gestion(principal)
         evento = self.repositorio.obtener_por_id(evento_id, alcance)
@@ -215,6 +239,12 @@ class EditarEvento:
             # guardado, validado contra el inicio nuevo por el agregado. Enviar ambos en
             # `null` explícito sí lo quita.
             datos = replace(datos, fecha_fin=evento.fecha_fin, hora_fin=evento.hora_fin)
+        if conservar_ciudad:
+            # Un cliente anterior a la localidad no la envía: se conserva la guardada.
+            # Enviar `ciudad` en null explícito sí la quita.
+            datos = replace(datos, ciudad=evento.ciudad)
+        if conservar_provincia:
+            datos = replace(datos, provincia=evento.provincia)
 
         # El agregado valida y normaliza primero; la UPDATE recibe esos valores, no los crudos.
         evento.editar_basico(datos)

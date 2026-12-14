@@ -3,9 +3,10 @@
 import time
 
 import pytest
+from testcontainers.community.redis import RedisContainer
+
 from recommendations.infrastructure.cache import CacheRedis
 from recommendations.infrastructure.redis_client import crear_cliente_redis
-from testcontainers.community.redis import RedisContainer
 
 pytestmark = pytest.mark.integration
 

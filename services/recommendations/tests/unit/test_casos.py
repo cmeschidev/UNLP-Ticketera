@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from fakes import RelojFalso, RepoPreferencias, RepoVistas
+
 from recommendations.application.casos import (
     Dependencias,
     GuardarPreferencias,

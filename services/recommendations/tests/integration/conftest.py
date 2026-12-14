@@ -12,12 +12,12 @@ from pathlib import Path
 
 import httpx
 import pytest
-from recommendations.container import Container
-from recommendations.presentation.api.app import create_app
-from recommendations.settings import RecommendationsSettings
 from sqlalchemy import Engine, create_engine, text
 from testcontainers.community.postgres import PostgresContainer
 
+from recommendations.container import Container
+from recommendations.presentation.api.app import create_app
+from recommendations.settings import RecommendationsSettings
 from ticketera_auth import StaticKeyProvider, load_config
 from ticketera_auth.testing import generate_keypair
 from ticketera_dbtools import build_database_url, provision
