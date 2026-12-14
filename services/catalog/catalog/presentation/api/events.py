@@ -1,9 +1,8 @@
 """`GET /api/v1/events`: listado público de eventos publicados del catálogo, con búsqueda opcional.
 
 `GET /api/v1/events/{evento_id}`: consulta entre servicios de un evento publicado (contrato
-`catalog/event-contract`), con token de servicio `catalog:reader` o usuario `admin`. No devuelve
-la configuración comercial del evento (sectores, precios, inicio de venta): para eso están el
-listado público y la gestión del organizador.
+`catalog/event-contract`), con token de servicio `catalog:reader` o usuario `admin`, incluida la
+configuración comercial mínima para sincronizar el inventario sin recorrer el listado.
 """
 
 from datetime import date
@@ -11,6 +10,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, Request
 
 from catalog.application.use_cases import TEXTO_BUSQUEDA_MAX, ListarEventos, ObtenerEventoPublicado
+from catalog.domain.evento import CIUDAD_MAX, PROVINCIA_MAX, TipoEvento
 from catalog.presentation.api.schemas import ErrorConCampoOut, ErrorOut, EventoPublicadoOut, PaginaEventos
 from ticketera_auth import AUTH_RESPONSES, Principal, require_roles
 
@@ -38,7 +38,8 @@ RESPUESTAS_DETALLE = {
     summary="Listar eventos publicados",
     description=(
         "Devuelve una página de eventos publicados del catálogo, ordenada por fecha e id. Sin filtros "
-        "incluye todos los publicados; `q`, `desde` y `hasta` acotan la búsqueda y se combinan entre sí."
+        "incluye todos los publicados; `q`, `desde`, `hasta`, `provincia`, `ciudad` y `tipo` acotan "
+        "la búsqueda y se combinan entre sí."
     ),
     response_model=PaginaEventos,
     responses=RESPUESTAS,
@@ -55,9 +56,29 @@ def listar_eventos(
     ),
     desde: date | None = Query(default=None, description="Fecha de inicio mínima (inclusiva), AAAA-MM-DD"),
     hasta: date | None = Query(default=None, description="Fecha de inicio máxima (inclusiva), AAAA-MM-DD"),
+    provincia: str | None = Query(
+        default=None,
+        max_length=PROVINCIA_MAX,
+        description="Provincia del evento (localidad estructurada), sin distinguir mayúsculas",
+    ),
+    ciudad: str | None = Query(
+        default=None,
+        max_length=CIUDAD_MAX,
+        description="Ciudad del evento (localidad estructurada), sin distinguir mayúsculas",
+    ),
+    tipo: TipoEvento | None = Query(default=None, description="Tipo de evento, uno de los seis vigentes"),
 ) -> PaginaEventos:
     contenedor = request.app.state.container
-    resultado = ListarEventos(contenedor.repositorio_eventos)(page=page, size=size, texto=q, desde=desde, hasta=hasta)
+    resultado = ListarEventos(contenedor.repositorio_eventos)(
+        page=page,
+        size=size,
+        texto=q,
+        desde=desde,
+        hasta=hasta,
+        provincia=provincia,
+        ciudad=ciudad,
+        tipo=tipo.value if tipo is not None else None,
+    )
     return PaginaEventos.de(resultado)
 
 

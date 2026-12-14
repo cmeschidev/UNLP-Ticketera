@@ -1242,6 +1242,7 @@ el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modifi
 
 **Problemas:**
 - Ninguno.
+
 ## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
 
 **Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
@@ -1497,6 +1498,57 @@ y lugares sintéticos con referencia, sin tocar el esquema SQLite.
 - Varias temáticas del SINCA (religiosa, cívica, productiva) no tienen género honesto en la
   taxonomía clásica: quedan en géneros temáticos nuevos en vez de forzarse a folklore o cuarteto.
 
+## 2026-12-13 — etapa2-notifications-nombres-redis (Etapa 2)
+
+**Resumen:** notifications adopta la convención de nombres en Redis de ADR-0004 (issue 02 de
+`nombres-en-redis`). El aviso de encolado pasa a `notifications:cola` y el simulador de SMS a
+`notifications:simulador_de_sms:*`. Los streams de la Etapa III (`sales.cortesia`) no se crean ni se
+leen salvo con `NOTIFICATIONS_CONSUMIR_ETAPA_III=true`, y al crear los grupos se borran los
+consumidores de reinicios anteriores sin pendientes. Se modificaron
+`notifications/event-notifications` y `notifications/delivery`.
+
+**Decisiones:**
+- La cortesía queda escrita y probada: `STREAMS_ETAPA_III` saca el stream de la lista que lee el
+  consumidor, y la variable lo vuelve a encender para probarla a mano.
+- Un consumidor con mensajes pendientes nunca se borra: sus mensajes los reclama `XAUTOCLAIM`.
+- El aviso de encolado no se migra: si se pierde al desplegar, el sondeo de la cola lo cubre.
+
+**Problemas:**
+- `XREADGROUP` sin streams es un error de Redis y el ciclo lo reintentaría para siempre: sin streams,
+  el consumidor espera la parada sin tocar Redis.
+- Cada reinicio dejaba un consumidor nuevo (`<host>-<pid>`) en el grupo: había 18 en
+  `sales.cortesia`.
+
+## 2026-12-13 — etapa2-notifications-avisos-identity (Etapa 2)
+
+**Resumen:** notifications consume los streams `identity.usuario` e `identity.solicitud_rol` y manda
+avisos por email: bienvenida al registrarse, contraseña restablecida, solicitud de rol nueva (a cada
+admin activo), solicitud aprobada o rechazada, cambios de rol hechos por un admin y estado de la
+cuenta. Siembra ocho plantillas del sistema, entre ellas `recuperar-contrasena`, que identity pide
+por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/users/{id}/contact` y
+`/api/v1/users/contacts?role=admin`). Spec nuevo `notifications/identity-notices`; se modificaron
+`notifications/event-notifications`, `notifications/delivery` y `notifications/templates`.
+
+**Decisiones:**
+- La idempotencia pasa a ser por destinatario: `(event_id, plantilla, user_id)`. Un evento puede
+  generar varias notificaciones, todas en una transacción.
+- La bienvenida sale solo con `origen=registro`: no a los demo, al alta por admin ni al registro de
+  compra.
+- Un `RolAsignado` o `RolRevocado` con `solicitud_id` no avisa: ya avisó la aprobación, así llega un
+  solo mail. Revocar `customer` tampoco avisa.
+- Las plantillas del sistema que solo usan las reglas de eventos se pueden desactivar (así se apaga
+  un aviso); las de envío directo (`completar-registro`, `verificacion-email`, `compra-confirmada`,
+  `recuperar-contrasena`) siguen dando 409. Con la plantilla inactiva, el evento se confirma sin aviso.
+- Sin admins activos, la solicitud se confirma sin aviso; si quien pide el rol no existe en
+  identity, el evento es inválido.
+- Los roles se nombran de forma legible ("organizador de eventos", "administrador de usuarios").
+
+**Problemas:**
+- El editor de plantillas seguía deshabilitando "Desactivar" en todas las del sistema; se habilita
+  según la misma regla que la API.
+- La verificación con Docker se hizo con otro nombre de proyecto y sin publicar los puertos de la base
+  y de Redis, porque los del stack local estaban en uso.
+- `curl` desde Git Bash rompe los JSON con tildes (`Lucía`): el 400 era de la consola, no del servicio.
 ## 2026-12-13 — etapa2-identity-notificaciones (Etapa 2)
 
 **Resumen:** la parte de identity de la spec `notificaciones-identity`.
@@ -1521,6 +1573,29 @@ y lugares sintéticos con referencia, sin tocar el esquema SQLite.
 - Como el compose fija `name: ticketera`, la verificación desde un clon aparte corrió sobre los volúmenes locales. Se repitió con `-p tkverif` sobre volúmenes nuevos, y lo que había quedado en los volúmenes locales se limpió a mano: el usuario de prueba, la plantilla, los streams y la migración.
 - Con notifications detenido, el pedido tarda unos 7 s en responder, por el timeout y el reintento.
 
+## 2026-12-14 — etapa2-platform-redisinsight (Etapa 2)
+
+**Resumen:** el `docker-compose.yml` suma RedisInsight (`redis/redisinsight:3.10.2`) como inspector
+opcional del Redis local. Arranca solo con `docker compose --profile herramientas up -d --wait`,
+escucha únicamente en `127.0.0.1:5540` (`REDISINSIGHT_PORT`) y trae la conexión `ticketera` al Redis
+del compose. Sirve para mirar los streams y sus grupos de consumidores, la cola de notifications, los
+locks, la caché con TTL y la memoria. Se modificó `platform/local-deployment`.
+
+**Decisiones:**
+- Perfil `herramientas` y no arranque por defecto: ningún servicio lo necesita, y la imagen no tiene
+  autenticación y puede escribir en el Redis compartido.
+- El puerto se publica solo en localhost, a diferencia de los demás contenedores.
+- La licencia (SSPL / EULA) no se acepta por variable: cada persona la acepta en la interfaz.
+- Versión fija de la imagen, como Mailpit. La conexión se carga con `RI_REDIS_*`, sin un JSON montado.
+
+**Problemas:**
+- El healthcheck con `localhost` daba `unhealthy`: dentro del contenedor resuelve a IPv6 y la app solo
+  escucha en IPv4. Se usa `127.0.0.1`.
+- La conexión precargada no aparecía: RedisInsight la crea recién al aceptar la EULA (está así en su
+  código). Quedó en la spec y en el README.
+- Para verificarlo con el stack local corriendo, el proyecto de prueba usó los puertos corridos por
+  variables (`13001`, `18001`…).
+- Las consultas de RedisInsight a internet fallan por TLS con el antivirus local; no afectan su uso.
 ## 2026-12-14 — etapa2-identity-limite-login-configurable (Etapa 2)
 
 **Resumen:** el límite de login de identity, que estaba fijo en el código (30 intentos por IP por
@@ -1540,3 +1615,62 @@ mismos valores por defecto. Desbloquea el stress test, cuya carga sale toda de u
 **Problemas:**
 - El test de 150 intentos simultáneos con 150 hilos agotaba el pool de conexiones del cliente de Redis
   del test. Se corre con 30 hilos que reparten los 150 intentos.
+
+## 2026-12-14 — etapa2-platform-simulador-fase1 (Etapa 2)
+
+**Resumen:** fase 1 del simulador de carga del stress test. El servicio nuevo `services/simulador`, con
+Locust, genera navegación del catálogo y alta de usuarios solo por las APIs públicas:
+- un visitante anónimo pide portada, páginas, búsquedas con términos del dataset y la disponibilidad de
+  sales como detalle;
+- un cliente nuevo se registra con emails `sim-<corrida>-…@example.com`, inicia sesión y consulta sus
+  entradas.
+
+Al terminar, la corrida evalúa los umbrales de p95 y de errores y fija el código de salida. Corre con la
+interfaz web de Locust o sin interfaz, con CSV y HTML por corrida, en un entorno separado (perfil
+`simulador`, proyecto `ticketera-sim`). Se agregó la spec `platform/load-simulator`.
+
+**Decisiones:**
+- El detalle de un evento es la disponibilidad pública de sales, porque el detalle de catalog pide
+  `admin` o `catalog:reader`.
+- La lógica de los escenarios va fuera de Locust, para testearla con un cliente HTTP falso.
+- Protección del entorno de trabajo:
+  - el entrypoint exige `SIM_ENTORNO=simulador`, que solo define `simulador.env.example`;
+  - ese archivo fija `COMPOSE_PROJECT_NAME=ticketera-sim`, que le gana a `name: ticketera`.
+- El estado para el dashboard, las compras y la comparación de caché quedan para changes siguientes.
+
+**Problemas y hallazgos:**
+- Arrancar justo después de cargar eventos dio 404 en el detalle: sales copia los eventos de catalog cada
+  60 s. Se documentó esperar un minuto.
+- Con 100 registros en unos 2 s, todos superaron los 10 s de timeout aunque identity creó las cuentas:
+  el hash Argon2 satura identity. Queda para el informe del stress test.
+- `cargar-eventos --eventos 200` cargó 31 eventos. Queda para revisar en el cargador.
+- Locust ya antepone la operación al motivo de una falla: el motivo quedó solo con el código HTTP.
+
+
+## 2026-12-14 — etapa2-platform-dashboard-central (Etapa 2)
+
+**Resumen:** servicio nuevo `services/dashboard` (N = 7, interfaz :3007 y API :8007), solo para `admin`.
+Muestra en una página si cada servicio está disponible, sus dependencias (PostgreSQL, Redis), los
+indicadores que publica y el estado del mail simulado. El paquete nuevo `ticketera-estadisticas` define el
+contrato de `GET /api/v1/estadisticas` que cada servicio va a publicar. Se agregaron las specs
+`platform/service-statistics` y `dashboard/status-panel`, y la entrada "Dashboard" del menú quedó
+habilitada.
+
+**Decisiones:**
+- El dashboard no tiene base ni Redis propios. Consulta en vivo y en paralelo:
+  - el `/health/ready` de cada servicio;
+  - las estadísticas, con el token de servicio del cliente `dashboard` (`<servicio>:stats_reader`);
+  - el `/readyz` de Mailpit.
+- Un servicio sin la ruta de estadísticas (404) sigue disponible: solo sus indicadores dicen
+  "todavía no publica estadísticas". Ninguno la publica todavía; cada servicio la suma en su change.
+- Caché de 25 s por servicio y consulta, con una sola consulta en curso por clave. "Refrescar" la ignora
+  y la página se actualiza sola cada 30 s durante dos horas como máximo.
+- Los servicios del panel salen de `DASHBOARD_SERVICIOS` (`nombre=url`): sumar uno no cambia código.
+- Puertos 3007/8007, porque 3006/8006 son de recommendations.
+
+**Problemas y hallazgos:**
+- Con sales detenido, el motivo es `timeout` y no "error de conexión": Docker tarda en resolver el nombre
+  de un contenedor detenido. El README acepta los dos.
+- Con los puertos corridos, el login falla si `AUTH_ALLOWED_ORIGINS` no incluye los orígenes 1300x.
+- `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
+  el `up --build` completo falla. La verificación levantó solo los servicios necesarios.

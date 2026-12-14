@@ -20,7 +20,14 @@ from notifications import container as container_module
 from notifications.application import plantillas as up
 from notifications.application.errores import Conflicto, DatosInvalidos, NoEncontrado
 from notifications.domain.canales import Canal
-from notifications.domain.plantillas import MAX_SMS, Plantilla, Variable, VarianteEmail, VarianteSms
+from notifications.domain.plantillas import (
+    MAX_SMS,
+    Plantilla,
+    Variable,
+    VarianteEmail,
+    VarianteSms,
+    se_puede_desactivar,
+)
 from notifications.domain.puertos import FiltroPlantillas
 from notifications.domain.renderizado import PREFIJO_SMS, html_para_vista_previa
 from notifications.infrastructure.email_smtp import logo_data_uri
@@ -135,6 +142,7 @@ class EditorPlantillaState(rx.State):
     pestana: str = "email"
     version: int = 0
     sistema: bool = False
+    desactivable: bool = True
     activa: bool = True
     parametros_json: str = "{}"
     previa_asunto: str = ""
@@ -272,6 +280,7 @@ def _desde_plantilla(s, p: Plantilla) -> None:
     s.pestana = "email" if p.email else "sms"
     s.version = p.version
     s.sistema = p.sistema
+    s.desactivable = se_puede_desactivar(p)
     s.activa = p.activa
 
 
@@ -719,12 +728,12 @@ def _activacion() -> rx.Component:
                     "Desactivar",
                     variant="outline",
                     color_scheme="red",
-                    disabled=E.sistema,
+                    disabled=~E.desactivable,
                     on_click=E.cambiar_activa(False),
                 ),
                 content=rx.cond(
-                    E.sistema,
-                    "Las plantillas del sistema no se pueden desactivar",
+                    ~E.desactivable,
+                    "La piden otros servicios por envío directo: no se puede desactivar",
                     "Baja lógica: los envíos con esta plantilla se rechazan",
                 ),
             ),

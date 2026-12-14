@@ -77,6 +77,8 @@ class EventoGestionIn(BaseModel):
     descripcion: str = Field(min_length=1, max_length=1000)
     lugar: str = Field(min_length=1, max_length=200)
     direccion: str = Field(min_length=1, max_length=200)
+    ciudad: str | None = Field(default=None, max_length=100)
+    provincia: str | None = Field(default=None, max_length=100)
     fecha_inicio: date
     hora_inicio: time
     inicio_venta: datetime
@@ -106,6 +108,7 @@ def test_todo_evento_del_dataset_valida_contra_el_contrato():
     for p in planificar(eventos, ahora=AHORA, factor_precios=1.3, tope_numerados=400).eventos:
         cuerpo = EventoGestionIn.model_validate(adaptar(p.evento))
         assert cuerpo.tipo is not None
+        assert (cuerpo.ciudad, cuerpo.provincia) == (p.evento.lugar.ciudad, p.evento.lugar.provincia)
         assert cuerpo.inicio_venta < datetime.combine(cuerpo.fecha_inicio, cuerpo.hora_inicio, tzinfo=ZONA)
         assert all((s.capacidad % 10 == 0) for s in cuerpo.sectores if s.es_numerado)
 

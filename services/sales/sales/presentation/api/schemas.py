@@ -36,6 +36,26 @@ class ErrorOut(BaseModel):
     code: str | None = Field(default=None, description="Código del error, por ejemplo `EVENT_NOT_FOUND`")
 
 
+class CompraOut(BaseModel):
+    evento_id: str
+    tickets: int = Field(description="Entradas efectivamente vendidas de este usuario en el evento")
+    ultima_compra: datetime = Field(description="Compra más reciente del usuario en el evento")
+
+
+class HistorialOut(BaseModel):
+    usuario_id: str
+    compras: list[CompraOut] = Field(description="Compras confirmadas por evento, lo más reciente primero")
+
+
+class EventoVendidoOut(BaseModel):
+    evento_id: str
+    vendidos: int = Field(description="Entradas efectivamente vendidas (tickets VALIDO)")
+
+
+class EstadisticasEventosOut(BaseModel):
+    eventos: list[EventoVendidoOut] = Field(description="Vendidos por evento, de mayor a menor")
+
+
 class SincronizacionOut(BaseModel):
     evento_id: str
     estado: Literal["PENDIENTE", "HABILITADO", "SUSPENDIDO", "CANCELADO"]

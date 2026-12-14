@@ -1,6 +1,6 @@
 # ADR-0004 — Nombres y vida de las claves en Redis
 
-- **Estado:** propuesta
+- **Estado:** aceptada
 - **Fecha:** 2026-12-13
 - **Spec:** [`nombres-en-redis`](../../.scratch/nombres-en-redis/spec.md)
 - **Explicación para el equipo:** [`docs/redis.md`](../redis.md)
@@ -25,7 +25,8 @@ carpeta de servicio es lo privado de ese servicio.
   `solicitud_rol`), sin abreviaturas. Se exceptúan los sufijos que agrega una librería, como
   `:pybreaker:state`.
 - **Vida acotada:** toda clave interna temporal tiene TTL (caché, locks, límites). Todo stream
-  tiene un tope con `MAXLEN ~`: la fuente durable de un evento es el outbox de la base, no Redis.
+  tiene un tope con `MAXLEN ~`: 10.000 mensajes los de eventos de dominio y 1.000 la señal interna
+  `notifications:cola`. La fuente durable de un evento es el outbox de la base, no Redis.
   Los contadores y el estado de los breakers son las únicas claves sin TTL, porque su tamaño es fijo.
 - **Nada antes de tiempo:** un servicio no crea streams ni grupos para eventos de una etapa que
   todavía no empezó. Por ejemplo, el grupo de notifications sobre `sales.cortesia` espera a la
@@ -33,16 +34,16 @@ carpeta de servicio es lo privado de ese servicio.
 
 ## Qué cambia
 
-| Hoy | Pasa a ser | Dueño |
+| Antes | Ahora | Dueño (PR) |
 |---|---|---|
-| `identity:events:usuario` | `identity.usuario` | identity |
-| `identity:events:solicitud_rol` | `identity.solicitud_rol` | identity |
-| `notifications.cola` (señal interna, no es un evento) | `notifications:cola` | notifications |
-| `notifications:fake-sms:bandeja` y `:fallas` | `notifications:simulador_de_sms:bandeja` y `:fallas` | notifications |
-| `payments:fakegw:<pasarela>:fallas` | `payments:simulador_de_pagos:<pasarela>:fallas` | payments |
-| `sales:cache:stats:disponibilidad:hit` y `:miss` | `...:aciertos` y `...:fallos` (ya hecho en el change de la caché de sales) | sales |
-| Streams `identity.*` y `payments.pago` sin tope | con `MAXLEN ~ 10000` | identity, payments |
-| Grupo `notifications` sobre `sales.cortesia`, creado hoy | se crea en la Etapa III | notifications |
+| `identity:events:usuario` | `identity.usuario` | identity (#222) |
+| `identity:events:solicitud_rol` | `identity.solicitud_rol` | identity (#222) |
+| `notifications.cola` (señal interna, no es un evento) | `notifications:cola` | notifications (#221) |
+| `notifications:fake-sms:bandeja` y `:fallas` | `notifications:simulador_de_sms:bandeja` y `:fallas` | notifications (#221) |
+| `payments:fakegw:<pasarela>:fallas` | `payments:simulador_de_pagos:<pasarela>:fallas` | payments (#220) |
+| `sales:cache:stats:disponibilidad:hit` y `:miss` | `...:aciertos` y `...:fallos` | sales (#219) |
+| Streams `identity.*` y `payments.pago` sin tope | con `MAXLEN ~ 10000` | identity (#222), payments (#220) |
+| Grupo `notifications` sobre `sales.cortesia`, creado de entrada | se crea en la Etapa III | notifications (#221) |
 
 Ya cumplen y no cambian: `payments.pago`, `sales.cortesia`, los breakers
 (`<servicio>:breaker:<destino>`), los locks y límites de sales e identity y las claves de caché.
@@ -67,3 +68,7 @@ Ya cumplen y no cambian: `payments.pago`, `sales.cortesia`, los breakers
   outbox como fuente durable, solo importa si un consumidor queda caído mucho tiempo.
 - Los nombres de los streams aparecen en el `README.md` raíz (pasos de prueba con `redis-cli`): cada
   issue los actualiza.
+- Un Redis que ya tenía datos conserva las claves con los nombres anteriores: nadie las usa ni las
+  borra, y como no tienen TTL quedarían para siempre. Se borran una vez, con los comandos de
+  [`docs/redis.md`](../redis.md#claves-con-nombres-anteriores), o con `docker compose down -v`, que
+  vacía todo el entorno.

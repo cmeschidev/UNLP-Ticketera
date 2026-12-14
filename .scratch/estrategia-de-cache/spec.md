@@ -94,11 +94,11 @@ Numeradas como las preguntas de la entrevista.
 
 ## Issues
 
-| Issue | Servicio | Depende de |
-|---|---|---|
-| [01 — Redis configurado para la caché](issues/01-platform-redis-compose.md) | platform | — |
-| [02 — Listado público con caché](issues/02-catalog-listado.md) | catalog | — |
-| [03 — Disponibilidad con write-through](issues/03-sales-disponibilidad.md) | sales | — |
+| Issue | Servicio | Depende de | Estado |
+|---|---|---|---|
+| [01 — Redis configurado para la caché](issues/01-platform-redis-compose.md) | platform | — | done |
+| [02 — Listado público con caché](issues/02-catalog-listado.md) | catalog | — | ready-for-agent |
+| [03 — Disponibilidad con write-through](issues/03-sales-disponibilidad.md) | sales | — | done (#219) |
 
 ## Testing Decisions
 
@@ -142,3 +142,4 @@ Numeradas como las preguntas de la entrevista.
 - 2026-12-12: creada a partir de la entrevista con `/grilling`. Falta validar el ADR-0003 en el PR de
   documentación; lo valida quien desarrolla la caché.
 - 2026-12-12: ADR-0003 aceptado. Los issues 01, 02 y 03 pasan a ready-for-agent.
+- 2026-12-13: issues 01 y 03 done; queda el 02 (listado de catalog), ready-for-agent.

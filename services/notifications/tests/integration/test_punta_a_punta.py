@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from notifications.container import Container
 from notifications.domain.canales import Canal
 from notifications.domain.notificacion import Notificacion
+from notifications.infrastructure.cola import STREAM_COLA
 from notifications.infrastructure.redis_client import crear_cliente_redis
 from notifications.infrastructure.resiliencia import crear_breaker
 from notifications.infrastructure.sms_http import CanalSmsHttp
@@ -65,6 +66,7 @@ def contenedor(db, database_url, redis_url, canales, directorio=None, intervalo=
         intervalo_entrega_segundos=intervalo,
         backoff_segundos=1,
         max_intentos=3,
+        consumir_etapa_iii=True,
     )
     return Container(
         settings,
@@ -161,7 +163,7 @@ def test_sin_redis_el_sondeo_entrega_igual(db, database_url, redis_url, redis_cl
     c = contenedor(db, database_url, redis_url, canales, intervalo=1)
     c.__dict__["redis_espera"] = crear_cliente_redis("redis://127.0.0.1:1/0")  # la espera no tiene Redis
     with TestClient(create_app(c)) as cliente:
-        redis_client.delete("notifications.cola")
+        redis_client.delete(STREAM_COLA)
         pedir(cliente, "k-sondeo")
         esperar(lambda: canales[Canal.EMAIL].enviados, 10)
 

@@ -10,7 +10,7 @@ resiliencia) y cómo queda registrado y se consulta cada envío.
 
 ### Requirement: Destinatario resuelto en identity
 Para los envíos generados por eventos, el servicio SHALL obtener el email vigente del `user_id` con
-`GET /api/v1/usuarios/{user_id}/contacto` de identity, autenticado con su token de servicio (cliente
+`GET /api/v1/users/{user_id}/contact` de identity, autenticado con su token de servicio (cliente
 `notifications`), al momento de enviar. Ese email MUST NOT guardarse en el registro del envío más allá
 del intento. Los envíos directos usan el email o el teléfono que trae el pedido, sin consultar a
 identity.
@@ -33,6 +33,10 @@ identity.
 - **GIVEN** identity detenido
 - **WHEN** se entrega un envío directo con el email en el pedido
 - **THEN** el mail se envía a ese email sin llamar a identity
+
+#### Scenario: Ruta de contacto de identity
+- **WHEN** se entrega una notificación generada por un evento para un `user_id`
+- **THEN** el servicio pide `GET /api/v1/users/{user_id}/contact` a identity con su token de servicio y usa el `email` de la respuesta
 
 ### Requirement: Entrega por email con plantillas
 El servicio SHALL entregar los envíos de canal `email` a través de un servidor SMTP configurable. Usa
@@ -161,9 +165,9 @@ y un botón "Plantillas" que lleva a `/plantillas`. Sin el rol `admin` MUST most
 ### Requirement: Cola durable con aviso de encolado
 Todo envío, directo o generado por un evento, SHALL quedar en la cola durable de la base como
 `pendiente` antes de entregarse. Después de confirmar la transacción, el servicio SHALL publicar un
-aviso en el stream de Redis `notifications.cola` para que un worker entregue sin esperar el próximo
-ciclo. Si Redis falla, el envío MUST quedar encolado igual, y el worker MUST seguir entregando por
-sondeo periódico.
+aviso en el stream interno de Redis `notifications:cola` para que un worker entregue sin esperar el
+próximo ciclo. Si Redis falla, el envío MUST quedar encolado igual, y el worker MUST seguir
+entregando por sondeo periódico.
 
 #### Scenario: Entrega inmediata
 - **GIVEN** el worker esperando, con Redis disponible
@@ -179,3 +183,23 @@ sondeo periódico.
 - **GIVEN** envíos `pendiente` en la base y el servicio detenido
 - **WHEN** el servicio arranca
 - **THEN** el worker los entrega sin necesidad de un aviso nuevo
+
+### Requirement: Contactos de los admins en identity
+Para los avisos a los admins, el servicio SHALL obtener la lista con
+`GET /api/v1/users/contacts?role=admin` de identity, con su token de servicio y con el mismo timeout,
+reintentos y circuit breaker que el contacto individual. Una respuesta que no es una lista de
+contactos con email SHALL tratarse como falla transitoria.
+
+#### Scenario: Lista de admins
+- **GIVEN** identity con dos admins activos
+- **WHEN** el servicio pide los contactos de los admins
+- **THEN** recibe los dos `user_id` con su email y su nombre
+
+#### Scenario: Identity no responde
+- **GIVEN** identity no responde
+- **WHEN** el servicio pide los contactos de los admins
+- **THEN** reintenta y, si sigue fallando, informa una falla transitoria sin registrar avisos
+
+#### Scenario: Respuesta inválida
+- **WHEN** identity responde 200 con un cuerpo que no es una lista
+- **THEN** se trata como falla transitoria

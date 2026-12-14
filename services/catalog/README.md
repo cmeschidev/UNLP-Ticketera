@@ -13,9 +13,11 @@ El catálogo es público:
   Acepta `page` (default 1) y `size` (default 20, máximo 100) y responde
   `{"items": [...], "page": 1, "size": 20, "total": 9}`. Filtros opcionales: `q` (1 a 100
   caracteres, busca en el nombre o el lugar sin distinguir mayúsculas; `%` y `_` son literales),
-  `desde` y `hasta` (fechas ISO, rango inclusivo sobre `fecha_inicio`); `desde` posterior a `hasta`
-  da 422 con `campo`. El total cuenta con el mismo filtro. Cada evento incluye `nombre`,
-  `fecha_inicio`, `hora_inicio`, `lugar`, `precio_desde`, `sectores`, `tipo`, `owner_id` (el `sub`
+  `desde` y `hasta` (fechas ISO, rango inclusivo sobre `fecha_inicio`), `provincia` y `ciudad`
+  (localidad estructurada, sin distinguir mayúsculas) y `tipo` (uno de los seis vigentes); `desde`
+  posterior a `hasta` da 422 con `campo`. El total cuenta con el mismo filtro. Cada evento incluye `nombre`,
+  `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `ciudad`, `provincia` (nulas si no se cargaron),
+  `precio_desde`, `sectores`, `tipo`, `owner_id` (el `sub`
   del organizador en identity), `moneda` (siempre `ARS`, la de todos los precios) y las rutas
   relativas `imagen_hero` e `imagen_tile` (o `null`). No exige sesión. Los fallos
   dan mensajes genéricos (503 si la base no está disponible, 500 ante fallos inesperados) y no
@@ -24,7 +26,8 @@ El catálogo es público:
   `catalog/event-contract`), separada de la gestión del organizador. Exige un token de servicio
   con el rol `catalog:reader` o un usuario `admin` (sin token 401; sin esos roles 403) y devuelve
   `evento_id`, `owner_id`, `nombre`, `estado` (`publicado`), `inicio` y `fin` en UTC
-  (`fin` es `null` si el evento no tiene fecha de fin), `version_evento`, `inicio_venta`,
+  (`fin` es `null` si el evento no tiene fecha de fin), `ciudad` y `provincia` (o `null`),
+  `version_evento`, `inicio_venta`,
   `moneda` (`ARS`) y `sectores` (con `asientos_por_fila`): la configuración mínima para que
   sales sincronice el inventario por ID sin recorrer el listado. Suma, como datos descriptivos,
   `lugar` y las rutas `imagen_hero` e `imagen_tile` (o `null`), que sales guarda para mostrar las
