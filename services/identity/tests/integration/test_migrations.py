@@ -21,6 +21,7 @@ def test_migracion_crea_las_tablas_en_el_schema_identity(engine):
         "cliente_servicio",
         "cliente_servicio_rol",
         "solicitud_rol",
+        "token_recuperacion",
     } <= tablas
     assert inspector.get_table_names(schema="public") == []
     with engine.connect() as conn:
@@ -222,6 +223,25 @@ def test_streams_con_punto_renombra_el_outbox_y_vuelve(engine, database_url):
         assert result.returncode == 0, result.stderr
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM outbox WHERE event_id LIKE 'ev-mig-%'"))
+
+
+def test_downgrade_de_token_recuperacion_y_vuelta(engine, database_url):
+    """El downgrade borra solo la tabla de tokens de recuperación y se vuelve a aplicar."""
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", "e5b2c8d1f047")
+    assert result.returncode == 0, result.stderr
+    try:
+        tablas = set(inspect(engine).get_table_names(schema="identity"))
+        assert "token_recuperacion" not in tablas and "usuario" in tablas
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    inspector = inspect(engine)
+    assert inspector.get_pk_constraint("token_recuperacion")["constrained_columns"] == ["usuario_id"]
+    assert [tuple(c["column_names"]) for c in inspector.get_unique_constraints("token_recuperacion")] == [
+        ("token_hash",)
+    ]
 
 
 def test_el_modelo_coincide_con_las_migraciones(database_url):

@@ -56,3 +56,12 @@ class SesionInvalida(ApplicationError):
 
 class ClienteInvalido(ApplicationError):
     """401 `invalid_client`: cliente inexistente, inactivo o secreto incorrecto (indistinguibles)."""
+
+
+class TokenRecuperacionInvalido(ApplicationError):
+    """400 con un mensaje único: token inexistente, usado, vencido o de una cuenta desactivada."""
+
+    MENSAJE = "El link no es válido o venció. Pedí uno nuevo."
+
+    def __init__(self) -> None:
+        super().__init__(self.MENSAJE)

@@ -491,9 +491,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
-       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Como `u-prueba` no existe,
-       identity responde 404 en `GET /api/v1/users/{id}/contact` y la notificación termina `fallida` con
-       `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
+       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Identity ya expone el
+       contacto en `GET /api/v1/users/{id}/contact`, pero notificaciones todavía lo pide en la ruta
+       vieja hasta `etapa2-notifications-avisos-identity`: identity responde 404 y la notificación
+       termina `fallida` con `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
 18. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
     de cada servicio empieza con el logo, que lleva al catálogo, conserva sus elementos propios y
     termina con un ícono de persona:
@@ -582,6 +583,34 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     5. Como admin, en `http://localhost:3005/plantillas/bienvenida`, "Desactivar": un registro nuevo ya no
        recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
        siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
+22. Recuperación de contraseña (`identity`, con notificaciones y Mailpit). La plantilla
+    `recuperar-contrasena` la va a sembrar notificaciones (`etapa2-notifications-avisos-identity`); hasta
+    entonces se crea una vez en `http://localhost:3005/plantillas`, como admin: nombre
+    `recuperar-contrasena`, variables `nombre`, `link` (secreta) y `vigencia_minutos`, y una variante email
+    con el link.
+    1. En `http://localhost:3001/login`, "¿Olvidaste tu contraseña?" lleva a `/recuperar`. Con
+       `cliente@ticketera.local` se ve "Si el email corresponde a una cuenta, te mandamos un link…", y en
+       `http://localhost:8025` aparece el mail con el link. Con un email que no existe se ve el mismo
+       mensaje y no llega nada.
+    2. El link abre `/restablecer`: con dos contraseñas iguales de 8 caracteres o más, lleva al login con
+       "Contraseña actualizada. Iniciá sesión.". La contraseña vieja ya no sirve, la sesión que estaba
+       abierta en otro navegador se cierra al renovarse y el link no sirve una segunda vez.
+    3. El evento sale por `identity.usuario` con solo el `user_id`:
+       `docker compose exec redis redis-cli XRANGE identity.usuario - +` muestra `ContrasenaRestablecida`.
+    4. Pedir otro link enseguida muestra el mismo mensaje, pero no llega un segundo mail en el minuto. Más
+       de 10 pedidos por minuto desde la misma IP muestran "Demasiados pedidos".
+    5. Con `docker compose stop notifications`, el pedido muestra el mismo mensaje y no deja un link
+       vigente; al volver a levantarlo, se puede pedir de nuevo enseguida.
+    6. Los servicios leen el contacto de un usuario con el cliente `notifications`:
+
+       ```bash
+       TOKEN=$(curl -s -u notifications:dev-notifications-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -s -H "Authorization: Bearer $TOKEN" 'http://localhost:8001/api/v1/users/contacts?role=admin'
+       ```
+
+       Responde la lista con `admin@ticketera.local`. `GET /api/v1/users/{id}/contact` devuelve el email
+       y el nombre de una cuenta, y sin ese cliente responde 403.
 
 ### Detener y resetear
 

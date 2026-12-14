@@ -1,4 +1,4 @@
-"""Relay del outbox a Redis Streams y limpieza de refresh tokens vencidos.
+"""Relay del outbox a Redis Streams y limpieza de refresh tokens y tokens de recuperación viejos.
 
 Cada ciclo toma hasta 100 eventos pendientes con `FOR UPDATE SKIP LOCKED` (varias réplicas no
 se pisan), hace un `XADD` por evento y marca `published_at`. Si Redis falla, los eventos
@@ -86,11 +86,15 @@ class OutboxRelay:
 
     def limpiar_vencidos(self) -> int:
         with SqlUnitOfWork(self.engine) as uow:
-            borrados = uow.sesiones.borrar_vencidos(self._now() - RETENCION_TOKENS_VENCIDOS)
+            antes_de = self._now() - RETENCION_TOKENS_VENCIDOS
+            borrados = uow.sesiones.borrar_vencidos(antes_de)
+            recuperaciones = uow.recuperaciones.borrar_viejos(antes_de)
             uow.commit()
         self._last_cleanup = self._now()
         if borrados:
             log.info("refresh_tokens_vencidos_borrados", borrados=borrados)
+        if recuperaciones:
+            log.info("tokens_recuperacion_borrados", borrados=recuperaciones)
         return borrados
 
     def _cleanup_due(self) -> bool:
