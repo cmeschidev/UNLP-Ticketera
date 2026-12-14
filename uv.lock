@@ -799,6 +799,7 @@ dependencies = [
     { name = "tenacity" },
     { name = "ticketera-assets" },
     { name = "ticketera-auth" },
+    { name = "ticketera-estadisticas" },
     { name = "ticketera-logging" },
     { name = "ticketera-ui" },
 ]
@@ -821,6 +822,7 @@ requires-dist = [
     { name = "tenacity", specifier = ">=9" },
     { name = "ticketera-assets", editable = "packages/ticketera-assets" },
     { name = "ticketera-auth", editable = "packages/ticketera-auth" },
+    { name = "ticketera-estadisticas", editable = "packages/ticketera-estadisticas" },
     { name = "ticketera-logging", editable = "packages/ticketera-logging" },
     { name = "ticketera-ui", editable = "packages/ticketera-ui" },
 ]
