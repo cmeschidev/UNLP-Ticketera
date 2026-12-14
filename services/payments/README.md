@@ -54,7 +54,8 @@ Estados: `pendiente` → `en_gateway` → `aprobado` (final). Un pago rechazado 
 ### Eventos (asincrónico)
 
 Stream de Redis `payments.pago`, escrito con outbox transaccional (entrega al menos una vez:
-deduplicar por `event_id`):
+deduplicar por `event_id`). Redis conserva unos 10.000 eventos como máximo (`MAXLEN ~`); la fuente
+durable es el outbox:
 
 | `event_type` | `data` |
 |---|---|
@@ -95,7 +96,8 @@ Envoltorio: `event_id`, `event_type`, `version` (`1`), `occurred_at`, `request_i
   (`pybreaker`): 5 fallas lo abren 30 segundos. Su estado se guarda en Redis y lo comparten todos
   los procesos.
 - **Fallas inyectables** (variables al arrancar, y en caliente desde `/simulador` o
-  `PUT /api/v1/simulador/fallas/<gateway>`):
+  `PUT /api/v1/simulador/fallas/<gateway>`), guardadas en Redis en
+  `payments:simulador_de_pagos:<gateway>:fallas`:
 
   | Variable | Efecto |
   |---|---|

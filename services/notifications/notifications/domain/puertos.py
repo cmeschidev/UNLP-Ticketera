@@ -108,6 +108,15 @@ class FiltroEnvios:
     desde: str | None = None  # cursor: id de la última notificación de la página anterior
 
 
+@dataclass(frozen=True)
+class ConteoCanal:
+    """Envíos de un canal: todos los pendientes, y los enviados y fallidos creados desde una fecha."""
+
+    pendientes: int = 0
+    enviadas: int = 0
+    fallidas: int = 0
+
+
 class NotificacionRepository(Protocol):
     def agregar(self, n: Notificacion) -> None:
         """Lanza `EventoDuplicado` si ya existe la notificación del mismo evento y plantilla."""
@@ -120,6 +129,13 @@ class NotificacionRepository(Protocol):
         """La pendiente más antigua lista para entregar, bloqueada para esta transacción."""
 
     def listar(self, filtro: FiltroEnvios) -> tuple[list[Notificacion], str | None]: ...
+
+    def contar_por_canal(self, desde: datetime) -> dict[Canal, ConteoCanal]:
+        """Pendientes de cualquier fecha, y enviados y fallidos creados desde `desde`. Un canal sin
+        envíos no aparece. Solo lee: no bloquea filas."""
+
+    def pendiente_mas_antiguo(self) -> datetime | None:
+        """`creada_en` del pendiente más antiguo, o `None` si no hay pendientes."""
 
 
 class IdempotenciaRepository(Protocol):
