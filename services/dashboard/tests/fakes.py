@@ -35,21 +35,35 @@ def estado(servicio: str, **cambios) -> dict:
 
 
 class TokensFalsos:
-    """Imita a `ServiceTokenProvider`: entrega tokens numerados o falla como identity caída."""
+    """Imita a `ServiceTokenProvider`: guarda el token hasta que se invalida, serializa los pedidos con
+    un lock, tarda `demora` segundos en emitir uno nuevo, o falla como identity caída."""
 
-    def __init__(self, caido: bool = False) -> None:
+    def __init__(self, caido: bool = False, demora: float = 0.0) -> None:
         self.caido = caido
+        self.demora = demora
         self.emitidos = 0
         self.invalidados: list[str] = []
+        self._vigente: str | None = None
+        self._lock = asyncio.Lock()
 
     async def get_token(self) -> str:
-        if self.caido:
-            raise ServiceTokenUnavailable("identity no responde")
-        self.emitidos += 1
-        return f"t-{self.emitidos}"
+        if self._vigente:
+            return self._vigente
+        async with self._lock:
+            if self._vigente:
+                return self._vigente
+            if self.demora:
+                await asyncio.sleep(self.demora)
+            if self.caido:
+                raise ServiceTokenUnavailable("identity no responde")
+            self.emitidos += 1
+            self._vigente = f"t-{self.emitidos}"
+            return self._vigente
 
     def invalidate(self, token: str) -> None:
         self.invalidados.append(token)
+        if self._vigente == token:
+            self._vigente = None
 
 
 class Servicios:
