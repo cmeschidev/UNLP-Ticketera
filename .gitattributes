@@ -11,6 +11,7 @@
 *.md text eol=lf
 .python-version text eol=lf
 .env.example text eol=lf
+simulador.env.example text eol=lf
 Dockerfile text eol=lf
 packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/instantaneas/* text eol=lf
 packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/etapas/pares.csv text eol=lf

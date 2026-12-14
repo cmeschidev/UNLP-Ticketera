@@ -503,6 +503,48 @@ services:
       retries: 6
       start_period: 20s
 
+  # Simulador de carga (Locust): solo con el perfil `simulador` y en su propio proyecto de compose,
+  # nunca contra el entorno de trabajo. Interfaz web en 127.0.0.1:${SIMULADOR_PORT}. Ver
+  # services/simulador/README.md:
+  #   docker compose -p ticketera-sim --env-file simulador.env --profile simulador up --build simulador
+  simulador:
+    build:
+      context: .
+      dockerfile: services/simulador/Dockerfile
+    profiles: ["simulador"]
+    ports:
+      - "127.0.0.1:${SIMULADOR_PORT:-8089}:8089"
+    environment:
+      # URLs internas, como las de db-init. El entrypoint exige SIM_ENTORNO=simulador (simulador.env).
+      SIM_IDENTITY_API: http://identity:8001
+      SIM_CATALOG_API: http://catalog:8002
+      SIM_SALES_API: http://sales:8003
+      SIM_ENTORNO: ${SIM_ENTORNO:-}
+      SIM_CORRIDA: ${SIM_CORRIDA:-}
+      SIM_P95_MS: ${SIM_P95_MS:-1000}
+      SIM_MAX_ERRORES: ${SIM_MAX_ERRORES:-0.01}
+      SIM_BUSQUEDAS_SIN_RESULTADO: ${SIM_BUSQUEDAS_SIN_RESULTADO:-0.1}
+      SIM_TIMEOUT_S: ${SIM_TIMEOUT_S:-10}
+      SIM_PESO_VISITANTE: ${SIM_PESO_VISITANTE:-9}
+      SIM_PESO_CLIENTE: ${SIM_PESO_CLIENTE:-1}
+      # Modo sin interfaz: LOCUST_HEADLESS=true con usuarios, tasa y duración fijos.
+      LOCUST_HEADLESS: ${LOCUST_HEADLESS:-false}
+      LOCUST_USERS: ${LOCUST_USERS:-50}
+      LOCUST_SPAWN_RATE: ${LOCUST_SPAWN_RATE:-5}
+      LOCUST_RUN_TIME: ${LOCUST_RUN_TIME:-5m}
+      LOCUST_STOP_TIMEOUT: ${LOCUST_STOP_TIMEOUT:-10}
+    volumes:
+      # CSV y HTML de las corridas sin interfaz, con el id de corrida en el nombre
+      - ./resultados-simulador:/resultados
+    restart: "no"
+    depends_on:
+      identity:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      sales:
+        condition: service_healthy
+
 volumes:
   pgdata:
   redisdata:

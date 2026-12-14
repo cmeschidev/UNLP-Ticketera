@@ -39,3 +39,7 @@ scripts/video/salida/
 
 # Estado reanudable de las etapas de construcción del dataset (local, no versionado)
 packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/etapas/*-estado*.json
+
+# Simulador de carga: entorno local y resultados de las corridas
+simulador.env
+resultados-simulador/

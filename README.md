@@ -16,13 +16,15 @@ levanta completo con Docker.
 .
 ├── docker-compose.yml        # sistema completo: PostgreSQL, Redis, db-init y los servicios
 ├── .env.example              # variables configurables y sus valores por defecto
+├── simulador.env.example     # entorno separado del simulador de carga (proyecto ticketera-sim)
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta
 │   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
 │   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
-│   └── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
+│   ├── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
+│   └── simulador/            # simulador de carga con Locust (perfil simulador, interfaz :8089)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
@@ -97,6 +99,7 @@ docker compose up --wait
 | `notifications` (API) | 8005 | `NOTIFICATIONS_API_PORT` | `http://localhost:8005/docs` (Swagger) |
 | `mailpit` (mail simulado) | 8025 | `MAILPIT_UI_PORT` | `http://localhost:8025` (bandeja de entrada) |
 | `redisinsight` (inspector de Redis, opcional) | 5540, solo en localhost | `REDISINSIGHT_PORT` | `http://localhost:5540`; arranca solo con `--profile herramientas` (paso 24) |
+| `simulador` (Locust, solo con el perfil `simulador`) | 8089, solo en `127.0.0.1` | `SIMULADOR_PORT` | `http://127.0.0.1:8089`; en su entorno separado, `http://127.0.0.1:18089` |
 
 Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
 `payments` = 4, `notifications` = 5) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
@@ -624,6 +627,34 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        de notifications.
     4. `docker compose --profile herramientas stop redisinsight` lo detiene sin tocar el resto. El
        `docker compose down -v` de abajo también lo borra, con su configuración.
+
+25. Simulador de carga (`simulador`, en su propio proyecto `ticketera-sim`, sin tocar este entorno; detalle
+    en [services/simulador/README.md](services/simulador/README.md)):
+    1. `docker compose --profile simulador config --services` lista `simulador`, y
+       `docker compose config --services` no: sin el perfil, el simulador no se crea.
+    2. Levantar el entorno separado, cargarle eventos y esperar un minuto (sales los copia de catalog cada
+       60 s):
+
+       ```bash
+       cp simulador.env.example simulador.env
+       docker compose -p ticketera-sim --env-file simulador.env up --build --wait
+       docker compose -p ticketera-sim --env-file simulador.env run --rm db-init cargar-eventos --eventos 200
+       ```
+
+    3. Una corrida corta sin interfaz termina con código 0, informa en el log que "la corrida cumple los
+       umbrales" y deja `resultados-simulador/prueba1.html` y los CSV:
+
+       ```bash
+       LOCUST_HEADLESS=true LOCUST_USERS=50 LOCUST_SPAWN_RATE=10 LOCUST_RUN_TIME=60s SIM_CORRIDA=prueba1 \
+         docker compose -p ticketera-sim --env-file simulador.env --profile simulador run --rm simulador
+       ```
+
+    4. Con `docker compose -p ticketera-sim --env-file simulador.env --profile simulador up simulador`, la
+       interfaz de Locust responde en `http://127.0.0.1:18089`.
+    5. Sin `SIM_ENTORNO=simulador` (por ejemplo, `docker compose --profile simulador run --rm simulador` en
+       este entorno), el simulador no arranca y explica cómo levantar el entorno separado.
+    6. `docker compose -p ticketera-sim --env-file simulador.env --profile simulador down -v` borra el
+       entorno del simulador y deja intactos los datos de este.
 
 ### Detener y resetear
 
