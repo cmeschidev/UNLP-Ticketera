@@ -98,8 +98,8 @@ Las secciones vacías no se muestran. Ventas no aparece hasta que sales tenga un
 | `TICKETERA_SALES_UI_URL` | `http://localhost:3003` |
 | `TICKETERA_PAYMENTS_UI_URL` | `http://localhost:3004` |
 | `TICKETERA_NOTIFICATIONS_UI_URL` | `http://localhost:3005` |
-| `TICKETERA_DASHBOARD_UI_URL` | `http://localhost:3006` |
-| `TICKETERA_MENU_DASHBOARD` | `false` (habilitar cuando exista el dashboard) |
+| `TICKETERA_DASHBOARD_UI_URL` | `http://localhost:3006`; el compose la fija en `:3007`, donde corre el dashboard |
+| `TICKETERA_MENU_DASHBOARD` | `false`; el compose la prende, porque el dashboard ya existe |
 | `TICKETERA_MENU_MIS_EVENTOS` | `false`; el compose la prende, porque `/owner/events` de catalog ya existe |
 
 Las URLs se leen en ejecución: cambiarlas no exige recompilar la interfaz. Los valores al compilar solo

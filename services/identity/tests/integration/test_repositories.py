@@ -64,6 +64,15 @@ class Limiter:
     def registrar_fallo_cliente(self, ip, client_id):
         return None
 
+    def registrar_pedido_recuperacion(self, ip):
+        return None
+
+    def reservar_envio_recuperacion(self, email):
+        return True
+
+    def liberar_envio_recuperacion(self, email):
+        return None
+
 
 @pytest.fixture
 def deps(db):
@@ -96,7 +105,7 @@ def test_registro_persiste_usuario_roles_y_evento(deps, db):
     with db.connect() as conn:
         payload = conn.execute(select(OutboxRow.payload)).scalar_one()
     assert payload["event_type"] == "UsuarioRegistrado" and payload["version"] == 1
-    assert payload["data"] == {"user_id": usuario.id, "nombre": "Ana", "roles": ["customer"]}
+    assert payload["data"] == {"user_id": usuario.id, "nombre": "Ana", "roles": ["customer"], "origen": "registro"}
     assert "ana@example.com" not in str(payload)
 
 
@@ -306,3 +315,153 @@ def test_el_secreto_no_se_guarda_en_claro(db, database_url):
         fila = conn.execute(text("SELECT * FROM cliente_servicio")).mappings().one()
     assert "secreto-de-sales-123" not in str(dict(fila))
     assert fila["secret_hash"].startswith("$argon2id$")
+
+
+# --- Recuperación de contraseña y contactos ------------------------------------------------------
+
+
+def _token(usuario_id, ahora, hash_="a" * 64):
+    from identity.domain.recuperacion import VIGENCIA, TokenRecuperacion
+
+    return TokenRecuperacion(usuario_id, hash_, ahora, ahora + VIGENCIA)
+
+
+def test_token_de_recuperacion_uno_por_cuenta_y_consumo_unico(deps, db):
+    from identity.domain.recuperacion import TokenRecuperacion
+
+    usuario = registrar(deps)
+    ahora = datetime.now(UTC)
+    primero, valor1 = TokenRecuperacion.emitir(usuario.id, ahora=ahora)
+    segundo, valor2 = TokenRecuperacion.emitir(usuario.id, ahora=ahora)
+    with SqlUnitOfWork(db) as uow:
+        uow.recuperaciones.guardar(primero)
+        uow.recuperaciones.guardar(segundo)  # reemplaza al primero
+        uow.commit()
+
+    with SqlUnitOfWork(db) as uow:
+        assert uow.recuperaciones.consumir(primero.token_hash, ahora) is None
+        assert uow.recuperaciones.consumir(segundo.token_hash, ahora) == usuario.id
+        assert uow.recuperaciones.consumir(segundo.token_hash, ahora) is None
+        uow.commit()
+    with db.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM token_recuperacion")).scalar() == 1
+
+
+def test_token_de_recuperacion_vencido_y_anulado(deps, db):
+    usuario = registrar(deps)
+    ahora = datetime.now(UTC)
+    with SqlUnitOfWork(db) as uow:
+        uow.recuperaciones.guardar(_token(usuario.id, ahora))
+        uow.commit()
+
+    with SqlUnitOfWork(db) as uow:
+        assert uow.recuperaciones.consumir("a" * 64, ahora + timedelta(minutes=30)) is None
+        assert uow.recuperaciones.anular(usuario.id, "b" * 64) is False
+        assert uow.recuperaciones.anular(usuario.id, "a" * 64) is True
+        uow.commit()
+
+
+def test_dos_consumos_concurrentes_del_mismo_token(deps, db):
+    usuario = registrar(deps)
+    ahora = datetime.now(UTC)
+    with SqlUnitOfWork(db) as uow:
+        uow.recuperaciones.guardar(_token(usuario.id, ahora))
+        uow.commit()
+    barrier = threading.Barrier(2)
+
+    def consumir(_):
+        with SqlUnitOfWork(db) as uow:
+            barrier.wait()
+            resultado = uow.recuperaciones.consumir("a" * 64, ahora)
+            uow.commit()
+            return resultado
+
+    with ThreadPoolExecutor(2) as pool:
+        resultados = list(pool.map(consumir, range(2)))
+
+    assert resultados.count(None) == 1 and resultados.count(usuario.id) == 1
+
+
+def test_restablecer_concurrente_publica_un_solo_evento(deps, db):
+    from identity.application.errors import TokenRecuperacionInvalido
+    from identity.application.recuperacion import RestablecerContrasena
+    from identity.domain.recuperacion import TokenRecuperacion
+
+    usuario = registrar(deps)
+    token, valor = TokenRecuperacion.emitir(usuario.id, ahora=deps.clock.ahora())
+    with SqlUnitOfWork(db) as uow:
+        uow.recuperaciones.guardar(token)
+        uow.commit()
+    barrier = threading.Barrier(2)
+
+    def confirmar(_):
+        barrier.wait()
+        try:
+            RestablecerContrasena(deps)(token=valor, password="nueva-clave-1")
+            return 204
+        except TokenRecuperacionInvalido:
+            return 400
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(confirmar, range(2))) == [204, 400]
+    assert outbox_types(db).count("ContrasenaRestablecida") == 1
+    with SqlUnitOfWork(db) as uow:
+        assert uow.usuarios.por_id(usuario.id).password_hash == "h$" + "nueva-clave-1"[::-1]
+
+
+def test_borrar_tokens_de_recuperacion_viejos(deps, db):
+    usuario = registrar(deps)
+    otro = registrar(deps, "otro@example.com")
+    ahora = datetime.now(UTC)
+    with SqlUnitOfWork(db) as uow:
+        uow.recuperaciones.guardar(_token(usuario.id, ahora - timedelta(days=40)))
+        uow.recuperaciones.guardar(_token(otro.id, ahora, "c" * 64))
+        assert uow.recuperaciones.borrar_viejos(ahora - timedelta(days=30)) == 1
+        uow.commit()
+
+
+def test_contactos_admin(deps, db):
+    a = registrar(deps, "b-admin@example.com")
+    b = registrar(deps, "a-ia@example.com")
+    c = registrar(deps, "c-inactivo@example.com")
+    d = registrar(deps, "d-dos@example.com")
+    registrar(deps, "cliente@example.com")
+    actor = Actor.de("admin-id", {"admin"})
+    for usuario, rol in ((a, "admin"), (b, "identity:admin"), (c, "admin"), (d, "admin"), (d, "identity:admin")):
+        AsignarRol(deps)(actor=actor, usuario_id=usuario.id, rol=rol)
+    DesactivarUsuario(deps)(actor_id="admin-id", usuario_id=c.id)
+
+    with SqlUnitOfWork(db) as uow:
+        emails = [u.email.valor for u in uow.usuarios.contactos_admin()]
+    assert emails == ["a-ia@example.com", "b-admin@example.com", "d-dos@example.com"]
+
+
+# --- estadísticas -------------------------------------------------------------------------------
+
+
+def test_contar_cuentas_por_estado_y_por_rol(deps, db):
+    with SqlUnitOfWork(db) as uow:
+        assert uow.usuarios.contar_por_estado() == (0, 0)
+        assert uow.usuarios.contar_activos_por_rol() == []
+    ana = registrar(deps, email="ana@example.com")
+    registrar(deps, email="beto@example.com")
+    caro = registrar(deps, email="caro@example.com")
+    AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=ana.id, rol="event_owner")
+    AsignarRol(deps)(actor=Actor.de("admin", {"admin"}), usuario_id=caro.id, rol="payments:operador")
+    DesactivarUsuario(deps)(actor_id="admin", usuario_id=caro.id)
+
+    with SqlUnitOfWork(db) as uow:
+        assert uow.usuarios.contar_por_estado() == (2, 1)
+        # solo cuentas activas, ordenadas por rol; el rol de la cuenta desactivada no aparece
+        assert uow.usuarios.contar_activos_por_rol() == [("customer", 1), ("event_owner", 1)]
+
+
+def test_contar_eventos_sin_publicar(deps, db):
+    registrar(deps, email="ana@example.com")
+    registrar(deps, email="beto@example.com")
+    with db.begin() as conn:
+        primero = conn.execute(select(func.min(OutboxRow.id))).scalar_one()
+        conn.execute(OutboxRow.__table__.update().where(OutboxRow.id == primero).values(published_at=datetime.now(UTC)))
+
+    with SqlUnitOfWork(db) as uow:
+        assert uow.outbox.contar_sin_publicar() == 1

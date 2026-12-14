@@ -16,6 +16,8 @@ from catalog.domain.errors import (
 )
 from catalog.domain.evento import (
     DESCRIPCION_MAX,
+    MENSAJE_FIN_INCOMPLETO,
+    MENSAJE_FIN_POSTERIOR,
     MENSAJE_VENTA_ANTERIOR,
     ZONA_REFERENCIA,
     DatosEdicionEvento,
@@ -59,6 +61,20 @@ def evento(**kwargs):
     }
     datos.update(kwargs)
     return Evento(**datos)
+
+
+def test_evento_con_localidad_normaliza_y_conserva():
+    e = evento(ciudad="  La Plata  ", provincia="Buenos Aires")
+    assert e.ciudad == "La Plata" and e.provincia == "Buenos Aires"
+    assert evento(ciudad="").ciudad is None
+    assert evento(provincia="   ").provincia is None
+
+
+@pytest.mark.parametrize("campo", ["ciudad", "provincia"])
+def test_evento_con_localidad_demasiado_larga(campo):
+    with pytest.raises(DatoInvalido) as exc:
+        evento(**{campo: "x" * 101})
+    assert exc.value.campo == campo
 
 
 def test_sector_valido_normaliza_y_conserva_valores():
@@ -315,6 +331,74 @@ def test_editar_basico_no_deja_estado_parcial_si_falla_una_validacion():
     assert exc.value.campo == "nombre"
     assert e.nombre == "Concierto de primavera"
     assert e.lugar == "Teatro Argentino"
+
+
+# ---------------------------------------------------------------------------
+# Fin del evento: opcional por compatibilidad, completo y posterior al inicio.
+# ---------------------------------------------------------------------------
+
+
+def test_crear_borrador_sin_fin_conserva_la_compatibilidad():
+    e = Evento.crear_borrador(**datos_creacion())
+
+    assert e.fecha_fin is None and e.hora_fin is None
+
+
+def test_crear_borrador_acepta_un_fin_posterior_al_inicio():
+    e = Evento.crear_borrador(**datos_creacion(fecha_fin=date(2026, 12, 15), hora_fin=time(23, 0)))
+
+    assert e.fecha_fin == date(2026, 12, 15)
+    assert e.hora_fin == time(23, 0)
+
+
+@pytest.mark.parametrize(
+    "cambios",
+    [
+        {"fecha_fin": date(2026, 12, 15)},
+        {"hora_fin": time(23, 0)},
+    ],
+)
+def test_crear_borrador_rechaza_un_fin_incompleto(cambios):
+    with pytest.raises(DatoInvalido) as exc:
+        Evento.crear_borrador(**datos_creacion(**cambios))
+
+    assert exc.value.campo == "fecha_fin"
+    assert exc.value.mensaje == MENSAJE_FIN_INCOMPLETO
+
+
+@pytest.mark.parametrize(
+    "fecha_fin,hora_fin",
+    [
+        (date(2026, 12, 15), time(20, 0)),
+        (date(2026, 12, 15), time(19, 59, 59)),
+        (date(2026, 12, 14), time(23, 0)),
+    ],
+)
+def test_crear_borrador_rechaza_un_fin_no_posterior(fecha_fin, hora_fin):
+    with pytest.raises(DatoInvalido) as exc:
+        Evento.crear_borrador(**datos_creacion(fecha_fin=fecha_fin, hora_fin=hora_fin))
+
+    assert exc.value.campo == "hora_fin"
+    assert exc.value.mensaje == MENSAJE_FIN_POSTERIOR
+
+
+def test_editar_basico_actualiza_y_quita_el_fin():
+    e = evento(publicado=False, fecha_fin=date(2026, 12, 15), hora_fin=time(23, 0))
+
+    e.editar_basico(datos_edicion(fecha_fin=date(2026, 12, 17), hora_fin=time(1, 0)))
+    assert (e.fecha_fin, e.hora_fin) == (date(2026, 12, 17), time(1, 0))
+
+    e.editar_basico(datos_edicion())
+    assert e.fecha_fin is None and e.hora_fin is None
+
+
+def test_editar_basico_no_muta_el_fin_si_la_validacion_falla():
+    e = evento(publicado=False, fecha_fin=date(2026, 12, 15), hora_fin=time(23, 0))
+
+    with pytest.raises(DatoInvalido):
+        e.editar_basico(datos_edicion(fecha_fin=date(2026, 12, 16), hora_fin=time(20, 30)))
+
+    assert (e.fecha_fin, e.hora_fin) == (date(2026, 12, 15), time(23, 0))
 
 
 def test_validar_publicacion_acepta_fecha_y_hora_futura():

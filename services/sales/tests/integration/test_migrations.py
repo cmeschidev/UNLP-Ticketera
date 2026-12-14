@@ -13,9 +13,17 @@ pytestmark = pytest.mark.integration
 INVENTARIO = {"estado_venta_evento", "inventario_sector", "inventario_asiento"}
 RESERVAS = {"reserva", "item_reserva", "intento_reserva", "outbox"}
 COMPRAS = {"orden", "ticket"}
+INVITADOS = {"token_invitado"}
+VERIFICACION = {"verificacion_comprador"}
+CONFIRMACIONES = {"envio_confirmacion"}
 REVISION_INICIAL = "6cf94c69c60d"
 REVISION_RESERVAS = "2560b5bb9475"
 REVISION_COMPRAS = "b7d1c4e9a2f0"
+REVISION_IDS_TEXTO = "c3e8a5f1d6b2"
+REVISION_INVITADO = "d4f2a7c9e1b3"
+REVISION_CHECKOUT_INVITADO = "e7b3c1d9a5f2"
+REVISION_COMPRA_CONFIRMADA = "f2a6c8e4b1d7"
+DESCRIPTIVOS = {"lugar", "imagen_hero", "imagen_tile"}
 
 
 def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
@@ -34,7 +42,10 @@ def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
 def test_migracion_en_el_schema_propio(engine):
     inspector = inspect(engine)
 
-    assert {"log_entry", "alembic_version"} | INVENTARIO | RESERVAS | COMPRAS == set(
+    assert {
+        "log_entry",
+        "alembic_version",
+    } | INVENTARIO | RESERVAS | COMPRAS | INVITADOS | VERIFICACION | CONFIRMACIONES == set(
         inspector.get_table_names(schema="sales")
     )
     assert inspector.get_table_names(schema="public") == []
@@ -156,6 +167,8 @@ def _vaciar(engine) -> None:
     # La base de la sesión es compartida: se vacían los datos para poder bajar y se vuelve a subir.
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE estado_venta_evento, intento_reserva, outbox CASCADE"))
+        if conn.execute(text("SELECT to_regclass('token_invitado')")).scalar() is not None:
+            conn.execute(text("DELETE FROM token_invitado"))
 
 
 def test_bajar_la_migracion_de_compras(engine, database_url):
@@ -361,3 +374,225 @@ def test_downgrade_rechaza_ids_de_texto(engine, database_url):
             assert conn.execute(text("SELECT count(*) FROM estado_venta_evento WHERE evento_id = 'e-1'")).scalar() == 1
     finally:
         _vaciar(engine)
+
+
+# --- etapa2-sales-reserva-invitado: comprador invitado --------------------------------------------
+
+
+def test_restricciones_e_indices_del_invitado(engine):
+    inspector = inspect(engine)
+    checks = {c["name"] for c in inspector.get_check_constraints("reserva", schema="sales")}
+    assert "ck_reserva_un_dueno" in checks
+    uniques = {
+        u["name"] for t in ("reserva", "token_invitado") for u in inspector.get_unique_constraints(t, schema="sales")
+    }
+    assert {"uq_reserva_usuario_clave", "uq_reserva_invitado_clave", "uq_token_invitado_hash"} <= uniques
+    fks = {fk["name"] for fk in inspector.get_foreign_keys("reserva", schema="sales")}
+    assert "fk_reserva_invitado" in fks
+    columnas = {
+        (t, c["name"]): c["nullable"]
+        for t in ("reserva", "intento_reserva")
+        for c in inspector.get_columns(t, schema="sales")
+    }
+    assert columnas[("reserva", "usuario_id")] and columnas[("reserva", "invitado_id")]
+    assert columnas[("intento_reserva", "usuario_id")] and columnas[("intento_reserva", "invitado_id")]
+    with engine.connect() as conn:
+        definicion = conn.execute(
+            text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_sales_reserva_invitado_activas'")
+        ).scalar()
+    assert "PENDIENTE" in definicion and "PROCESANDO_PAGO" in definicion
+
+
+def test_bajar_la_migracion_del_invitado_sin_invitados(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO token_invitado VALUES (gen_random_uuid(), repeat('a', 64), now(), now() + interval '1 day')"
+                )
+            )
+        result = alembic(database_url, "downgrade", REVISION_IDS_TEXTO)
+        assert result.returncode == 0, result.stdout + result.stderr
+        inspector = inspect(engine)
+        assert "token_invitado" not in inspector.get_table_names(schema="sales")
+        columnas = {c["name"]: c["nullable"] for c in inspector.get_columns("reserva", schema="sales")}
+        assert "invitado_id" not in columnas and columnas["usuario_id"] is False
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert "token_invitado" in inspect(engine).get_table_names(schema="sales")
+
+
+def test_downgrade_rechaza_reservas_de_invitados(engine, database_url):
+    _vaciar(engine)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO intento_reserva (clave_idempotencia, evento_id, resultado, creado_en)"
+                    " VALUES (gen_random_uuid(), 'e-1', 'RECHAZADO', now())"
+                )
+            )
+        result = alembic(database_url, "downgrade", REVISION_IDS_TEXTO)
+        assert result.returncode != 0
+        assert "intento_reserva" in result.stderr and "invitados" in result.stderr
+        assert "token_invitado" in inspect(engine).get_table_names(schema="sales")
+    finally:
+        _vaciar(engine)
+
+
+# --- etapa2-sales-checkout-invitado: orden y ticket de invitados, verificación del comprador -------
+
+
+def test_restricciones_e_indices_del_checkout_invitado(engine):
+    inspector = inspect(engine)
+    checks = {
+        c["name"]
+        for t in ("orden", "ticket", "verificacion_comprador")
+        for c in inspector.get_check_constraints(t, schema="sales")
+    }
+    assert {
+        "ck_orden_un_dueno",
+        "ck_orden_comprador_invitado",
+        "ck_ticket_un_dueno",
+        "ck_verificacion_comprador_intentos",
+        "ck_verificacion_comprador_codigo",
+    } <= checks
+    uniques = {u["name"] for u in inspector.get_unique_constraints("orden", schema="sales")}
+    assert {"uq_orden_usuario_clave", "uq_orden_invitado_clave"} <= uniques
+    fks = {fk["name"] for t in ("orden", "ticket") for fk in inspector.get_foreign_keys(t, schema="sales")}
+    assert {"fk_orden_invitado", "fk_ticket_invitado"} <= fks
+    indices = {i["name"] for t in ("orden", "ticket") for i in inspector.get_indexes(t, schema="sales")}
+    assert {"ix_sales_orden_invitado", "ix_sales_ticket_invitado"} <= indices
+    columnas = {
+        (t, c["name"]): c["nullable"] for t in ("orden", "ticket") for c in inspector.get_columns(t, schema="sales")
+    }
+    assert columnas[("orden", "usuario_id")] and columnas[("ticket", "usuario_id")]
+    assert all(columnas[("orden", f"comprador_{c}")] for c in ("nombre", "apellido", "email", "telefono"))
+
+
+def test_bajar_la_migracion_del_checkout_invitado_sin_invitados(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        result = alembic(database_url, "downgrade", REVISION_INVITADO)
+        assert result.returncode == 0, result.stdout + result.stderr
+        inspector = inspect(engine)
+        assert "verificacion_comprador" not in inspector.get_table_names(schema="sales")
+        for tabla in ("orden", "ticket"):
+            columnas = {c["name"]: c["nullable"] for c in inspector.get_columns(tabla, schema="sales")}
+            assert "invitado_id" not in columnas and columnas["usuario_id"] is False
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert "verificacion_comprador" in inspect(engine).get_table_names(schema="sales")
+
+
+def test_downgrade_rechaza_ordenes_de_invitados(engine, database_url):
+    _vaciar(engine)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO estado_venta_evento VALUES ('e-9', 'Test', 'o', 'HABILITADO', now() + interval '10 day',"
+                    " now() + interval '11 day', now() - interval '1 day', now() + interval '9 day', now(), now())"
+                )
+            )
+            token = conn.execute(
+                text(
+                    "INSERT INTO token_invitado VALUES (gen_random_uuid(), repeat('b', 64), now(),"
+                    " now() + interval '1 day') RETURNING id"
+                )
+            ).scalar()
+            reserva = conn.execute(
+                text(
+                    "INSERT INTO reserva (evento_id, invitado_id, estado, vence_en, clave_idempotencia, hash_solicitud,"
+                    " creado_en, actualizado_en) VALUES ('e-9', :t, 'PROCESANDO_PAGO', now() + interval '10 minute',"
+                    " gen_random_uuid(), 'h', now(), now()) RETURNING id"
+                ),
+                {"t": token},
+            ).scalar()
+            conn.execute(
+                text(
+                    "INSERT INTO orden (reserva_id, invitado_id, comprador_nombre, comprador_apellido, comprador_email,"
+                    " estado, monto_total, moneda, clave_idempotencia, hash_solicitud, creado_en, actualizado_en)"
+                    " VALUES (:r, :t, 'Ana', 'Pérez', 'ana@example.com', 'PENDIENTE', 100, 'ARS', gen_random_uuid(),"
+                    " 'h', now(), now())"
+                ),
+                {"r": reserva, "t": token},
+            )
+        result = alembic(database_url, "downgrade", REVISION_INVITADO)
+        assert result.returncode != 0
+        assert "orden" in result.stderr and "invitados" in result.stderr
+        assert "verificacion_comprador" in inspect(engine).get_table_names(schema="sales")
+    finally:
+        _vaciar(engine)
+
+
+# --- compra confirmada (etapa2-sales-compra-confirmada, design D9) --------------------------------
+
+
+def test_restricciones_e_indices_de_la_compra_confirmada(engine):
+    inspector = inspect(engine)
+    assert "envio_confirmacion" in inspector.get_table_names(schema="sales")
+    uniques = {u["name"] for u in inspector.get_unique_constraints("orden", schema="sales")}
+    assert "uq_orden_codigo_compra" in uniques
+    checks = {
+        c["name"] for t in ("orden", "envio_confirmacion") for c in inspector.get_check_constraints(t, schema="sales")
+    }
+    assert {
+        "ck_orden_codigo_compra_invitado",
+        "ck_envio_confirmacion_canal",
+        "ck_envio_confirmacion_estado",
+        "ck_envio_confirmacion_intentos",
+        "ck_envio_confirmacion_enviado",
+    } <= checks
+    pk = inspector.get_pk_constraint("envio_confirmacion", schema="sales")
+    assert pk["constrained_columns"] == ["orden_id", "canal"]
+    indices = {i["name"] for i in inspector.get_indexes("envio_confirmacion", schema="sales")}
+    assert "ix_sales_envio_confirmacion_pendientes" in indices
+
+
+def test_bajar_la_migracion_de_la_compra_confirmada(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        result = alembic(database_url, "downgrade", REVISION_CHECKOUT_INVITADO)
+        assert result.returncode == 0, result.stdout + result.stderr
+        inspector = inspect(engine)
+        assert "envio_confirmacion" not in inspector.get_table_names(schema="sales")
+        assert "codigo_compra_hash" not in {c["name"] for c in inspector.get_columns("orden", schema="sales")}
+        assert "verificacion_comprador" in inspector.get_table_names(schema="sales")
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert "envio_confirmacion" in inspect(engine).get_table_names(schema="sales")
+
+
+def test_descriptivos_del_evento_nulos_de_200(engine):
+    columnas = {c["name"]: c for c in inspect(engine).get_columns("estado_venta_evento", schema="sales")}
+    for nombre in DESCRIPTIVOS:
+        assert columnas[nombre]["nullable"] is True
+        assert columnas[nombre]["type"].length == 200
+
+
+def test_bajar_la_migracion_de_los_descriptivos(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        result = alembic(database_url, "downgrade", REVISION_COMPRA_CONFIRMADA)
+        assert result.returncode == 0, result.stdout + result.stderr
+        columnas = {c["name"] for c in inspect(engine).get_columns("estado_venta_evento", schema="sales")}
+        assert not columnas & DESCRIPTIVOS
+        assert "envio_confirmacion" in inspect(engine).get_table_names(schema="sales")
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    columnas = {c["name"] for c in inspect(engine).get_columns("estado_venta_evento", schema="sales")}
+    assert columnas >= DESCRIPTIVOS

@@ -22,7 +22,19 @@ logo lleva a la entrada y el ícono de persona es el [menú de usuario](../platf
 - `reserva.svg`: el detalle de la reserva con el tiempo restante, el botón "Pagar" que lleva al
   checkout de payments ("Continuar el pago" con el pago en curso) y la variante de la reserva
   vencida.
-- `compra.svg`: el estado procesando, confirmado o vencido de una orden y sus tickets.
-- `mis-entradas.svg`: las entradas del cliente agrupadas por evento.
-- `entrada.svg`: el detalle de una entrada (evento, lugar, estado, precio y código) y la variante
-  "Entrada no encontrada".
+- `compra.svg`: la compra en sus tres estados, con el mismo banner del evento que "Mis entradas"
+  (`imagen_hero`, fecha, hora y lugar) y un chip con el resultado: confirmada (las entradas como
+  talones compactos, "Ver mis entradas" y "Seguir explorando eventos"; para un invitado, el aviso del
+  código de compra y "Ver mi compra"), procesando el pago ("Actualizar" y "Continuar el pago") y
+  vencida ("Volver al evento"). El número de compra queda como dato secundario.
+- `mis-entradas.svg`: las entradas del cliente agrupadas por evento. Arriba, el próximo evento en un
+  banner bajo (`imagen_hero` de catalog, encuadrada hacia arriba) con la cuenta regresiva, el nombre,
+  la fecha, la hora y el lugar sobre la foto, y debajo sus entradas como talones, dos por fila.
+  Después, "Próximos" ordenados por fecha, con el póster (`imagen_tile`) o la inicial del evento si no
+  tiene, la cuenta regresiva y las entradas en un desplegable; y "Pasados", plegados y atenuados.
+- `entrada.svg`: el detalle de una entrada con el mismo banner del evento y un chip con su estado.
+  Debajo, la entrada como un ticket grande: sector, ubicación y precio arriba de la línea de corte, y
+  abajo el código destacado con "Copiar". Acciones: "Ver la compra" y "Ver mis entradas" (el invitado
+  no ve la segunda). Una entrada cancelada o devuelta muestra el banner atenuado, el ticket compacto
+  y apagado, el código tachado y sin "Copiar". En celular el código se parte en dos líneas y los
+  botones ocupan el ancho. "Entrada no encontrada" y "no disponible" no cambian.

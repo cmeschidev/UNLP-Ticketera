@@ -9,6 +9,9 @@
 - Agregado `Reserva` con sus `ItemReserva`: total, estado efectivo, vencimiento y las transiciones
   del pago (`iniciar_pago`, `confirmar`, `vencer_pago`, change etapa1-sales-checkout).
 - Eventos de dominio `ReservaCreada` y `ReservaVencida` (se registran en el outbox).
+
+El dueño de una reserva es un usuario o un comprador invitado (`Dueño`, change
+etapa2-sales-reserva-invitado).
 """
 
 import hashlib
@@ -31,6 +34,7 @@ from sales.domain.errores import (
     TransicionInvalida,
 )
 from sales.domain.inventario import AsientoInventario, InventarioDeEvento, SectorInventario
+from sales.domain.invitados import Dueño
 from sales.domain.valores import CENTAVO, EstadoAsiento, EstadoReserva, Precio, TipoSector, es_id_catalogo
 
 
@@ -225,11 +229,12 @@ class ItemReserva:
 
 @dataclass(frozen=True)
 class Reserva:
-    """Agregado raíz: una reserva de un único evento."""
+    """Agregado raíz: una reserva de un único evento. Su dueño es un usuario (`usuario_id`) o un
+    comprador invitado (`invitado_id`), nunca los dos."""
 
     id: int | None
     evento_id: str
-    usuario_id: uuid.UUID
+    usuario_id: uuid.UUID | None
     estado: EstadoReserva
     creada_en: datetime
     vence_en: datetime
@@ -237,17 +242,27 @@ class Reserva:
     hash_solicitud: str
     items: tuple[ItemReserva, ...] = field(default=())
     confirmada_en: datetime | None = None
+    invitado_id: uuid.UUID | None = None
+
+    def __post_init__(self) -> None:
+        Dueño(self.usuario_id, self.invitado_id)  # valida que tenga exactamente un dueño
+
+    @property
+    def dueño(self) -> Dueño:
+        return Dueño(self.usuario_id, self.invitado_id)
 
     @classmethod
     def nueva(
         cls,
         plan: PlanDeReserva,
-        usuario_id: uuid.UUID,
+        dueño: Dueño | uuid.UUID,
         clave: ClaveIdempotencia,
         hash_solicitud: str,
         ahora: datetime,
         ttl: timedelta,
     ) -> "Reserva":
+        if not isinstance(dueño, Dueño):
+            dueño = Dueño.de_usuario(dueño)
         items = tuple(
             ItemReserva(
                 sector_evento_id=ln.sector.sector_evento_id,
@@ -264,13 +279,14 @@ class Reserva:
         return cls(
             None,
             plan.evento_id,
-            usuario_id,
+            dueño.usuario_id,
             EstadoReserva.PENDIENTE,
             ahora,
             ahora + ttl,
             clave.valor,
             hash_solicitud,
             items,
+            invitado_id=dueño.invitado_id,
         )
 
     @property
@@ -321,13 +337,15 @@ class EventoDeDominio:
 
 
 def reserva_creada(reserva: Reserva, ahora: datetime) -> EventoDeDominio:
+    """El `invitado_id` es interno de sales: el evento solo dice si el dueño es un invitado."""
     return EventoDeDominio(
         tipo="ReservaCreada",
         ocurrido_en=ahora,
         datos={
             "reserva_id": reserva.id,
             "evento_id": reserva.evento_id,
-            "usuario_id": str(reserva.usuario_id),
+            "usuario_id": str(reserva.usuario_id) if reserva.usuario_id else None,
+            "invitado": reserva.invitado_id is not None,
             "vence_en": reserva.vence_en.isoformat(),
             "items": [
                 {

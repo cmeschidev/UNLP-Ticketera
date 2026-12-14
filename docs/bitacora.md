@@ -1130,6 +1130,78 @@ a Sales después de persistir la publicación.
 
 **Problemas:** Ninguno.
 
+## 2026-12-11 — etapa2-sales-reserva-invitado (Etapa 2)
+
+**Resumen:** sales permite reservar sin sesión (ADR-0002, issue 03 de `compra-sin-sesion`). Un
+comprador sin cuenta se identifica con un token de invitado opaco que sales emite en su primera
+reserva, y con él ve sus reservas. El pago sin cuenta queda para el issue 04: por ahora la página de
+la reserva muestra un aviso en lugar de "Pagar". Se creó `sales/guest-buyer` y se modificó
+`sales/reservations`.
+
+**Decisiones:**
+- Una reserva tiene un solo dueño, usuario o invitado (`ck_reserva_un_dueno`). La idempotencia, los
+  locks y el registro de intentos usan la clave del dueño (`u:<id>` o `i:<id>`).
+- El token es `secrets.token_urlsafe(32)`, vence en 24 h y en la base se guarda solo su sha256. Viaja
+  en el header `X-Guest-Token` o en la cookie `tiketear_invitado` (`HttpOnly`, `SameSite=Lax`), y el
+  header manda. No aparece en ningún log.
+- Una sesión siempre manda sobre el token, y una cuenta que no puede comprar (admin, event_owner o sin
+  roles) recibe 403 aunque mande un token.
+- El websocket de Reflex no puede escribir una cookie `HttpOnly`: la página reserva primero y después
+  pasa por `GET /api/v1/invitado/sesion`, que escribe la cookie solo si el token tiene menos de 2
+  minutos y redirige a una ruta relativa de sales.
+- Límites: 2 reservas activas por token (lock por invitado y conteo, 409
+  `TOO_MANY_ACTIVE_RESERVATIONS`), y por IP 10 reservas cada 10 minutos y 5 tokens por hora en Redis
+  (429 con `Retry-After`; si Redis no responde, deja pasar). Un reintento idempotente no consume
+  límites.
+
+**Problemas:**
+- Los tests de logs pasaban en falso porque no configuraban el logging del servicio; al corregirlos,
+  el token aparecía solo en el logger de httpx del cliente de pruebas, que se excluye.
+- En la prueba local, `cliente@ticketera.local` no podía entrar: en una base del 2026-11-30 estaba
+  desactivado y sin roles, por cambios de roles hechos antes de la regla de roles excluyentes. Se
+  le asignó `customer` a mano y quedó anotado como issue 04 de `admin-sin-customer`.
+## 2026-12-11 — etapa2-notifications-plantillas-compra (Etapa 2)
+
+**Resumen:** notifications suma dos plantillas del sistema para la compra sin sesión (ADR-0002):
+`verificacion-email`, solo por email, con el código de 6 dígitos que confirma el mail del comprador
+invitado, y `compra-confirmada`, por email y SMS, con el evento, las entradas, el código de compra y
+el link a "mi compra". Sales las va a usar por envío directo (`POST /api/v1/envios`). Se modificó
+`notifications/templates`.
+
+**Decisiones:**
+- Las plantillas se siembran con una migración nueva (`b7e4d2a9c513`) que congela su contenido y usa
+  `ON CONFLICT (nombre) DO NOTHING`, así una base ya migrada suma las dos sin tocar las existentes y
+  una plantilla con el mismo nombre creada antes por un admin se conserva.
+- El `downgrade` borra solo las plantillas que siguen siendo del sistema y en la versión 1: una
+  editada sobrevive.
+- `codigo`, `link` y `codigo_compra` son variables secretas: se redactan en el registro y no quedan en
+  la base.
+- `PLANTILLAS_SISTEMA` del dominio pasa a tener las cuatro; un test unitario compara cada migración
+  con esas constantes para que no se separen.
+
+**Problemas:**
+- Tres tests de integración tenían la lista de las dos plantillas del sistema escrita a mano; se
+  actualizaron a cuatro.
+- Al probar en local, levantar el stack desde otra carpeta sin la migración dejó a notifications sin
+  arrancar ("Can't locate revision"), porque la base ya estaba migrada. Se resolvió levantando desde
+  el worktree del change.
+
+## 2026-12-11 — etapa2-platform-db-init-eventos (Etapa 2)
+
+**Resumen:** El dataset de eventos de Argentina se carga a demanda con
+`docker compose run --rm db-init cargar-eventos ...`: la imagen de `db-init` incluye el cargador, el
+servicio trae las URLs internas y las credenciales del admin, y el volumen `eventos-ar-estado` guarda los
+registros de las corridas.
+
+**Decisiones:**
+- Subcomando a demanda del contenedor de aprovisionamiento en lugar de un servicio nuevo o una carga
+  automática: `db-init` corre antes que identity y catalog, y la carga es opcional.
+- Volumen nombrado para los registros, así una corrida se reanuda entre contenedores y `down -v` la borra.
+  El lock `PID@host` de cada corrida evita duplicados entre dos contenedores simultáneos.
+- Una sola imagen: el paquete suma solo `httpx`, `tzdata` y un SQLite de unos cientos de KB.
+
+**Problemas:** Ninguno.
+
 ## 2026-12-11 — etapa2-payments-checkout-invitado (Etapa 2)
 
 **Resumen:** payments acepta intentos de pago de compradores invitados (ADR-0002), con
@@ -1156,6 +1228,21 @@ Se modificaron `payments/payment-intents` y `payments/checkout`.
 - Pasar de un worktree con la migración nueva de notifications a otro sin ella deja a notifications
   sin arrancar; hubo que bajar esa migración antes de cambiar.
 
+## 2026-12-13 — etapa2-identity-nombres-redis (Etapa 2)
+
+**Resumen:** identity adopta la convención de nombres en Redis de ADR-0004 (issue 01 de
+`nombres-en-redis`). Sus streams de eventos pasan a `identity.usuario` e `identity.solicitud_rol`, y
+el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modificaron
+`identity/role-management` e `identity/role-requests`.
+
+**Decisiones:**
+- El outbox guarda el stream en cada fila, así que una migración de datos (`e5b2c8d1f047`) renombra
+  las filas: los eventos pendientes al desplegar salen por el stream nuevo. Tiene downgrade.
+- Sin `RENAME` en Redis: ningún servicio consume estos streams todavía.
+
+**Problemas:**
+- Ninguno.
+
 ## 2026-12-13 — etapa2-payments-nombres-redis (Etapa 2)
 
 **Resumen:** payments adopta la convención de nombres en Redis de ADR-0004 (issue 03 de
@@ -1172,3 +1259,583 @@ aproximado de 10.000 mensajes. Se modificaron `payments/simulator` y `payments/p
 **Problemas:**
 - Con un tope aproximado chico Redis no recorta, así que el test del tope verifica los argumentos
   del `XADD` con un cliente espía en lugar de contar mensajes.
+
+## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
+
+**Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
+el mensaje `catalog.evento.publicado` en el stream `catalog.evento`, con outbox, y la consulta
+`GET /api/v1/events/{evento_id}` para servicios con `catalog:reader` y para `admin`. Es solo
+contrato: lo implementa un change posterior de catalog. Se creó `catalog/event-contract`.
+
+**Decisiones:**
+- El alcance se recortó a la publicación: reprogramar y cancelar pasan a la Etapa III (minuta del
+  2026-12-09) y llegarán como tipos de mensaje nuevos en el mismo stream, compatibles con este
+  contrato.
+- La ruta va en inglés, como el resto de la API de catalog, y no en español como proponía el
+  borrador.
+- Ids string; `inicio` y `fin` en UTC desde la hora de Argentina, con `fin` `null` si el evento no
+  tiene fecha de fin. En la Etapa II `estado` siempre es `publicado`.
+- `version_evento` entra ahora aunque en la Etapa II vale siempre 1: ordena los cambios de un evento
+  en la Etapa III sin cambiar `version` del contrato. El change que lo implemente agrega el contador
+  al evento.
+- El aviso HTTP a sales al publicar (`etapa2-catalog-layouts-y-publicacion`) sigue vigente; el
+  stream no lo reemplaza.
+
+**Problemas:**
+- El recorte estaba sin commitear en la rama de platform; se pasó a su propia rama desde
+  `service/catalog`.
+- Quedan desactualizados fuera de este change los issues 01 y 03 de `sales-integracion-catalog` y
+  `docs/sales/modelo-de-datos.md` §8; se corrigen en platform y en sales para no chocar con `dev`.
+
+## 2026-12-11 — etapa2-identity-customer-minimo (Etapa 2)
+
+**Resumen:** toda cuenta de identity conserva un rol de negocio (`admin`, `event_owner` o
+`customer`). Revocar `customer` responde 409, `/admin/usuarios` ya no ofrece quitarlo, y la migración
+`673363b0e71b` le asigna `customer` a las cuentas que habían quedado sin rol de negocio. Sale del issue
+04 de `.scratch/admin-sin-customer/`. Se modificó `identity/role-management`.
+
+**Decisiones:**
+- La regla vive en el agregado `Usuario`, con el error `CustomerObligatorio`, que la API ya traduce a
+  409; como `customer` nunca convive con `admin` ni `event_owner`, revocarlo siempre falla mientras la
+  cuenta lo tenga como único rol de negocio. Los permisos `<servicio>:<rol>` no cuentan.
+- Sin código de error propio: `ErrorOut` de identity solo tiene `detail`, y el 409 se distingue por el
+  mensaje.
+- La migración incluye cuentas desactivadas, no publica eventos y su downgrade no hace nada, igual que
+  la de roles excluyentes.
+- La concurrencia con una asignación de `event_owner` la resuelve el lock de la cuenta que ya existía.
+
+**Problemas:**
+- Se encontró en la prueba local de la compra sin sesión: `cliente@ticketera.local` estaba activo y
+  sin roles por cambios hechos antes de la regla de roles excluyentes.
+- Para la prueba local se levantó el stack desde el worktree de sales y solo identity desde este
+  worktree, porque `service/identity` trae el sales anterior, que no conoce la migración de sales que
+  ya tenía la base. Mientras esta rama no llegue a `dev`, un identity de otra rama no arranca sobre esa
+  base.
+
+## 2026-12-11 — etapa2-sales-checkout-invitado (Etapa 2)
+
+**Resumen:** un invitado ya puede pagar su reserva sin cuenta (issue 04 de `compra-sin-sesion`,
+parte 04a). La página de la reserva pide los datos del comprador, verifica el email con un código y
+recién después muestra "Pagar". La compra y sus entradas se ven sin sesión con la cookie del
+invitado. Se modificaron `sales/checkout`, `sales/guest-buyer`, `sales/reservations` y
+`sales/tickets`.
+
+**Decisiones:**
+- El código de verificación es de 6 dígitos, vence en 10 minutos, admite 5 intentos y se puede
+  reenviar cada 60 segundos. En la base se guarda solo su HMAC, y ni el código ni el token aparecen
+  en los logs. Lo manda notifications con la plantilla `verificacion-email`.
+- `SALES_VERIFICACION_EMAIL=false` apaga la verificación para desarrollo: alcanzan los datos del
+  comprador.
+- Checkout, órdenes y tickets aceptan la sesión o el token del invitado. Sin ninguno de los dos
+  responden 401. Un `admin` o `event_owner` recibe 403 aunque mande un token, y un invitado que paga
+  sin verificar su email recibe 409 `BUYER_NOT_VERIFIED`.
+- Un `customer` con sesión puede pagar una reserva hecha como invitado desde su mismo navegador. Un
+  token solo no alcanza para ver ni pagar una reserva de usuario: responde 404.
+- El acceso del invitado a su compra dura lo que el token, 24 h. El mail de compra confirmada, el
+  código de compra y `/mi-compra` quedan para 04b (`etapa2-sales-compra-confirmada`).
+
+**Problemas:**
+- El checkout sin credenciales respondía 400 por la clave de idempotencia antes de responder 401: se
+  verifica la identidad primero.
+- Los handlers de Reflex se prueban con `SimpleNamespace`, que no tiene los métodos auxiliares del
+  state: se pasaron a funciones del módulo.
+- En la prueba local el mail del código no llegó a la casilla real porque Mailpit lo atrapa (se ve
+  en `http://localhost:8025`). También quedó a la vista que, si el invitado cierra la ventana sin
+  guardar la URL de la compra, no tiene cómo volver: lo resuelve 04b.
+- Con `SALES_VERIFICACION_EMAIL=false` el formulario seguía diciendo "Enviar el código" y avisando
+  de un código que no se manda: el botón pasó a "Continuar", como dice la spec, y el aviso del
+  código sale solo con la verificación prendida.
+
+## 2026-12-11 — etapa2-sales-compra-confirmada (Etapa 2)
+
+**Resumen:** con el pago aprobado, el comprador recibe la confirmación por mail y, si cargó
+teléfono, por SMS (issue 04 de `compra-sin-sesion`, parte 04b). El invitado recibe además un código
+de compra con el que vuelve a ver su compra en `/mi-compra` desde cualquier dispositivo, sin sesión
+ni cookie. Se agregó `sales/purchase-confirmation` y se modificaron `sales/guest-buyer` y
+`sales/checkout`.
+
+**Decisiones:**
+- El código de compra se deriva con HMAC de `SALES_COMPRA_SECRET` y el id de la orden: no hace
+  falta guardarlo para reenviarlo, el mail y el SMS llevan el mismo y la orden guarda solo su hash.
+- Los envíos se encolan en `envio_confirmacion` en la misma transacción que aprueba el pago, y una
+  tarea los manda con reintentos y backoff hasta 20 intentos. Así la compra no depende de
+  notifications y un reintento no manda dos mails (`Idempotency-Key` `<orden_id>-<canal>`).
+- El email del `customer` se lee de identity en el checkout con su propio token. Si identity no
+  responde, la compra sigue y solo se pierde el mail.
+- "Ver mi compra" responde el mismo 404 para cualquier dato incorrecto y cuenta solo los intentos
+  fallidos por IP y por email u orden: suma antes de consultar y devuelve el intento si acierta.
+- El link del mail lleva el código en la URL, pero la página lo consulta al abrirse y redirige a
+  `/mi-compra` con `replace`, así no queda en el historial.
+
+**Problemas:**
+- `confirmaciones` y `puertos` se importaban entre sí: la vista de tickets se importa solo para los
+  tipos.
+- El asiento se armaba como "Fila A, asiento 1", pero la plantilla ya escribe ", asiento": se manda
+  "A1".
+- La prueba del limitador con Redis caído tardaba más de un minuto en esperar el timeout: se usa un
+  cliente falso que falla enseguida.
+- En la página de la compra, el botón "Ver" de cada entrada abre el detalle por el token o la
+  sesión, que no existen desde otro dispositivo: `/mi-compra` muestra sector, lugar y código sin ese
+  botón.
+
+## 2026-12-13 — etapa2-sales-cache-disponibilidad (Etapa 2)
+
+**Resumen:** la disponibilidad de un evento (`GET /api/v1/events/{id}/availability` y la página del
+evento) se lee de una copia en Redis con TTL de 5 s, según ADR-0003 y el issue 03 de
+`estrategia-de-cache`. Sales la reescribe después del commit de cada cambio de inventario: reserva,
+vencimiento, resultado del pago, sincronización con catalog y suspensión. Si Redis falla, se lee de
+la base sin cortar el pedido. `SALES_CACHE_HABILITADA` la apaga y `GET /api/v1/cache/estadisticas`
+informa aciertos, fallos y errores. Se agregó `sales/cache` y se modificó `sales/availability`.
+
+**Decisiones:**
+- Write-through y no invalidación: con muchas reservas por segundo, borrar la clave dejaría la caché
+  casi siempre vacía. `a_la_venta` se calcula en cada lectura, así la apertura y el cierre de la
+  venta no esperan a que venza la copia.
+- `CACHE_TIMEOUT_SEGUNDOS` es el plazo total de cada operación, con el DNS incluido: cada operación
+  corre en un pool de 8 hilos y se espera con plazo. Con todo ocupado, se sigue con la base.
+- Corte propio (`CorteDeCache`) en lugar de `pybreaker`: 5 fallas lo abren 10 s y después deja pasar
+  una sola prueba a la vez. El lock solo protege los cambios de estado.
+- Escritura ordenada: la copia guarda la marca de tiempo de su lectura de la base, y un script Lua
+  descarta una escritura más vieja que la guardada.
+- En una consulta sin copia, la escritura va en segundo plano para no sumar un segundo plazo a la
+  respuesta. El write-through después de una reserva sí espera, para que el cambio se vea enseguida.
+- Los contadores se llaman `aciertos` y `fallos`, como en la API; ADR-0003 se corrigió en platform.
+
+**Problemas:**
+- Con el contenedor de Redis detenido, resolver `redis` tarda unos 4 s y los timeouts del socket no
+  lo cubren. `pybreaker` además serializa las llamadas con su lock: 10 consultas simultáneas tardaban
+  19,4 s cada una. Con el plazo total y el corte propio, 0,57 s.
+- Redis 7 deshabilita `DEBUG SLEEP`: para simular un Redis lento se usó `CLIENT PAUSE`.
+- Una copia de otro test con el mismo id de evento hacía fallar una prueba: las de integración usan
+  ids propios y borran la copia al empezar.
+- Queda pendiente un change aparte sobre la resiliencia de Redis en sales: con Redis detenido, una
+  reserva de invitado tarda 12,2 s por los locks y los límites, y los breakers de catalog y payments
+  siguen con `pybreaker`.
+
+## 2026-12-13 — etapa2-sales-mis-entradas-visual (Etapa 2)
+
+**Resumen:** `/mis-entradas` destaca arriba el próximo evento, con su `imagen_hero` en un banner, la
+cuenta regresiva en días de Argentina y sus entradas como talones; debajo van los demás próximos por
+fecha y, al final, los pasados, atenuados y plegados. Para eso sales guarda el lugar y las dos rutas
+de imagen de cada evento en `estado_venta_evento` (migración `a9d3f6b2c8e5`) y catalog los suma a la
+consulta individual. Se modificaron `sales/tickets`, `sales/inventory-sync` y
+`catalog/event-contract`.
+
+**Decisiones:**
+- Guardar en sales y no consultar a catalog al mostrar: la página no depende de que catalog responda.
+- El lugar y las imágenes son datos descriptivos: se actualizan como el nombre y no bloquean la venta.
+  Una ruta que no pasa la validación se descarta con el warning `imagen_de_catalog_descartada`.
+- Un catalog anterior, sin los campos nuevos, se toma como "no informado": sales conserva lo
+  guardado en lugar de borrarlo.
+- Sin imagen, o si no carga, se ve la inicial del evento por CSS, sin `onerror`.
+- El destacado pasó de una imagen grande a un banner bajo con el título encima de la foto, encuadrado
+  más arriba (`center 30%`), después de verlo en el navegador.
+- La etiqueta de cada entrada dice "Válida", "Cancelada" o "Devuelta", como en `/entradas`.
+
+**Problemas:**
+- Un `rx.foreach` le pasa el índice como segundo argumento a la función: `tarjeta_evento(e,
+  pasado=False)` recibía el índice en `pasado`. Se separó en `tarjeta_proxima` y `tarjeta_pasada`.
+- Los días de la semana de los tests y del mockup estaban mal calculados; se corrigieron.
+- En el render de Reflex los acentos van escapados (`\u00d3`): las aserciones buscan clases o textos
+  sin acentos.
+
+## 2026-12-13 — etapa2-sales-compra-visual (Etapa 2)
+
+**Resumen:** `/compra/{id}` usa el mismo banner del evento, con un chip por estado ("Compra
+confirmada", "Procesando tu pago", "El pago venció", "Compra cancelada"), una línea con la cantidad
+de entradas y el total, y lo de cada estado: con el pago pendiente, "Actualizar" y "Continuar el
+pago"; con la compra pagada, los talones, "Ver mis entradas" (o "Ver mi compra" para un invitado) y
+"Seguir explorando eventos"; con el pago vencido, "Volver al evento". Se modificaron
+`sales/checkout` y `sales/tickets`.
+
+**Decisiones:**
+- El banner, el talón compacto y los formatos pasaron de `mis_entradas.py` a
+  `componentes_evento.py`, que usan las tres páginas.
+- `DatosDeEvento` suma el lugar y la imagen, y `VistaCompra` lo lleva completo. El pedido a payments
+  no cambia: se arma campo por campo.
+- La cantidad sale de los ítems de la reserva, porque con el pago pendiente todavía no hay tickets.
+- En esta página los talones van en una sola columna: la tarjeta es más angosta que la de mis
+  entradas y en dos columnas quedaban apretados.
+
+**Problemas:**
+- La tabla de tickets anterior no entraba en el celular; los talones la reemplazan.
+
+## 2026-12-13 — etapa2-sales-entrada-visual (Etapa 2)
+
+**Resumen:** `/entradas` usa el mismo banner con un chip por estado y muestra la entrada como un
+ticket: sector, ubicación y precio arriba de la línea de corte, y abajo el código con "Copiar". Una
+entrada cancelada o devuelta se ve apagada, con el código tachado y sin "Copiar". Se modificó
+`sales/tickets`.
+
+**Decisiones:**
+- Se dejó de mostrar la hora de fin ("a 00:00 h"), que confundía y ninguna otra página muestra.
+- "Copiar" usa `rx.set_clipboard` y vuelve a decir "Copiar" a los 2 s con un evento en segundo plano;
+  un contador hace que una segunda copia reinicie la espera.
+- En el celular el código se parte por el guion del medio, en dos partes, y no en cualquier
+  carácter.
+
+**Problemas:**
+- `componentes_evento.py` importaba `TEXTOS_ESTADO` y `EntradaState` de `entrada.py`, y ahora
+  `entrada.py` importa de él: los textos de estado pasaron a `componentes_evento.py` y el talón
+  importa `EntradaState` dentro de la función.
+- El portapapeles del navegador exige `localhost` o HTTPS: en otro host sin HTTPS "Copiar" puede no
+  funcionar, aunque el código sigue visible.
+## 2026-12-12 — etapa2-platform-dataset-fuentes (Etapa 2)
+
+**Resumen:** fase 2 del dataset de eventos. Se agregan las etapas de construcción por fuentes
+reales al paquete `ticketera-eventos-ar`: pares artista–lugar desde el sitemap de Ticketek
+(12.783 únicos), resolución contra Wikidata de lugares y artistas (controles de 50/100 y
+resolución dirigida de los 200 artistas más frecuentes), instantáneas nacionales del SINCA
+(salas, centros, casas y 3.243 fiestas/festivales con provincias INDEC, coordenadas y
+procedencia CC-BY-4.0 preservadas), semillas de fiestas con mapeo temático honesto y el
+generador reproducible que produce el dataset ampliado de 1.500 eventos en `datos/generado/`
+(1.295 de fiestas y 174 de pares, determinista byte a byte, con reporte de trazabilidad). La
+carga integral de los 1.500 en un entorno aislado verificó correspondencia completa con sales
+y midió la degradación del escaneo por listado, que motivó la sincronización directa por ID
+(entrega de Catalog/Sales aparte). Se ajustaron las reglas de calidad para eventos sin artistas
+y lugares sintéticos con referencia, sin tocar el esquema SQLite.
+
+**Decisiones:**
+- Orden de fuentes: SINCA como fuente principal de lugares y fiestas, Ticketek para los pares
+  artista–lugar y Wikidata como enriquecimiento; YVERA/SINTA descartada por inaccesible por
+  programa (Cloudflare), con el hallazgo asentado en el design.
+- Carnaval no es cuarteto ni las temáticas comunitarias se fuerzan a géneros musicales: nueve
+  géneros temáticos nuevos (`fiesta/*`, `cultura/*`) cuya correspondencia con los seis tipos de
+  Catalog es una aproximación documentada existente.
+- Las asociaciones fiesta–recinto por proximidad se identifican como sintéticas, nunca como
+  verificadas; los asistentes históricos no se usan como capacidad simultánea (factor 0,25
+  acotado cuando la generación estima).
+
+**Problemas:**
+- El dataset de fiestas perdía la localidad por un nombre de columna mal escrito en la
+  normalización del incremento A; se corrigió regenerando desde los crudos, sin descargar de
+  nuevo.
+- Los códigos de provincia del SINCA difieren del INDEC estándar en cuatro códigos (14/18/22/26);
+  se verificó contra texto y coordenadas fila por fila antes de mapearlos.
+- Varias temáticas del SINCA (religiosa, cívica, productiva) no tienen género honesto en la
+  taxonomía clásica: quedan en géneros temáticos nuevos en vez de forzarse a folklore o cuarteto.
+
+## 2026-12-13 — etapa2-notifications-nombres-redis (Etapa 2)
+
+**Resumen:** notifications adopta la convención de nombres en Redis de ADR-0004 (issue 02 de
+`nombres-en-redis`). El aviso de encolado pasa a `notifications:cola` y el simulador de SMS a
+`notifications:simulador_de_sms:*`. Los streams de la Etapa III (`sales.cortesia`) no se crean ni se
+leen salvo con `NOTIFICATIONS_CONSUMIR_ETAPA_III=true`, y al crear los grupos se borran los
+consumidores de reinicios anteriores sin pendientes. Se modificaron
+`notifications/event-notifications` y `notifications/delivery`.
+
+**Decisiones:**
+- La cortesía queda escrita y probada: `STREAMS_ETAPA_III` saca el stream de la lista que lee el
+  consumidor, y la variable lo vuelve a encender para probarla a mano.
+- Un consumidor con mensajes pendientes nunca se borra: sus mensajes los reclama `XAUTOCLAIM`.
+- El aviso de encolado no se migra: si se pierde al desplegar, el sondeo de la cola lo cubre.
+
+**Problemas:**
+- `XREADGROUP` sin streams es un error de Redis y el ciclo lo reintentaría para siempre: sin streams,
+  el consumidor espera la parada sin tocar Redis.
+- Cada reinicio dejaba un consumidor nuevo (`<host>-<pid>`) en el grupo: había 18 en
+  `sales.cortesia`.
+
+## 2026-12-13 — etapa2-notifications-avisos-identity (Etapa 2)
+
+**Resumen:** notifications consume los streams `identity.usuario` e `identity.solicitud_rol` y manda
+avisos por email: bienvenida al registrarse, contraseña restablecida, solicitud de rol nueva (a cada
+admin activo), solicitud aprobada o rechazada, cambios de rol hechos por un admin y estado de la
+cuenta. Siembra ocho plantillas del sistema, entre ellas `recuperar-contrasena`, que identity pide
+por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/users/{id}/contact` y
+`/api/v1/users/contacts?role=admin`). Spec nuevo `notifications/identity-notices`; se modificaron
+`notifications/event-notifications`, `notifications/delivery` y `notifications/templates`.
+
+**Decisiones:**
+- La idempotencia pasa a ser por destinatario: `(event_id, plantilla, user_id)`. Un evento puede
+  generar varias notificaciones, todas en una transacción.
+- La bienvenida sale solo con `origen=registro`: no a los demo, al alta por admin ni al registro de
+  compra.
+- Un `RolAsignado` o `RolRevocado` con `solicitud_id` no avisa: ya avisó la aprobación, así llega un
+  solo mail. Revocar `customer` tampoco avisa.
+- Las plantillas del sistema que solo usan las reglas de eventos se pueden desactivar (así se apaga
+  un aviso); las de envío directo (`completar-registro`, `verificacion-email`, `compra-confirmada`,
+  `recuperar-contrasena`) siguen dando 409. Con la plantilla inactiva, el evento se confirma sin aviso.
+- Sin admins activos, la solicitud se confirma sin aviso; si quien pide el rol no existe en
+  identity, el evento es inválido.
+- Los roles se nombran de forma legible ("organizador de eventos", "administrador de usuarios").
+
+**Problemas:**
+- El editor de plantillas seguía deshabilitando "Desactivar" en todas las del sistema; se habilita
+  según la misma regla que la API.
+- La verificación con Docker se hizo con otro nombre de proyecto y sin publicar los puertos de la base
+  y de Redis, porque los del stack local estaban en uso.
+- `curl` desde Git Bash rompe los JSON con tildes (`Lucía`): el 400 era de la consola, no del servicio.
+## 2026-12-13 — etapa2-identity-notificaciones (Etapa 2)
+
+**Resumen:** la parte de identity de la spec `notificaciones-identity`.
+- Identity expone los contactos de los usuarios a los servicios con `identity:contact_reader`: `GET /api/v1/users/{id}/contact` y `GET /api/v1/users/contacts?role=admin`.
+- Suma campos aditivos a sus eventos: `origen` en `UsuarioRegistrado` y `solicitud_id` en `RolAsignado` y `RolRevocado`. Publica un evento nuevo, `ContrasenaRestablecida`.
+- Agrega la recuperación de contraseña completa: API, páginas `/recuperar` y `/restablecer`, un link de un solo uso de 30 minutos, límites por IP y por email, y el envío del mail por el envío directo de notifications.
+- Capacidades nuevas: `identity/password-recovery` e `identity/user-contacts`. Se modificaron `identity/role-management` e `identity/role-requests`.
+
+**Decisiones:**
+- Los contactos usan la ruta `/api/v1/users`, como el resto de identity. El cliente de notifications, que llama a `/api/v1/usuarios/{id}/contacto`, se actualiza en `etapa2-notifications-avisos-identity`.
+- El token de recuperación es uno por cuenta: la tabla `token_recuperacion` tiene la cuenta como PK, y pedir otro link reemplaza al anterior. Solo se guarda el hash SHA-256. El consumo es atómico con `UPDATE ... RETURNING`, así dos usos simultáneos del mismo link no pueden ganar los dos.
+- El pedido responde 202 con el mismo cuerpo exista o no la cuenta. Hay dos límites:
+  - por IP: 10 por minuto, con 429;
+  - por email: uno por minuto y 5 por hora. Al superarlo no se envía nada, pero la respuesta sigue siendo la misma.
+- Si Redis no responde, los límites dejan pasar el pedido.
+- Identity firma su propio token de servicio para llamar a notifications. La llamada tiene un timeout de 3 s y un reintento ante timeout, error de red o 5xx; los 4xx no se reintentan. Si el envío falla, el token se anula y la respuesta no cambia.
+- Restablecer la contraseña cierra todas las sesiones abiertas y publica `ContrasenaRestablecida` en la misma transacción. Si la cuenta está inactiva, responde como un link inválido.
+- `solicitud_id` también va en el `RolRevocado` del `customer` que se quita al aprobar, y en la asignación directa de un rol que tenía una solicitud pendiente.
+
+**Problemas:**
+- Al archivar, el requisito "Eventos de cambios de usuarios" superó los 500 caracteres y no pasaba `openspec validate --specs --strict`; la validación del change no lo había detectado en el bloque MODIFIED. Las reglas de `origen` y `solicitud_id` pasaron a un requisito nuevo, "Origen y solicitud en los eventos de usuarios", y se actualizaron tanto la spec principal como el delta archivado.
+- Como el compose fija `name: ticketera`, la verificación desde un clon aparte corrió sobre los volúmenes locales. Se repitió con `-p tkverif` sobre volúmenes nuevos, y lo que había quedado en los volúmenes locales se limpió a mano: el usuario de prueba, la plantilla, los streams y la migración.
+- Con notifications detenido, el pedido tarda unos 7 s en responder, por el timeout y el reintento.
+
+## 2026-12-14 — etapa2-platform-redisinsight (Etapa 2)
+
+**Resumen:** el `docker-compose.yml` suma RedisInsight (`redis/redisinsight:3.10.2`) como inspector
+opcional del Redis local. Arranca solo con `docker compose --profile herramientas up -d --wait`,
+escucha únicamente en `127.0.0.1:5540` (`REDISINSIGHT_PORT`) y trae la conexión `ticketera` al Redis
+del compose. Sirve para mirar los streams y sus grupos de consumidores, la cola de notifications, los
+locks, la caché con TTL y la memoria. Se modificó `platform/local-deployment`.
+
+**Decisiones:**
+- Perfil `herramientas` y no arranque por defecto: ningún servicio lo necesita, y la imagen no tiene
+  autenticación y puede escribir en el Redis compartido.
+- El puerto se publica solo en localhost, a diferencia de los demás contenedores.
+- La licencia (SSPL / EULA) no se acepta por variable: cada persona la acepta en la interfaz.
+- Versión fija de la imagen, como Mailpit. La conexión se carga con `RI_REDIS_*`, sin un JSON montado.
+
+**Problemas:**
+- El healthcheck con `localhost` daba `unhealthy`: dentro del contenedor resuelve a IPv6 y la app solo
+  escucha en IPv4. Se usa `127.0.0.1`.
+- La conexión precargada no aparecía: RedisInsight la crea recién al aceptar la EULA (está así en su
+  código). Quedó en la spec y en el README.
+- Para verificarlo con el stack local corriendo, el proyecto de prueba usó los puertos corridos por
+  variables (`13001`, `18001`…).
+- Las consultas de RedisInsight a internet fallan por TLS con el antivirus local; no afectan su uso.
+## 2026-12-14 — etapa2-identity-limite-login-configurable (Etapa 2)
+
+**Resumen:** el límite de login de identity, que estaba fijo en el código (30 intentos por IP por
+minuto y 5 fallos por email en 15 minutos), se configura con `LOGIN_INTENTOS_POR_IP`,
+`LOGIN_VENTANA_IP_SEGUNDOS`, `LOGIN_FALLOS_POR_EMAIL` y `LOGIN_VENTANA_EMAIL_SEGUNDOS`, con los
+mismos valores por defecto. Desbloquea el stress test, cuya carga sale toda de una IP. Se modificó
+`identity/sessions`.
+
+**Decisiones:**
+- El límite no se puede apagar: un `0` o un texto impiden que identity arranque. Para una carga grande
+  se sube el valor.
+- Se configuran también los fallos por email, aunque el stress test no los necesita, para que el
+  requisito quede completo.
+- El compose deja los valores actuales; el entorno del simulador define los suyos. Los límites de
+  `oauth/token` y de la recuperación de contraseña siguen fijos.
+
+**Problemas:**
+- El test de 150 intentos simultáneos con 150 hilos agotaba el pool de conexiones del cliente de Redis
+  del test. Se corre con 30 hilos que reparten los 150 intentos.
+
+## 2026-12-14 — etapa2-platform-simulador-fase1 (Etapa 2)
+
+**Resumen:** fase 1 del simulador de carga del stress test. El servicio nuevo `services/simulador`, con
+Locust, genera navegación del catálogo y alta de usuarios solo por las APIs públicas:
+- un visitante anónimo pide portada, páginas, búsquedas con términos del dataset y la disponibilidad de
+  sales como detalle;
+- un cliente nuevo se registra con emails `sim-<corrida>-…@example.com`, inicia sesión y consulta sus
+  entradas.
+
+Al terminar, la corrida evalúa los umbrales de p95 y de errores y fija el código de salida. Corre con la
+interfaz web de Locust o sin interfaz, con CSV y HTML por corrida, en un entorno separado (perfil
+`simulador`, proyecto `ticketera-sim`). Se agregó la spec `platform/load-simulator`.
+
+**Decisiones:**
+- El detalle de un evento es la disponibilidad pública de sales, porque el detalle de catalog pide
+  `admin` o `catalog:reader`.
+- La lógica de los escenarios va fuera de Locust, para testearla con un cliente HTTP falso.
+- Protección del entorno de trabajo:
+  - el entrypoint exige `SIM_ENTORNO=simulador`, que solo define `simulador.env.example`;
+  - ese archivo fija `COMPOSE_PROJECT_NAME=ticketera-sim`, que le gana a `name: ticketera`.
+- El estado para el dashboard, las compras y la comparación de caché quedan para changes siguientes.
+
+**Problemas y hallazgos:**
+- Arrancar justo después de cargar eventos dio 404 en el detalle: sales copia los eventos de catalog cada
+  60 s. Se documentó esperar un minuto.
+- Con 100 registros en unos 2 s, todos superaron los 10 s de timeout aunque identity creó las cuentas:
+  el hash Argon2 satura identity. Queda para el informe del stress test.
+- `cargar-eventos --eventos 200` cargó 31 eventos. Queda para revisar en el cargador.
+- Locust ya antepone la operación al motivo de una falla: el motivo quedó solo con el código HTTP.
+
+
+## 2026-12-14 — etapa2-platform-dashboard-central (Etapa 2)
+
+**Resumen:** servicio nuevo `services/dashboard` (N = 7, interfaz :3007 y API :8007), solo para `admin`.
+Muestra en una página si cada servicio está disponible, sus dependencias (PostgreSQL, Redis), los
+indicadores que publica y el estado del mail simulado. El paquete nuevo `ticketera-estadisticas` define el
+contrato de `GET /api/v1/estadisticas` que cada servicio va a publicar. Se agregaron las specs
+`platform/service-statistics` y `dashboard/status-panel`, y la entrada "Dashboard" del menú quedó
+habilitada.
+
+**Decisiones:**
+- El dashboard no tiene base ni Redis propios. Consulta en vivo y en paralelo:
+  - el `/health/ready` de cada servicio;
+  - las estadísticas, con el token de servicio del cliente `dashboard` (`<servicio>:stats_reader`);
+  - el `/readyz` de Mailpit.
+- Un servicio sin la ruta de estadísticas (404) sigue disponible: solo sus indicadores dicen
+  "todavía no publica estadísticas". Ninguno la publica todavía; cada servicio la suma en su change.
+- Caché de 25 s por servicio y consulta, con una sola consulta en curso por clave. "Refrescar" la ignora
+  y la página se actualiza sola cada 30 s durante dos horas como máximo.
+- Los servicios del panel salen de `DASHBOARD_SERVICIOS` (`nombre=url`): sumar uno no cambia código.
+- Puertos 3007/8007, porque 3006/8006 son de recommendations.
+
+**Problemas y hallazgos:**
+- Con sales detenido, el motivo es `timeout` y no "error de conexión": Docker tarda en resolver el nombre
+  de un contenedor detenido. El README acepta los dos.
+- Con los puertos corridos, el login falla si `AUTH_ALLOWED_ORIGINS` no incluye los orígenes 1300x.
+- `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
+  el `up --build` completo falla. La verificación levantó solo los servicios necesarios.
+
+## 2026-12-14 — etapa2-identity-estadisticas (Etapa 2)
+
+**Resumen:** identity es el primer servicio que publica `GET /api/v1/estadisticas` con el contrato de
+`ticketera-estadisticas`. El dashboard ya muestra sus indicadores:
+- usuarios activos y desactivados;
+- la tabla de usuarios activos por rol;
+- las solicitudes de roles pendientes;
+- los eventos del outbox sin publicar.
+
+Se agregó la spec `identity/service-statistics`.
+
+**Decisiones:**
+- Autorización estricta: `identity:stats_reader` solo vale en un token de servicio, y `admin` o
+  `identity:admin` solo en uno de usuario. Con `require_roles(..., servicios=True)`, una persona a la que
+  le asignaran el rol de lectura podría ver las estadísticas. El README de `ticketera-estadisticas` ahora
+  recomienda esta forma.
+- La salud usa los mismos chequeos que `/health/ready`, movidos a `api/dependencias.py`:
+  - con la base y Redis disponibles, `ok`;
+  - con Redis caído, `degradado`, con indicadores;
+  - con la base caída, 200 con salud `caido` y sin indicadores.
+- Los conteos se hacen en cada pedido, sin caché en identity: el dashboard ya guarda la respuesta 25 s.
+- La rama salió de `dev`, porque `service/identity` no tenía el paquete; se sincronizó con el PR #259.
+
+**Problemas y hallazgos:**
+- Un escenario de la spec ponía `customer` y `event_owner` en la misma cuenta, cuando son excluyentes.
+  Se corrigió.
+- En `dev`, `recommendations` queda `unhealthy`: el healthcheck del compose consulta `/api/v1/health` y
+  el servicio expone `/health`. Queda para un change de platform.
+- Con Redis detenido, identity responde `degradado` en unos 4 s, porque Docker resuelve lento el nombre
+  del contenedor detenido. El dashboard corta a los 3 s y lo muestra con `timeout`, y pedir un token de
+  servicio sin Redis también es lento. Queda para un change de platform: subir el timeout del dashboard
+  o hacer que el limitador de identity falle rápido.
+## 2026-12-14 — etapa2-platform-recommendations-healthcheck (Etapa 2)
+
+**Resumen:** `recommendations` deja de quedar `unhealthy`: su healthcheck del compose pasa a
+`curl -fsS http://localhost:8006/health/ready`, como el de los demás servicios. Antes consultaba
+`/api/v1/health`, una ruta que no existe, y `docker compose up --wait` terminaba con código 1. Además,
+`recommendations` se suma al panel del dashboard:
+- `DASHBOARD_SERVICIOS` lo incluye en el compose, en `.env.example` y en el valor por defecto;
+- el cliente `dashboard` recibe `recommendations:stats_reader`.
+
+La spec `dashboard/status-panel` suma el requisito "Todos los servicios del compose en el panel".
+
+**Decisiones:**
+- El healthcheck usa `/health/ready`, que controla la base, y no `/health`.
+- Recommendations se suma solo por configuración, sin cambiar su código. Hasta que publique estadísticas,
+  el panel muestra su salud y `postgres`, porque su `ReadyOut` no informa `redis`.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El primer `up` de la verificación falló por DNS al bajar `psycopg-binary` desde PyPI. El reintento anduvo.
+- Con `recommendations` detenido, el panel lo muestra con `timeout`, por la resolución DNS lenta de
+  Docker. Lo trata `etapa2-platform-dashboard-timeout`.
+
+## 2026-12-14 — etapa2-platform-dashboard-timeout (Etapa 2)
+
+**Resumen:** el plazo por defecto de cada consulta del dashboard pasa de 3 s a 6 s. El token de servicio
+se pide antes de consultar las estadísticas, con su propio plazo, `DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS`
+(10 s), que no se descuenta del de cada servicio. Con Redis detenido, los servicios ahora aparecen
+disponibles y `degradado` en lugar de no disponibles por `timeout`. Se modificó el requisito "Servicios
+no disponibles" de `dashboard/status-panel`.
+
+**Decisiones:**
+- Seis segundos cubren los ~4 s que tarda Docker en resolver el nombre de un contenedor detenido. El
+  timeout de Redis de cada servicio no cubre ese paso.
+- El token se pide en `FuenteHttp` con `asyncio.wait_for` y su plazo propio. El proveedor ya lo guarda y
+  serializa los pedidos: las consultas simultáneas de los seis servicios piden un solo token.
+- Se descartó acelerar el limitador de identity o la resolución DNS: lo primero sería un change de
+  identity y lo segundo es propio del entorno.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El build de la verificación falló dos veces por la red: el DNS de PyPI y un timeout bajando `granian`.
+  El tercer intento anduvo.
+- En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
+  servicios que usan Redis `degradado` y sin indicadores por `timeout`.
+
+## 2026-12-14 — etapa2-catalog-localidad-estructurada (Etapa 2)
+
+**Resumen:** localidad opcional en el evento, filtros de ciudad, provincia y tipo en el
+listado, y adaptación de la carga del dataset. Se actualizó `catalog/event-catalog`.
+**Decisiones:** backfill conservador y compatibilidad para eventos sin localidad.
+**Problemas:** una dirección histórica no identifica necesariamente la ciudad; lo no
+inferible queda sin completar. Integraciones #246 y #257.
+
+## 2026-12-14 — etapa2-sales-recommendations-contratos (Etapa 2)
+
+**Resumen:** se agregó `sales/recommendations-data`: historial de compras confirmadas
+y vendidos por evento.
+**Decisiones:** agregados SQL de tickets válidos y órdenes pagadas, solo para el cliente
+con el rol debidamente autorizado; sin acceso directo a la base de Sales. Integración #252.
+**Problemas:** las recomendaciones ya cacheadas se actualizan por TTL después de una compra.
+
+## 2026-12-14 — etapa2-recommendations-servicio-base (Etapa 2)
+
+**Resumen:** sexto microservicio, schema propio, preferencias y vistas deduplicadas;
+se agregó `recommendations/preferences`.
+**Decisiones:** persistencia propia y cliente de servicio de Identity; UI propia en 3006
+y API en 8006. Integraciones #254, #257 y #269.
+**Problemas:** el correctivo #269 completó el aprovisionamiento desde `.env.example` y
+alineó el puerto interno de la UI con el entrypoint.
+
+## 2026-12-14 — etapa2-recommendations-motor (Etapa 2)
+
+**Resumen:** tres estrategias deterministas en `recommendations/engine`, con variantes
+anónima y autenticada y motivos derivados de señales observables.
+**Decisiones:** ponderaciones normalizadas por señal disponible, consumo de Catalog y
+Sales por API y exclusión de eventos comprados o con venta cerrada. Ver ADR-0005.
+**Problemas:** la evaluación offline es sintética; no acredita precisión con usuarios reales.
+
+## 2026-12-14 — etapa2-recommendations-cache (Etapa 2)
+
+**Resumen:** caché de candidatos, vendidos y resultados, estadísticas, invalidación y
+fallback. Se agregó `recommendations/cache` y se amplió `recommendations/engine`.
+**Decisiones:** TTL de 60 s por defecto, invalidación por preferencias/vista, y último
+barrido de Catalog utilizable hasta 300 s. No se cachean resultados parciales como normales.
+**Problemas:** HTTP 200 en 27,56 s con Redis detenido; otro intento agotó 22 s. No se
+considera acotada la latencia degradada. Ver ADR-0003.
+
+## 2026-12-14 — etapa2-catalog-recomendaciones-ui (Etapa 2)
+
+**Resumen:** nueva spec `catalog/landing-recommendations` para la integración de la
+landing, el filtro de localidad, preferencias y el registro de vistas.
+**Decisiones:** la landing consume el motor en servidor, muestra motivos sin puntajes y
+se mantiene usable si el motor no responde. Integración #267 (#263 en Catalog).
+**Problemas:** el layout móvil y sus controles forman parte de la spec; no se repitieron
+las verificaciones visuales históricas en el cierre documental.
+
+## 2026-12-14 — etapa2-catalog-sales-inventario-directo (Etapa 2)
+
+**Resumen:** se actualizó el alcance HTTP de `catalog/event-contract` y
+`sales/inventory-sync`: Sales sincroniza el inventario por ID tras un aviso y mantiene
+la reconciliación periódica por listado.
+**Decisiones:** se reutiliza el endpoint autenticado de Catalog, sin agregar índices ni
+fallback al escaneo en la consulta individual.
+**Problemas:** Redis Streams, outbox transaccional y versionado incremental de eventos
+siguen pendientes de alineación; `version_evento: 1` no implementa versionado.
+
+## 2026-12-14 — Validación integrada de Recommendations (Etapa 2)
+
+**Resumen:** en `91e3ced0dbd951380bb48bd4c10584d40aa454f7` pasaron 5.018 pruebas,
+sin fallos, errores ni omitidas; también lock, Ruff, OpenSpec estricto y Compose.
+**Decisiones:** entorno aislado para probar navegación, preferencias y vistas, compra
+simulada, contratos HTTP, filtros, caché, degradación y recuperación.
+**Problemas:** degradación lenta sin Redis y evaluación de calidad sintética. Ver
+[evidencia y limitaciones](validacion-recommendations-etapa2.md). No es un cierre de
+etapa en `main` ni un tag de entrega.

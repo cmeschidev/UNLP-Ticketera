@@ -19,6 +19,7 @@ from sales.domain.errores import (
     TransicionInvalida,
 )
 from sales.domain.inventario import InventarioDeEvento
+from sales.domain.invitados import Dueño
 from sales.domain.reservas import (
     ClaveIdempotencia,
     ItemSolicitado,
@@ -177,8 +178,16 @@ def test_evento_no_habilitado(estado):
 def test_venta_cerrada_en_el_limite_exclusivo():
     inv = inventario()
     with pytest.raises(EventoNoALaVenta):
-        V.planificar(inv, solicitud(general(1)), inv.ventas.hasta)
-    V.planificar(inv, solicitud(general(1)), inv.ventas.hasta - timedelta(microseconds=1))
+        V.planificar(inv, solicitud(general(1)), inv.cierra_venta_en)
+    V.planificar(inv, solicitud(general(1)), inv.cierra_venta_en - timedelta(microseconds=1))
+
+
+def test_venta_cerrada_en_la_ultima_hora_antes_del_inicio():
+    inv = inventario()
+    assert inv.cierra_venta_en == inv.inicia_en - timedelta(hours=1)
+    with pytest.raises(EventoNoALaVenta):
+        V.planificar(inv, solicitud(general(1)), inv.inicia_en - timedelta(minutes=30))
+    V.planificar(inv, solicitud(general(1)), inv.inicia_en - timedelta(hours=1, minutes=1))
 
 
 def test_venta_no_iniciada():
@@ -269,3 +278,41 @@ def test_eventos_de_dominio():
     vencida = reserva_vencida(r, AHORA)
     assert vencida.datos == {"reserva_id": 500, "evento_id": "101"}
     assert creada.id != vencida.id
+
+
+# --- dueño de la reserva (etapa2-sales-reserva-invitado) -----------------------------------------
+
+INVITADO = uuid.UUID("44444444-4444-4444-8444-444444444444")
+
+
+@pytest.mark.parametrize(("usuario_id", "invitado_id"), [(None, None), (USUARIO, INVITADO)])
+def test_un_dueno_sin_ids_o_con_los_dos_falla(usuario_id, invitado_id):
+    with pytest.raises(ValueError, match="exactamente un dueño"):
+        Dueño(usuario_id, invitado_id)
+    with pytest.raises(ValueError, match="exactamente un dueño"):
+        replace(reserva(), usuario_id=usuario_id, invitado_id=invitado_id)
+
+
+def test_clave_del_dueno_separa_usuarios_e_invitados():
+    assert Dueño.de_usuario(USUARIO).clave == f"u:{USUARIO}"
+    assert Dueño.de_invitado(INVITADO).clave == f"i:{INVITADO}"
+    assert Dueño.de_usuario(INVITADO).clave != Dueño.de_invitado(INVITADO).clave
+
+
+def test_reserva_de_un_invitado():
+    s = solicitud(asiento(A1))
+    r = Reserva.nueva(V.planificar(inventario(), s, AHORA), Dueño.de_invitado(INVITADO), K1, s.hash, AHORA, TTL)
+    assert (r.usuario_id, r.invitado_id) == (None, INVITADO)
+    assert r.dueño == Dueño.de_invitado(INVITADO) and r.dueño.es_invitado
+    assert reserva().dueño == Dueño.de_usuario(USUARIO)
+
+
+def test_evento_de_un_invitado_sin_usuario_ni_token():
+    s = solicitud(asiento(A1))
+    r = Reserva.nueva(V.planificar(inventario(), s, AHORA), Dueño.de_invitado(INVITADO), K1, s.hash, AHORA, TTL)
+    creada = reserva_creada(replace(r, id=7), AHORA)
+    assert creada.datos["usuario_id"] is None
+    assert creada.datos["invitado"] is True
+    assert str(INVITADO) not in repr(creada.datos)  # el id interno del invitado no sale de sales
+    de_usuario = reserva_creada(replace(reserva(), id=8), AHORA)
+    assert (de_usuario.datos["usuario_id"], de_usuario.datos["invitado"]) == (str(USUARIO), False)

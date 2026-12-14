@@ -12,7 +12,7 @@ from notifications.application import casos as uc
 from notifications.domain.canales import Canal
 from notifications.domain.eventos import ContextoReglas
 from notifications.domain.notificacion import EstadoNotificacion
-from notifications.domain.puertos import FiltroEnvios
+from notifications.domain.puertos import FallaTransitoria, FiltroEnvios
 from notifications.infrastructure.consumidor import GRUPO, ConsumidorDeEventos
 from notifications.infrastructure.redis_client import crear_cliente_redis
 from notifications.infrastructure.sql import SqlUnitOfWork
@@ -83,6 +83,41 @@ def test_crea_el_grupo_aunque_no_exista_el_stream(redis_url, redis_client, deps)
     c.asegurar_grupos()
     c.asegurar_grupos()  # idempotente (BUSYGROUP)
     assert redis_client.xinfo_groups(STREAM)[0]["name"] == GRUPO
+
+
+def test_borra_los_consumidores_viejos_sin_pendientes(redis_url, redis_client, deps):
+    viejo = consumidor(redis_url, deps, nombre="host-1")
+    viejo.asegurar_grupos()
+    publicar(redis_client, "e-1")
+    redis_client.xreadgroup(GRUPO, "host-2", {STREAM: ">"})  # host-2 queda con un pendiente
+    viejo.procesar_lote()  # host-1 existe y no tiene pendientes
+
+    consumidor(redis_url, deps, nombre="host-3", reclamo_ms=0).asegurar_grupos()
+
+    nombres = {c["name"] for c in redis_client.xinfo_consumers(STREAM, GRUPO)}
+    assert nombres == {"host-2"}  # host-1 borrado; host-2 conserva su pendiente para XAUTOCLAIM
+
+
+def test_no_borra_consumidores_recientes(redis_url, redis_client, deps):
+    consumidor(redis_url, deps, nombre="host-1").asegurar_grupos()
+    redis_client.xreadgroup(GRUPO, "host-1", {STREAM: ">"})
+
+    consumidor(redis_url, deps, nombre="host-2").asegurar_grupos()  # reclamo_ms de 60 s
+
+    assert {c["name"] for c in redis_client.xinfo_consumers(STREAM, GRUPO)} == {"host-1"}
+
+
+async def test_sin_streams_espera_sin_tocar_redis(redis_url, redis_client, deps):
+    c = ConsumidorDeEventos(
+        crear_cliente_redis(redis_url, timeout_seconds=5), uc.RegistrarNotificacionDeEvento(deps), []
+    )
+    stop = asyncio.Event()
+    tarea = asyncio.create_task(c.run(stop))
+    await asyncio.sleep(0.3)
+    assert not tarea.done()
+    stop.set()
+    await asyncio.wait_for(tarea, 1)
+    assert not redis_client.exists(STREAM)
 
 
 def test_evento_con_regla_se_registra_y_confirma(redis_url, redis_client, deps, db):
@@ -192,3 +227,123 @@ def test_redis_detenido_y_vuelto(deps, db):
         assert [n.event_id for n in notificaciones(db)] == ["e-1"]
     finally:
         contenedor.stop()
+
+
+# --- streams de identity -----------------------------------------------------------------------------
+
+SOLICITUD = {"solicitud_id": "s-1", "user_id": "u-ana", "rol": "event_owner", "servicio": "catalog", "referencia": None}
+
+
+def publicar_identity(client: redis.Redis, stream: str, eid: str, event_type: str, **data) -> str:
+    return client.xadd(
+        stream,
+        {
+            "event_id": eid,
+            "event_type": event_type,
+            "version": "1",
+            "occurred_at": "2026-12-13T12:00:00+00:00",
+            "request_id": "",
+            "data": json.dumps(data),
+        },
+    )
+
+
+@pytest.fixture
+def deps_identity(deps):
+    deps.directorio = DirectorioFake(
+        {"u-ana": "ana@example.com", "u-a1": "admin1@x.com", "u-a2": "admin2@x.com"},
+        nombres={"u-ana": "Ana"},
+        admins=["u-a1", "u-a2"],
+    )
+    deps.contexto_reglas = ContextoReglas("http://localhost:3001", catalog_ui_url="http://localhost:3002")
+    return deps
+
+
+def consumidor_identity(redis_url, deps, nombre="c-id", **kw) -> ConsumidorDeEventos:
+    return ConsumidorDeEventos(
+        crear_cliente_redis(redis_url, timeout_seconds=5),
+        uc.RegistrarNotificacionDeEvento(deps),
+        ["identity.solicitud_rol", "identity.usuario"],
+        consumidor=nombre,
+        bloqueo_ms=200,
+        **kw,
+    )
+
+
+@pytest.fixture
+def streams_identity_limpios(redis_client):
+    redis_client.delete("identity.usuario", "identity.solicitud_rol")
+    yield
+    redis_client.delete("identity.usuario", "identity.solicitud_rol")
+
+
+def test_grupo_desde_el_final_sin_avisos_por_eventos_viejos(
+    redis_url, redis_client, deps_identity, db, streams_identity_limpios
+):
+    publicar_identity(
+        redis_client,
+        "identity.usuario",
+        "e-viejo",
+        "UsuarioRegistrado",
+        user_id="u-ana",
+        nombre="Ana",
+        origen="registro",
+    )
+    c = consumidor_identity(redis_url, deps_identity)
+    c.asegurar_grupos()
+    assert c.procesar_lote() == 0
+    publicar_identity(
+        redis_client,
+        "identity.usuario",
+        "e-nuevo",
+        "UsuarioRegistrado",
+        user_id="u-ana",
+        nombre="Ana",
+        origen="registro",
+    )
+    assert c.procesar_lote() == 1
+    [n] = notificaciones(db)
+    assert (n.event_id, n.plantilla, n.stream) == ("e-nuevo", "bienvenida", "identity.usuario")
+    assert uc.EntregarPendientes(deps_identity)() == 1
+    [e] = deps_identity.canales[Canal.EMAIL].enviados
+    assert e.destino == "ana@example.com" and "http://localhost:3002/events" in e.mensaje.texto
+
+
+def test_solicitud_nueva_avisa_a_cada_admin(redis_url, redis_client, deps_identity, db, streams_identity_limpios):
+    c = consumidor_identity(redis_url, deps_identity)
+    c.asegurar_grupos()
+    publicar_identity(redis_client, "identity.solicitud_rol", "e-sol", "SolicitudRolCreada", **SOLICITUD)
+    publicar_identity(redis_client, "identity.solicitud_rol", "e-sol", "SolicitudRolCreada", **SOLICITUD)  # repetido
+    assert c.procesar_lote() == 2
+    ns = notificaciones(db)
+    assert sorted(n.user_id for n in ns) == ["u-a1", "u-a2"] and {n.event_id for n in ns} == {"e-sol"}
+    assert redis_client.xpending("identity.solicitud_rol", GRUPO)["pending"] == 0
+
+
+def test_identity_caido_deja_el_mensaje_pendiente_y_se_reclama(
+    redis_url, redis_client, deps_identity, db, streams_identity_limpios
+):
+    c = consumidor_identity(redis_url, deps_identity, reclamo_ms=0)
+    c.asegurar_grupos()
+    publicar_identity(redis_client, "identity.solicitud_rol", "e-sol", "SolicitudRolCreada", **SOLICITUD)
+    deps_identity.directorio.caido = True
+    with pytest.raises(FallaTransitoria):
+        c.procesar_lote()
+    assert notificaciones(db) == [] and redis_client.xpending("identity.solicitud_rol", GRUPO)["pending"] == 1
+    deps_identity.directorio.caido = False
+    assert c.reclamar() == 1
+    assert len(notificaciones(db)) == 2 and redis_client.xpending("identity.solicitud_rol", GRUPO)["pending"] == 0
+
+
+def test_eventos_sin_aviso_se_confirman(redis_url, redis_client, deps_identity, db, streams_identity_limpios):
+    c = consumidor_identity(redis_url, deps_identity)
+    c.asegurar_grupos()
+    publicar_identity(
+        redis_client, "identity.usuario", "e-1", "UsuarioRegistrado", user_id="u-ana", nombre="Admin", origen="sistema"
+    )
+    publicar_identity(redis_client, "identity.usuario", "e-2", "RolRevocado", user_id="u-ana", rol="customer")
+    publicar_identity(redis_client, "identity.solicitud_rol", "e-3", "SolicitudRolCancelada", **SOLICITUD)
+    assert c.procesar_lote() == 3
+    assert notificaciones(db) == []
+    for stream in ("identity.usuario", "identity.solicitud_rol"):
+        assert redis_client.xpending(stream, GRUPO)["pending"] == 0

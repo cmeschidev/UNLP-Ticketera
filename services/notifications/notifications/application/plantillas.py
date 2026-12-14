@@ -5,7 +5,7 @@
 | `ListarPlantillas` / `VerPlantilla` | consulta |
 | `CrearPlantilla` | alta en la versión 1 (409 si el nombre existe) |
 | `ModificarPlantilla` | reemplazo con control de versión (409 si cambió); protege lo que usan las reglas |
-| `DesactivarPlantilla` | baja lógica (409 si es del sistema) |
+| `DesactivarPlantilla` | baja lógica (409 si es del sistema y la piden otros servicios por envío directo) |
 | `VistaPrevia` / `PrevisualizarBorrador` | renderiza sin encolar ni enviar |
 """
 
@@ -17,7 +17,14 @@ from notifications.application.errores import Conflicto, DatosInvalidos, NoEncon
 from notifications.domain.canales import Canal
 from notifications.domain.errores import ErrorDeCampo, PlantillaInvalida
 from notifications.domain.eventos import usos_de
-from notifications.domain.plantillas import MensajeRenderizado, Plantilla, Variable, VarianteEmail, VarianteSms
+from notifications.domain.plantillas import (
+    MensajeRenderizado,
+    Plantilla,
+    Variable,
+    VarianteEmail,
+    VarianteSms,
+    se_puede_desactivar,
+)
 from notifications.domain.puertos import FiltroPlantillas, PlantillaDuplicada, VersionDesactualizada
 from notifications.domain.renderizado import renderizar
 from ticketera_logging import get_logger
@@ -43,12 +50,17 @@ def _validar(p: Plantilla) -> None:
         raise DatosInvalidos(str(exc), exc.errores) from exc
 
 
+def _no_desactivable(nombre: str) -> Conflicto:
+    return Conflicto(f"La plantilla '{nombre}' es del sistema y la piden otros servicios: no se puede desactivar")
+
+
 def _verificar_reglas(p: Plantilla) -> None:
-    """Una plantilla del sistema sigue activa y con la variante y las variables que usan sus reglas."""
+    """Una plantilla del sistema conserva la variante y las variables que usan sus reglas (aunque esté
+    inactiva), y solo se desactiva si no la piden otros servicios por envío directo."""
     if not p.sistema:
         return
-    if not p.activa:
-        raise Conflicto(f"La plantilla '{p.nombre}' es del sistema: no se puede desactivar")
+    if not p.activa and not se_puede_desactivar(p):
+        raise _no_desactivable(p.nombre)
     for uso in usos_de(p.nombre):
         if not p.tiene_canal(uso.canal):
             raise Conflicto(
@@ -139,8 +151,8 @@ class DesactivarPlantilla(_Caso):
             actual = uow.plantillas.por_nombre(nombre)
             if actual is None:
                 raise NoEncontrado(f"No existe la plantilla {nombre}")
-            if actual.sistema:
-                raise Conflicto(f"La plantilla '{nombre}' es del sistema: no se puede desactivar")
+            if not se_puede_desactivar(actual):
+                raise _no_desactivable(nombre)
             if not actual.activa:
                 return
             nueva = actual.con_cambios(

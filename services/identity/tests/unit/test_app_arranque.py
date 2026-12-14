@@ -30,6 +30,7 @@ def test_primer_arranque_crea_el_admin():
     sesion = IniciarSesion(env.deps)(email="admin@ticketera.local", password="admin1234", ip="1.1.1.1")
     assert "admin" in sesion.access.token
     assert [e.event_type for e in env.eventos()] == [events.USUARIO_REGISTRADO]
+    assert env.eventos()[0].data["origen"] == events.ORIGEN_SISTEMA
 
 
 def test_arranques_siguientes_no_cambian_la_contrasenia():
@@ -80,6 +81,7 @@ def test_usuarios_demo():
 
     assert roles_de(env, "owner@ticketera.local") == {"event_owner"}
     assert roles_de(env, "cliente@ticketera.local") == {"customer"}
+    assert {e.data["origen"] for e in env.eventos(events.USUARIO_REGISTRADO)} == {events.ORIGEN_SISTEMA}
     ids = {u.email.valor: u.id for u in env.store.usuarios.values()}
     assert ids == {"owner@ticketera.local": OWNER_DEMO_ID, "cliente@ticketera.local": CLIENTE_DEMO_ID}
     for email in ("owner@ticketera.local", "cliente@ticketera.local"):

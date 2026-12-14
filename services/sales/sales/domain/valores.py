@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import StrEnum
 
@@ -68,6 +68,11 @@ class EstadoAsiento(StrEnum):
 
 
 CENTAVO = Decimal("0.01")
+
+# Cierre fijo de la venta digital: ninguna entrada se vende dentro de la hora previa al inicio del
+# evento. Es una regla fija de negocio de sales (no un campo de catalog): el cierre efectivo es
+# `min(ventas_hasta, inicia_en - CIERRE_VENTA_ANTICIPACION)`.
+CIERRE_VENTA_ANTICIPACION = timedelta(hours=1)
 
 
 @dataclass(frozen=True, order=True)

@@ -10,9 +10,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
-from sales.domain.configuracion import ConfiguracionDeVenta
+from sales.domain.configuracion import ConfiguracionDeVenta, DatosDescriptivos
 from sales.domain.errores import ConfiguracionInmutable
-from sales.domain.valores import EstadoAsiento, EstadoVenta, Precio, TipoSector, VentanaDeVentas
+from sales.domain.valores import (
+    CIERRE_VENTA_ANTICIPACION,
+    EstadoAsiento,
+    EstadoVenta,
+    Precio,
+    TipoSector,
+    VentanaDeVentas,
+)
 
 
 @dataclass(frozen=True)
@@ -49,9 +56,15 @@ class InventarioDeEvento:
     finaliza_en: datetime
     ventas: VentanaDeVentas
     sectores: tuple[SectorInventario, ...] = field(default=())
+    descriptivos: DatosDescriptivos = field(default_factory=DatosDescriptivos)
+
+    @property
+    def cierra_venta_en(self) -> datetime:
+        """Cierre efectivo de la venta: la ventana persistida o una hora antes del inicio, lo primero."""
+        return min(self.ventas.hasta, self.inicia_en - CIERRE_VENTA_ANTICIPACION)
 
     def a_la_venta(self, ahora: datetime) -> bool:
-        return self.estado is EstadoVenta.HABILITADO and self.ventas.contiene(ahora)
+        return self.estado is EstadoVenta.HABILITADO and self.ventas.desde <= ahora < self.cierra_venta_en
 
     @property
     def cantidad_asientos(self) -> int:
@@ -79,6 +92,7 @@ class InventarioDeEvento:
                 )
                 for s in config.sectores
             ),
+            descriptivos=config.descriptivos or DatosDescriptivos(),
         )
 
 
@@ -120,6 +134,8 @@ class ConciliadorDeInventario:
             actual.finaliza_en,
             actual.ventas,
             {s.sector_evento_id: s.nombre for s in actual.sectores},
+            # Un catalog que no informa lugar ni imágenes conserva lo guardado: no cuenta como cambio.
+            actual.descriptivos if config.descriptivos is not None else None,
         )
         datos_nuevos = (
             config.nombre,
@@ -129,5 +145,6 @@ class ConciliadorDeInventario:
             config.finaliza_en,
             config.ventas,
             {s.sector_evento_id: s.nombre for s in config.sectores},
+            config.descriptivos,
         )
         return Resultado.SIN_CAMBIOS if datos_actuales == datos_nuevos else Resultado.ACTUALIZADO

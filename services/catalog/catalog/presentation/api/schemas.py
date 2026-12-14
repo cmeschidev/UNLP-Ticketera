@@ -11,13 +11,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from catalog.application.use_cases import ResultadoListado
 from catalog.domain.errors import DatoInvalido
 from catalog.domain.evento import (
+    CIUDAD_MAX,
     DESCRIPCION_MAX,
     DIRECCION_MAX,
     LUGAR_MAX,
     NOMBRE_MAX,
+    PROVINCIA_MAX,
     DatosEdicionEvento,
     Evento,
     TipoEvento,
+    inicio_utc_de,
     normalizar_texto_obligatorio,
 )
 from catalog.domain.sector import (
@@ -191,8 +194,28 @@ class EventoOut(BaseModel):
     nombre: str = Field(examples=["Concierto de primavera"])
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
+    fecha_fin: date | None = Field(
+        default=None,
+        description="Fecha local de fin del evento, o null si no se definió",
+        examples=["2026-12-15"],
+    )
+    hora_fin: time | None = Field(
+        default=None,
+        description="Hora local de fin del evento, o null si no se definió",
+        examples=["23:00:00"],
+    )
     lugar: str = Field(examples=["Teatro Argentino"])
     direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
+    ciudad: str | None = Field(
+        default=None,
+        description="Ciudad del evento (localidad estructurada), o null si no se cargó",
+        examples=["La Plata"],
+    )
+    provincia: str | None = Field(
+        default=None,
+        description="Provincia del evento (localidad estructurada), o null si no se cargó",
+        examples=["Buenos Aires"],
+    )
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
     precio_desde: str | None = Field(
         description="Precio mínimo con dos decimales, o null si el evento no tiene sectores",
@@ -225,8 +248,12 @@ class EventoOut(BaseModel):
             nombre=evento.nombre,
             fecha_inicio=evento.fecha_inicio,
             hora_inicio=evento.hora_inicio,
+            fecha_fin=evento.fecha_fin,
+            hora_fin=evento.hora_fin,
             lugar=evento.lugar,
             direccion=evento.direccion,
+            ciudad=evento.ciudad,
+            provincia=evento.provincia,
             inicio_venta=evento.inicio_venta,
             precio_desde=None if evento.precio_desde is None else _importe_como_cadena(evento.precio_desde),
             tipo=evento.tipo,
@@ -253,6 +280,89 @@ class PaginaEventos(BaseModel):
         )
 
 
+class EventoPublicadoOut(BaseModel):
+    """Contrato `catalog/event-contract` para otros servicios: datos de un evento publicado.
+
+    Incluye la configuración mínima para que sales sincronice el inventario sin recorrer el
+    listado (`inicio_venta` y `sectores` con su layout), además de los datos del evento en UTC.
+    `lugar`, `imagen_hero` e `imagen_tile` son descriptivos: sales los guarda para mostrar las
+    entradas del cliente.
+    `version_evento` vale hoy siempre 1: un evento publicado no cambia (no se edita ni se
+    reprograma), así que no hay contador persistido; el campo queda en el contrato para cuando
+    existan cambios posteriores a la publicación.
+    """
+
+    evento_id: str = Field(examples=["e-1"])
+    owner_id: str = Field(
+        description="Id del organizador: el `sub` de su usuario en identity",
+        examples=["00000000-0000-4000-8000-000000000101"],
+    )
+    nombre: str = Field(examples=["Concierto de primavera"])
+    estado: Literal["publicado"] = Field(examples=["publicado"])
+    inicio: datetime = Field(
+        description="Inicio en UTC, convertido desde la hora de Argentina en que se cargó",
+        examples=["2026-12-15T23:00:00Z"],
+    )
+    fin: datetime | None = Field(
+        description="Fin en UTC, o null si el evento no tiene fecha de fin",
+        examples=["2026-12-16T02:00:00Z", None],
+    )
+    ciudad: str | None = Field(
+        default=None,
+        description="Ciudad del evento (localidad estructurada), o null si no se cargó",
+        examples=["La Plata"],
+    )
+    provincia: str | None = Field(
+        default=None,
+        description="Provincia del evento (localidad estructurada), o null si no se cargó",
+        examples=["Buenos Aires"],
+    )
+    version_evento: int = Field(
+        description="Versión del evento publicado; hoy siempre 1 porque publicado no cambia",
+        examples=[1],
+    )
+    inicio_venta: datetime = Field(
+        description="Apertura de la venta en UTC",
+        examples=["2026-11-01T00:00:00Z"],
+    )
+    moneda: Literal["ARS"] = Field(
+        default=MONEDA, description="Moneda de los precios de `sectores`: siempre pesos argentinos"
+    )
+    sectores: list[SectorOut] = Field(description="Configuración comercial del evento para sincronizar el inventario")
+    lugar: str = Field(examples=["Teatro Argentino"])
+    imagen_hero: str | None = Field(
+        description="Ruta relativa a los assets de catalog de la imagen horizontal, o null",
+        examples=["eventos/jazz-hero.jpg", None],
+    )
+    imagen_tile: str | None = Field(
+        description="Ruta relativa a los assets de catalog del póster 4:5, o null",
+        examples=["eventos/jazz-tile.jpg", None],
+    )
+
+    @classmethod
+    def de(cls, evento: Evento) -> EventoPublicadoOut:
+        return cls(
+            evento_id=evento.id,
+            owner_id=evento.owner_id,
+            nombre=evento.nombre,
+            estado="publicado",
+            inicio=inicio_utc_de(evento.fecha_inicio, evento.hora_inicio),
+            fin=(
+                None
+                if evento.fecha_fin is None or evento.hora_fin is None
+                else inicio_utc_de(evento.fecha_fin, evento.hora_fin)
+            ),
+            version_evento=1,
+            ciudad=evento.ciudad,
+            provincia=evento.provincia,
+            inicio_venta=evento.inicio_venta,
+            sectores=[SectorOut.de(sector) for sector in evento.sectores],
+            lugar=evento.lugar,
+            imagen_hero=evento.imagen_hero,
+            imagen_tile=evento.imagen_tile,
+        )
+
+
 class EventoGestionIn(BaseModel):
     """Cuerpo de alta y edición: solo campos editables, sin identidad ni estado."""
 
@@ -262,8 +372,31 @@ class EventoGestionIn(BaseModel):
     descripcion: str = Field(min_length=1, max_length=DESCRIPCION_MAX, examples=["Una noche de jazz"])
     lugar: str = Field(min_length=1, max_length=LUGAR_MAX, examples=["Teatro Argentino"])
     direccion: str = Field(min_length=1, max_length=DIRECCION_MAX, examples=["Av. Colón 1234"])
+    ciudad: str | None = Field(
+        default=None,
+        max_length=CIUDAD_MAX,
+        description="Ciudad del evento (localidad estructurada); opcional, vacío o null la deja sin cargar",
+        examples=["La Plata"],
+    )
+    provincia: str | None = Field(
+        default=None,
+        max_length=PROVINCIA_MAX,
+        description="Provincia del evento (localidad estructurada); opcional, vacío o null la deja sin cargar",
+        examples=["Buenos Aires"],
+    )
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
+    fecha_fin: date | None = Field(
+        default=None,
+        description="Fecha local de fin; opcional, y debe venir junto con `hora_fin`. En edición, "
+        "omitir ambos conserva el fin guardado; enviar ambos en null lo quita.",
+        examples=["2026-12-15"],
+    )
+    hora_fin: time | None = Field(
+        default=None,
+        description="Hora local de fin; opcional, y debe venir junto con `fecha_fin`",
+        examples=["23:00:00"],
+    )
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
     tipo: TipoEvento | None = Field(
         default=None,
@@ -290,6 +423,21 @@ class EventoGestionIn(BaseModel):
         except DatoInvalido as exc:
             raise ValueError(exc.mensaje) from exc
 
+    @field_validator("ciudad", "provincia")
+    @classmethod
+    def localidad_opcional_valida(cls, valor: str | None, info: ValidationInfo) -> str | None:
+        """Localidad opcional: recorta, convierte vacío en None y rechaza caracteres de control."""
+        if valor is None:
+            return None
+        maximo = CIUDAD_MAX if info.field_name == "ciudad" else PROVINCIA_MAX
+        try:
+            texto = normalizar_texto_obligatorio(valor, info.field_name or "", maximo)
+        except DatoInvalido:
+            if not valor.strip():
+                return None
+            raise
+        return texto
+
     @field_validator("inicio_venta")
     @classmethod
     def inicio_venta_con_zona(cls, valor: datetime) -> datetime:
@@ -308,7 +456,27 @@ class EventoGestionIn(BaseModel):
             hora_inicio=self.hora_inicio,
             inicio_venta=self.inicio_venta,
             tipo=self.tipo,
+            fecha_fin=self.fecha_fin,
+            hora_fin=self.hora_fin,
+            ciudad=self.ciudad,
+            provincia=self.provincia,
         )
+
+    def incluye_ciudad(self) -> bool:
+        """`True` si el cuerpo trae `ciudad` (aunque sea en null): omitirla conserva la guardada."""
+        return "ciudad" in self.model_fields_set
+
+    def incluye_provincia(self) -> bool:
+        """`True` si el cuerpo trae `provincia` (aunque sea en null): omitirla la conserva."""
+        return "provincia" in self.model_fields_set
+
+    def incluye_fin(self) -> bool:
+        """`True` si el cuerpo trae `fecha_fin` y/o `hora_fin` (aunque sea en `null`).
+
+        Permite distinguir «omitido» de «enviado en null» al editar: omitir conserva el fin
+        guardado; enviarlo en null lo quita.
+        """
+        return "fecha_fin" in self.model_fields_set or "hora_fin" in self.model_fields_set
 
     def a_sectores(self) -> list[DatosSector] | None:
         """`None` conserva los sectores actuales; `[]` los elimina; una lista los reemplaza."""
@@ -325,8 +493,12 @@ class EventoGestionOut(BaseModel):
     descripcion: str | None = Field(default=None, examples=[None])
     fecha_inicio: date = Field(examples=["2026-12-15"])
     hora_inicio: time = Field(examples=["20:00:00"])
+    fecha_fin: date | None = Field(default=None, examples=["2026-12-15"])
+    hora_fin: time | None = Field(default=None, examples=["23:00:00"])
     lugar: str = Field(examples=["Teatro Argentino"])
     direccion: str | None = Field(default=None, examples=["Av. Colón 1234"])
+    ciudad: str | None = Field(default=None, examples=["La Plata"])
+    provincia: str | None = Field(default=None, examples=["Buenos Aires"])
     inicio_venta: datetime = Field(examples=["2026-11-01T00:00:00Z"])
     tipo: TipoEvento | None = Field(default=None, examples=["jazz"])
     owner_id: str = Field(examples=["3f9a4c2e-1b5d-4e6f-8a90-1234567890ab"])

@@ -17,7 +17,13 @@ from reflex.istate.data import ReflexURL
 import sales.container as container_module
 from sales.application.reservas import ResultadoReserva
 from sales.container import Container
-from sales.domain.errores import AsientosNoDisponibles, EventoNoALaVenta, ReservaOcupada
+from sales.domain.errores import (
+    AsientosNoDisponibles,
+    DemasiadasReservasActivas,
+    DemasiadosPedidos,
+    EventoNoALaVenta,
+    ReservaOcupada,
+)
 from sales.domain.inventario import InventarioDeEvento
 from sales.domain.reservas import Reserva
 from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta
@@ -346,15 +352,125 @@ async def test_cambiar_la_seleccion_cambia_la_clave(usar):
     assert falso.llamadas[1][1].valor != uuid.UUID(clave)
 
 
-async def test_sin_sesion_va_al_login_y_vuelve_al_evento(usar):
-    falso = ReservarFalso()
+class ReservarInvitadoFalso(ReservarFalso):
+    """Además imita `ejecutar_invitado`: sin token vigente emite `T-<n>` y lo entrega por `al_emitir`
+    antes de fallar o reservar, como el caso de uso real."""
+
+    def __init__(self, errores=(), vigentes=()):
+        super().__init__(errores)
+        self.vigentes = set(vigentes)
+        self.pedidos = []
+        self.emitidos = 0
+
+    def ejecutar_invitado(self, pedido, clave, evento_id, items, al_emitir=None):
+        self.pedidos.append(pedido)
+        token, emitido = pedido.token, None
+        if token not in self.vigentes:
+            self.emitidos += 1
+            token = emitido = f"T-{self.emitidos}"
+            self.vigentes.add(token)
+            al_emitir(token)
+        if self.errores:
+            raise self.errores.pop(0)
+        r = Reserva(
+            600 + len(self.pedidos),
+            evento_id,
+            None,
+            EstadoReserva.PENDIENTE,
+            None,
+            None,
+            clave.valor,
+            "h",
+            invitado_id=uuid.uuid4(),
+        )
+        return ResultadoReserva(r, nueva=True, token_emitido=emitido)
+
+
+ENTREGA = "http://localhost:8003/api/v1/invitado/sesion?token="
+
+
+async def test_sin_sesion_reserva_como_invitado_y_entrega_la_cookie(usar):
+    falso = ReservarInvitadoFalso()
     usar(inventario(), reservar=falso)
     s = await cargar(f"{UI}/eventos/101")
+    s.router.session = SimpleNamespace(client_ip="10.3.3.3")
+    alternar(s, ids_platea(s)[0])
+    eventos = await reservar(s)
+    # Sin pasar por el login: la API escribe la cookie y vuelve a la reserva.
+    assert redirect_url(eventos[-1]) == ENTREGA + "T-1&next=%2Freservas%2F601"
+    ((pedido),) = falso.pedidos
+    assert (pedido.token, pedido.ip) == (None, "10.3.3.3")
+    assert falso.llamadas == []  # no reservó como usuario
+
+
+async def test_invitado_con_cookie_va_directo_a_la_reserva(usar):
+    falso = ReservarInvitadoFalso(vigentes={"T-cookie"})
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", "tiketear_invitado=T-cookie")
+    alternar(s, ids_platea(s)[0])
+    eventos = await reservar(s)
+    assert redirect_url(eventos[-1]) == "/reservas/601"
+    assert falso.pedidos[0].token == "T-cookie" and falso.emitidos == 0
+
+
+async def test_reintento_tras_asiento_tomado_reusa_el_token(usar):
+    inv = inventario()
+    usar(inv)
+    s = await cargar(f"{UI}/eventos/101")
+    a1, a2 = ids_platea(s)[:2]
+    falso = ReservarInvitadoFalso(errores=[AsientosNoDisponibles([a1])])
+    container_module.get_container().reservar = lambda: falso
+    alternar(s, a1)
+    alternar(s, a2)
+    await reservar(s)
+    assert "Platea A1" in s.mensaje and s.seleccion == [a2]
+    eventos = await reservar(s)
+    assert falso.emitidos == 1  # el segundo intento usa el token del primero
+    assert falso.pedidos[1].token == "T-1"
+    assert redirect_url(eventos[-1]) == ENTREGA + "T-1&next=%2Freservas%2F602"
+
+
+async def test_invitado_al_limite_de_reservas_activas(usar):
+    falso = ReservarInvitadoFalso(errores=[DemasiadasReservasActivas("x")], vigentes={"T-cookie"})
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", "tiketear_invitado=T-cookie")
+    alternar(s, ids_platea(s)[0])
+    eventos = await reservar(s)
+    assert eventos and all(e is None for e in eventos)  # no redirige
+    assert s.mensaje == "Ya tenés 2 reservas sin pagar. Pagalas o esperá a que venzan para reservar otra."
+    assert s.seleccion  # conserva la selección
+
+
+async def test_invitado_con_demasiados_pedidos(usar):
+    falso = ReservarInvitadoFalso(errores=[DemasiadosPedidos(60)], vigentes={"T-cookie"})
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", "tiketear_invitado=T-cookie")
+    alternar(s, ids_platea(s)[0])
+    await reservar(s)
+    assert s.mensaje == "Hiciste muchas reservas seguidas. Probá de nuevo en unos minutos."
+
+
+async def test_sesion_vencida_renueva_y_no_reserva_como_invitado(usar):
+    """Con un access token que no valida, la página renueva la sesión como siempre (design D3)."""
+    falso = ReservarInvitadoFalso()
+    usar(inventario(), reservar=falso)
+    vencido = issue_token(KEYPAIR, sub=CLIENTE, roles=["customer"], ttl_seconds=-60)
+    s = await cargar(f"{UI}/eventos/101", f"access_token={vencido}")
     alternar(s, ids_platea(s)[0])
     eventos = await reservar(s)
     assert redirect_url(eventos[0]).startswith("http://localhost:8001/api/v1/auth/refresh?next=")
     assert "eventos%2F101" in redirect_url(eventos[0])
-    assert falso.llamadas == []
+    assert falso.pedidos == [] and falso.llamadas == []
+
+
+async def test_con_sesion_y_cookie_de_invitado_reserva_el_usuario(usar):
+    falso = ReservarInvitadoFalso(vigentes={"T-cookie"})
+    usar(inventario(), reservar=falso)
+    s = await cargar(f"{UI}/eventos/101", f"{cookie()}; tiketear_invitado=T-cookie")
+    alternar(s, ids_platea(s)[0])
+    eventos = await reservar(s)
+    assert redirect_url(eventos[-1]) == "/reservas/500"
+    assert falso.pedidos == [] and falso.llamadas[0][0] == uuid.UUID(CLIENTE)
 
 
 async def test_sin_rol_customer(usar):

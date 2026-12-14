@@ -1,6 +1,6 @@
 # Asientos de los sectores numerados
 
-Status: ready-for-agent
+Status: done
 
 Pendiente de catalog para la integración con sales. Ver [la spec](../spec.md).
 
@@ -18,3 +18,4 @@ Genera los asientos desde la capacidad del sector, en filas de 10 (A1..A10, B1..
 
 ## Comments
 - 2026-12-03: triage. Independiente del contrato, pero grande: modelo de asientos, API paginada y migración en sales de los asientos ya vendidos.
+- 2026-12-10: estado `done`. Catalog modela los asientos numerados con ids deterministas (`etapa2-catalog-gestion-sectores-asientos`) y sales usa `asientos_por_fila` (`etapa2-sales-layout-catalog`, PRs #158 y #159).

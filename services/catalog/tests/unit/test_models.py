@@ -14,8 +14,12 @@ EVENTO_COLUMNS = {
     "descripcion",
     "fecha_inicio",
     "hora_inicio",
+    "fecha_fin",
+    "hora_fin",
     "lugar",
     "direccion",
+    "ciudad",
+    "provincia",
     "inicio_venta",
     "owner_id",
     "publicado",
@@ -92,11 +96,37 @@ def test_columnas_y_longitudes_del_diseno():
     assert EventoRow.__table__.c.nombre.type.length == 200
     assert EventoRow.__table__.c.lugar.type.length == 200
     assert EventoRow.__table__.c.direccion.type.length == 300
+    assert EventoRow.__table__.c.ciudad.type.length == 100
+    assert EventoRow.__table__.c.provincia.type.length == 100
+    assert EventoRow.__table__.c.ciudad.nullable is True
+    assert EventoRow.__table__.c.provincia.nullable is True
     assert EventoRow.__table__.c.owner_id.type.length == 64
     assert EventoRow.__table__.c.descripcion.nullable is True
     assert EventoRow.__table__.c.direccion.nullable is True
     assert EventoRow.__table__.c.owner_id.nullable is False
     assert EventoRow.__table__.c.publicado.nullable is False
+
+
+def test_fin_opcional_y_coherente(db):
+    assert EventoRow.__table__.c.fecha_fin.nullable is True
+    assert EventoRow.__table__.c.hora_fin.nullable is True
+    insertar_evento(db)
+
+    with pytest.raises(exc.IntegrityError):
+        db.execute(EventoRow.__table__.insert().values({**EVENTO_VALUES, "id": "e-2", "fecha_fin": date(2026, 12, 16)}))
+    db.rollback()
+
+    with pytest.raises(exc.IntegrityError):
+        db.execute(EventoRow.__table__.insert().values({**EVENTO_VALUES, "id": "e-3", "hora_fin": time(23, 0)}))
+    db.rollback()
+
+    db.execute(
+        EventoRow.__table__.insert().values(
+            {**EVENTO_VALUES, "id": "e-4", "fecha_fin": date(2026, 12, 16), "hora_fin": time(1, 0)}
+        )
+    )
+    db.commit()
+    assert db.execute(text("SELECT count(*) FROM evento WHERE fecha_fin IS NOT NULL")).scalar() == 1
 
 
 def test_indice_compuesto_de_evento(db):
