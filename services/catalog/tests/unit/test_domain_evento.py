@@ -63,6 +63,20 @@ def evento(**kwargs):
     return Evento(**datos)
 
 
+def test_evento_con_localidad_normaliza_y_conserva():
+    e = evento(ciudad="  La Plata  ", provincia="Buenos Aires")
+    assert e.ciudad == "La Plata" and e.provincia == "Buenos Aires"
+    assert evento(ciudad="").ciudad is None
+    assert evento(provincia="   ").provincia is None
+
+
+@pytest.mark.parametrize("campo", ["ciudad", "provincia"])
+def test_evento_con_localidad_demasiado_larga(campo):
+    with pytest.raises(DatoInvalido) as exc:
+        evento(**{campo: "x" * 101})
+    assert exc.value.campo == campo
+
+
 def test_sector_valido_normaliza_y_conserva_valores():
     s = sector(nombre="  Platea Este  ", precio=Decimal("150.50"))
 
