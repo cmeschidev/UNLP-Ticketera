@@ -66,3 +66,28 @@ def reprogramar(c: ConfiguracionDeVenta, dias: int) -> ConfiguracionDeVenta:
         finaliza_en=c.finaliza_en + d,
         ventas=VentanaDeVentas(c.ventas.desde, c.ventas.hasta + d),
     )
+
+
+class CacheFalsa:
+    """`CacheDeInventario` en memoria que anota lecturas y escrituras.
+
+    Con `caida=True` se comporta como una caché con Redis caído: no guarda nada y nunca lanza.
+    """
+
+    def __init__(self, *, caida: bool = False):
+        self.copias: dict = {}
+        self.lecturas: list[str] = []
+        self.escrituras: list[str] = []
+        self.marcas: dict = {}
+        self.caida = caida
+
+    def leer(self, evento_id):
+        self.lecturas.append(evento_id)
+        return None if self.caida else self.copias.get(evento_id)
+
+    def escribir(self, inventario, leido_en, *, esperar=True):
+        self.escrituras.append(inventario.evento_id)
+        if self.caida or leido_en < self.marcas.get(inventario.evento_id, 0):
+            return
+        self.copias[inventario.evento_id] = inventario
+        self.marcas[inventario.evento_id] = leido_en

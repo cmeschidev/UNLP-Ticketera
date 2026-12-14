@@ -7,11 +7,12 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from fabricas import AHORA, config, sector_general, sector_numerado
+from fabricas import AHORA, CacheFalsa, config, sector_general, sector_numerado
 
 from sales.application.reservas import (
     ConsultarReserva,
     ListarReservasDelUsuario,
+    PedidoDeInvitado,
     ReservarEntradas,
     VencerReservas,
     token_de_locks,
@@ -20,12 +21,15 @@ from sales.domain.errores import (
     AsientosNoDisponibles,
     ClaveIdempotenciaReutilizada,
     CupoInsuficiente,
+    DemasiadasReservasActivas,
+    DemasiadosPedidos,
     EventoNoALaVenta,
     EventoNoEncontrado,
     ReservaNoEncontrada,
     ReservaOcupada,
 )
 from sales.domain.inventario import InventarioDeEvento
+from sales.domain.invitados import hash_token
 from sales.domain.puertos import LocksTomados
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoReserva, EstadoVenta, ResultadoIntento
@@ -53,6 +57,7 @@ class Base:
         }
         self.reservado = {s.sector_evento_id: 0 for s in inventario.sectores}
         self.reservas = {}
+        self.tokens = {}  # hash -> TokenInvitado
         self.outbox = []
         self.fallar_en: str | None = None  # nombre de método que lanza ReservaOcupada
 
@@ -77,11 +82,33 @@ class Repo:
         if self.b.fallar_en == metodo:
             raise ReservaOcupada("lock_timeout")
 
-    def bloquear_clave(self, usuario_id, clave):
+    def bloquear_clave(self, dueño, clave):
         self._quizas_fallar("bloquear_clave")
 
-    def buscar_por_clave(self, usuario_id, clave):
-        return next((r for r in self.b.reservas.values() if (r.usuario_id, r.clave) == (usuario_id, clave)), None)
+    def buscar_por_clave(self, dueño, clave):
+        return next((r for r in self.b.reservas.values() if (r.dueño, r.clave) == (dueño, clave)), None)
+
+    # --- invitados ---
+
+    def guardar_token(self, token):
+        self.cambios.append(("token", token))
+
+    def token_por_hash(self, hash_token):
+        return self.b.tokens.get(hash_token)
+
+    def bloquear_invitado(self, invitado_id):
+        self._quizas_fallar("bloquear_invitado")
+
+    def reservas_activas_de_invitado(self, invitado_id, ahora):
+        return sum(
+            1
+            for r in self.b.reservas.values()
+            if r.invitado_id == invitado_id
+            and (
+                (r.estado is EstadoReserva.PENDIENTE and r.vence_en > ahora)
+                or r.estado is EstadoReserva.PROCESANDO_PAGO
+            )
+        )
 
     def inventario_para_reservar(self, evento_id):
         return self.b.foto() if evento_id == self.b.inventario.evento_id else None
@@ -151,6 +178,8 @@ class Repo:
                 self.b.reservas[c[1].id] = c[1]
             elif c[0] == "outbox":
                 self.b.outbox.append(c[1])
+            elif c[0] == "token":
+                self.b.tokens[c[1].hash] = c[1]
 
 
 def uow_de(base):
@@ -222,6 +251,10 @@ def mundo():
             max_entradas=10,
             espera_lock_sector_ms=1000,
             reloj=reloj,
+            limitador=kw.get("limitador"),
+            max_reservas_activas_invitado=kw.get("max_activas", 2),
+            vigencia_token_horas=24,
+            cache=kw.get("cache"),
         )
 
     return type(
@@ -348,6 +381,16 @@ def test_evento_no_a_la_venta_y_desconocido(mundo):
     assert [i.codigo_error for i in mundo.registro.intentos] == ["EVENT_NOT_ON_SALE", "EVENT_NOT_FOUND"]
 
 
+def test_cierre_fijo_una_hora_antes_del_inicio(mundo):
+    inv = mundo.base.inventario
+    mundo.reloj.valor = inv.inicia_en - timedelta(hours=1, minutes=1)
+    assert mundo.caso().ejecutar(U1, k(), "101", items(A1)).nueva
+
+    mundo.reloj.valor = inv.inicia_en - timedelta(hours=1)
+    with pytest.raises(EventoNoALaVenta):
+        mundo.caso().ejecutar(U1, k(), "101", items(A2))
+
+
 def test_reintento_despues_de_un_rechazo(mundo):
     otro = mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A1)).reserva
     clave = k()
@@ -445,3 +488,255 @@ def test_lote_lleno_repite(mundo):
         mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(a))
     mundo.reloj.valor = AHORA + timedelta(minutes=10)
     assert VencerReservas(uow_de(mundo.base), mundo.reloj, lote=2).ejecutar() == 3
+
+
+# --- comprador invitado (etapa2-sales-reserva-invitado, design D5) ---------------------------------
+
+IP = "10.1.1.1"
+
+
+class Limitador:
+    """Cuenta por (recurso, ip) en memoria; `caido` imita a Redis sin responder (fail-open)."""
+
+    def __init__(self, reservas=10, tokens=5, caido=False):
+        self.maximos = {"reservas": reservas, "tokens": tokens}
+        self.cuentas = {}
+        self.caido = caido
+
+    def consumir(self, recurso, ip):
+        if self.caido:
+            return
+        n = self.cuentas[(recurso, ip)] = self.cuentas.get((recurso, ip), 0) + 1
+        if n > self.maximos[recurso]:
+            raise DemasiadosPedidos(321)
+
+
+def invitado(mundo, pedido, clave=None, its=None, **kw):
+    emitidos = []
+    r = mundo.caso(**kw).ejecutar_invitado(pedido, clave or k(), "101", its or items(A1), al_emitir=emitidos.append)
+    return r, emitidos
+
+
+def test_invitado_no_reserva_en_la_ultima_hora(mundo):
+    mundo.reloj.valor = mundo.base.inventario.inicia_en - timedelta(minutes=30)
+    with pytest.raises(EventoNoALaVenta):
+        invitado(mundo, PedidoDeInvitado(None, IP))
+
+
+def test_usuario_sin_limites_de_invitado(mundo):
+    limitador = Limitador(reservas=0, tokens=0)
+    for asiento in (A1, A2, "11002"):
+        assert mundo.caso(limitador=limitador).ejecutar(U1, k(), "101", items(asiento)).nueva
+    assert limitador.cuentas == {}  # ni límites por IP ni token
+    assert all(r.invitado_id is None for r in mundo.base.reservas.values())
+
+
+def test_invitado_nuevo_recibe_un_token(mundo):
+    r, emitidos = invitado(mundo, PedidoDeInvitado(None, IP), limitador=Limitador())
+    assert r.nueva and r.token_emitido and emitidos == [r.token_emitido]
+    assert r.reserva.usuario_id is None
+    (fila,) = mundo.base.tokens.values()
+    assert fila.hash == hash_token(r.token_emitido) and r.reserva.invitado_id == fila.id
+    assert r.token_emitido not in repr(r)
+    (intento,) = mundo.registro.intentos
+    assert (intento.resultado, intento.usuario_id, intento.invitado_id) == (ResultadoIntento.EXITO, None, fila.id)
+    assert r.token_emitido not in repr(intento)
+    creada = mundo.base.outbox[0]
+    assert creada.datos["invitado"] is True and creada.datos["usuario_id"] is None
+
+
+def test_invitado_con_token_no_recibe_otro(mundo):
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP))
+    segunda, emitidos = invitado(mundo, PedidoDeInvitado(primera.token_emitido, IP), its=items(A2))
+    assert segunda.nueva and segunda.token_emitido is None and emitidos == []
+    assert segunda.reserva.invitado_id == primera.reserva.invitado_id
+    assert len(mundo.base.tokens) == 1
+
+
+@pytest.mark.parametrize("token", ["desconocido", "x" * 500, ""])
+def test_token_desconocido_o_mal_formado_es_un_invitado_nuevo(mundo, token):
+    r, emitidos = invitado(mundo, PedidoDeInvitado(token, IP))
+    assert r.token_emitido and emitidos == [r.token_emitido] and r.token_emitido != token
+
+
+def test_token_vencido_es_un_invitado_nuevo(mundo):
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP))
+    mundo.reloj.valor = AHORA + timedelta(hours=24)
+    segunda, _ = invitado(mundo, PedidoDeInvitado(primera.token_emitido, IP), its=items(A2))
+    assert segunda.token_emitido and segunda.reserva.invitado_id != primera.reserva.invitado_id
+
+
+def test_tercera_reserva_activa_rechazada(mundo):
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP))
+    token = primera.token_emitido
+    invitado(mundo, PedidoDeInvitado(token, IP), its=items(A2))
+    antes = dict(mundo.base.reservado)
+    with pytest.raises(DemasiadasReservasActivas) as e:
+        invitado(mundo, PedidoDeInvitado(token, IP), its=items("11002"))
+    assert e.value.code == "TOO_MANY_ACTIVE_RESERVATIONS"
+    assert mundo.base.reservado == antes and mundo.base.asientos["11002"][0] is EstadoAsiento.DISPONIBLE
+    rechazo = mundo.registro.intentos[-1]
+    assert (rechazo.resultado, rechazo.codigo_error) == (ResultadoIntento.RECHAZADO, "TOO_MANY_ACTIVE_RESERVATIONS")
+    assert rechazo.invitado_id == primera.reserva.invitado_id
+
+
+def test_reserva_vencida_no_cuenta(mundo):
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP))
+    invitado(mundo, PedidoDeInvitado(primera.token_emitido, IP), its=items(A2))
+    mundo.reloj.valor = primera.reserva.vence_en  # las dos vencen; la tarea todavía no corrió
+    r, _ = invitado(mundo, PedidoDeInvitado(primera.token_emitido, IP), its=items(campo=1))
+    assert r.nueva
+
+
+def test_reintento_idempotente_al_limite(mundo):
+    clave = k()
+    limitador = Limitador(reservas=2)
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP), clave=clave, limitador=limitador)
+    token = primera.token_emitido
+    invitado(mundo, PedidoDeInvitado(token, IP), its=items(A2), limitador=limitador)
+    # Al límite de reservas activas y del límite por IP: el reintento devuelve la original.
+    r, emitidos = invitado(mundo, PedidoDeInvitado(token, IP), clave=clave, limitador=limitador)
+    assert not r.nueva and r.reserva.id == primera.reserva.id and emitidos == []
+    assert limitador.cuentas[("reservas", IP)] == 2  # el reintento no consumió el límite
+    assert mundo.registro.intentos[-1].resultado is ResultadoIntento.REPETIDA
+
+
+def test_429_por_reservas_desde_una_ip(mundo):
+    limitador = Limitador(reservas=1)
+    invitado(mundo, PedidoDeInvitado(None, IP), limitador=limitador)
+    with pytest.raises(DemasiadosPedidos) as e:
+        invitado(mundo, PedidoDeInvitado(None, IP), its=items(A2), limitador=limitador)
+    assert (e.value.code, e.value.segundos) == ("TOO_MANY_REQUESTS", 321)
+    assert len(mundo.base.reservas) == 1 and len(mundo.base.tokens) == 1  # ni reserva ni token nuevos
+    rechazo = mundo.registro.intentos[-1]
+    assert (rechazo.codigo_error, rechazo.usuario_id, rechazo.invitado_id) == ("TOO_MANY_REQUESTS", None, None)
+
+
+def test_429_por_tokens_desde_una_ip_sin_emitir(mundo):
+    limitador = Limitador(tokens=1)
+    invitado(mundo, PedidoDeInvitado(None, IP), limitador=limitador)
+    with pytest.raises(DemasiadosPedidos):
+        invitado(mundo, PedidoDeInvitado(None, IP), its=items(A2), limitador=limitador)
+    assert len(mundo.base.tokens) == 1 and len(mundo.base.reservas) == 1
+
+
+def test_redis_caido_solo_aplica_el_limite_por_token(mundo):
+    limitador = Limitador(reservas=0, tokens=0, caido=True)
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP), limitador=limitador)
+    invitado(mundo, PedidoDeInvitado(primera.token_emitido, IP), its=items(A2), limitador=limitador)
+    with pytest.raises(DemasiadasReservasActivas):
+        invitado(mundo, PedidoDeInvitado(primera.token_emitido, IP), its=items(campo=1), limitador=limitador)
+
+
+def test_token_entregado_aunque_la_reserva_falle(mundo):
+    mundo.caso().ejecutar(U1, k(), "101", items(A1))
+    mundo.locks.ocupados = set()
+    # El pre-chequeo falla antes de emitir: no se gasta un token.
+    with pytest.raises(AsientosNoDisponibles):
+        invitado(mundo, PedidoDeInvitado(None, IP))
+    assert mundo.base.tokens == {}
+    # Si falla en la transacción (otro lo tomó entre el pre-chequeo y el lock), el token ya emitido
+    # llega igual a quien llama, para reusarlo en el reintento.
+    emitidos = []
+    with pytest.raises(AsientosNoDisponibles):
+        mundo.caso(locks=Locks(ocupados=[A2])).ejecutar_invitado(
+            PedidoDeInvitado(None, IP), k(), "101", items(A2), al_emitir=emitidos.append
+        )
+    (fila,) = mundo.base.tokens.values()
+    assert emitidos and fila.hash == hash_token(emitidos[0])
+    assert mundo.registro.intentos[-1].invitado_id == fila.id
+
+
+def test_misma_clave_en_un_invitado_y_un_usuario(mundo):
+    clave = k()
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP), clave=clave)
+    r = mundo.caso().ejecutar(U1, clave, "101", items(A2))
+    assert r.nueva and r.reserva.id != primera.reserva.id
+
+
+def test_consultar_como_invitado(mundo):
+    primera, _ = invitado(mundo, PedidoDeInvitado(None, IP))
+    otro, _ = invitado(mundo, PedidoDeInvitado(None, "10.9.9.9"), its=items(A2))
+    de_usuario = mundo.caso().ejecutar(U1, k(), "101", items(campo=1)).reserva
+    consultar = ConsultarReserva(uow_de(mundo.base), mundo.reloj)
+    rid = primera.reserva.id
+    assert consultar.ejecutar(rid, None, False, primera.token_emitido).reserva.id == rid
+    with pytest.raises(ReservaNoEncontrada):  # otro invitado
+        consultar.ejecutar(rid, None, False, otro.token_emitido)
+    with pytest.raises(ReservaNoEncontrada):  # sin credenciales: el dueño nulo no coincide con nadie
+        consultar.ejecutar(rid, None, False)
+    with pytest.raises(ReservaNoEncontrada):  # el token de un invitado no abre la reserva de un usuario
+        consultar.ejecutar(de_usuario.id, None, False, primera.token_emitido)
+    # Quien reservó como invitado y después inició sesión en el mismo navegador sigue viéndola.
+    assert consultar.ejecutar(rid, U1, False, primera.token_emitido).reserva.id == rid
+    assert consultar.ejecutar(rid, uuid.uuid4(), True).reserva.id == rid  # admin
+
+
+# --- write-through de la disponibilidad (etapa2-sales-cache-disponibilidad) --------------------
+
+
+def test_reserva_nueva_refresca_la_copia_con_el_estado_confirmado(mundo):
+    cache = CacheFalsa()
+    mundo.caso(cache=cache).ejecutar(U1, k(), "101", items(A1, campo=2))
+    assert cache.escrituras == ["101"]
+    platea, campo = cache.copias["101"].sectores
+    assert platea.cantidad_reservada == 1 and campo.cantidad_reservada == 2
+
+
+def test_reserva_de_invitado_refresca_la_copia(mundo):
+    cache = CacheFalsa()
+    invitado(mundo, PedidoDeInvitado(None, IP), cache=cache)
+    assert cache.escrituras == ["101"]
+
+
+def test_reintento_idempotente_no_refresca(mundo):
+    cache, clave = CacheFalsa(), k()
+    mundo.caso(cache=cache).ejecutar(U1, clave, "101", items(A1))
+    mundo.caso(cache=cache).ejecutar(U1, clave, "101", items(A1))
+    assert cache.escrituras == ["101"]
+
+
+def test_rechazo_no_refresca(mundo):
+    cache = CacheFalsa()
+    mundo.caso().ejecutar(uuid.uuid4(), k(), "101", items(A1))
+    with pytest.raises(AsientosNoDisponibles):
+        mundo.caso(cache=cache).ejecutar(U1, k(), "101", items(A1))
+    with pytest.raises(EventoNoEncontrado):
+        mundo.caso(cache=cache).ejecutar(U1, k(), "999", items(A2))
+    assert cache.escrituras == []
+
+
+def test_cache_caida_no_cambia_el_resultado_de_la_reserva(mundo):
+    r = mundo.caso(cache=CacheFalsa(caida=True)).ejecutar(U1, k(), "101", items(A1))
+    assert r.nueva and mundo.base.asientos[A1] == (EstadoAsiento.RESERVADO, r.reserva.id)
+    assert mundo.registro.intentos[-1].resultado is ResultadoIntento.EXITO
+
+
+def test_refresco_que_falla_no_cambia_el_resultado_de_la_reserva(mundo):
+    class CacheQueExplota(CacheFalsa):
+        def escribir(self, inventario):
+            raise RuntimeError("no debería pasar, pero si pasa no corta")
+
+    r = mundo.caso(cache=CacheQueExplota()).ejecutar(U1, k(), "101", items(A1))
+    assert r.nueva and mundo.registro.intentos[-1].resultado is ResultadoIntento.EXITO
+
+
+def test_vencer_refresca_solo_si_vencio(mundo):
+    r = mundo.caso().ejecutar(U1, k(), "101", items(A1)).reserva
+    cache = CacheFalsa()
+    vencer = VencerReservas(uow_de(mundo.base), mundo.reloj, lectura_inventario=lectura_de(mundo.base), cache=cache)
+    assert vencer.vencer(r.id) == 0  # todavía vigente
+    assert cache.escrituras == []
+
+    mundo.reloj.valor = r.vence_en
+    assert vencer.vencer(r.id) == 1
+    assert cache.escrituras == ["101"]
+    assert cache.copias["101"].sectores[0].cantidad_reservada == 0
+
+    assert vencer.vencer(r.id) == 0  # ya vencida: no hay cambio
+    assert cache.escrituras == ["101"]
+
+
+def test_vencer_con_cache_exige_la_lectura(mundo):
+    with pytest.raises(ValueError):
+        VencerReservas(uow_de(mundo.base), mundo.reloj, cache=CacheFalsa())

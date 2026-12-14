@@ -141,11 +141,11 @@ evento por separado: todo o nada por evento, serializado por evento y sin frenar
 - **THEN** el evento queda con una sola fila por sector y por asiento
 
 ### Requirement: Datos provisorios del listado
-Sales SHALL interpretar el inicio en UTC−3 y la venta desde `inicio_venta` hasta el inicio. SHALL usar
-`fecha_fin` + `hora_fin` del listado como fin cuando ambas vienen; si faltan ambas, SHALL calcular el
-fin sumando `SALES_DURACION_EVENTO_HORAS` al inicio. Un fin a medias o no posterior al inicio SHALL
-rechazar el evento. SHALL usar `owner_id` o `SALES_OWNER_PROVISORIO_ID` si falta, y rechazar una
-`moneda` distinta de `ARS`.
+Sales SHALL interpretar el inicio en UTC−3 y la venta desde `inicio_venta`, con cierre efectivo una
+hora antes del inicio (fijo, de sales). SHALL usar `fecha_fin` + `hora_fin` del listado como fin
+cuando ambas vienen; si faltan, fin = inicio + `SALES_DURACION_EVENTO_HORAS`. Un fin a medias o no
+posterior al inicio SHALL rechazar el evento. SHALL usar `owner_id` o `SALES_OWNER_PROVISORIO_ID` si
+falta, y rechazar una `moneda` distinta de `ARS`.
 
 #### Scenario: Fechas del evento sin fin en el listado
 - **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00 e `inicio_venta`
@@ -362,3 +362,29 @@ hasta la escritura local. Las de eventos distintos SHALL poder ejecutarse a la v
 #### Scenario: Eventos distintos en paralelo
 - **WHEN** llegan a la vez notificaciones de los eventos 101 y 104
 - **THEN** la del 104 no espera a que termine la del 101
+
+### Requirement: Lugar e imágenes del evento
+Al sincronizar un evento, sales SHALL guardar su lugar y las rutas de sus imágenes (`imagen_hero` e
+`imagen_tile`) tal como las informa catalog, o nulas si no las tiene. Son datos descriptivos: SHALL
+actualizarse como el nombre o las fechas y MUST NOT considerarse un cambio comercial. Una ruta que
+no cumple el formato de catalog SHALL guardarse como nula, con un aviso en el log, sin rechazar el
+evento.
+
+#### Scenario: Evento con lugar e imágenes
+- **GIVEN** catalog publica el evento `e-1` en "Teatro Argentino" con `imagen_tile` `eventos/e1.webp`
+- **WHEN** sales lo sincroniza
+- **THEN** guarda ese lugar y esa ruta, y el resultado es `creado`
+
+#### Scenario: Lugar cambiado
+- **GIVEN** `e-1` sincronizado en "Teatro Argentino"
+- **WHEN** catalog informa "Sala Ópera" y se sincroniza
+- **THEN** el resultado es `actualizado`, el lugar es "Sala Ópera" y el inventario no cambia
+
+#### Scenario: Catalog sin los campos
+- **GIVEN** una consulta individual de catalog que no trae `lugar` ni las imágenes
+- **WHEN** sales sincroniza el evento por la notificación
+- **THEN** la sincronización se completa y el lugar y las imágenes quedan como estaban
+
+#### Scenario: Ruta inválida
+- **WHEN** catalog informa `imagen_hero` `https://otro.sitio/x.png`
+- **THEN** sales guarda `imagen_hero` nula, registra un aviso y sincroniza el resto del evento

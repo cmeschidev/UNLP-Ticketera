@@ -118,6 +118,10 @@ class RepositorioEventosSQL:
         return select(EventoRow).where(EventoRow.id == evento_id, RepositorioEventosSQL._filtro_owner(owner_id))
 
     @staticmethod
+    def _consulta_publicado_por_id(evento_id: str) -> Select:
+        return select(EventoRow).where(EventoRow.id == evento_id, EventoRow.publicado == true())
+
+    @staticmethod
     def _valores_evento(evento: Evento) -> dict[str, object]:
         return {
             "id": evento.id,
@@ -265,6 +269,18 @@ class RepositorioEventosSQL:
         try:
             with Session(self.engine) as session:
                 fila = session.execute(self._consulta_por_id(evento_id, owner_id)).scalars().first()
+                if fila is None:
+                    return None
+                sectores = self._sectores_por_evento(session, [fila.id])
+        except FALLOS_CONEXION as exc:
+            raise CatalogoNoDisponible() from exc
+
+        return self._a_evento(fila, sectores.get(fila.id, ()))
+
+    def obtener_publicado_por_id(self, evento_id: str) -> Evento | None:
+        try:
+            with Session(self.engine) as session:
+                fila = session.execute(self._consulta_publicado_por_id(evento_id)).scalars().first()
                 if fila is None:
                     return None
                 sectores = self._sectores_por_evento(session, [fila.id])

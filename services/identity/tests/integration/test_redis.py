@@ -138,6 +138,23 @@ def test_el_evento_llega_al_stream_con_el_contrato(db, redis_client, registrado)
     assert OutboxRelay(db, redis_client).publicar_pendientes() == 0
 
 
+def test_el_relay_publica_con_tope_en_el_stream_con_punto(db, redis_client, registrado):
+    from identity.infrastructure.outbox import MAXLEN_STREAM
+
+    llamadas = []
+
+    class Espia:
+        def xadd(self, stream, campos, **kwargs):
+            llamadas.append((stream, kwargs))
+            return redis_client.xadd(stream, campos, **kwargs)
+
+    assert OutboxRelay(db, Espia()).publicar_pendientes() == 1
+
+    assert STREAM_USUARIO == "identity.usuario" and MAXLEN_STREAM == 10_000
+    assert llamadas == [("identity.usuario", {"maxlen": MAXLEN_STREAM, "approximate": True})]
+    assert not redis_client.exists("identity:events:usuario")
+
+
 def test_evento_con_redis_caido_se_publica_cuando_vuelve(db, redis_client, registrado):
     caido = crear_cliente_redis("redis://127.0.0.1:1/0", timeout_seconds=0.3)
     relay = OutboxRelay(db, caido)

@@ -34,3 +34,18 @@ _Avoid_: código de reserva, localizador, código del ticket
 Secreto que payments emite para el intento de pago de un comprador invitado y que autoriza su
 página de checkout en lugar de la sesión.
 _Avoid_: token de pago, link de pago
+
+## Caché
+
+**Versión del catálogo**:
+Número que identifica el estado del listado público de eventos y que cambia cada vez que se publica
+un evento; una copia guardada con otra versión ya no vale. Ver
+[ADR-0003](docs/adr/0003-estrategia-de-cache.md).
+No es la versión de un evento (`version_evento` en la consulta entre servicios), que identifica
+los cambios de un evento individual.
+_Avoid_: versión de la caché, generación
+
+**Interruptor de caché**:
+Configuración de cada servicio que enciende o apaga su caché; apagada, el servicio responde siempre
+desde su base, por ejemplo para comparar corridas del stress test.
+_Avoid_: feature flag, modo sin caché

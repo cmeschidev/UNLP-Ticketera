@@ -417,3 +417,222 @@ def test_asiento_vendido_dos_veces(engine, orden_con_item, estado_previo):
 @pytest.mark.parametrize("cambio", [{"estado": "USADO"}, {"precio": "-1.00"}])
 def test_ticket_invalido(engine, orden_con_item, cambio):
     rechaza_ticket(engine, orden_con_item, **cambio)
+
+
+# --- comprador invitado (etapa2-sales-reserva-invitado) -------------------------------------------
+
+
+@pytest.fixture
+def invitado(engine, evento):
+    """Un token de invitado; se borra después de las reservas del evento."""
+    token_id = uuid.uuid4()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO token_invitado (id, hash_token, creado_en, vence_en)"
+                " VALUES (:i, :h, now(), now() + interval '1 day')"
+            ),
+            {"i": token_id, "h": uuid.uuid4().hex * 2},
+        )
+    yield token_id
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM reserva WHERE invitado_id = :i"), {"i": token_id})
+        conn.execute(text("DELETE FROM token_invitado WHERE id = :i"), {"i": token_id})
+
+
+def insertar_reserva_de(conn, usuario, invitado, clave):
+    return conn.execute(
+        text(
+            "INSERT INTO reserva (evento_id, usuario_id, invitado_id, estado, vence_en, clave_idempotencia,"
+            " hash_solicitud, creado_en, actualizado_en) VALUES (:e, :u, :i, 'PENDIENTE', now() + interval '10 minute',"
+            " :k, 'h', now(), now()) RETURNING id"
+        ),
+        {"e": EVENTO, "u": usuario, "i": invitado, "k": clave},
+    ).scalar()
+
+
+def test_reserva_de_un_invitado(engine, invitado):
+    with engine.begin() as conn:
+        assert insertar_reserva_de(conn, None, invitado, CLAVE)  # la misma clave que la del usuario
+
+
+def test_reserva_sin_dueno(engine, evento):
+    with pytest.raises(IntegrityError, match="ck_reserva_un_dueno"), engine.begin() as conn:
+        insertar_reserva_de(conn, None, None, uuid.uuid4())
+
+
+def test_reserva_con_dos_duenos(engine, invitado):
+    with pytest.raises(IntegrityError, match="ck_reserva_un_dueno"), engine.begin() as conn:
+        insertar_reserva_de(conn, USUARIO, invitado, uuid.uuid4())
+
+
+def test_misma_clave_en_el_mismo_invitado(engine, invitado):
+    with engine.begin() as conn:
+        insertar_reserva_de(conn, None, invitado, CLAVE)
+    with pytest.raises(IntegrityError, match="uq_reserva_invitado_clave"), engine.begin() as conn:
+        insertar_reserva_de(conn, None, invitado, CLAVE)
+
+
+def test_reserva_de_un_invitado_inexistente(engine, evento):
+    with pytest.raises(IntegrityError, match="fk_reserva_invitado"), engine.begin() as conn:
+        insertar_reserva_de(conn, None, uuid.uuid4(), uuid.uuid4())
+
+
+def test_hash_de_token_duplicado(engine, invitado):
+    rechaza(
+        engine,
+        "INSERT INTO token_invitado (id, hash_token, creado_en, vence_en)"
+        " SELECT gen_random_uuid(), hash_token, now(), now() + interval '1 day' FROM token_invitado WHERE id = :i",
+        i=invitado,
+    )
+
+
+# --- órdenes y tickets de invitados, verificación del comprador (etapa2-sales-checkout-invitado) ---
+
+
+def insertar_token(conn) -> uuid.UUID:
+    return conn.execute(
+        text(
+            "INSERT INTO token_invitado VALUES (gen_random_uuid(), md5(random()::text) || md5(random()::text), now(),"
+            " now() + interval '1 day') RETURNING id"
+        )
+    ).scalar()
+
+
+def insertar_orden_de_invitado(conn, reserva_id, invitado, *, clave=None, usuario=None, email="ana@example.com"):
+    return conn.execute(
+        text(
+            "INSERT INTO orden (reserva_id, usuario_id, invitado_id, comprador_nombre, comprador_apellido,"
+            " comprador_email, estado, monto_total, moneda, clave_idempotencia, hash_solicitud, creado_en,"
+            " actualizado_en) VALUES (:r, :u, :i, 'Ana', 'Pérez', :email, 'PENDIENTE', 100, 'ARS', :k, 'h', now(),"
+            " now()) RETURNING id"
+        ),
+        {"r": reserva_id, "u": usuario, "i": invitado, "email": email, "k": clave or uuid.uuid4()},
+    ).scalar()
+
+
+def test_orden_de_invitado_valida(engine, evento):
+    with engine.begin() as conn:
+        assert insertar_orden_de_invitado(conn, evento["reserva"], insertar_token(conn))
+
+
+@pytest.mark.parametrize("caso", ["dos_duenos", "sin_dueno", "sin_email"])
+def test_orden_de_invitado_invalida(engine, evento, caso):
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        token = insertar_token(conn)
+        if caso == "dos_duenos":
+            insertar_orden_de_invitado(conn, evento["reserva"], token, usuario=USUARIO)
+        elif caso == "sin_dueno":
+            insertar_orden_de_invitado(conn, evento["reserva"], None)
+        else:
+            insertar_orden_de_invitado(conn, evento["reserva"], token, email=None)
+
+
+def test_misma_clave_de_orden_en_el_mismo_invitado(engine, evento):
+    with engine.begin() as conn:
+        token = insertar_token(conn)
+        insertar_orden_de_invitado(conn, evento["reserva"], token, clave=K2)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_orden_de_invitado(conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), token, clave=K2)
+
+
+@pytest.mark.parametrize("caso", ["dos_duenos", "sin_dueno"])
+def test_ticket_con_dos_duenos_o_sin_dueno(engine, orden_con_item, caso):
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        ticket = insertar_ticket(conn, *orden_con_item)
+        if caso == "dos_duenos":
+            conn.execute(
+                text("UPDATE ticket SET invitado_id = :t WHERE id = :id"), {"t": insertar_token(conn), "id": ticket}
+            )
+        else:
+            conn.execute(text("UPDATE ticket SET usuario_id = NULL WHERE id = :id"), {"id": ticket})
+
+
+def insertar_verificacion(conn, reserva_id, *, intentos=0, hash_codigo=None, vence=False):
+    conn.execute(
+        text(
+            "INSERT INTO verificacion_comprador (reserva_id, nombre, apellido, email, hash_codigo, codigo_vence_en,"
+            " intentos_fallidos, actualizado_en) VALUES (:r, 'Ana', 'Pérez', 'ana@example.com', :h,"
+            " CASE WHEN :v THEN now() END, :n, now())"
+        ),
+        {"r": reserva_id, "h": hash_codigo, "v": vence, "n": intentos},
+    )
+
+
+def test_verificacion_valida(engine, evento):
+    with engine.begin() as conn:
+        insertar_verificacion(conn, evento["reserva"], intentos=5, hash_codigo="a" * 64, vence=True)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"intentos": 6}, {"intentos": -1}, {"hash_codigo": "a" * 64, "vence": False}, {"vence": True}],
+)
+def test_verificacion_invalida(engine, evento, cambio):
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_verificacion(conn, evento["reserva"], **cambio)
+
+
+# --- código de compra y envíos de confirmación (etapa2-sales-compra-confirmada, design D9) --------
+
+
+def poner_codigo(conn, orden_id, hash_codigo):
+    conn.execute(text("UPDATE orden SET codigo_compra_hash = :h WHERE id = :o"), {"h": hash_codigo, "o": orden_id})
+
+
+def insertar_envio(conn, orden_id, canal="email", estado="PENDIENTE", enviado=False):
+    conn.execute(
+        text(
+            "INSERT INTO envio_confirmacion (orden_id, canal, estado, intentos, proximo_intento_en, enviado_en,"
+            " creado_en) VALUES (:o, :c, :e, 0, now(), CASE WHEN :env THEN now() END, now())"
+        ),
+        {"o": orden_id, "c": canal, "e": estado, "env": enviado},
+    )
+
+
+def test_codigo_de_compra_en_la_orden_de_un_invitado(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden_de_invitado(conn, evento["reserva"], insertar_token(conn))
+        poner_codigo(conn, orden_id, "c" * 64)
+
+
+def test_codigo_de_compra_repetido(engine, evento):
+    with engine.begin() as conn:
+        token = insertar_token(conn)
+        poner_codigo(conn, insertar_orden_de_invitado(conn, evento["reserva"], token), "c" * 64)
+        otra = insertar_orden_de_invitado(conn, insertar_reserva(conn, USUARIO, uuid.uuid4()), token)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        poner_codigo(conn, otra, "c" * 64)
+
+
+def test_codigo_de_compra_en_la_orden_de_un_usuario(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        poner_codigo(conn, orden_id, "c" * 64)
+
+
+def test_envios_validos(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+        insertar_envio(conn, orden_id, "email", "ENVIADO", enviado=True)
+        insertar_envio(conn, orden_id, "sms", "FALLIDO")
+
+
+def test_envio_repetido(engine, evento):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+        insertar_envio(conn, orden_id)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_envio(conn, orden_id)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"canal": "whatsapp"}, {"estado": "PERDIDO"}, {"estado": "ENVIADO"}, {"estado": "PENDIENTE", "enviado": True}],
+)
+def test_envio_invalido(engine, evento, cambio):
+    with engine.begin() as conn:
+        orden_id = insertar_orden(conn, evento["reserva"])
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        insertar_envio(conn, orden_id, **cambio)

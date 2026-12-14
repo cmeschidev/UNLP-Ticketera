@@ -8,12 +8,19 @@ sectores con `id`, `nombre`, `es_numerado`, `capacidad` y `precio`. Los eventos 
 
 - el inicio en hora de Argentina (UTC−3 fijo: Argentina no usa horario de verano);
 - el fin, `fecha_fin` + `hora_fin` si catalog los trae; si no, inicio + la duración provisoria;
-  la venta, de `inicio_venta` al inicio;
+  la venta, de `inicio_venta` al inicio del evento en la ventana persistida. El cierre efectivo
+  (una hora antes del inicio) es una regla fija de sales que se aplica al informar la
+  disponibilidad y al reservar; no es un campo de catalog;
 - el estado `HABILITADO` (el listado solo trae eventos publicados);
 - el owner provisorio, solo si el listado no trae `owner_id` (un catalog anterior a
   etapa1-catalog-owner-moneda);
 - los asientos de un sector numerado, generados desde la capacidad en filas de `asientos_por_fila`
   (o 10 si el listado no lo trae), con ids `uuid5` estables por sector, fila y número.
+
+El lugar, `imagen_hero` e `imagen_tile` son datos descriptivos para mis entradas: una ruta de
+imagen inválida queda nula sin rechazar el evento. Si el ítem no trae `lugar` (la consulta
+individual de un catalog anterior), la configuración no informa los descriptivos y sales conserva
+los guardados.
 
 Sales cobra en pesos: un evento con una `moneda` distinta de `ARS` es inválido. Sin `moneda`, asume
 `ARS`. Cada evento se convierte por separado: uno inválido lanza `ConfiguracionInvalida` sin afectar a
@@ -26,7 +33,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
-from sales.domain.configuracion import AsientoConfig, ConfiguracionDeVenta, SectorConfig
+from sales.domain.configuracion import AsientoConfig, ConfiguracionDeVenta, DatosDescriptivos, SectorConfig
 from sales.domain.errores import ConfiguracionInvalida
 from sales.domain.valores import EstadoVenta, Precio, TipoSector, VentanaDeVentas, id_catalogo
 
@@ -127,6 +134,12 @@ def _asientos_por_fila(datos: Mapping[str, Any], sector_id: str) -> int:
     return valor
 
 
+def _descriptivos(item: Mapping[str, Any]) -> DatosDescriptivos | None:
+    if "lugar" not in item:
+        return None
+    return DatosDescriptivos.desde_catalog(item["lugar"], item.get("imagen_hero"), item.get("imagen_tile"))
+
+
 def configuracion_desde_listado(item: Mapping[str, Any], provisorios: ParametrosProvisorios) -> ConfiguracionDeVenta:
     """Convierte un evento del listado; lanza `ConfiguracionInvalida` si no cumple el contrato."""
     try:
@@ -149,6 +162,7 @@ def configuracion_desde_listado(item: Mapping[str, Any], provisorios: Parametros
             finaliza_en=fin if fin is not None else inicia + provisorios.duracion,
             ventas=VentanaDeVentas(desde, inicia),
             sectores=sectores,
+            descriptivos=_descriptivos(item),
         )
     except ConfiguracionInvalida:
         raise

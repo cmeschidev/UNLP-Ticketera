@@ -238,3 +238,9 @@ destinatario, plantilla y resultado.
   - Canal SMS con simulador y logo en los mails.
 
   Sigue `ready-for-agent` por las integraciones pendientes de identity y sales.
+
+- 2026-12-13: sales ya usa el servicio por envío directo: el código de verificación del comprador
+  invitado (`verificacion-email`) y la compra confirmada por mail y SMS (`compra-confirmada`). La
+  publicación de `sales.cortesia.emitida` pasó a la Etapa III con las cortesías. Lo de identity (los
+  endpoints de contacto, los avisos por sus eventos y la recuperación de contraseña) queda en
+  `.scratch/notificaciones-identity/spec.md`.

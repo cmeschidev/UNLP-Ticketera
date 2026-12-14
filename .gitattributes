@@ -13,6 +13,12 @@
 .env.example text eol=lf
 Dockerfile text eol=lf
 packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/instantaneas/* text eol=lf
+packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/etapas/pares.csv text eol=lf
+packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/etapas/lugares-fuentes.csv text eol=lf
+packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/etapas/fiestas.csv text eol=lf
+packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/etapas/semillas-fiestas.csv text eol=lf
+# Los crudos del SINCA se preservan byte a byte (el sha256 de metadatos.json debe verificar)
+packages/ticketera-eventos-ar/src/ticketera_eventos_ar/datos/etapas/fuentes/crudo/*.csv binary
 
 # Binarios
 *.pdf binary

@@ -93,11 +93,26 @@ def validar_lugares(ds: Dataset) -> list[ErrorCalidad]:
 
 
 def validar_fuentes(ds: Dataset) -> list[ErrorCalidad]:
-    """Lugares y artistas son reales y citan su referencia; productoras y eventos son sintéticos."""
+    """Lugares y artistas son reales y citan su referencia; productoras y eventos son sintéticos.
+
+    Un lugar sintético (p. ej. el predio de una fiesta sin recinto identificado) también vale si
+    cita su semilla de origen y su capacidad está marcada como estimada: lo que no se permite es
+    disfrazar de real lo que no se verificó, ni estimar sin decirlo.
+    """
     errores = []
-    for registro, fuente, referencia in [(f"lugar {x.id}", x.fuente, x.referencia) for x in ds.lugares] + [
-        (f"artista {x.id}", x.fuente, x.referencia) for x in ds.artistas
-    ]:
+    for lugar in ds.lugares:
+        registro = f"lugar {lugar.id}"
+        if lugar.fuente == "real":
+            if not lugar.referencia.strip():
+                errores.append(_e(registro, "fuente", "un registro real necesita su referencia"))
+        elif lugar.fuente == "sintetico":
+            if not lugar.referencia.strip():
+                errores.append(_e(registro, "fuente", "un lugar sintético necesita la referencia de su semilla"))
+            if not lugar.capacidad_estimada:
+                errores.append(_e(registro, "fuente", "un lugar sintético debe marcar su capacidad como estimada"))
+        else:
+            errores.append(_e(registro, "fuente", f"debe ser real o sintético, no {lugar.fuente!r}"))
+    for registro, fuente, referencia in [(f"artista {x.id}", x.fuente, x.referencia) for x in ds.artistas]:
         if fuente != "real":
             errores.append(_e(registro, "fuente", f"debe ser real, no {fuente!r}"))
         elif not referencia.strip():
@@ -125,8 +140,8 @@ def validar_referencias(ds: Dataset) -> list[ErrorCalidad]:
             errores.append(_e(r, "referencias", f"productora inexistente: {ev.productora.id}"))
         if ev.genero.id not in generos:
             errores.append(_e(r, "referencias", f"género inexistente: {ev.genero.id}"))
-        if not ev.artistas:
-            errores.append(_e(r, "referencias", "necesita al menos un artista"))
+        # Cero artistas es válido: las fiestas comunitarias del SINCA no siempre tienen
+        # intérpretes asociados, y forzarles uno inventaría un dato (ver design del change).
         errores += [_e(r, "referencias", f"artista inexistente: {a.id}") for a in ev.artistas if a.id not in artistas]
     for a in ds.artistas:
         if not a.generos:
