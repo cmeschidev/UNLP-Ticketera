@@ -59,12 +59,13 @@ services:
       dockerfile: docker/platform-tools/Dockerfile
     environment:
       POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
-      SERVICES: ${SERVICES:-identity,catalog,sales,payments,notifications}
+      SERVICES: ${SERVICES:-identity,catalog,sales,payments,notifications,recommendations}
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
       NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications}
+      RECOMMENDATIONS_DB_PASSWORD: ${RECOMMENDATIONS_DB_PASSWORD:-recommendations}
       # Carga opcional del dataset de eventos, a demanda y con el sistema levantado:
       #   docker compose run --rm db-init cargar-eventos --todos
       TICKETERA_IDENTITY_URL: http://identity:8001
@@ -109,7 +110,7 @@ services:
       LOGIN_FALLOS_POR_EMAIL: ${LOGIN_FALLOS_POR_EMAIL:-5}
       LOGIN_VENTANA_EMAIL_SEGUNDOS: ${LOGIN_VENTANA_EMAIL_SEGUNDOS:-900}
       # Clientes de servicio (client credentials); secretos solo de desarrollo
-      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity}
+      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity,recommendations}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
       SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader,notifications:send}
       SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
@@ -123,6 +124,9 @@ services:
       SERVICE_CLIENT_NOTIFICATIONS_ROLES: ${SERVICE_CLIENT_NOTIFICATIONS_ROLES:-identity:contact_reader}
       SERVICE_CLIENT_IDENTITY_SECRET: ${SERVICE_CLIENT_IDENTITY_SECRET:-dev-identity-secret-change-me}
       SERVICE_CLIENT_IDENTITY_ROLES: ${SERVICE_CLIENT_IDENTITY_ROLES:-notifications:send}
+      # recommendations lee catalog y los agregados de sales para el motor (incrementos siguientes).
+      SERVICE_CLIENT_RECOMMENDATIONS_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
+      SERVICE_CLIENT_RECOMMENDATIONS_ROLES: ${SERVICE_CLIENT_RECOMMENDATIONS_ROLES:-catalog:reader,sales:recommendations_reader}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
       # Envío directo del link de recuperación de contraseña (con el cliente identity, notifications:send)
       NOTIFICATIONS_URL: ${NOTIFICATIONS_URL:-http://notifications:8005}
@@ -178,6 +182,8 @@ services:
       # Publicación: notifica a sales con `PUT /api/v1/events/{id}/inventory` usando un token de
       # servicio. Si sales no responde, la publicación sigue válida y el ciclo periódico reconcilia.
       SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      # Columna de recomendaciones de la landing: el backend de Reflex pide al motor server-side.
+      RECOMMENDATIONS_API_URL: ${RECOMMENDATIONS_API_URL:-http://recommendations:8006}
       SERVICE_CLIENT_ID: catalog
       SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
       AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
@@ -292,6 +298,47 @@ services:
       retries: 12
       start_period: 60s
 
+
+  # Recomendaciones (N = 6): microservicio independiente. API en :8006 y placeholder Reflex en :3006.
+  # Lee catalog y sales solo por APIs autenticadas (cliente de servicio) y persiste preferencias/vistas
+  # en su propio esquema PostgreSQL.
+  recommendations:
+    build:
+      context: .
+      dockerfile: services/recommendations/Dockerfile
+      args:
+        RECOMMENDATIONS_API_URL: http://localhost:${RECOMMENDATIONS_API_PORT:-8006}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      DATABASE_URL: postgresql+psycopg://recommendations:${RECOMMENDATIONS_DB_PASSWORD:-recommendations}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      CATALOG_API_URL: ${CATALOG_API_URL:-http://catalog:8002}
+      SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      SERVICE_CLIENT_ID: recommendations
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
+      RECOMMENDATIONS_CACHE_HABILITADA: ${RECOMMENDATIONS_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
+    ports:
+      - "${RECOMMENDATIONS_API_PORT:-8006}:8006"
+      - "${RECOMMENDATIONS_UI_PORT:-3006}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8006/api/v1/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
   # Pagos (N = 4): interfaz Reflex en :3004 y API en :8004. Valida los tokens con el JWKS
   # de identity, que consulta recién con el primer token (no depende de que identity arranque antes).
   payments:
