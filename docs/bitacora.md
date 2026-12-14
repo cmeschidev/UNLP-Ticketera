@@ -1596,3 +1596,22 @@ locks, la caché con TTL y la memoria. Se modificó `platform/local-deployment`.
 - Para verificarlo con el stack local corriendo, el proyecto de prueba usó los puertos corridos por
   variables (`13001`, `18001`…).
 - Las consultas de RedisInsight a internet fallan por TLS con el antivirus local; no afectan su uso.
+## 2026-12-14 — etapa2-identity-limite-login-configurable (Etapa 2)
+
+**Resumen:** el límite de login de identity, que estaba fijo en el código (30 intentos por IP por
+minuto y 5 fallos por email en 15 minutos), se configura con `LOGIN_INTENTOS_POR_IP`,
+`LOGIN_VENTANA_IP_SEGUNDOS`, `LOGIN_FALLOS_POR_EMAIL` y `LOGIN_VENTANA_EMAIL_SEGUNDOS`, con los
+mismos valores por defecto. Desbloquea el stress test, cuya carga sale toda de una IP. Se modificó
+`identity/sessions`.
+
+**Decisiones:**
+- El límite no se puede apagar: un `0` o un texto impiden que identity arranque. Para una carga grande
+  se sube el valor.
+- Se configuran también los fallos por email, aunque el stress test no los necesita, para que el
+  requisito quede completo.
+- El compose deja los valores actuales; el entorno del simulador define los suyos. Los límites de
+  `oauth/token` y de la recuperación de contraseña siguen fijos.
+
+**Problemas:**
+- El test de 150 intentos simultáneos con 150 hilos agotaba el pool de conexiones del cliente de Redis
+  del test. Se corre con 30 hilos que reparten los 150 intentos.
