@@ -21,6 +21,7 @@ from catalog.application import use_cases as uc
 from catalog.application.errors import SinPermiso
 from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado, PublicacionInvalida
 from catalog.domain.evento import (
+    CIUDAD_MAX,
     DESCRIPCION_MAX,
     DIRECCION_MAX,
     LUGAR_MAX,
@@ -28,6 +29,7 @@ from catalog.domain.evento import (
     MENSAJE_FIN_POSTERIOR,
     MENSAJE_VENTA_ANTERIOR,
     NOMBRE_MAX,
+    PROVINCIA_MAX,
     ZONA_REFERENCIA,
     DatosEdicionEvento,
     Evento,
@@ -177,6 +179,8 @@ CAMPOS_FORMULARIO = (
     "descripcion",
     "lugar",
     "direccion",
+    "ciudad",
+    "provincia",
     "fecha_inicio",
     "hora_inicio",
     "fecha_fin",
@@ -248,6 +252,17 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
             textos[campo] = normalizar_texto_obligatorio(form_data.get(campo), campo, maximo, permitir_saltos=saltos)
         except DatoInvalido as exc:
             errores[campo] = exc.mensaje
+
+    for campo, maximo in (("ciudad", CIUDAD_MAX), ("provincia", PROVINCIA_MAX)):
+        crudo = str(form_data.get(campo) or "").strip()
+        if not crudo:
+            textos[campo] = ""
+            continue
+        try:
+            textos[campo] = normalizar_texto_obligatorio(crudo, campo, maximo)
+        except DatoInvalido as exc:
+            errores[campo] = exc.mensaje
+            textos[campo] = ""
 
     try:
         fecha_inicio = date.fromisoformat(str(form_data.get("fecha_inicio", "")))
@@ -331,6 +346,8 @@ def _validar_formulario(form_data: dict) -> tuple[DatosEdicionEvento | None, dic
             tipo=tipo,
             fecha_fin=fecha_fin,
             hora_fin=hora_fin,
+            ciudad=textos["ciudad"] or None,
+            provincia=textos["provincia"] or None,
         ),
         {},
     )
@@ -628,6 +645,8 @@ class FormularioEventoState(rx.State):
     descripcion: str = ""
     lugar: str = ""
     direccion: str = ""
+    ciudad: str = ""
+    provincia: str = ""
     fecha_inicio: str = ""
     hora_inicio: str = ""
     fecha_fin: str = ""
@@ -721,6 +740,8 @@ class FormularioEventoState(rx.State):
         self.descripcion = ""
         self.lugar = ""
         self.direccion = ""
+        self.ciudad = ""
+        self.provincia = ""
         self.fecha_inicio = ""
         self.hora_inicio = ""
         self.fecha_fin = ""
@@ -828,6 +849,8 @@ class FormularioEventoState(rx.State):
         self.descripcion = evento.descripcion or ""
         self.lugar = evento.lugar
         self.direccion = evento.direccion or ""
+        self.ciudad = evento.ciudad or ""
+        self.provincia = evento.provincia or ""
         self.fecha_inicio = str(evento.fecha_inicio)
         self.hora_inicio = evento.hora_inicio.strftime("%H:%M")
         self.fecha_fin = "" if evento.fecha_fin is None else str(evento.fecha_fin)
@@ -1835,6 +1858,21 @@ def _formulario(on_submit) -> rx.Component:
                     "direccion",
                     valor=FormularioEventoState.direccion,
                     ayuda="Dirección completa, con número y ciudad.",
+                ),
+                _grilla(
+                    _campo(
+                        "Ciudad",
+                        "ciudad",
+                        valor=FormularioEventoState.ciudad,
+                        ayuda="Localidad del evento (opcional).",
+                    ),
+                    _campo(
+                        "Provincia",
+                        "provincia",
+                        valor=FormularioEventoState.provincia,
+                        ayuda="Provincia del evento (opcional).",
+                    ),
+                    minimo="18em",
                 ),
                 _grilla(
                     _campo(

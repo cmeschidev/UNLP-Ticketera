@@ -127,7 +127,13 @@ def editar_evento(
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
     evento = EditarEvento(contenedor.repositorio_eventos)(
-        principal, evento_id, datos.a_datos(), datos.a_sectores(), conservar_fin=not datos.incluye_fin()
+        principal,
+        evento_id,
+        datos.a_datos(),
+        datos.a_sectores(),
+        conservar_fin=not datos.incluye_fin(),
+        conservar_ciudad=not datos.incluye_ciudad(),
+        conservar_provincia=not datos.incluye_provincia(),
     )
     return EventoGestionOut.de(evento)
 
