@@ -2,6 +2,7 @@
 
 import httpx
 import pytest
+
 from recommendations.domain.errores import CatalogoNoDisponible, VentasNoDisponibles
 from recommendations.infrastructure.catalogo_http import CatalogoHttp
 from recommendations.infrastructure.ventas_http import VentasHttp

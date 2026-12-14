@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fakes import evento_fake
+
 from recommendations.domain.eventos import CompraHistorial
 from recommendations.domain.motor import recomendar
 from recommendations.domain.preferencias import Preferencia

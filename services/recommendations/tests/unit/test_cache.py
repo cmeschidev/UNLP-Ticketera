@@ -15,6 +15,7 @@ from fakes import (
     VentasFalsas,
     evento_fake,
 )
+
 from recommendations.application.casos import Dependencias, GuardarPreferencias, RegistrarVista
 from recommendations.application.motor import DependenciasMotor, ObtenerRecomendaciones
 from recommendations.container import Container
@@ -23,7 +24,6 @@ from recommendations.domain.preferencias import DatosPreferencia
 from recommendations.infrastructure.cache import BreakerEnMemoria, CacheRedis, ProveedorConCache, VentasConCache
 from recommendations.presentation.api.app import create_app
 from recommendations.settings import RecommendationsSettings
-
 from ticketera_auth import StaticKeyProvider, load_config
 from ticketera_auth.testing import generate_keypair, issue_service_token, issue_token
 

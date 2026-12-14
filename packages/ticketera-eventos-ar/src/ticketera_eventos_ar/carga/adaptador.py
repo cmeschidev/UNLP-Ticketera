@@ -25,6 +25,8 @@ def adaptar(evento: Evento) -> dict:
         "descripcion": evento.descripcion,
         "lugar": evento.lugar.nombre[:LUGAR_MAX],
         "direccion": direccion(evento),
+        "ciudad": evento.lugar.ciudad,
+        "provincia": evento.lugar.provincia,
         "fecha_inicio": evento.fecha.isoformat(),
         "hora_inicio": evento.hora.strftime("%H:%M:%S"),
         "inicio_venta": evento.inicio_venta.astimezone(ZONA).isoformat(),
