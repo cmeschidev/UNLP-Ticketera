@@ -45,17 +45,22 @@ orden SHALL ser determinista: puntaje desc, inicio asc, nombre asc, id asc.
 - **THEN** no aparece en ninguna estrategia
 
 ### Requirement: Consumo por API con degradación controlada
-Los candidatos SHALL obtenerse de catalog por su API (una pasada paginada reutilizada por las
-tres estrategias y el perfil, sin consultas por candidato ni lectura de bases ajenas); el
-historial y los vendidos SHALL venir de sales con el token de servicio del cliente. Si catalog
-no responde, el endpoint SHALL responder 503; si sales no responde, SHALL degradar sin esas
-señales y avisar `sales_no_disponible` en `avisos`.
+El motor SHALL reutilizar las pasadas paginadas de Catalog en las tres estrategias y el
+perfil, sin consultar por candidato ni leer bases ajenas. Historial y vendidos SHALL
+obtenerse de Sales con token de servicio. Ante una caída de Catalog, SHALL usar una copia
+utilizable según `recommendations/cache` o responder 503. Ante una caída de Sales, SHALL
+omitir esas señales y avisar `sales_no_disponible`.
+
+#### Scenario: La zona no aporta suficientes datos
+- **GIVEN** una zona explícita
+- **WHEN** no hay candidatos elegibles o falta el evento de contexto
+- **THEN** el motor puede sumar una pasada global reutilizada por todas las estrategias
 
 #### Scenario: Sales caído
 - **WHEN** sales no responde ni el historial ni las estadísticas
 - **THEN** responde 200 con `avisos: ["sales_no_disponible"]`, sin popularidad ni afinidad de
   compras, y el resto de las señales renormalizadas
 
-#### Scenario: Catalog caído
-- **WHEN** catalog no responde el listado
+#### Scenario: Catalog caído sin copia utilizable
+- **WHEN** catalog no responde el listado y no hay un barrido reciente utilizable
 - **THEN** responde 503 sin estrategias

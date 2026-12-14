@@ -1752,6 +1752,77 @@ no disponibles" de `dashboard/status-panel`.
 - En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
   servicios que usan Redis `degradado` y sin indicadores por `timeout`.
 
+## 2026-12-14 — etapa2-catalog-localidad-estructurada (Etapa 2)
+
+**Resumen:** localidad opcional en el evento, filtros de ciudad, provincia y tipo en el
+listado, y adaptación de la carga del dataset. Se actualizó `catalog/event-catalog`.
+**Decisiones:** backfill conservador y compatibilidad para eventos sin localidad.
+**Problemas:** una dirección histórica no identifica necesariamente la ciudad; lo no
+inferible queda sin completar. Integraciones #246 y #257.
+
+## 2026-12-14 — etapa2-sales-recommendations-contratos (Etapa 2)
+
+**Resumen:** se agregó `sales/recommendations-data`: historial de compras confirmadas
+y vendidos por evento.
+**Decisiones:** agregados SQL de tickets válidos y órdenes pagadas, solo para el cliente
+con el rol debidamente autorizado; sin acceso directo a la base de Sales. Integración #252.
+**Problemas:** las recomendaciones ya cacheadas se actualizan por TTL después de una compra.
+
+## 2026-12-14 — etapa2-recommendations-servicio-base (Etapa 2)
+
+**Resumen:** sexto microservicio, schema propio, preferencias y vistas deduplicadas;
+se agregó `recommendations/preferences`.
+**Decisiones:** persistencia propia y cliente de servicio de Identity; UI propia en 3006
+y API en 8006. Integraciones #254, #257 y #269.
+**Problemas:** el correctivo #269 completó el aprovisionamiento desde `.env.example` y
+alineó el puerto interno de la UI con el entrypoint.
+
+## 2026-12-14 — etapa2-recommendations-motor (Etapa 2)
+
+**Resumen:** tres estrategias deterministas en `recommendations/engine`, con variantes
+anónima y autenticada y motivos derivados de señales observables.
+**Decisiones:** ponderaciones normalizadas por señal disponible, consumo de Catalog y
+Sales por API y exclusión de eventos comprados o con venta cerrada. Ver ADR-0005.
+**Problemas:** la evaluación offline es sintética; no acredita precisión con usuarios reales.
+
+## 2026-12-14 — etapa2-recommendations-cache (Etapa 2)
+
+**Resumen:** caché de candidatos, vendidos y resultados, estadísticas, invalidación y
+fallback. Se agregó `recommendations/cache` y se amplió `recommendations/engine`.
+**Decisiones:** TTL de 60 s por defecto, invalidación por preferencias/vista, y último
+barrido de Catalog utilizable hasta 300 s. No se cachean resultados parciales como normales.
+**Problemas:** HTTP 200 en 27,56 s con Redis detenido; otro intento agotó 22 s. No se
+considera acotada la latencia degradada. Ver ADR-0003.
+
+## 2026-12-14 — etapa2-catalog-recomendaciones-ui (Etapa 2)
+
+**Resumen:** nueva spec `catalog/landing-recommendations` para la integración de la
+landing, el filtro de localidad, preferencias y el registro de vistas.
+**Decisiones:** la landing consume el motor en servidor, muestra motivos sin puntajes y
+se mantiene usable si el motor no responde. Integración #267 (#263 en Catalog).
+**Problemas:** el layout móvil y sus controles forman parte de la spec; no se repitieron
+las verificaciones visuales históricas en el cierre documental.
+
+## 2026-12-14 — etapa2-catalog-sales-inventario-directo (Etapa 2)
+
+**Resumen:** se actualizó el alcance HTTP de `catalog/event-contract` y
+`sales/inventory-sync`: Sales sincroniza el inventario por ID tras un aviso y mantiene
+la reconciliación periódica por listado.
+**Decisiones:** se reutiliza el endpoint autenticado de Catalog, sin agregar índices ni
+fallback al escaneo en la consulta individual.
+**Problemas:** Redis Streams, outbox transaccional y versionado incremental de eventos
+siguen pendientes de alineación; `version_evento: 1` no implementa versionado.
+
+## 2026-12-14 — Validación integrada de Recommendations (Etapa 2)
+
+**Resumen:** en `91e3ced0dbd951380bb48bd4c10584d40aa454f7` pasaron 5.018 pruebas,
+sin fallos, errores ni omitidas; también lock, Ruff, OpenSpec estricto y Compose.
+**Decisiones:** entorno aislado para probar navegación, preferencias y vistas, compra
+simulada, contratos HTTP, filtros, caché, degradación y recuperación.
+**Problemas:** degradación lenta sin Redis y evaluación de calidad sintética. Ver
+[evidencia y limitaciones](validacion-recommendations-etapa2.md). No es un cierre de
+etapa en `main` ni un tag de entrega.
+
 ## 2026-12-14 — etapa2-notifications-estadisticas (Etapa 2)
 
 **Resumen:** notifications publica `GET /api/v1/estadisticas` con el contrato de `ticketera-estadisticas`

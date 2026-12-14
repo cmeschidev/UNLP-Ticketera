@@ -2,7 +2,7 @@
 
 - **Estado:** aceptada
 - **Fecha:** 2026-12-13
-- **Spec:** [`etapa2-recommendations-motor`](../../openspec/changes/etapa2-recommendations-motor/proposal.md) y [`etapa2-recommendations-cache`](../../openspec/changes/etapa2-recommendations-cache/proposal.md)
+- **Specs:** [motor](../../openspec/specs/recommendations/engine/spec.md) y [caché](../../openspec/specs/recommendations/cache/spec.md); política operativa en [ADR-0003](0003-estrategia-de-cache.md).
 
 El microservicio `recommendations` recomienda eventos combinando tres familias de señales que
 el sistema ya tiene: la **popularidad** (entradas efectivamente vendidas, desde sales), la
@@ -20,7 +20,7 @@ RAG vectorial con LLM y GraphRAG.
 | Cold start (usuario nuevo / sin historial) | Falla: sin interacciones no hay vecinos ni factores. Requiere popularidad como fallback igualmente | Parcial: el LLM razona sin historial, pero inventa afinidades | Falla igual que el colaborativo para usuarios sin aristas | **Nativo**: las preferencias declaradas, la zona y la popularidad son señales de primer nivel |
 | Cold start (evento nuevo) | Falla: sin interacciones no existe en el modelo | Lo ubica por su descripción | Lo ubica por sus relaciones declaradas | **Nativo**: puntúa por tipo/zona/organizador/fechas desde el primer día |
 | Costo | Entrenamiento/batch periódico + servir factores | Embeddings + LLM por consulta: costo variable por request y por token | Construcción del grafo + embeddings + LLM | **Cero marginal**: aritmética sobre datos ya cacheados; costo fijo conocido |
-| Latencia | Baja tras precomputar | Alta y variable (red al proveedor + generación) | Alta (recorrido + LLM) | **Baja y acotada**: una pasada cacheada a catalog + agregados de sales |
+| Latencia | Baja tras precomputar | Alta y variable (red al proveedor + generación) | Alta (recorrido + LLM) | **Baja con caché disponible**: reutiliza candidatos y agregados; la caída de Redis no tiene un plazo total garantizado |
 | Explicabilidad | Baja: «usuarios como vos» sin motivo verificable por evento | Baja: el motivo lo redacta el LLM y puede no corresponderse con los datos | Media: el camino del grafo es auditable, la síntesis no | **Total**: cada motivo es una señal real con su peso (`485 entradas vendidas`, «Tipo que ya compraste») |
 | Reproducibilidad | Requiere fijar seed/modelo; reentrena y cambia | Nula: misma entrada, distinta respuesta entre corridas/proveedores | Baja (depende del LLM) | **Total**: mismos datos ⇒ mismo ranking, verificable en tests |
 | Complejidad operativa | Pipeline de entrenamiento, versionado de modelos, monitoreo de drift | Proveedor externo, claves, cuotas, contingencia | Grafo + indexador vectorial + LLM | **La de un microservicio más** contra APIs existentes; sin piezas nuevas |
@@ -45,7 +45,8 @@ verificables.
    de 24 h.
 2. **Solo APIs autenticadas**: catalog por su listado (token `catalog:reader`) y sales por sus
    contratos internos (`sales:recommendations_reader`). Nunca lectura de bases ajenas. Una
-   sola pasada paginada por pedido, reutilizada por las tres estrategias y por el perfil; la
+   pasada paginada reutilizada por las tres estrategias y por el perfil; puede haber otra
+   pasada global cuando la zona no basta o falta el evento de contexto. La
    ventana hacia atrás llega hasta la compra más antigua (acotada a 365 días) para resolver
    la afinidad de compras viejas sin consultas por evento.
 3. **Caché según ADR-0003** (60 s): candidatos compartidos por zona/filtros de la pasada y
@@ -63,6 +64,8 @@ verificables.
   resultados esperados exactos.
 - Con datos escasos el motor degrada a popularidad + preferencias declaradas en vez de fallar:
   el cold start es un caso más, no un modo especial.
+- Con Redis detenido se verificó fallback funcional, no latencia acotada: 27,56 s para
+  obtener HTTP 200 en QA. Ver [validación final](../validacion-recommendations-etapa2.md).
 - La calidad está acotada por lo que las APIs exponen: sin atributos de eventos muy viejos
   fuera de la ventana máxima, y con el tope de candidatos sesgando hacia las fechas más
   próximas (el orden de catalog es por fecha de inicio).
@@ -81,6 +84,8 @@ verificables.
 - **Réplicas alimentadas por eventos**: un consumidor de eventos de dominio (Redis
   Streams/outbox, como notifications) mantendría una réplica de candidatos y agregados en el
   schema propio, eliminando el barrido por pedido y permitiendo ventana histórica completa
-  sin coste por solicitud. Hoy no se justifica: la caché de 60 s absorbe la carga medida.
+  sin coste por solicitud. Queda pendiente de alineación con el equipo y no forma parte
+  de lo validado: no se declara cumplida la publicación en Streams, el outbox ni el
+  versionado de eventos por implementar el motor HTTP.
 - **Filtrado colaborativo como cuarta señal**, cuando el volumen de compras por usuario lo
   haga informativo: entraría como señal normalizada más, con su motivo explícito.

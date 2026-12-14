@@ -1,4 +1,9 @@
-## ADDED Requirements
+# catalog/landing-recommendations Specification
+
+## Purpose
+Define la presentaci?n de recomendaciones, la exploraci?n por zona y los flujos de preferencias y vistas en la landing de Catalog.
+
+## Requirements
 
 ### Requirement: Columna de recomendaciones en la landing
 La landing `/events` SHALL mostrar, debajo del carrusel y a la izquierda en pantallas
@@ -9,7 +14,8 @@ NOT mostrar puntajes. Los bloques sin resultados SHALL ocultarse.
 
 #### Scenario: Anónimo ve populares
 - **WHEN** una persona sin sesión abre `/events`
-- **THEN** ve la columna con «Populares en tu zona» y tarjetas con motivo, sin pedir login
+- **THEN** ve «Eventos populares» sin zona o «Populares en tu zona» con una zona elegida, con
+  tarjetas con motivo cuando hay señal justificable, sin pedir login
 
 #### Scenario: Sin búsqueda no cambia el buscador
 - **WHEN** la landing tiene `q`, `desde` o `hasta` en la URL
@@ -87,15 +93,16 @@ transición).
 - **THEN** no hay rotación automática y los pasos son instantáneos
 
 ### Requirement: Localidades y textos de la columna
-Los selectores de zona SHALL poblarse desde las localidades de todos los eventos publicados
-(no solo de la página cargada); si ninguno tiene localidad estructurada, quedará solo
-«Todas». El título general SHALL ser «Recomendaciones»; el bloque de populares SHALL ser
+Los selectores de zona SHALL combinar la base de provincias y ciudades argentinas con las
+localidades de todos los eventos publicados (no solo de la página cargada); las ciudades SHALL
+depender de la provincia elegida. El título general SHALL ser «Recomendaciones»; el bloque de populares SHALL ser
 «Eventos populares» sin zona elegida o guardada y «Populares en tu zona» con ella. Las
 fechas SHALL mostrarse localizadas (p. ej. «21 dic 2026»).
 
 #### Scenario: Sin datos estructurados
 - **WHEN** ningún evento publicado tiene provincia/ciudad cargadas
-- **THEN** los selectores ofrecen solo «Todas» y el resto de la landing funciona igual
+- **THEN** los selectores conservan «Todas» y las opciones de la base de localidades; el resto
+  de la landing funciona igual
 
 #### Scenario: Volver desde la búsqueda
 - **WHEN** hay resultados de búsqueda
