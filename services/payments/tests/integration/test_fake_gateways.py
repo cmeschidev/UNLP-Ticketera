@@ -149,6 +149,13 @@ def test_inicializacion_desde_env_no_pisa(c):
     assert c.fallas.obtener("mercadopago") == FallasGateway(latencia_ms=10)
 
 
+def test_clave_de_las_fallas(c, redis_client):
+    c.fallas.guardar("modo", FallasGateway(latencia_ms=500))
+
+    assert redis_client.hget("payments:simulador_de_pagos:modo:fallas", "latencia_ms") == "500"
+    assert not redis_client.keys("payments:fakegw:*")
+
+
 async def test_gateway_caido_responde_503(c, api):
     c.fallas.guardar("mercadopago", FallasGateway(caido=True))
 
