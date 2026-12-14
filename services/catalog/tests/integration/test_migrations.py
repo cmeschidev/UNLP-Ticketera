@@ -459,3 +459,42 @@ def test_downgrade_y_upgrade_del_fin_conserva_la_semilla(engine, database_url):
             text("SELECT count(*) FROM catalog.evento WHERE fecha_fin IS NOT NULL OR hora_fin IS NOT NULL")
         ).scalar()
     assert con_fin == 0
+
+
+# ---------------------------------------------------------------------------
+# Localidad estructurada: ciudad/provincia opcionales con backfill conservador.
+# ---------------------------------------------------------------------------
+
+REVISION_FIN_EVENTO = "a8d3f1c5e7b2"
+
+
+def test_localidad_backfill_solo_con_provincia_conocida(engine, database_url):
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", REVISION_FIN_EVENTO)
+    assert result.returncode == 0, result.stderr
+    try:
+        columnas = {c["name"] for c in inspect(engine).get_columns("evento", schema="catalog")}
+        assert not {"ciudad", "provincia"} & columnas
+        with engine.begin() as conn:
+            direccion_e1 = conn.execute(text("SELECT direccion FROM catalog.evento WHERE id = 'e-1'")).scalar()
+            direccion_e2 = conn.execute(text("SELECT direccion FROM catalog.evento WHERE id = 'e-2'")).scalar()
+            conn.execute(
+                text("UPDATE catalog.evento SET direccion = 'Calle 7 1234, La Plata, Buenos Aires' WHERE id = 'e-1'")
+            )
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as conn:
+            fila = conn.execute(text("SELECT ciudad, provincia FROM catalog.evento WHERE id = 'e-1'")).one()
+            fila_e2 = conn.execute(text("SELECT ciudad, provincia FROM catalog.evento WHERE id = 'e-2'")).one()
+        assert fila == ("La Plata", "Buenos Aires")
+        assert fila_e2 == (None, None)  # la dirección demo no trae localidad reconocible
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE catalog.evento SET direccion = :d WHERE id = 'e-2'"), {"d": direccion_e2})
+            conn.execute(
+                text("UPDATE catalog.evento SET direccion = :d, ciudad = NULL, provincia = NULL WHERE id = 'e-1'"),
+                {"d": direccion_e1},
+            )

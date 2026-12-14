@@ -31,7 +31,7 @@ class ResultadoPublicacion(Enum):
 
 @dataclass(frozen=True)
 class FiltroEventos:
-    """Búsqueda del listado público: texto en nombre o lugar y rango inclusivo de `fecha_inicio`.
+    """Búsqueda del listado público: texto, rango de fechas, localidad y tipo.
 
     Llega ya validado por el caso de uso; cada campo en `None` no filtra.
     """
@@ -39,6 +39,9 @@ class FiltroEventos:
     texto: str | None = None
     desde: date | None = None
     hasta: date | None = None
+    provincia: str | None = None
+    ciudad: str | None = None
+    tipo: str | None = None
 
 
 class RepositorioEventos(Protocol):
@@ -50,6 +53,14 @@ class RepositorioEventos(Protocol):
 
     def obtener_por_id(self, evento_id: str, owner_id: str | None) -> Evento | None:
         """Evento por id dentro del alcance indicado; `None` si no es visible."""
+        ...
+
+    def localidades(self) -> dict[str, list[str]]:
+        """Provincias y ciudades con al menos un evento publicado: `{provincia: [ciudades]}`.
+
+        Alimenta los selectores de zona de la landing sin depender de la página cargada.
+        Las ciudades sin provincia no se incluyen (la zona se elige provincia → ciudad).
+        """
         ...
 
     def obtener_publicado_por_id(self, evento_id: str) -> Evento | None:

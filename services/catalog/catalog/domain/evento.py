@@ -37,6 +37,8 @@ NOMBRE_MAX = 200
 LUGAR_MAX = 200
 DESCRIPCION_MAX = 1000
 DIRECCION_MAX = 300
+CIUDAD_MAX = 100
+PROVINCIA_MAX = 100
 
 MENSAJE_VENTA_ANTERIOR = "El inicio de venta debe ser anterior a la fecha y hora del evento"
 MENSAJE_FIN_INCOMPLETO = "Completá la fecha y la hora de fin del evento"
@@ -196,6 +198,8 @@ class DatosEdicionEvento:
     tipo: TipoEvento | str | None = None
     fecha_fin: date | None = None
     hora_fin: time | None = None
+    ciudad: str | None = None
+    provincia: str | None = None
 
 
 @dataclass
@@ -218,6 +222,8 @@ class Evento:
     imagen_tile: str | None = None
     fecha_fin: date | None = None
     hora_fin: time | None = None
+    ciudad: str | None = None
+    provincia: str | None = None
 
     def __post_init__(self) -> None:
         self.id = _validar_id(self.id, "id")
@@ -226,6 +232,8 @@ class Evento:
         self.lugar = _validar_texto(self.lugar, "lugar", LUGAR_MAX)
         self.descripcion = _validar_opcional(self.descripcion, "descripcion")
         self.direccion = _validar_opcional(self.direccion, "direccion", DIRECCION_MAX)
+        self.ciudad = _validar_opcional(self.ciudad, "ciudad", CIUDAD_MAX)
+        self.provincia = _validar_opcional(self.provincia, "provincia", PROVINCIA_MAX)
         if not isinstance(self.fecha_inicio, date):
             raise DatoInvalido("fecha_inicio", "Debe ser una fecha")
         if not isinstance(self.hora_inicio, time):
@@ -260,6 +268,8 @@ class Evento:
         sectores: Sequence[DatosSector] | None = None,
         fecha_fin: date | None = None,
         hora_fin: time | None = None,
+        ciudad: str | None = None,
+        provincia: str | None = None,
     ) -> Evento:
         """Crea un borrador completo, con un ID UUID4 nuevo y los sectores indicados."""
         evento = cls(
@@ -277,6 +287,8 @@ class Evento:
             tipo=tipo,
             fecha_fin=fecha_fin,
             hora_fin=hora_fin,
+            ciudad=_validar_opcional(ciudad, "ciudad", CIUDAD_MAX),
+            provincia=_validar_opcional(provincia, "provincia", PROVINCIA_MAX),
         )
         _validar_venta_anterior(evento.inicio_venta, fecha_inicio, hora_inicio, DatoInvalido)
         if sectores:
@@ -339,6 +351,8 @@ class Evento:
         _validar_venta_anterior(inicio_venta, datos.fecha_inicio, datos.hora_inicio, DatoInvalido)
         fecha_fin, hora_fin = _validar_fin(datos.fecha_fin, datos.hora_fin, datos.fecha_inicio, datos.hora_inicio)
         tipo = validar_tipo(datos.tipo)
+        ciudad = _validar_opcional(datos.ciudad, "ciudad", CIUDAD_MAX)
+        provincia = _validar_opcional(datos.provincia, "provincia", PROVINCIA_MAX)
 
         self.nombre = nombre
         self.lugar = lugar
@@ -350,6 +364,8 @@ class Evento:
         self.tipo = tipo
         self.fecha_fin = fecha_fin
         self.hora_fin = hora_fin
+        self.ciudad = ciudad
+        self.provincia = provincia
 
     def _inicio_local(self) -> datetime:
         """Compone el instante local y detecta horas inexistentes por cambio de horario."""

@@ -1573,6 +1573,29 @@ por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/
 - Como el compose fija `name: ticketera`, la verificación desde un clon aparte corrió sobre los volúmenes locales. Se repitió con `-p tkverif` sobre volúmenes nuevos, y lo que había quedado en los volúmenes locales se limpió a mano: el usuario de prueba, la plantilla, los streams y la migración.
 - Con notifications detenido, el pedido tarda unos 7 s en responder, por el timeout y el reintento.
 
+## 2026-12-14 — etapa2-platform-redisinsight (Etapa 2)
+
+**Resumen:** el `docker-compose.yml` suma RedisInsight (`redis/redisinsight:3.10.2`) como inspector
+opcional del Redis local. Arranca solo con `docker compose --profile herramientas up -d --wait`,
+escucha únicamente en `127.0.0.1:5540` (`REDISINSIGHT_PORT`) y trae la conexión `ticketera` al Redis
+del compose. Sirve para mirar los streams y sus grupos de consumidores, la cola de notifications, los
+locks, la caché con TTL y la memoria. Se modificó `platform/local-deployment`.
+
+**Decisiones:**
+- Perfil `herramientas` y no arranque por defecto: ningún servicio lo necesita, y la imagen no tiene
+  autenticación y puede escribir en el Redis compartido.
+- El puerto se publica solo en localhost, a diferencia de los demás contenedores.
+- La licencia (SSPL / EULA) no se acepta por variable: cada persona la acepta en la interfaz.
+- Versión fija de la imagen, como Mailpit. La conexión se carga con `RI_REDIS_*`, sin un JSON montado.
+
+**Problemas:**
+- El healthcheck con `localhost` daba `unhealthy`: dentro del contenedor resuelve a IPv6 y la app solo
+  escucha en IPv4. Se usa `127.0.0.1`.
+- La conexión precargada no aparecía: RedisInsight la crea recién al aceptar la EULA (está así en su
+  código). Quedó en la spec y en el README.
+- Para verificarlo con el stack local corriendo, el proyecto de prueba usó los puertos corridos por
+  variables (`13001`, `18001`…).
+- Las consultas de RedisInsight a internet fallan por TLS con el antivirus local; no afectan su uso.
 ## 2026-12-14 — etapa2-identity-limite-login-configurable (Etapa 2)
 
 **Resumen:** el límite de login de identity, que estaba fijo en el código (30 intentos por IP por
@@ -1592,3 +1615,139 @@ mismos valores por defecto. Desbloquea el stress test, cuya carga sale toda de u
 **Problemas:**
 - El test de 150 intentos simultáneos con 150 hilos agotaba el pool de conexiones del cliente de Redis
   del test. Se corre con 30 hilos que reparten los 150 intentos.
+
+## 2026-12-14 — etapa2-platform-simulador-fase1 (Etapa 2)
+
+**Resumen:** fase 1 del simulador de carga del stress test. El servicio nuevo `services/simulador`, con
+Locust, genera navegación del catálogo y alta de usuarios solo por las APIs públicas:
+- un visitante anónimo pide portada, páginas, búsquedas con términos del dataset y la disponibilidad de
+  sales como detalle;
+- un cliente nuevo se registra con emails `sim-<corrida>-…@example.com`, inicia sesión y consulta sus
+  entradas.
+
+Al terminar, la corrida evalúa los umbrales de p95 y de errores y fija el código de salida. Corre con la
+interfaz web de Locust o sin interfaz, con CSV y HTML por corrida, en un entorno separado (perfil
+`simulador`, proyecto `ticketera-sim`). Se agregó la spec `platform/load-simulator`.
+
+**Decisiones:**
+- El detalle de un evento es la disponibilidad pública de sales, porque el detalle de catalog pide
+  `admin` o `catalog:reader`.
+- La lógica de los escenarios va fuera de Locust, para testearla con un cliente HTTP falso.
+- Protección del entorno de trabajo:
+  - el entrypoint exige `SIM_ENTORNO=simulador`, que solo define `simulador.env.example`;
+  - ese archivo fija `COMPOSE_PROJECT_NAME=ticketera-sim`, que le gana a `name: ticketera`.
+- El estado para el dashboard, las compras y la comparación de caché quedan para changes siguientes.
+
+**Problemas y hallazgos:**
+- Arrancar justo después de cargar eventos dio 404 en el detalle: sales copia los eventos de catalog cada
+  60 s. Se documentó esperar un minuto.
+- Con 100 registros en unos 2 s, todos superaron los 10 s de timeout aunque identity creó las cuentas:
+  el hash Argon2 satura identity. Queda para el informe del stress test.
+- `cargar-eventos --eventos 200` cargó 31 eventos. Queda para revisar en el cargador.
+- Locust ya antepone la operación al motivo de una falla: el motivo quedó solo con el código HTTP.
+
+
+## 2026-12-14 — etapa2-platform-dashboard-central (Etapa 2)
+
+**Resumen:** servicio nuevo `services/dashboard` (N = 7, interfaz :3007 y API :8007), solo para `admin`.
+Muestra en una página si cada servicio está disponible, sus dependencias (PostgreSQL, Redis), los
+indicadores que publica y el estado del mail simulado. El paquete nuevo `ticketera-estadisticas` define el
+contrato de `GET /api/v1/estadisticas` que cada servicio va a publicar. Se agregaron las specs
+`platform/service-statistics` y `dashboard/status-panel`, y la entrada "Dashboard" del menú quedó
+habilitada.
+
+**Decisiones:**
+- El dashboard no tiene base ni Redis propios. Consulta en vivo y en paralelo:
+  - el `/health/ready` de cada servicio;
+  - las estadísticas, con el token de servicio del cliente `dashboard` (`<servicio>:stats_reader`);
+  - el `/readyz` de Mailpit.
+- Un servicio sin la ruta de estadísticas (404) sigue disponible: solo sus indicadores dicen
+  "todavía no publica estadísticas". Ninguno la publica todavía; cada servicio la suma en su change.
+- Caché de 25 s por servicio y consulta, con una sola consulta en curso por clave. "Refrescar" la ignora
+  y la página se actualiza sola cada 30 s durante dos horas como máximo.
+- Los servicios del panel salen de `DASHBOARD_SERVICIOS` (`nombre=url`): sumar uno no cambia código.
+- Puertos 3007/8007, porque 3006/8006 son de recommendations.
+
+**Problemas y hallazgos:**
+- Con sales detenido, el motivo es `timeout` y no "error de conexión": Docker tarda en resolver el nombre
+  de un contenedor detenido. El README acepta los dos.
+- Con los puertos corridos, el login falla si `AUTH_ALLOWED_ORIGINS` no incluye los orígenes 1300x.
+- `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
+  el `up --build` completo falla. La verificación levantó solo los servicios necesarios.
+
+## 2026-12-14 — etapa2-identity-estadisticas (Etapa 2)
+
+**Resumen:** identity es el primer servicio que publica `GET /api/v1/estadisticas` con el contrato de
+`ticketera-estadisticas`. El dashboard ya muestra sus indicadores:
+- usuarios activos y desactivados;
+- la tabla de usuarios activos por rol;
+- las solicitudes de roles pendientes;
+- los eventos del outbox sin publicar.
+
+Se agregó la spec `identity/service-statistics`.
+
+**Decisiones:**
+- Autorización estricta: `identity:stats_reader` solo vale en un token de servicio, y `admin` o
+  `identity:admin` solo en uno de usuario. Con `require_roles(..., servicios=True)`, una persona a la que
+  le asignaran el rol de lectura podría ver las estadísticas. El README de `ticketera-estadisticas` ahora
+  recomienda esta forma.
+- La salud usa los mismos chequeos que `/health/ready`, movidos a `api/dependencias.py`:
+  - con la base y Redis disponibles, `ok`;
+  - con Redis caído, `degradado`, con indicadores;
+  - con la base caída, 200 con salud `caido` y sin indicadores.
+- Los conteos se hacen en cada pedido, sin caché en identity: el dashboard ya guarda la respuesta 25 s.
+- La rama salió de `dev`, porque `service/identity` no tenía el paquete; se sincronizó con el PR #259.
+
+**Problemas y hallazgos:**
+- Un escenario de la spec ponía `customer` y `event_owner` en la misma cuenta, cuando son excluyentes.
+  Se corrigió.
+- En `dev`, `recommendations` queda `unhealthy`: el healthcheck del compose consulta `/api/v1/health` y
+  el servicio expone `/health`. Queda para un change de platform.
+- Con Redis detenido, identity responde `degradado` en unos 4 s, porque Docker resuelve lento el nombre
+  del contenedor detenido. El dashboard corta a los 3 s y lo muestra con `timeout`, y pedir un token de
+  servicio sin Redis también es lento. Queda para un change de platform: subir el timeout del dashboard
+  o hacer que el limitador de identity falle rápido.
+## 2026-12-14 — etapa2-platform-recommendations-healthcheck (Etapa 2)
+
+**Resumen:** `recommendations` deja de quedar `unhealthy`: su healthcheck del compose pasa a
+`curl -fsS http://localhost:8006/health/ready`, como el de los demás servicios. Antes consultaba
+`/api/v1/health`, una ruta que no existe, y `docker compose up --wait` terminaba con código 1. Además,
+`recommendations` se suma al panel del dashboard:
+- `DASHBOARD_SERVICIOS` lo incluye en el compose, en `.env.example` y en el valor por defecto;
+- el cliente `dashboard` recibe `recommendations:stats_reader`.
+
+La spec `dashboard/status-panel` suma el requisito "Todos los servicios del compose en el panel".
+
+**Decisiones:**
+- El healthcheck usa `/health/ready`, que controla la base, y no `/health`.
+- Recommendations se suma solo por configuración, sin cambiar su código. Hasta que publique estadísticas,
+  el panel muestra su salud y `postgres`, porque su `ReadyOut` no informa `redis`.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El primer `up` de la verificación falló por DNS al bajar `psycopg-binary` desde PyPI. El reintento anduvo.
+- Con `recommendations` detenido, el panel lo muestra con `timeout`, por la resolución DNS lenta de
+  Docker. Lo trata `etapa2-platform-dashboard-timeout`.
+
+## 2026-12-14 — etapa2-platform-dashboard-timeout (Etapa 2)
+
+**Resumen:** el plazo por defecto de cada consulta del dashboard pasa de 3 s a 6 s. El token de servicio
+se pide antes de consultar las estadísticas, con su propio plazo, `DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS`
+(10 s), que no se descuenta del de cada servicio. Con Redis detenido, los servicios ahora aparecen
+disponibles y `degradado` en lugar de no disponibles por `timeout`. Se modificó el requisito "Servicios
+no disponibles" de `dashboard/status-panel`.
+
+**Decisiones:**
+- Seis segundos cubren los ~4 s que tarda Docker en resolver el nombre de un contenedor detenido. El
+  timeout de Redis de cada servicio no cubre ese paso.
+- El token se pide en `FuenteHttp` con `asyncio.wait_for` y su plazo propio. El proveedor ya lo guarda y
+  serializa los pedidos: las consultas simultáneas de los seis servicios piden un solo token.
+- Se descartó acelerar el limitador de identity o la resolución DNS: lo primero sería un change de
+  identity y lo segundo es propio del entorno.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El build de la verificación falló dos veces por la red: el DNS de PyPI y un timeout bajando `granian`.
+  El tercer intento anduvo.
+- En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
+  servicios que usan Redis `degradado` y sin indicadores por `timeout`.

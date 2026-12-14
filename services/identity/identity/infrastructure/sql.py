@@ -195,6 +195,21 @@ class SqlUsuarios:
             .values(password_hash=password_hash, version=UsuarioRow.version + 1)
         )
 
+    def contar_por_estado(self) -> tuple[int, int]:
+        filas = self.s.execute(select(UsuarioRow.activo, func.count()).group_by(UsuarioRow.activo)).all()
+        por_estado = {activo: n for activo, n in filas}
+        return por_estado.get(True, 0), por_estado.get(False, 0)
+
+    def contar_activos_por_rol(self) -> list[tuple[str, int]]:
+        filas = self.s.execute(
+            select(UsuarioRolRow.rol, func.count())
+            .join(UsuarioRow, UsuarioRow.id == UsuarioRolRow.usuario_id)
+            .where(UsuarioRow.activo.is_(True))
+            .group_by(UsuarioRolRow.rol)
+            .order_by(UsuarioRolRow.rol)
+        ).all()
+        return [(rol, n) for rol, n in filas]
+
     def contactos_admin(self) -> list[Usuario]:
         con_rol = exists().where(
             UsuarioRolRow.usuario_id == UsuarioRow.id, UsuarioRolRow.rol.in_(("admin", "identity:admin"))
@@ -509,6 +524,11 @@ class SqlOutbox:
                 request_id=request_id,
             )
         )
+
+    def contar_sin_publicar(self) -> int:
+        return self.s.execute(
+            select(func.count()).select_from(OutboxRow).where(OutboxRow.published_at.is_(None))
+        ).scalar_one()
 
 
 class SqlRecuperaciones:

@@ -203,6 +203,28 @@ Solo para tokens de servicio con `identity:contact_reader` (en el compose, el cl
 
 Sin token responden 401; con un token de usuario o sin el rol, 403.
 
+## Estadísticas para el dashboard
+
+`GET /api/v1/estadisticas` publica el estado de identity con el contrato de
+[`ticketera-estadisticas`](../../packages/ticketera-estadisticas/README.md). Lo leen el token de servicio
+con `identity:stats_reader` (en el compose, el cliente `dashboard`) y los usuarios con `admin` o
+`identity:admin`. Sin token responde 401. Responde 403 a otro rol, a un servicio sin ese rol y a una
+persona a la que se le asignó `identity:stats_reader`, porque ese rol solo vale en un token de servicio.
+
+| Indicador | Qué cuenta |
+|---|---|
+| `usuarios_activos` / `usuarios_inactivos` | cuentas activas y desactivadas |
+| `usuarios_por_rol` | tabla `rol` / `activos`: cuentas activas por rol, sin los roles que no tiene nadie |
+| `solicitudes_pendientes` | solicitudes de roles sin decidir |
+| `eventos_sin_publicar` | eventos del outbox que el relay todavía no publicó en Redis |
+
+Las dependencias `postgres` y `redis` se chequean igual que en `/health/ready`:
+- con las dos disponibles, la salud es `ok`;
+- si falla Redis, la salud es `degradado` y los indicadores se calculan igual;
+- si falla la base, responde 200 con salud `caido` y sin indicadores.
+
+Los conteos se hacen en cada pedido; el dashboard guarda la respuesta 25 s.
+
 ## Eventos de usuarios
 
 Stream `identity.usuario`, versión 1: `UsuarioRegistrado` (`user_id`, `nombre`, `roles` y `origen`:

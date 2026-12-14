@@ -35,6 +35,50 @@ def ids(eventos):
     return [evento.id for evento in eventos]
 
 
+def test_localidades_solo_publicados_con_provincia(engine, repositorio):
+    """Las opciones de zona de la landing salen de todos los publicados, no de una página."""
+    with engine.begin() as conn:
+        conn.execute(
+            insert(EventoRow).values(
+                id="loc-1",
+                nombre="Con localidad",
+                descripcion=None,
+                fecha_inicio=FECHA_SEMILLA,
+                hora_inicio=time(20, 0),
+                lugar="Sala",
+                direccion=None,
+                ciudad="Rosario",
+                provincia="Santa Fe",
+                inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+                owner_id="o-int",
+                publicado=True,
+            )
+        )
+        conn.execute(
+            insert(EventoRow).values(
+                id="loc-borrador",
+                nombre="Borrador con localidad",
+                descripcion=None,
+                fecha_inicio=FECHA_SEMILLA,
+                hora_inicio=time(20, 0),
+                lugar="Sala",
+                direccion=None,
+                ciudad="Mendoza",
+                provincia="Mendoza",
+                inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+                owner_id="o-int",
+                publicado=False,
+            )
+        )
+    try:
+        mapa = repositorio.localidades()
+    finally:
+        with engine.begin() as conn:
+            conn.execute(delete(EventoRow).where(EventoRow.id.in_(["loc-1", "loc-borrador"])))
+    assert mapa["Santa Fe"] == ["Rosario"]
+    assert "Mendoza" not in mapa  # el borrador no ofrece su zona
+
+
 def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True, owner_id="o-int"):
     sector_id = f"s-{id_evento}"
     with engine.begin() as conn:
