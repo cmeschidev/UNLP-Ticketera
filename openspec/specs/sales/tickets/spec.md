@@ -119,29 +119,48 @@ fecha del evento. Nunca SHALL incluir tickets de otro usuario.
 - **THEN** la respuesta tiene `Cache-Control: no-store`
 
 ### Requirement: Tickets en la página de la compra
-Con la compra confirmada, la página `/compra/{orden_id}` SHALL listar sus tickets con el sector, la
-fila y el número (o "General"), el precio pagado y el código del ticket, cada uno con un acceso a su
-detalle en `/entradas`, y un link a `/mis-entradas`.
+Con la compra confirmada, la página `/compra/{orden_id}` SHALL listar sus tickets como talones
+compactos, con el sector, la fila y el número (o "General"), el precio pagado, el estado y el código,
+cada uno con un acceso a su detalle en `/entradas`. Debajo SHALL ofrecer "Ver mis entradas" como
+acción principal (o "Ver mi compra" a un invitado) y un link para seguir explorando el catálogo.
 
 #### Scenario: Compra confirmada
 - **WHEN** el dueño abre la compra `PAGADA` de A1 y 3 entradas de "Campo"
-- **THEN** ve 4 tickets, cada uno con su código, y el link a "Mis entradas"
+- **THEN** ve 4 tickets, cada uno con su código y "Válida", y el botón "Ver mis entradas"
 
 #### Scenario: Detalle desde la compra
 - **WHEN** el dueño abre la compra `PAGADA` y elige uno de sus tickets
 - **THEN** llega a `/entradas` con el detalle de ese ticket, sin el código en la URL
 
+#### Scenario: Compra confirmada de un invitado
+- **WHEN** un invitado abre su compra `PAGADA` con su cookie
+- **THEN** ve sus tickets y el botón "Ver mi compra", sin "Ver mis entradas"
+
+#### Scenario: Seguir explorando
+- **WHEN** el dueño abre su compra `PAGADA`
+- **THEN** ve el link "Seguir explorando eventos" al catálogo de catalog
+
 ### Requirement: Página de mis entradas
 La página `/mis-entradas` SHALL exigir sesión y mostrar los tickets del usuario agrupados por
-evento, con el sector, la fila y el número (o "General"), el estado y el código, cada uno con un
-acceso a su detalle en `/entradas`. Sin tickets SHALL mostrar "Todavía no tenés entradas", con un
-link al catálogo de eventos de catalog solo si el usuario puede comprar: tiene el rol `customer` y
-no tiene `admin` ni `event_owner`.
+evento, con su imagen (o la inicial del nombre si no tiene), fecha, hora y lugar. Cada ticket SHALL mostrar el sector, la fila y el número (o "General"), el estado y el
+código, con un acceso a su detalle en `/entradas`. Sin tickets SHALL mostrar "Todavía no tenés
+entradas", con el link al catálogo de eventos de catalog solo para quien puede comprar (rol
+`customer` sin `admin` ni `event_owner`).
 
 #### Scenario: Cliente con tickets
 - **GIVEN** un `customer` con 4 tickets de un evento
 - **WHEN** abre `http://localhost:3003/mis-entradas`
-- **THEN** ve ese evento con sus 4 tickets
+- **THEN** ve ese evento destacado con sus 4 tickets
+
+#### Scenario: Evento con imagen y lugar
+- **GIVEN** un evento con `imagen_tile` `eventos/recital.webp` y lugar "Teatro Argentino"
+- **WHEN** aparece en la lista de próximos
+- **THEN** muestra la imagen servida por catalog en `/eventos/recital.webp` y el lugar "Teatro Argentino"
+
+#### Scenario: Evento sin imagen
+- **GIVEN** un evento "Obra de teatro" sin imágenes en catalog
+- **WHEN** aparece en la página
+- **THEN** muestra la letra "O" en el lugar de la imagen
 
 #### Scenario: Detalle desde mis entradas
 - **GIVEN** un `customer` con tickets
@@ -248,27 +267,33 @@ y quedar asociada al `user_id` de quien consulta.
 - **THEN** la entrada de la bitácora registra el 404 y tampoco contiene el código
 
 ### Requirement: Página del detalle de un ticket
-La página `/entradas` SHALL mostrar, para la entrada elegida en "Mis entradas" o en la compra, a su
-dueño, por sesión o por la cookie de invitado, o a un `admin` el evento con su fecha y hora, el
-sector, el lugar (fila y asiento, o "General"), el estado, el precio pagado y el código, con links a
-la compra y, con sesión, a "Mis entradas". El código no SHALL aparecer en la URL. Una entrada ajena o
+La página `/entradas` SHALL mostrar la entrada elegida a su dueño, por sesión o por la cookie de
+invitado, o a un `admin`: un banner del evento con su imagen, fecha, hora, lugar y el estado de la
+entrada, y la entrada como un ticket con el sector, la ubicación ("Fila D · Asiento 6" o "General"),
+el precio pagado y el código. El código no SHALL aparecer en la URL. Una entrada ajena o
 inexistente SHALL mostrar "Entrada no encontrada".
 
 #### Scenario: Entrada numerada
 - **GIVEN** el dueño en `/mis-entradas`
-- **WHEN** elige su entrada de A1
-- **THEN** el navegador va a `http://localhost:3003/entradas`, sin el código en la URL, y ve el
-  evento, "Platea", "Fila A, asiento 1", "Válida", el precio y el código, con los links "Ver la
-  compra" y "Mis entradas"
+- **WHEN** elige su entrada de la fila D, asiento 6, de "Obra de teatro"
+- **THEN** el navegador va a `http://localhost:3003/entradas`, sin el código en la URL
+- **AND** ve el banner con "Obra de teatro", "Mar 22/12/2026 · 21:00 h", el lugar y el chip "Válida"
+- **AND** ve "Platea numerada", "Fila D · Asiento 6", el precio, el código, el botón "Ver la compra"
+  y el link "Ver mis entradas"
 
 #### Scenario: Entrada de un invitado
 - **GIVEN** un invitado sin sesión en la página de su compra confirmada
 - **WHEN** elige una de sus entradas
-- **THEN** ve el detalle con el link "Ver la compra" y sin "Mis entradas"
+- **THEN** ve el detalle con el botón "Ver la compra" y sin "Ver mis entradas"
 
 #### Scenario: Entrada general
 - **WHEN** el dueño elige una entrada de "Campo"
-- **THEN** ve "Campo" y "General" como lugar
+- **THEN** ve "Campo" y "General" como ubicación
+
+#### Scenario: Evento sin imagen
+- **GIVEN** un evento sin `imagen_hero` en catalog
+- **WHEN** el dueño abre una de sus entradas
+- **THEN** el banner muestra la inicial del nombre del evento
 
 #### Scenario: Entrada ajena o inexistente
 - **GIVEN** un código que no es del usuario o que no existe
@@ -287,3 +312,50 @@ inexistente SHALL mostrar "Entrada no encontrada".
 - **GIVEN** la base de sales no responde
 - **WHEN** el dueño elige una entrada
 - **THEN** ve un aviso de que la entrada no se pudo consultar, sin error
+
+### Requirement: Próximo evento y pasados en mis entradas
+En `/mis-entradas`, el próximo evento no terminado SHALL ir destacado arriba, con una cuenta
+regresiva en días de calendario de Argentina ("Hoy", "Mañana", "Faltan N días") y sus entradas
+desplegadas. Los demás eventos no terminados SHALL ir debajo, en "Próximos", ordenados por inicio
+ascendente. Los terminados SHALL ir al final, en "Pasados", atenuados, con "Finalizado" y ordenados
+por inicio descendente.
+
+#### Scenario: Próximo, próximos y pasados
+- **GIVEN** un `customer` con entradas para un evento dentro de 8 días, otro dentro de 28 días y otro que ya terminó
+- **WHEN** abre `/mis-entradas`
+- **THEN** ve destacado el de 8 días con "Faltan 8 días", debajo el de 28 días en "Próximos" y al final el terminado en "Pasados" con "Finalizado"
+
+#### Scenario: Evento hoy y mañana
+- **GIVEN** un evento que empieza hoy a las 21:00 en hora de Argentina y otro que empieza mañana
+- **WHEN** el cliente abre la página
+- **THEN** el de hoy muestra "Hoy" y el de mañana, "Mañana"
+
+### Requirement: Copiar el código de un ticket
+El detalle de una entrada válida SHALL ofrecer un botón "Copiar" que copie el código al
+portapapeles y muestre "Copiado" por unos segundos.
+
+#### Scenario: Copiar el código
+- **GIVEN** el dueño en el detalle de una entrada válida
+- **WHEN** toca "Copiar"
+- **THEN** el código queda en el portapapeles y el botón dice "Copiado" por unos segundos
+
+#### Scenario: Copiar dos veces
+- **GIVEN** el dueño acaba de copiar el código
+- **WHEN** vuelve a tocar el botón antes de que vuelva a decir "Copiar"
+- **THEN** el código se copia de nuevo y el botón sigue diciendo "Copiado"
+
+### Requirement: Detalle de un ticket que ya no es válido
+El detalle de una entrada cancelada o devuelta SHALL mostrar el chip "Cancelada" en gris o
+"Devuelta" en naranja, el banner atenuado, el ticket apagado con el código tachado, sin "Copiar", y
+el texto "Esta entrada ya no es válida para ingresar.".
+
+#### Scenario: Entrada cancelada
+- **GIVEN** una entrada en estado `CANCELADO`
+- **WHEN** su dueño abre el detalle
+- **THEN** ve el chip "Cancelada", el código tachado, "Esta entrada ya no es válida para ingresar."
+  y no ve "Copiar"
+
+#### Scenario: Entrada devuelta
+- **GIVEN** una entrada en estado `DEVUELTO`
+- **WHEN** su dueño abre el detalle
+- **THEN** ve el chip "Devuelta" y no ve "Copiar"

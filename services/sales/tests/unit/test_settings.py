@@ -229,3 +229,29 @@ def test_produccion_exige_una_clave_de_compra_larga():
         {"SALES_ENTORNO": "produccion", "SALES_VERIFICACION_SECRET": "x", "SALES_COMPRA_SECRET": SECRETO_LARGO}
     )
     assert s.compra_secret == SECRETO_LARGO
+
+
+def test_cache_por_defecto():
+    s = load_settings({})
+    assert s.cache_habilitada is True
+    assert s.cache_timeout_segundos == 0.5
+
+
+def test_cache_desde_el_entorno():
+    s = load_settings({"SALES_CACHE_HABILITADA": "false", "CACHE_TIMEOUT_SEGUNDOS": "1.5"})
+    assert s.cache_habilitada is False
+    assert s.cache_timeout_segundos == 1.5
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [
+        ("SALES_CACHE_HABILITADA", "quizas"),
+        ("CACHE_TIMEOUT_SEGUNDOS", "0"),
+        ("CACHE_TIMEOUT_SEGUNDOS", "-1"),
+        ("CACHE_TIMEOUT_SEGUNDOS", "rapido"),
+    ],
+)
+def test_cache_valor_invalido_nombra_la_variable(variable, valor):
+    with pytest.raises(SettingsError, match=variable):
+        load_settings({variable: valor})

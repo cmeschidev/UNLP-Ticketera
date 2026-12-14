@@ -41,7 +41,7 @@ def test_registro_exitoso(env):
     assert not hasattr(usuario, "password_hash")
     [evento] = env.eventos()
     assert evento.event_type == events.USUARIO_REGISTRADO
-    assert evento.data == {"user_id": usuario.id, "nombre": "Ana", "roles": ["customer"]}
+    assert evento.data == {"user_id": usuario.id, "nombre": "Ana", "roles": ["customer"], "origen": "registro"}
 
 
 def test_password_guardada_como_hash(env):

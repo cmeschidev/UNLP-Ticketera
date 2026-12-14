@@ -1,31 +1,153 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="620" viewBox="0 0 800 620" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1460" viewBox="0 0 800 1460" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title>sales - /entradas</title>
-  <rect width="800" height="620" fill="#0d1117"/>
+  <defs>
+    <!-- Imagen simulada: en la página es la imagen_hero del evento, servida por catalog -->
+    <linearGradient id="hero" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4a1545"/>
+      <stop offset="0.6" stop-color="#2a1f5e"/>
+      <stop offset="1" stop-color="#0d5090"/>
+    </linearGradient>
+    <linearGradient id="velo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.2" stop-color="#0d1117" stop-opacity="0"/>
+      <stop offset="0.6" stop-color="#0d1117" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#0d1117" stop-opacity="0.94"/>
+    </linearGradient>
+    <radialGradient id="luz" cx="0.5" cy="0" r="0.8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="banner1"><path d="M40 264 V104 Q40 94 50 94 H750 Q760 94 760 104 V264 Z"/></clipPath>
+    <clipPath id="banner2"><path d="M40 758 V680 Q40 670 50 670 H750 Q760 670 760 680 V758 Z"/></clipPath>
+    <clipPath id="banner3"><path d="M56 1046 V950 Q56 940 66 940 H374 Q384 940 384 950 V1046 Z"/></clipPath>
+  </defs>
+
+  <rect width="800" height="1460" fill="#0d1117"/>
+
+  <!-- Encabezado común -->
   <rect width="800" height="52" fill="#161b24" stroke="#263042"/>
   <text x="24" y="33" fill="#4fa8dc" font-size="18" font-weight="bold">tiketeAR</text>
   <circle cx="762" cy="26" r="12" fill="none" stroke="#4fa8dc" stroke-width="2"/><circle cx="762" cy="23" r="4" fill="none" stroke="#4fa8dc" stroke-width="2"/><path d="M755 34 q7 -8 14 0" fill="none" stroke="#4fa8dc" stroke-width="2"/>
-  <text x="40" y="78" fill="#8b98ab" font-size="12">localhost:3003/entradas  (el código no va en la URL: la entrada se elige en "Mis entradas" o en la compra)</text>
-  <rect x="40" y="92" width="720" height="104" rx="8" fill="#161b24" stroke="#263042"/>
-  <text x="64" y="126" font-size="22" fill="#e8edf4" font-weight="bold">Recital demo tiketeAR</text>
-  <text x="64" y="152" font-size="13" fill="#8b98ab">Sábado 20/12/2026 · 21:00 h a 00:00 h</text>
-  <rect x="616" y="110" width="120" height="30" rx="15" fill="#30a46c" fill-opacity="0.18"/>
-  <text x="676" y="130" font-size="13" fill="#30a46c" text-anchor="middle">Válida</text>
-  <rect x="40" y="212" width="720" height="214" rx="8" fill="#161b24" stroke="#263042"/>
-  <text x="64" y="246" font-size="15" fill="#e8edf4" font-weight="bold">Tu entrada</text>
-  <text x="64" y="278" fill="#8b98ab" font-size="13">Sector</text>
-  <text x="240" y="278" fill="#e8edf4" font-size="13">Platea</text>
-  <text x="64" y="304" fill="#8b98ab" font-size="13">Lugar</text>
-  <text x="240" y="304" fill="#e8edf4" font-size="13">Fila A, asiento 1   (en un sector general: "General")</text>
-  <text x="64" y="330" fill="#8b98ab" font-size="13">Precio pagado</text>
-  <text x="240" y="330" fill="#e8edf4" font-size="13">$ 15.000,00</text>
-  <text x="64" y="356" fill="#8b98ab" font-size="13">Código</text>
-  <rect x="236" y="340" width="330" height="24" rx="4" fill="#0d1117" stroke="#263042"/>
-  <text x="246" y="357" fill="#e8edf4" font-size="12" font-family="monospace">a3f8c12d-5e4b-4f0a-9c21-7d3e0b6a1f92</text>
-  <text x="64" y="398" fill="#4fa8dc" font-size="13">Ver la compra →</text>
-  <text x="240" y="398" fill="#4fa8dc" font-size="13">Mis entradas →</text>
-  <rect x="40" y="446" width="720" height="130" rx="8" fill="#161b24" stroke="#263042"/>
-  <text x="64" y="478" font-size="15" fill="#e8edf4" font-weight="bold">Variante: Entrada no encontrada</text>
-  <text x="64" y="506" fill="#8b98ab" font-size="12">Entrada ajena o inexistente: "Entrada no encontrada" y el enlace a "Mis entradas".</text>
-  <text x="64" y="530" fill="#8b98ab" font-size="12">Sin entrada elegida (se abrió /entradas directamente): vuelve a "Mis entradas".</text>
-  <text x="64" y="554" fill="#f5a524" font-size="12">Base no disponible: "No se pudo consultar la entrada. Probá de nuevo en unos minutos."</text>
+
+  <!-- 1. Entrada válida -->
+  <text x="40" y="82" fill="#9aa6b8" font-size="12" font-weight="bold" letter-spacing="1">1. ENTRADA VÁLIDA  ·  localhost:3003/entradas (el código no va en la URL)</text>
+  <rect x="40" y="94" width="720" height="490" rx="10" fill="#161b24" stroke="#263042"/>
+  <g clip-path="url(#banner1)">
+    <rect x="40" y="94" width="720" height="170" fill="url(#hero)"/>
+    <ellipse cx="300" cy="94" rx="150" ry="120" fill="url(#luz)"/>
+    <ellipse cx="600" cy="94" rx="110" ry="100" fill="url(#luz)"/>
+    <rect x="40" y="94" width="720" height="170" fill="url(#velo)"/>
+  </g>
+  <text x="740" y="114" fill="#e8edf4" fill-opacity="0.7" font-size="11" text-anchor="end">imagen_hero</text>
+  <rect x="60" y="180" width="84" height="24" rx="12" fill="#4cc38a"/>
+  <path d="M73 192 l5 5 l9 -10" fill="none" stroke="#0d1117" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="114" y="197" fill="#0d1117" font-size="12" font-weight="bold" text-anchor="middle" letter-spacing="0.6">VÁLIDA</text>
+  <text x="60" y="232" fill="#ffffff" font-size="26" font-weight="bold">Obra de teatro</text>
+  <text x="60" y="254" fill="#d5dde8" font-size="14">Mar 22/12/2026 · 21:00 h  ·  Sala Municipal</text>
+
+  <!-- La entrada: un ticket grande con muescas y línea de corte -->
+  <rect x="60" y="288" width="680" height="212" rx="12" fill="#12263f" stroke="#263042"/>
+  <text x="84" y="318" fill="#9aa6b8" font-size="11" font-weight="bold" letter-spacing="1">SECTOR</text>
+  <text x="84" y="346" fill="#e8edf4" font-size="20" font-weight="bold">Platea numerada</text>
+  <text x="340" y="318" fill="#9aa6b8" font-size="11" font-weight="bold" letter-spacing="1">UBICACIÓN</text>
+  <text x="340" y="346" fill="#e8edf4" font-size="20" font-weight="bold">Fila D · Asiento 6</text>
+  <text x="572" y="318" fill="#9aa6b8" font-size="11" font-weight="bold" letter-spacing="1">PRECIO PAGADO</text>
+  <text x="572" y="346" fill="#e8edf4" font-size="20" font-weight="bold">$ 90,00</text>
+  <text x="84" y="374" fill="#9aa6b8" font-size="12">En un sector general, la ubicación dice "General".</text>
+  <line x1="76" y1="392" x2="724" y2="392" stroke="#4fa8dc" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="6 5"/>
+  <circle cx="60" cy="392" r="12" fill="#161b24"/><circle cx="740" cy="392" r="12" fill="#161b24"/>
+  <text x="84" y="424" fill="#4fa8dc" font-size="11" font-weight="bold" letter-spacing="1">CÓDIGO DE LA ENTRADA</text>
+  <rect x="84" y="436" width="520" height="44" rx="8" fill="#0d1117" stroke="#263042"/>
+  <text x="104" y="464" fill="#e8edf4" font-size="17" font-family="Consolas, monospace" letter-spacing="0.5">234cb2ff-3929-4927-a44c-07510f3bc7f1</text>
+  <rect x="620" y="440" width="96" height="36" rx="8" fill="#4fa8dc" fill-opacity="0.16"/>
+  <rect x="638" y="451" width="10" height="12" rx="2" fill="none" stroke="#4fa8dc" stroke-width="1.6"/>
+  <rect x="642" y="455" width="10" height="12" rx="2" fill="#12263f" stroke="#4fa8dc" stroke-width="1.6"/>
+  <text x="684" y="463" fill="#4fa8dc" font-size="13" text-anchor="middle">Copiar</text>
+
+  <!-- Acciones -->
+  <rect x="60" y="522" width="150" height="38" rx="8" fill="#4fa8dc"/>
+  <text x="135" y="546" fill="#0d1117" font-size="14" font-weight="bold" text-anchor="middle">Ver la compra</text>
+  <text x="234" y="546" fill="#4fa8dc" font-size="14">Ver mis entradas</text>
+  <text x="740" y="546" fill="#9aa6b8" font-size="12" text-anchor="end">Compra #7</text>
+
+  <text x="40" y="614" fill="#9aa6b8" font-size="11">Un invitado (con la cookie de su token) no ve "Ver mis entradas": queda solo "Ver la compra".</text>
+  <text x="40" y="632" fill="#9aa6b8" font-size="11">"Copiar" muestra "Copiado" un par de segundos. Sin imagen en catalog, el banner muestra la inicial del evento.</text>
+
+  <!-- 2. Entrada cancelada o devuelta -->
+  <text x="40" y="658" fill="#9aa6b8" font-size="12" font-weight="bold" letter-spacing="1">2. ENTRADA CANCELADA O DEVUELTA</text>
+  <rect x="40" y="670" width="720" height="210" rx="10" fill="#161b24" stroke="#263042"/>
+  <g clip-path="url(#banner2)">
+    <rect x="40" y="670" width="720" height="88" fill="url(#hero)"/>
+    <rect x="40" y="670" width="720" height="88" fill="#0d1117" fill-opacity="0.45"/>
+    <rect x="40" y="670" width="720" height="88" fill="url(#velo)"/>
+  </g>
+  <rect x="60" y="688" width="104" height="22" rx="11" fill="#9aa6b8"/>
+  <text x="112" y="704" fill="#0d1117" font-size="11" font-weight="bold" text-anchor="middle" letter-spacing="0.6">CANCELADA</text>
+  <rect x="172" y="688" width="96" height="22" rx="11" fill="#f5a524"/>
+  <text x="220" y="704" fill="#0d1117" font-size="11" font-weight="bold" text-anchor="middle" letter-spacing="0.6">DEVUELTA</text>
+  <text x="280" y="704" fill="#e8edf4" fill-opacity="0.7" font-size="11">(uno u otro)</text>
+  <text x="60" y="734" fill="#ffffff" fill-opacity="0.8" font-size="20" font-weight="bold">Obra de teatro</text>
+  <text x="60" y="752" fill="#d5dde8" fill-opacity="0.8" font-size="13">Mar 22/12/2026 · 21:00 h  ·  Sala Municipal</text>
+  <g opacity="0.55">
+    <rect x="60" y="772" width="680" height="54" rx="10" fill="#12263f" stroke="#263042"/>
+    <circle cx="60" cy="799" r="9" fill="#161b24"/><circle cx="740" cy="799" r="9" fill="#161b24"/>
+    <text x="84" y="795" fill="#e8edf4" font-size="14">Platea numerada · Fila D · Asiento 6 · $ 90,00</text>
+    <text x="84" y="814" fill="#9aa6b8" font-size="12" font-family="Consolas, monospace" text-decoration="line-through">234cb2ff-3929-4927-a44c-07510f3bc7f1</text>
+  </g>
+  <text x="60" y="852" fill="#e8edf4" font-size="13">Esta entrada ya no es válida para ingresar.</text>
+  <text x="740" y="852" fill="#4fa8dc" font-size="13" text-anchor="end">Ver la compra</text>
+
+  <!-- 3. Celular -->
+  <text x="40" y="914" fill="#9aa6b8" font-size="12" font-weight="bold" letter-spacing="1">3. EN CELULAR (390 PX)</text>
+  <rect x="40" y="928" width="360" height="510" rx="18" fill="#0d1117" stroke="#263042" stroke-width="2"/>
+  <rect x="56" y="940" width="328" height="398" rx="10" fill="#161b24" stroke="#263042"/>
+  <g clip-path="url(#banner3)">
+    <rect x="56" y="940" width="328" height="106" fill="url(#hero)"/>
+    <ellipse cx="200" cy="940" rx="110" ry="90" fill="url(#luz)"/>
+    <rect x="56" y="940" width="328" height="106" fill="url(#velo)"/>
+  </g>
+  <rect x="72" y="972" width="76" height="20" rx="10" fill="#4cc38a"/>
+  <path d="M83 982 l4 4 l7 -8" fill="none" stroke="#0d1117" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="122" y="986" fill="#0d1117" font-size="10" font-weight="bold" text-anchor="middle" letter-spacing="0.5">VÁLIDA</text>
+  <text x="72" y="1014" fill="#ffffff" font-size="20" font-weight="bold">Obra de teatro</text>
+  <text x="72" y="1034" fill="#d5dde8" font-size="12">Mar 22/12/2026 · 21:00 h · Sala Municipal</text>
+
+  <rect x="72" y="1060" width="296" height="262" rx="12" fill="#12263f" stroke="#263042"/>
+  <text x="90" y="1086" fill="#9aa6b8" font-size="10" font-weight="bold" letter-spacing="1">SECTOR</text>
+  <text x="90" y="1106" fill="#e8edf4" font-size="16" font-weight="bold">Platea numerada</text>
+  <text x="90" y="1134" fill="#9aa6b8" font-size="10" font-weight="bold" letter-spacing="1">UBICACIÓN</text>
+  <text x="90" y="1154" fill="#e8edf4" font-size="16" font-weight="bold">Fila D · Asiento 6</text>
+  <text x="270" y="1134" fill="#9aa6b8" font-size="10" font-weight="bold" letter-spacing="1">PRECIO</text>
+  <text x="270" y="1154" fill="#e8edf4" font-size="16" font-weight="bold">$ 90,00</text>
+  <line x1="86" y1="1176" x2="354" y2="1176" stroke="#4fa8dc" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="6 5"/>
+  <circle cx="72" cy="1176" r="10" fill="#161b24"/><circle cx="368" cy="1176" r="10" fill="#161b24"/>
+  <text x="90" y="1202" fill="#4fa8dc" font-size="10" font-weight="bold" letter-spacing="1">CÓDIGO DE LA ENTRADA</text>
+  <rect x="90" y="1212" width="260" height="56" rx="8" fill="#0d1117" stroke="#263042"/>
+  <text x="104" y="1235" fill="#e8edf4" font-size="15" font-family="Consolas, monospace">234cb2ff-3929-4927-</text>
+  <text x="104" y="1257" fill="#e8edf4" font-size="15" font-family="Consolas, monospace">a44c-07510f3bc7f1</text>
+  <rect x="90" y="1278" width="260" height="32" rx="8" fill="#4fa8dc" fill-opacity="0.16"/>
+  <text x="220" y="1299" fill="#4fa8dc" font-size="13" text-anchor="middle">Copiar</text>
+
+  <rect x="56" y="1352" width="328" height="38" rx="8" fill="#4fa8dc"/>
+  <text x="220" y="1376" fill="#0d1117" font-size="14" font-weight="bold" text-anchor="middle">Ver la compra</text>
+  <text x="56" y="1416" fill="#4fa8dc" font-size="14">Ver mis entradas</text>
+
+  <!-- Notas a la derecha del celular -->
+  <text x="430" y="960" fill="#e8edf4" font-size="13" font-weight="bold">En celular</text>
+  <text x="430" y="984" fill="#9aa6b8" font-size="12">El sector ocupa una fila; ubicación y precio</text>
+  <text x="430" y="1001" fill="#9aa6b8" font-size="12">van lado a lado. El código se parte en dos</text>
+  <text x="430" y="1018" fill="#9aa6b8" font-size="12">líneas y "Copiar" y "Ver la compra" ocupan</text>
+  <text x="430" y="1035" fill="#9aa6b8" font-size="12">todo el ancho.</text>
+
+  <text x="430" y="1078" fill="#e8edf4" font-size="13" font-weight="bold">Sin cambios</text>
+  <text x="430" y="1102" fill="#9aa6b8" font-size="12">Entrada ajena o inexistente: "Entrada no</text>
+  <text x="430" y="1119" fill="#9aa6b8" font-size="12">encontrada" y el link a "Mis entradas".</text>
+  <text x="430" y="1143" fill="#9aa6b8" font-size="12">Sin entrada elegida (se abrió /entradas</text>
+  <text x="430" y="1160" fill="#9aa6b8" font-size="12">directamente): vuelve a "Mis entradas".</text>
+  <text x="430" y="1184" fill="#f5a524" font-size="12">Base no disponible: "No se pudo consultar la</text>
+  <text x="430" y="1201" fill="#f5a524" font-size="12">entrada. Probá de nuevo en unos minutos."</text>
+
+  <text x="430" y="1244" fill="#e8edf4" font-size="13" font-weight="bold">Mismos componentes</text>
+  <text x="430" y="1268" fill="#9aa6b8" font-size="12">El banner es el de "Mis entradas" y de la</text>
+  <text x="430" y="1285" fill="#9aa6b8" font-size="12">compra; el chip usa los mismos colores que</text>
+  <text x="430" y="1302" fill="#9aa6b8" font-size="12">las etiquetas de estado de los talones.</text>
 </svg>

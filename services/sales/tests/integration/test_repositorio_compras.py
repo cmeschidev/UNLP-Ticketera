@@ -12,6 +12,7 @@ from test_repositorio_reservas import USUARIO, campo, nuevo_invitado, reservar, 
 
 from sales.domain.comprador import CodigosDeVerificacion, DatosDeComprador, VerificacionComprador
 from sales.domain.compras import EmisorDeTickets, EstadoOrden, Orden, SolicitudDeCheckout
+from sales.domain.configuracion import DatosDescriptivos
 from sales.domain.errores import ClaveIdempotenciaReutilizada
 from sales.domain.invitados import Dueño
 from sales.domain.reservas import ClaveIdempotencia
@@ -30,7 +31,11 @@ def evento(engine):
     eid = next(_ids)
     ahora = datetime.now(UTC)
     cfg = config(eid, sectores=(sector_numerado(int(eid) * 10 + 1), sector_general(int(eid) * 10 + 2, capacidad=5)))
-    cfg = replace(cfg, ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta))
+    cfg = replace(
+        cfg,
+        ventas=VentanaDeVentas(ahora - timedelta(days=1), cfg.ventas.hasta),
+        descriptivos=DatosDescriptivos("Teatro Argentino", None, "eventos/recital-tile.webp"),
+    )
     with UnidadDeTrabajoSql(engine)() as repo:
         repo.crear(cfg, ahora)
     platea, general = cfg.sectores
@@ -143,6 +148,7 @@ def test_datos_del_evento(engine, evento):
         assert repo.datos_evento("999999999") is None
     assert datos.estado is EstadoVenta.HABILITADO and datos.nombre == "Recital X"
     assert datos.finaliza_en > datos.inicia_en
+    assert (datos.lugar, datos.imagen_hero) == ("Teatro Argentino", None)
 
 
 # --- 3.4 confirmación ------------------------------------------------------------------------
@@ -226,6 +232,9 @@ def test_tickets_de_un_usuario_solo_los_suyos_y_en_orden(engine, evento):
         mios = [t for t in repo.tickets_de_usuario(USUARIO, 200) if t.evento_id == evento["id"]]
         del_otro = repo.tickets_de_usuario(otro, 200)
     assert [t.orden_id for t in mios] == [o2.id, o1.id, o1.id]
+    assert {(t.evento_lugar, t.evento_imagen_hero, t.evento_imagen_tile) for t in mios} == {
+        ("Teatro Argentino", None, "eventos/recital-tile.webp")
+    }
     assert {t.orden_id for t in del_otro} == {o3.id}
     with LecturaDeComprasSql(engine)() as repo:
         assert len(repo.tickets_de_usuario(USUARIO, 1)) == 1

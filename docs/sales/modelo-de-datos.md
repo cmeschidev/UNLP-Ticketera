@@ -77,6 +77,9 @@ Estado comercial local del evento, sincronizado desde Catalog. También guarda l
 | `finaliza_en` | TIMESTAMPTZ | Fin del evento (se envía a Payments como `fin_evento`, para la retención del dinero) |
 | `ventas_desde` | TIMESTAMPTZ | Inicio de ventas (inclusive) |
 | `ventas_hasta` | TIMESTAMPTZ | Fin de la ventana persistida (exclusivo); el cierre efectivo de la venta es una hora antes del inicio |
+| `lugar` | VARCHAR(200) NULL | Lugar del evento, para "Mis entradas"; nulo hasta que Catalog lo informe |
+| `imagen_hero` | VARCHAR(200) NULL | Ruta de la imagen horizontal en los assets de Catalog, o nula |
+| `imagen_tile` | VARCHAR(200) NULL | Ruta del póster 4:5 en los assets de Catalog, o nula |
 | `creado_en` | TIMESTAMPTZ | Creación local |
 | `actualizado_en` | TIMESTAMPTZ | Última actualización local |
 

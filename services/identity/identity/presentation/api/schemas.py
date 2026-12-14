@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from identity.application import solicitudes as sol
-from identity.application.views import Pagina, UsuarioView
+from identity.application.views import ContactoView, Pagina, UsuarioView
 
 
 class ErrorOut(BaseModel):
@@ -154,3 +154,29 @@ class ReadyOut(BaseModel):
     status: str
     database: bool
     redis: bool
+
+
+class ContactoOut(BaseModel):
+    """Contacto de una persona para otro servicio (notificaciones)."""
+
+    user_id: str
+    email: str = Field(examples=["ana@example.com"])
+    nombre: str = Field(examples=["Ana"])
+    registro_pendiente: bool = Field(description="`true` solo para usuarios provisionales (todavía no existen)")
+
+    @classmethod
+    def de(cls, view: ContactoView) -> "ContactoOut":
+        return cls(**view.__dict__)
+
+
+class RecuperacionIn(BaseModel):
+    email: str = Field(max_length=254, examples=["ana@example.com"])
+
+
+class RecuperacionOut(BaseModel):
+    detail: str
+
+
+class RestablecimientoIn(BaseModel):
+    token: str = Field(max_length=512)
+    password: str = Field(max_length=1024, examples=["nueva-clave-1"])
