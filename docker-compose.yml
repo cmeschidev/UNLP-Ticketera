@@ -431,6 +431,31 @@ services:
       retries: 6
       start_period: 10s
 
+  # Inspector de Redis (opcional): no arranca con `docker compose up`, sino con
+  # `docker compose --profile herramientas up -d --wait`. Trae la conexión al Redis del compose
+  # (`ticketera`). No tiene autenticación y puede modificar claves, por eso solo escucha en
+  # localhost. La licencia (SSPL) la acepta cada persona en la interfaz.
+  redisinsight:
+    image: redis/redisinsight:3.10.2
+    profiles: ["herramientas"]
+    ports:
+      - "127.0.0.1:${REDISINSIGHT_PORT:-5540}:5540"
+    environment:
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_ALIAS: ticketera
+    volumes:
+      - redisinsight:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5540/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
   # Simulador de carga (Locust): solo con el perfil `simulador` y en su propio proyecto de compose,
   # nunca contra el entorno de trabajo. Interfaz web en 127.0.0.1:${SIMULADOR_PORT}. Ver
   # services/simulador/README.md:
@@ -478,3 +503,4 @@ volumes:
   redisdata:
   identity-keys:
   eventos-ar-estado:
+  redisinsight:
