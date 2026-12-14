@@ -131,3 +131,17 @@ class SolicitudRolRow(SQLModel, table=True):
     actualizada_en: datetime = _ts()
     decidida_por: str | None = Field(default=None, max_length=36)
     decidida_en: datetime | None = _ts(nullable=True)
+
+
+class TokenRecuperacionRow(SQLModel, table=True):
+    """Token de recuperación de contraseña: uno por cuenta (la PK es la cuenta) y solo su hash."""
+
+    __tablename__ = "token_recuperacion"
+
+    usuario_id: str = Field(
+        sa_column=Column(String(36), ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    )
+    token_hash: str = Field(max_length=64, unique=True)
+    creado_en: datetime = _ts()
+    vence_en: datetime = _ts()
+    usado_en: datetime | None = _ts(nullable=True)

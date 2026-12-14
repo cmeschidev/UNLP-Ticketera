@@ -115,6 +115,8 @@ services:
       SERVICE_CLIENT_IDENTITY_SECRET: ${SERVICE_CLIENT_IDENTITY_SECRET:-dev-identity-secret-change-me}
       SERVICE_CLIENT_IDENTITY_ROLES: ${SERVICE_CLIENT_IDENTITY_ROLES:-notifications:send}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
+      # Envío directo del link de recuperación de contraseña (con el cliente identity, notifications:send)
+      NOTIFICATIONS_URL: ${NOTIFICATIONS_URL:-http://notifications:8005}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
