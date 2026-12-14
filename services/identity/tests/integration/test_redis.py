@@ -132,7 +132,7 @@ def test_el_evento_llega_al_stream_con_el_contrato(db, redis_client, registrado)
     assert json.loads(rol["data"]) == {"user_id": registrado.id, "rol": "event_owner", "asignado_por": "admin-1"}
     datetime.fromisoformat(rol["occurred_at"])
     registro = json.loads(mensajes[0][1]["data"])
-    assert registro == {"user_id": registrado.id, "nombre": "Ana", "roles": ["customer"]}
+    assert registro == {"user_id": registrado.id, "nombre": "Ana", "roles": ["customer"], "origen": "registro"}
     assert "ana@example.com" not in str(mensajes)
     assert pendientes(db) == 0
     assert OutboxRelay(db, redis_client).publicar_pendientes() == 0
@@ -271,3 +271,74 @@ def test_limitador_de_clientes_con_redis_caido():
         limiter.registrar_intento_cliente("10.0.0.1", "sales")
     with pytest.raises(LimitadorNoDisponible):
         limiter.registrar_fallo_cliente("10.0.0.1", "sales")
+
+
+# --- recuperación de contraseña --------------------------------------------------------------------
+
+
+def test_limite_por_ip_de_pedidos_de_recuperacion(redis_client):
+    limiter = RedisRateLimiter(redis_client)
+    for _ in range(10):
+        assert limiter.registrar_pedido_recuperacion("10.0.0.9") is None
+
+    assert 1 <= limiter.registrar_pedido_recuperacion("10.0.0.9") <= 60
+    assert limiter.registrar_pedido_recuperacion("10.0.0.10") is None
+
+
+def test_reserva_de_envio_un_minuto_y_cinco_por_hora(redis_client):
+    limiter = RedisRateLimiter(redis_client, reset_email_gap_seconds=1)
+
+    assert limiter.reservar_envio_recuperacion("ana@example.com") is True
+    assert limiter.reservar_envio_recuperacion("ana@example.com") is False  # dentro del minuto
+    assert limiter.reservar_envio_recuperacion("bob@example.com") is True
+    claves = redis_client.keys("identity:ratelimit:password-reset:email:*")
+    assert claves and all("ana" not in c for c in claves)  # el email va hasheado
+
+    for _ in range(4):
+        time.sleep(1.1)
+        assert limiter.reservar_envio_recuperacion("ana@example.com") is True
+    time.sleep(1.1)
+    assert limiter.reservar_envio_recuperacion("ana@example.com") is False  # sexto en la hora
+    [hora] = [c for c in redis_client.keys("*:hora") if c != limiter._reset_email_keys("bob@example.com")[1]]
+    assert redis_client.get(hora) == "5"
+
+
+def test_liberar_un_envio_que_no_salio(redis_client):
+    limiter = RedisRateLimiter(redis_client)
+    assert limiter.reservar_envio_recuperacion("ana@example.com") is True
+
+    limiter.liberar_envio_recuperacion("ana@example.com")
+
+    assert limiter.reservar_envio_recuperacion("ana@example.com") is True
+    assert redis_client.get(limiter._reset_email_keys("ana@example.com")[1]) == "1"
+
+
+def test_dos_reservas_concurrentes_del_mismo_email(redis_client):
+    limiter = RedisRateLimiter(redis_client)
+    barrier = threading.Barrier(5)
+    resultados = []
+
+    def reservar():
+        barrier.wait()
+        resultados.append(limiter.reservar_envio_recuperacion("ana@example.com"))
+
+    hilos = [threading.Thread(target=reservar) for _ in range(5)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+
+    assert sorted(resultados) == [False] * 4 + [True]
+
+
+def test_limitador_de_recuperacion_con_redis_caido():
+    from identity.application.ports import LimitadorNoDisponible
+
+    limiter = RedisRateLimiter(crear_cliente_redis("redis://localhost:1/0", timeout_seconds=0.2))
+    for llamada in (
+        lambda: limiter.registrar_pedido_recuperacion("10.0.0.1"),
+        lambda: limiter.reservar_envio_recuperacion("ana@example.com"),
+        lambda: limiter.liberar_envio_recuperacion("ana@example.com"),
+    ):
+        with pytest.raises(LimitadorNoDisponible):
+            llamada()

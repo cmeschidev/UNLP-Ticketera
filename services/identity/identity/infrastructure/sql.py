@@ -8,6 +8,8 @@
   (`FOR NO KEY UPDATE`: serializa estas operaciones sin frenar los logins, cuya sesión tiene una
   clave foránea al usuario).
 - El outbox se escribe en la misma transacción que el cambio, en el stream de su agregado.
+- Tokens de recuperación: uno por cuenta (upsert), y se consumen con un `UPDATE ... RETURNING`
+  condicional, así un token sirve una sola vez aunque lleguen dos confirmaciones a la vez.
 """
 
 from collections.abc import Sequence
@@ -21,6 +23,7 @@ from structlog.contextvars import get_contextvars
 
 from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
+from identity.domain.recuperacion import TokenRecuperacion
 from identity.domain.repositories import EmailDuplicado, FiltroSolicitudes, FiltroUsuarios
 from identity.domain.sesion import RefreshToken, SesionRefresh
 from identity.domain.solicitud_rol import EVENTOS_SOLICITUD, EstadoSolicitud, SolicitudRol
@@ -33,6 +36,7 @@ from identity.infrastructure.models import (
     RefreshTokenRow,
     SesionRefreshRow,
     SolicitudRolRow,
+    TokenRecuperacionRow,
     UsuarioRolRow,
     UsuarioRow,
 )
@@ -183,6 +187,25 @@ class SqlUsuarios:
             .values(activo=activo, version=UsuarioRow.version + 1)
         )
         return result.rowcount == 1
+
+    def cambiar_password(self, usuario_id: str, password_hash: str) -> None:
+        self.s.execute(
+            update(UsuarioRow)
+            .where(UsuarioRow.id == usuario_id)
+            .values(password_hash=password_hash, version=UsuarioRow.version + 1)
+        )
+
+    def contactos_admin(self) -> list[Usuario]:
+        con_rol = exists().where(
+            UsuarioRolRow.usuario_id == UsuarioRow.id, UsuarioRolRow.rol.in_(("admin", "identity:admin"))
+        )
+        rows = (
+            self.s.execute(select(UsuarioRow).where(UsuarioRow.activo.is_(True), con_rol).order_by(UsuarioRow.email))
+            .scalars()
+            .all()
+        )
+        roles = self._roles([r.id for r in rows])
+        return [self._to_domain(r, roles[r.id]) for r in rows]
 
 
 class SqlSesiones:
@@ -488,6 +511,52 @@ class SqlOutbox:
         )
 
 
+class SqlRecuperaciones:
+    def __init__(self, session: Session) -> None:
+        self.s = session
+
+    def guardar(self, token: TokenRecuperacion) -> None:
+        valores = {
+            "token_hash": token.token_hash,
+            "creado_en": token.creado_en,
+            "vence_en": token.vence_en,
+            "usado_en": token.usado_en,
+        }
+        self.s.execute(
+            insert(TokenRecuperacionRow)
+            .values(usuario_id=token.usuario_id, **valores)
+            .on_conflict_do_update(index_elements=[TokenRecuperacionRow.usuario_id], set_=valores)
+        )
+
+    def anular(self, usuario_id: str, token_hash: str) -> bool:
+        result = self.s.execute(
+            delete(TokenRecuperacionRow).where(
+                TokenRecuperacionRow.usuario_id == usuario_id, TokenRecuperacionRow.token_hash == token_hash
+            )
+        )
+        return result.rowcount == 1
+
+    def consumir(self, token_hash: str, ahora: datetime) -> str | None:
+        return self.s.execute(
+            update(TokenRecuperacionRow)
+            .where(
+                TokenRecuperacionRow.token_hash == token_hash,
+                TokenRecuperacionRow.usado_en.is_(None),
+                TokenRecuperacionRow.vence_en > ahora,
+            )
+            .values(usado_en=ahora)
+            .returning(TokenRecuperacionRow.usuario_id)
+        ).scalar_one_or_none()
+
+    def borrar_viejos(self, antes_de: datetime) -> int:
+        result = self.s.execute(
+            delete(TokenRecuperacionRow).where(
+                func.coalesce(TokenRecuperacionRow.usado_en, TokenRecuperacionRow.vence_en) < antes_de
+            )
+        )
+        return result.rowcount
+
+
 class SqlUnitOfWork:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -499,6 +568,7 @@ class SqlUnitOfWork:
         self.sesiones = SqlSesiones(self.session)
         self.clientes = SqlClientes(self.session)
         self.solicitudes = SqlSolicitudes(self.session)
+        self.recuperaciones = SqlRecuperaciones(self.session)
         self.outbox = SqlOutbox(self.session)
         return self
 

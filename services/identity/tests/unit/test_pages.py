@@ -17,13 +17,28 @@ from reflex.istate.data import ReflexURL
 import identity.container as container_module
 from identity.application import solicitudes as sol
 from identity.application import use_cases as uc
-from identity.application.errors import Conflicto, DatosInvalidos, NoPermitido, SolicitudYaDecidida
+from identity.application.errors import (
+    Conflicto,
+    DatosInvalidos,
+    NoPermitido,
+    SolicitudYaDecidida,
+    TokenRecuperacionInvalido,
+)
+from identity.application.recuperacion import RestablecerContrasena
 from identity.application.views import Pagina, UsuarioView
 from identity.domain.permisos import Actor
 from identity.presentation.pages.admin_solicitudes import AdminSolicitudesState, _detalle, admin_solicitudes_page
 from identity.presentation.pages.admin_usuarios import GENERAL, AdminUsuariosState, _fila, admin_usuarios_page
 from identity.presentation.pages.cuenta import CuentaState, cuenta_page
 from identity.presentation.pages.login import LoginState, login_page
+from identity.presentation.pages.recuperacion import (
+    MENSAJE_ENVIADO,
+    MENSAJE_LIMITE,
+    RecuperarState,
+    RestablecerState,
+    recuperar_page,
+    restablecer_page,
+)
 from identity.presentation.pages.registro import RegistroState, registro_page
 from ticketera_auth import KeysUnavailable, StaticKeyProvider, TokenValidator, load_config
 from ticketera_auth.testing import generate_keypair, issue_service_token, issue_token
@@ -113,6 +128,7 @@ def cookie(roles=("customer",), sub="u-1", **kwargs) -> str:
         ("?error=limite", "Demasiados intentos. Esperá unos minutos y volvé a intentar.", ""),
         ("?error=otra-cosa", "", ""),
         ("?registrado=1", "", "Cuenta creada. Ya podés iniciar sesión."),
+        ("?restablecida=1", "", "Contraseña actualizada. Iniciá sesión."),
     ],
 )
 def test_login_mensajes_segun_los_parametros(query, error, aviso):
@@ -738,3 +754,79 @@ def test_el_detalle_de_una_solicitud_es_un_popup():
     for campo in ("email", "nombre", "rol", "servicio", "resumen", "referencia", "creada", "estado", "decidida_por"):
         assert f'["{campo}"]' in contenido
     assert "Abrir el " in contenido and "ReactRouterLink" in contenido and "Cerrar" in contenido
+
+
+# --- recuperación de contraseña ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("query", "href"),
+    [("", "/recuperar"), (f"?next={EVENTO_CODIFICADO}", f"/recuperar?next={EVENTO_CODIFICADO}")],
+)
+def test_login_ofrece_recuperar_la_contrasena(query, href):
+    s = state(LoginState, url=f"{UI}/login{query}")
+
+    assert computed(LoginState, "recuperar_href", s) == href
+    pagina = str(login_page())
+    assert "Olvidaste tu contrase" in pagina and "login_state.recuperar_href" in pagina
+
+
+async def test_login_tras_restablecer_muestra_el_formulario_aunque_haya_sesion(c):
+    s = state(LoginState, url=f"{UI}/login?restablecida=1", cookie=cookie())
+    assert await LoginState.on_load.fn(s) is None
+
+
+@pytest.mark.parametrize(
+    ("query", "aviso", "error"),
+    [("", "", ""), ("?enviado=1", MENSAJE_ENVIADO, ""), ("?error=limite", "", MENSAJE_LIMITE)],
+)
+def test_recuperar_mensajes(query, aviso, error):
+    s = state(RecuperarState, url=f"{UI}/recuperar{query}")
+
+    assert computed(RecuperarState, "aviso_enviado", s) == aviso
+    assert computed(RecuperarState, "error_limite", s) == error
+
+
+def test_recuperar_es_un_formulario_nativo_a_la_api():
+    pagina = str(recuperar_page())
+    assert "/api/v1/auth/password-reset/form" in pagina and 'method:"post"' in pagina.replace(" ", "")
+
+
+async def test_restablecer_exitoso_lleva_al_login(c):
+    s = state(RestablecerState, url=f"{UI}/restablecer?token=tok-1")
+
+    evento = await RestablecerState.restablecer.fn(s, {"password": "nueva-clave-1", "confirmacion": "nueva-clave-1"})
+
+    assert redirect_url(evento) == "/login?restablecida=1"
+    assert c.llamadas == [("RestablecerContrasena", {"token": "tok-1", "password": "nueva-clave-1"})]
+    assert s.enviando is False
+
+
+async def test_restablecer_con_confirmacion_distinta_no_llama(c):
+    s = state(RestablecerState, url=f"{UI}/restablecer?token=tok-1")
+
+    assert await RestablecerState.restablecer.fn(s, {"password": "nueva-clave-1", "confirmacion": "otra"}) is None
+
+    assert s.error == "Las contraseñas no coinciden" and c.llamadas == []
+
+
+async def test_restablecer_con_link_invalido(c):
+    c.respuestas[RestablecerContrasena] = TokenRecuperacionInvalido()
+    s = state(RestablecerState, url=f"{UI}/restablecer?token=vencido")
+
+    assert (
+        await RestablecerState.restablecer.fn(s, {"password": "nueva-clave-1", "confirmacion": "nueva-clave-1"}) is None
+    )
+
+    assert s.link_invalido is True
+    pagina = str(restablecer_page())
+    assert "Pedir otro link" in pagina and "/recuperar" in pagina
+
+
+async def test_restablecer_con_password_invalida(c):
+    c.respuestas[RestablecerContrasena] = DatosInvalidos({"password": "La contraseña debe tener entre 8 y 128"})
+    s = state(RestablecerState, url=f"{UI}/restablecer?token=tok-1")
+
+    await RestablecerState.restablecer.fn(s, {"password": "corta", "confirmacion": "corta"})
+
+    assert s.error == "La contraseña debe tener entre 8 y 128" and s.link_invalido is False

@@ -1496,3 +1496,27 @@ y lugares sintéticos con referencia, sin tocar el esquema SQLite.
   se verificó contra texto y coordenadas fila por fila antes de mapearlos.
 - Varias temáticas del SINCA (religiosa, cívica, productiva) no tienen género honesto en la
   taxonomía clásica: quedan en géneros temáticos nuevos en vez de forzarse a folklore o cuarteto.
+
+## 2026-12-13 — etapa2-identity-notificaciones (Etapa 2)
+
+**Resumen:** la parte de identity de la spec `notificaciones-identity`.
+- Identity expone los contactos de los usuarios a los servicios con `identity:contact_reader`: `GET /api/v1/users/{id}/contact` y `GET /api/v1/users/contacts?role=admin`.
+- Suma campos aditivos a sus eventos: `origen` en `UsuarioRegistrado` y `solicitud_id` en `RolAsignado` y `RolRevocado`. Publica un evento nuevo, `ContrasenaRestablecida`.
+- Agrega la recuperación de contraseña completa: API, páginas `/recuperar` y `/restablecer`, un link de un solo uso de 30 minutos, límites por IP y por email, y el envío del mail por el envío directo de notifications.
+- Capacidades nuevas: `identity/password-recovery` e `identity/user-contacts`. Se modificaron `identity/role-management` e `identity/role-requests`.
+
+**Decisiones:**
+- Los contactos usan la ruta `/api/v1/users`, como el resto de identity. El cliente de notifications, que llama a `/api/v1/usuarios/{id}/contacto`, se actualiza en `etapa2-notifications-avisos-identity`.
+- El token de recuperación es uno por cuenta: la tabla `token_recuperacion` tiene la cuenta como PK, y pedir otro link reemplaza al anterior. Solo se guarda el hash SHA-256. El consumo es atómico con `UPDATE ... RETURNING`, así dos usos simultáneos del mismo link no pueden ganar los dos.
+- El pedido responde 202 con el mismo cuerpo exista o no la cuenta. Hay dos límites:
+  - por IP: 10 por minuto, con 429;
+  - por email: uno por minuto y 5 por hora. Al superarlo no se envía nada, pero la respuesta sigue siendo la misma.
+- Si Redis no responde, los límites dejan pasar el pedido.
+- Identity firma su propio token de servicio para llamar a notifications. La llamada tiene un timeout de 3 s y un reintento ante timeout, error de red o 5xx; los 4xx no se reintentan. Si el envío falla, el token se anula y la respuesta no cambia.
+- Restablecer la contraseña cierra todas las sesiones abiertas y publica `ContrasenaRestablecida` en la misma transacción. Si la cuenta está inactiva, responde como un link inválido.
+- `solicitud_id` también va en el `RolRevocado` del `customer` que se quita al aprobar, y en la asignación directa de un rol que tenía una solicitud pendiente.
+
+**Problemas:**
+- Al archivar, el requisito "Eventos de cambios de usuarios" superó los 500 caracteres y no pasaba `openspec validate --specs --strict`; la validación del change no lo había detectado en el bloque MODIFIED. Las reglas de `origen` y `solicitud_id` pasaron a un requisito nuevo, "Origen y solicitud en los eventos de usuarios", y se actualizaron tanto la spec principal como el delta archivado.
+- Como el compose fija `name: ticketera`, la verificación desde un clon aparte corrió sobre los volúmenes locales. Se repitió con `-p tkverif` sobre volúmenes nuevos, y lo que había quedado en los volúmenes locales se limpió a mano: el usuario de prueba, la plantilla, los streams y la migración.
+- Con notifications detenido, el pedido tarda unos 7 s en responder, por el timeout y el reintento.
