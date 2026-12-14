@@ -18,6 +18,7 @@ from identity.application.errors import (
     NoEncontrado,
     NoPermitido,
     SolicitudYaDecidida,
+    TokenRecuperacionInvalido,
 )
 from identity.container import Container, get_container
 from identity.presentation.api import auth, health, oauth, role_requests, users
@@ -65,6 +66,10 @@ def _error_handlers(app: FastAPI) -> None:
     @app.exception_handler(CredencialesInvalidas)
     async def credenciales(_: Request, exc: CredencialesInvalidas):
         return JSONResponse({"detail": CredencialesInvalidas.MENSAJE}, status.HTTP_401_UNAUTHORIZED)
+
+    @app.exception_handler(TokenRecuperacionInvalido)
+    async def token_recuperacion(_: Request, exc: TokenRecuperacionInvalido):
+        return JSONResponse({"detail": TokenRecuperacionInvalido.MENSAJE}, status.HTTP_400_BAD_REQUEST)
 
     @app.exception_handler(LimiteExcedido)
     async def limite(_: Request, exc: LimiteExcedido):

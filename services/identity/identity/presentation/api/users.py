@@ -1,13 +1,16 @@
 """`/api/v1/users`: la propia cuenta y la administración de usuarios (`admin` o, con límites,
 `identity:admin`)."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Query, Request
 
 from identity.application import use_cases as uc
+from identity.application.contactos import ConsultarContacto, ListarContactosAdmin
 from identity.container import Container
 from identity.domain.permisos import ADMINISTRADORES, Actor
-from identity.presentation.api.schemas import ErrorOut, PaginaUsuarios, UsuarioOut
-from ticketera_auth import AUTH_RESPONSES, Principal, current_user, require_roles
+from identity.presentation.api.schemas import ContactoOut, ErrorOut, PaginaUsuarios, UsuarioOut
+from ticketera_auth import AUTH_RESPONSES, Principal, current_user, require_roles, require_service
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
@@ -22,6 +25,8 @@ E409_REVOCAR = {
 E403_ROL = {403: {"model": ErrorOut, "description": "Sin permiso, o el rol o la cuenta exigen ser admin"}}
 admin = require_roles("admin")
 administrador = require_roles(*ADMINISTRADORES)
+lector_de_contactos = require_service("identity:contact_reader")
+E403_SERVICIO = {403: {"model": ErrorOut, "description": "Token de usuario, o de servicio sin identity:contact_reader"}}
 
 
 def _actor(principal: Principal) -> Actor:
@@ -48,6 +53,38 @@ def listar(
 ) -> PaginaUsuarios:
     pagina = _c(request).caso(uc.ListarUsuarios)(email=email, rol=role, page=page, size=size)
     return PaginaUsuarios.de(pagina)
+
+
+@router.get(
+    "/contacts",
+    summary="Contactos de los administradores (servicios)",
+    description=(
+        "Cuentas activas con `admin` o `identity:admin`, una vez cada una y ordenadas por email. Solo para"
+        " tokens de servicio con `identity:contact_reader`. Por ahora `role` solo admite `admin`."
+    ),
+    response_model=list[ContactoOut],
+    responses={**AUTH_RESPONSES, **E403_SERVICIO},
+)
+def contactos(
+    request: Request,
+    role: Literal["admin"] = Query(description="Rol de las cuentas: solo `admin`"),
+    _: Principal = Depends(lector_de_contactos),
+) -> list[ContactoOut]:
+    return [ContactoOut.de(c) for c in _c(request).caso(ListarContactosAdmin)()]
+
+
+@router.get(
+    "/{usuario_id}/contact",
+    summary="Contacto de un usuario (servicios)",
+    description=(
+        "Email y nombre de cualquier cuenta que exista, activa o desactivada. Solo para tokens de servicio con"
+        " `identity:contact_reader`: el email no viaja en los eventos."
+    ),
+    response_model=ContactoOut,
+    responses={**AUTH_RESPONSES, **E403_SERVICIO, **E404},
+)
+def contacto(usuario_id: str, request: Request, _: Principal = Depends(lector_de_contactos)) -> ContactoOut:
+    return ContactoOut.de(_c(request).caso(ConsultarContacto)(usuario_id))
 
 
 @router.get("/{usuario_id}", summary="Ver un usuario", response_model=UsuarioOut, responses={**AUTH_RESPONSES, **E404})

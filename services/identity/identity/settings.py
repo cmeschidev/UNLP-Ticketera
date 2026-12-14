@@ -118,6 +118,9 @@ class IdentitySettings:
     demo_data: bool = True
     service_clients: tuple[ConfigClienteServicio, ...] = ()
     service_token_ttl_seconds: int = 300
+    notifications_url: str = "http://notifications:8005"
+    # Cliente de servicio con el que identity firma su propio token para notifications
+    notifications_client_id: str = "identity"
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> IdentitySettings:
@@ -138,4 +141,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> IdentitySettings:
         demo_data=_bool(env, "DEMO_DATA", d.demo_data),
         service_clients=_service_clients(env),
         service_token_ttl_seconds=_int(env, "SERVICE_TOKEN_TTL_SECONDS", d.service_token_ttl_seconds),
+        notifications_url=_str(env, "NOTIFICATIONS_URL", d.notifications_url),
     )

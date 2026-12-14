@@ -22,7 +22,7 @@ demás servicios con su clave pública (`GET /api/v1/auth/jwks`). Hay dos tipos 
 
 La URL de inicio y la entrada (`/events` de catalog) son reglas de
 [`ticketera-ui`](../../packages/ticketera-ui/README.md#url-de-inicio). `/login` muestra el formulario,
-aunque haya una sesión vigente, con `sesion=requerida`, `error` o `registrado`: así una página que no
+aunque haya una sesión vigente, con `sesion=requerida`, `error`, `registrado` o `restablecida`: así una página que no
 acepta la sesión no entra en un ciclo de redirecciones. La `/` lleva a la entrada, y el login y el
 registro conservan `next` entre sí.
 
@@ -134,10 +134,10 @@ resumen, un link al detalle y una referencia. Un administrador lo decide en `/ad
 - El resumen y la referencia **no deben llevar datos personales**: la referencia viaja en los eventos. El
   link tiene que apuntar a un origen de `AUTH_ALLOWED_ORIGINS`.
 
-**Eventos** (versión 1, stream `identity:events:solicitud_rol`): `SolicitudRolCreada`,
+**Eventos** (versión 1, stream `identity.solicitud_rol`): `SolicitudRolCreada`,
 `SolicitudRolAprobada`, `SolicitudRolRechazada` y `SolicitudRolCancelada`, con `solicitud_id`, `user_id`,
 `rol`, `servicio`, `referencia` y, en las decisiones, `decidida_por`. Los cambios de roles siguen en
-`identity:events:usuario` (`RolAsignado`, `RolRevocado`); entre los dos streams no hay orden garantizado.
+`identity.usuario` (`RolAsignado`, `RolRevocado`); entre los dos streams no hay orden garantizado.
 En una baja hecha por un servicio, `revocado_por` es `svc:<client_id>`.
 
 **Habilitar un rol nuevo** es solo configuración, en el cliente del servicio dueño:
@@ -149,6 +149,48 @@ SERVICE_CLIENT_PAYMENTS_MANAGED_ROLES=payments:operador
 
 La lista vale para pedir y para quitar, y nunca admite `admin`: con una configuración inválida identity no
 arranca.
+
+## Recuperación de contraseña
+
+"¿Olvidaste tu contraseña?", en el login, lleva a `/recuperar`. El link del mail abre
+`/restablecer?token=...`.
+
+| Endpoint | Respuesta |
+|---|---|
+| `POST /api/v1/auth/password-reset` `{email}` | siempre 202 con el mismo mensaje; 429 por el límite de IP |
+| `POST /api/v1/auth/password-reset/confirm` `{token, password}` | 204; 400 si el link no sirve; 422 si la contraseña no cumple la política |
+| `POST /api/v1/auth/password-reset/form` | formulario de `/recuperar`: 303 a `/recuperar?enviado=1` o `?error=limite` |
+
+- **Token:** aleatorio, de un solo uso, vence a los 30 minutos y hay uno por cuenta: uno nuevo anula el
+  anterior. La base (`token_recuperacion`) guarda solo su hash; ni el token ni el email van a los logs.
+- **Envío:** identity pide la plantilla `recuperar-contrasena` por email a notificaciones
+  (`POST /api/v1/envios`, `NOTIFICATIONS_URL`), con un token de servicio que firma para su propio
+  cliente `identity` (necesita `notifications:send`). Timeout de 3 s y un reintento con la misma
+  `Idempotency-Key`. Si no sale, el token se anula y el pedido no cuenta para el límite.
+- **Límites (Redis):** 10 pedidos por minuto por IP (429). Por email, un envío por minuto y cinco por
+  hora: los de más responden el mismo 202 sin mandar nada. Sin Redis no hay límites y queda una
+  advertencia en el log.
+- **Restablecer:** cambia la contraseña, revoca todas las sesiones y publica `ContrasenaRestablecida`, en
+  una transacción. Una cuenta desactivada no puede restablecerla.
+
+## Contactos para servicios
+
+Solo para tokens de servicio con `identity:contact_reader` (en el compose, el cliente `notifications`):
+
+| Endpoint | Respuesta |
+|---|---|
+| `GET /api/v1/users/{user_id}/contact` | `{user_id, email, nombre, registro_pendiente}` de cualquier cuenta que exista; 404 si no existe |
+| `GET /api/v1/users/contacts?role=admin` | lista de contactos de las cuentas activas con `admin` o `identity:admin` |
+
+Sin token responden 401; con un token de usuario o sin el rol, 403.
+
+## Eventos de usuarios
+
+Stream `identity.usuario`, versión 1: `UsuarioRegistrado` (`user_id`, `nombre`, `roles` y `origen`:
+`registro` si la crea la persona, `sistema` si es el admin inicial o un usuario demo), `RolAsignado` y
+`RolRevocado` (con `solicitud_id` cuando el cambio cierra una solicitud, incluido el `customer` que se
+quita), `UsuarioDesactivado`, `UsuarioReactivado` y `ContrasenaRestablecida` (solo `user_id`). Ninguno
+lleva el email.
 
 ## Tests
 

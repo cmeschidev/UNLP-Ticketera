@@ -80,6 +80,7 @@ class Usuario:
         ahora: datetime,
         roles: Iterable[str] = (CUSTOMER,),
         id: str | None = None,
+        origen: str = events.ORIGEN_REGISTRO,
     ) -> tuple["Usuario", EventoDominio]:
         validar_roles({Rol.crear(r).valor for r in roles})
         usuario = cls(
@@ -91,28 +92,31 @@ class Usuario:
             activo=True,
             creado_en=ahora,
         )
-        return usuario, events.usuario_registrado(usuario.id, usuario.nombre, usuario.roles, ahora)
+        return usuario, events.usuario_registrado(usuario.id, usuario.nombre, usuario.roles, ahora, origen)
 
     def tiene_rol(self, rol: str) -> bool:
         return rol in self.roles
 
-    def _agregar(self, rol: str, por: str, ahora: datetime) -> CambioRol:
+    def _agregar(self, rol: str, por: str, ahora: datetime, solicitud_id: str | None = None) -> CambioRol:
         self.roles.add(rol)
-        return CambioRol(rol, True, events.rol_asignado(self.id, rol, por, ahora))
+        return CambioRol(rol, True, events.rol_asignado(self.id, rol, por, ahora, solicitud_id))
 
-    def _quitar(self, rol: str, por: str, ahora: datetime) -> CambioRol:
+    def _quitar(self, rol: str, por: str, ahora: datetime, solicitud_id: str | None = None) -> CambioRol:
         self.roles.discard(rol)
-        return CambioRol(rol, False, events.rol_revocado(self.id, rol, por, ahora))
+        return CambioRol(rol, False, events.rol_revocado(self.id, rol, por, ahora, solicitud_id))
 
-    def asignar_rol(self, rol: Rol, *, por: str, ahora: datetime) -> list[CambioRol]:
-        """Agrega el rol; con `admin` o `event_owner` quita `customer`. Lista vacía si ya lo tenía."""
+    def asignar_rol(self, rol: Rol, *, por: str, ahora: datetime, solicitud_id: str | None = None) -> list[CambioRol]:
+        """Agrega el rol; con `admin` o `event_owner` quita `customer`. Lista vacía si ya lo tenía.
+
+        Con `solicitud_id` (el cambio cierra esa solicitud), los dos eventos lo llevan.
+        """
         if rol.valor == CUSTOMER and self.roles & ROLES_EXCLUYENTES:
             raise RolIncompatible()
         if rol.valor in self.roles:
             return []
-        cambios = [self._agregar(rol.valor, por, ahora)]
+        cambios = [self._agregar(rol.valor, por, ahora, solicitud_id)]
         if rol.valor in ROLES_EXCLUYENTES and CUSTOMER in self.roles:
-            cambios.append(self._quitar(CUSTOMER, por, ahora))
+            cambios.append(self._quitar(CUSTOMER, por, ahora, solicitud_id))
         return cambios
 
     def revocar_rol(self, rol: Rol, *, por: str, ahora: datetime) -> list[CambioRol]:
@@ -144,3 +148,10 @@ class Usuario:
             return None
         self.activo = True
         return events.usuario_reactivado(self.id, por, ahora)
+
+    def restablecer_password(self, password_hash: str, *, ahora: datetime) -> EventoDominio:
+        """Reemplaza la contraseña (por la recuperación con un link de un solo uso)."""
+        if not self.activo:
+            raise OperacionNoPermitida("La cuenta está desactivada")
+        self.password_hash = password_hash
+        return events.contrasena_restablecida(self.id, ahora)

@@ -2,7 +2,7 @@
 
 | Caso | Lo llama | Qué hace |
 |---|---|---|
-| `RegistrarNotificacionDeEvento` | consumidor de Redis Streams | evento → notificación pendiente (una por `event_id`) |
+| `RegistrarNotificacionDeEvento` | consumidor de Redis Streams | evento → notificaciones pendientes (una por `event_id` y destinatario) |
 | `EncolarEnvioDirecto` | `POST /api/v1/envios` | valida el pedido, cifra los secretos y lo encola (idempotente) |
 | `EntregarPendientes` | worker de entrega | descifra, renderiza, entrega por el canal y aplica reintentos o fallida |
 | `ConsultarEnvios` / `VerEnvio` | API y página `/envios` (admin) | registro de envíos |
@@ -29,7 +29,14 @@ from notifications.domain.errores import (
     PlantillaInvalida,
     VersionNoSoportada,
 )
-from notifications.domain.eventos import ContextoReglas, aplicar_regla, parsear_envoltorio
+from notifications.domain.eventos import (
+    AvisoAAdmins,
+    AvisoAGenerar,
+    ContextoReglas,
+    Envoltorio,
+    aplicar_regla,
+    parsear_envoltorio,
+)
 from notifications.domain.notificacion import Notificacion
 from notifications.domain.plantillas import Plantilla
 from notifications.domain.puertos import (
@@ -97,6 +104,8 @@ class ResultadoEvento(StrEnum):
     REGISTRADA = "registrada"
     DUPLICADO = "duplicado"
     SIN_REGLA = "sin_regla"
+    SIN_AVISO = "sin_aviso"  # el evento tiene regla, pero no corresponde avisar (o no hay admins)
+    PLANTILLA_INACTIVA = "plantilla_inactiva"
     INVALIDO = "invalido"
     VERSION_NO_SOPORTADA = "version_no_soportada"
 
@@ -105,14 +114,28 @@ class ResultadoEvento(StrEnum):
 class EventoProcesado:
     resultado: ResultadoEvento
     motivo: str | None = None
-    notificacion_id: str | None = None
+    notificacion_ids: tuple[str, ...] = ()
+
+    @property
+    def notificacion_id(self) -> str | None:
+        return self.notificacion_ids[0] if self.notificacion_ids else None
 
 
 class _Invalido(Exception):
     pass
 
 
+class _Inactiva(Exception):
+    pass
+
+
 class RegistrarNotificacionDeEvento:
+    """Aplica la regla del evento y registra sus notificaciones pendientes, todas en una transacción.
+
+    Un aviso a los admins se expande antes de abrir la transacción (la base no queda esperando a identity):
+    pide los contactos de los admins y el de quien pide el rol. Si identity no está disponible, la
+    `FallaTransitoria` se propaga y el consumidor no confirma el mensaje, que se reprocesa más tarde."""
+
     def __init__(self, deps: Dependencias) -> None:
         self.deps = deps
 
@@ -120,40 +143,80 @@ class RegistrarNotificacionDeEvento:
         d = self.deps
         try:
             evento = parsear_envoltorio(campos)
-            aviso = aplicar_regla(evento, d.contexto_reglas)
+            avisos = aplicar_regla(evento, d.contexto_reglas)
         except VersionNoSoportada as exc:
             return EventoProcesado(ResultadoEvento.VERSION_NO_SOPORTADA, motivo=str(exc))
         except EventoInvalido as exc:
             return EventoProcesado(ResultadoEvento.INVALIDO, motivo=str(exc))
-        if aviso is None:
+        if avisos is None:
             return EventoProcesado(ResultadoEvento.SIN_REGLA)
         try:
+            destinados = self._expandir(avisos)
+        except FallaDefinitiva as exc:
+            return EventoProcesado(ResultadoEvento.INVALIDO, motivo=f"quien pide el rol no existe en identity: {exc}")
+        if not destinados:
+            if any(isinstance(a, AvisoAAdmins) for a in avisos):
+                log.warning("solicitud_sin_admins", event_id=evento.event_id, event_type=evento.event_type)
+                return EventoProcesado(ResultadoEvento.SIN_AVISO, motivo="no hay admins activos")
+            return EventoProcesado(ResultadoEvento.SIN_AVISO)
+        try:
             with d.uow() as uow:
-                try:
-                    p = _plantilla(uow, aviso.plantilla)
-                    renderizar(p, aviso.canal, aviso.parametros)
-                except PlantillaInvalida as exc:
-                    raise _Invalido(str(exc)) from exc
-                guardados, secretos = p.separar_secretos(aviso.parametros)
-                n = Notificacion.por_evento(
-                    user_id=aviso.user_id,
-                    plantilla=p.nombre,
-                    parametros=guardados,
-                    stream=stream,
-                    event_id=evento.event_id,
-                    event_type=evento.event_type,
-                    ahora=d.reloj.ahora(),
-                    canal=aviso.canal,
-                    secretos_cifrados=_cifrar(d, secretos),
-                )
-                uow.notificaciones.agregar(n)
+                registradas = [self._registrar(uow, stream, evento, aviso) for aviso in destinados]
+        except _Inactiva as exc:
+            return EventoProcesado(ResultadoEvento.PLANTILLA_INACTIVA, motivo=str(exc))
         except _Invalido as exc:
             return EventoProcesado(ResultadoEvento.INVALIDO, motivo=str(exc))
         except EventoDuplicado:
             return EventoProcesado(ResultadoEvento.DUPLICADO)
-        d.aviso.avisar(n.id)
-        log.info("notificacion_registrada", notificacion_id=n.id, event_id=evento.event_id, plantilla=n.plantilla)
-        return EventoProcesado(ResultadoEvento.REGISTRADA, notificacion_id=n.id)
+        for n in registradas:
+            d.aviso.avisar(n.id)
+            log.info("notificacion_registrada", notificacion_id=n.id, event_id=evento.event_id, plantilla=n.plantilla)
+        return EventoProcesado(ResultadoEvento.REGISTRADA, notificacion_ids=tuple(n.id for n in registradas))
+
+    def _expandir(self, avisos: list[AvisoAGenerar | AvisoAAdmins]) -> list[AvisoAGenerar]:
+        """Cada `AvisoAAdmins` se convierte en un aviso por admin, con los datos de quien pide."""
+        destinados: list[AvisoAGenerar] = []
+        for aviso in avisos:
+            if isinstance(aviso, AvisoAGenerar):
+                destinados.append(aviso)
+                continue
+            admins = self.deps.directorio.contactos_admin()
+            if not admins:
+                continue
+            solicitante = self.deps.directorio.contacto(aviso.solicitante_id)
+            parametros = {
+                **aviso.parametros,
+                "solicitante_nombre": solicitante.nombre or solicitante.email,
+                "solicitante_email": solicitante.email,
+            }
+            destinados += [AvisoAGenerar(a.user_id, aviso.plantilla, parametros, aviso.canal) for a in admins]
+        return destinados
+
+    def _registrar(self, uow: UnidadDeTrabajo, stream: str, evento: Envoltorio, aviso: AvisoAGenerar) -> Notificacion:
+        try:
+            p = _plantilla(uow, aviso.plantilla)
+        except PlantillaInvalida as exc:
+            raise _Invalido(str(exc)) from exc
+        if not p.activa:
+            raise _Inactiva(f"La plantilla '{p.nombre}' está inactiva")
+        try:
+            renderizar(p, aviso.canal, aviso.parametros)
+        except PlantillaInvalida as exc:
+            raise _Invalido(str(exc)) from exc
+        guardados, secretos = p.separar_secretos(aviso.parametros)
+        n = Notificacion.por_evento(
+            user_id=aviso.user_id,
+            plantilla=p.nombre,
+            parametros=guardados,
+            stream=stream,
+            event_id=evento.event_id,
+            event_type=evento.event_type,
+            ahora=self.deps.reloj.ahora(),
+            canal=aviso.canal,
+            secretos_cifrados=_cifrar(self.deps, secretos),
+        )
+        uow.notificaciones.agregar(n)
+        return n
 
 
 # --- envío directo ---

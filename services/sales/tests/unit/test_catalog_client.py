@@ -168,6 +168,25 @@ def test_obtener_configuracion_consulta_directa_por_id():
     assert not cat.pedidos[0].url.params
 
 
+def test_obtener_configuracion_trae_lugar_e_imagenes():
+    cuerpo = {
+        **evento_contrato("e-1"),
+        "lugar": "Teatro Argentino",
+        "imagen_hero": None,
+        "imagen_tile": "eventos/e1-tile.webp",
+    }
+    c = http(Catalog(evento("e-1"), cuerpo=cuerpo)).obtener_configuracion("e-1")
+    assert (c.descriptivos.lugar, c.descriptivos.imagen_hero, c.descriptivos.imagen_tile) == (
+        "Teatro Argentino",
+        None,
+        "eventos/e1-tile.webp",
+    )
+
+
+def test_catalog_anterior_sin_lugar_no_informa_descriptivos():
+    assert http(Catalog(evento("e-1"))).obtener_configuracion("e-1").descriptivos is None
+
+
 def test_obtener_configuracion_con_token_y_renovacion_ante_401():
     class TokenFalso:
         def __init__(self):

@@ -66,9 +66,10 @@ def listar_eventos(
     summary="Consultar un evento publicado por id",
     description=(
         "Devuelve los datos actuales de un evento publicado para otros servicios, con `inicio` y `fin` "
-        "en UTC (`fin` es null si el evento no tiene fecha de fin), la apertura de venta y los sectores "
-        "para sincronizar el inventario sin recorrer el listado. Exige un token de servicio con el rol "
-        "`catalog:reader` o un usuario `admin`. Un evento inexistente o en borrador responde 404."
+        "en UTC (`fin` es null si el evento no tiene fecha de fin), la apertura de venta, los sectores "
+        "para sincronizar el inventario sin recorrer el listado, el lugar y las rutas de imagen. Exige un "
+        "token de servicio con el rol `catalog:reader` o un usuario `admin`. Un evento inexistente o en "
+        "borrador responde 404."
     ),
     response_model=EventoPublicadoOut,
     responses=RESPUESTAS_DETALLE,

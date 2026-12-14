@@ -8,7 +8,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from fabricas import AHORA, OWNER
+from fabricas import AHORA, OWNER, CacheFalsa, config
 
 from sales.application.compras import (
     ActualizarCompra,
@@ -17,6 +17,7 @@ from sales.application.compras import (
     ConsultarPagosEnCurso,
     ConsultarTickets,
     IniciarCheckout,
+    VencerOrdenSinIntento,
 )
 from sales.application.reservas import ConsultarReserva
 from sales.domain.compras import DatosDeEvento, EstadoIntento, EstadoOrden, ResultadoDePago
@@ -30,6 +31,7 @@ from sales.domain.errores import (
     ReservaNoPagable,
     TicketNoEncontrado,
 )
+from sales.domain.inventario import InventarioDeEvento
 from sales.domain.invitados import TokenInvitado, hash_token
 from sales.domain.puertos import TicketVista
 from sales.domain.reservas import ClaveIdempotencia, ItemReserva, Reserva
@@ -580,6 +582,7 @@ def test_actualizar_compra_consulta_y_aplica(m):
     vista = ActualizarCompra(m.uow, m.lectura, m.reloj).ejecutar(orden.id, U1, False, pagos)
     assert vista.orden.estado is EstadoOrden.PAGADA and len(vista.tickets) == 4
     assert vista.reserva.id == r.id and vista.evento_nombre == "Recital X"
+    assert vista.evento is m.e.evento  # fecha, lugar e imagen para el banner de la página
 
 
 def test_actualizar_compra_con_payments_caido(m):
@@ -587,6 +590,7 @@ def test_actualizar_compra_con_payments_caido(m):
     pagos.fallar = [PagosNoDisponible("x")]
     vista = ActualizarCompra(m.uow, m.lectura, m.reloj).ejecutar(orden.id, U1, False, pagos)
     assert vista.orden.pendiente and vista.tickets == []
+    assert vista.evento.nombre == "Recital X"  # el banner no depende de payments
 
 
 def test_actualizar_compra_ajena(m):
@@ -1183,3 +1187,90 @@ def test_ver_mi_compra_pide_email_u_orden(m):
         _mi_compra(m).ejecutar("K7QF-M2XP-9R")
     with pytest.raises(ValueError):
         _mi_compra(m).ejecutar("K7QF-M2XP-9R", email="a@example.com", orden_id=1)
+
+
+# --- write-through de la disponibilidad (etapa2-sales-cache-disponibilidad) --------------------
+
+
+@contextmanager
+def lectura_inventario():
+    """Lectura del inventario: alcanza con que exista el evento de la reserva."""
+
+    class R:
+        def obtener(self, evento_id):
+            return InventarioDeEvento.desde_configuracion(config(evento_id))
+
+    yield R()
+
+
+def con_cache(cache):
+    return {"lectura_inventario": lectura_inventario, "cache": cache}
+
+
+@pytest.mark.parametrize(("estado", "desenlace"), [("aprobado", "pagada"), ("vencido", "vencida")])
+def test_aplicar_refresca_al_pagar_y_al_vencer(m, estado, desenlace):
+    _, orden, pagos = en_pago(m)
+    pagos.poner(orden.intento_pago_id, estado, aprobado_en=AHORA)
+    cache = CacheFalsa()
+    aplicar_ = AplicarResultadoDePago(m.uow, m.reloj, **con_cache(cache))
+    assert aplicar_.ejecutar(orden, pagos.consultar_intento(orden.intento_pago_id)) == desenlace
+    assert cache.escrituras == ["101"]
+
+    # Repetido: sin cambios, no refresca otra vez.
+    assert aplicar_.ejecutar(orden, pagos.consultar_intento(orden.intento_pago_id)) == "sin_cambios"
+    assert cache.escrituras == ["101"]
+
+
+@pytest.mark.parametrize("estado", ["pendiente", "en_gateway"])
+def test_aplicar_sin_cambios_no_refresca(m, estado):
+    _, orden, pagos = en_pago(m)
+    pagos.poner(orden.intento_pago_id, estado)
+    cache = CacheFalsa()
+    resultado = pagos.consultar_intento(orden.intento_pago_id)
+    assert AplicarResultadoDePago(m.uow, m.reloj, **con_cache(cache)).ejecutar(orden, resultado) == "sin_cambios"
+    assert cache.escrituras == []
+
+
+def test_aplicar_anomalia_no_refresca(m):
+    _, orden, pagos = en_pago(m)
+    pagos.poner(orden.intento_pago_id, "aprobado", aprobado_en=AHORA, monto=Decimal("1.00"))
+    cache = CacheFalsa()
+    resultado = pagos.consultar_intento(orden.intento_pago_id)
+    assert AplicarResultadoDePago(m.uow, m.reloj, **con_cache(cache)).ejecutar(orden, resultado) == "anomalia"
+    assert cache.escrituras == []
+
+
+def test_tarea_pasa_la_cache_al_aplicar_y_al_vencer_sin_intento(m):
+    pagos = Pagos()
+    _, aprobada, _ = en_pago(m, pagos)
+    pagos.poner(aprobada.intento_pago_id, "aprobado", aprobado_en=AHORA)
+    sin_intento = m.reserva()
+    with pytest.raises(PagosNoDisponible):
+        m.checkout().ejecutar(U1, sin_intento.id, clave(), Pagos(fallar=[PagosNoDisponible("x")]))
+    m.reloj.valor = sin_intento.vence_en
+
+    cache = CacheFalsa()
+    caso = ConsultarPagosEnCurso(m.uow, sales_ui_url=UI, reloj=m.reloj, **con_cache(cache))
+    assert caso.ejecutar(pagos) == 2
+    assert cache.escrituras == ["101", "101"]
+
+
+def test_vencer_orden_sin_intento_no_refresca_si_no_vencio(m):
+    r = m.reserva()
+    with pytest.raises(PagosNoDisponible):
+        m.checkout().ejecutar(U1, r.id, clave(), Pagos(fallar=[PagosNoDisponible("x")]))
+    (orden,) = m.e.ordenes.values()
+    cache = CacheFalsa()
+    assert VencerOrdenSinIntento(m.uow, m.reloj, **con_cache(cache)).ejecutar(orden) is False  # reserva vigente
+    assert cache.escrituras == []
+    m.reloj.valor = r.vence_en
+    assert VencerOrdenSinIntento(m.uow, m.reloj, **con_cache(cache)).ejecutar(orden) is True
+    assert cache.escrituras == ["101"]
+
+
+def test_actualizar_compra_pasa_la_cache(m):
+    _, orden, pagos = en_pago(m)
+    pagos.poner(orden.intento_pago_id, "aprobado", aprobado_en=AHORA)
+    cache = CacheFalsa()
+    ActualizarCompra(m.uow, m.lectura, m.reloj, **con_cache(cache)).ejecutar(orden.id, U1, False, pagos)
+    assert cache.escrituras == ["101"]

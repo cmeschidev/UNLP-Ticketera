@@ -115,7 +115,14 @@ class SqlCompras(SqlReservas):
         if row is None:
             return None
         return DatosDeEvento(
-            row.evento_id, row.nombre, row.owner_id, EstadoVenta(row.estado), row.inicia_en, row.finaliza_en
+            row.evento_id,
+            row.nombre,
+            row.owner_id,
+            EstadoVenta(row.estado),
+            row.inicia_en,
+            row.finaliza_en,
+            lugar=row.lugar,
+            imagen_hero=row.imagen_hero,
         )
 
     def _una_orden(self, consulta) -> Orden | None:
@@ -375,6 +382,9 @@ def _select_tickets():
             EstadoVentaEventoRow.nombre.label("evento_nombre"),
             EstadoVentaEventoRow.inicia_en.label("evento_inicia_en"),
             EstadoVentaEventoRow.finaliza_en.label("evento_finaliza_en"),
+            EstadoVentaEventoRow.lugar.label("evento_lugar"),
+            EstadoVentaEventoRow.imagen_hero.label("evento_imagen_hero"),
+            EstadoVentaEventoRow.imagen_tile.label("evento_imagen_tile"),
             TicketRow.usuario_id,
             TicketRow.invitado_id,
             TicketRow.sector_evento_id,
@@ -410,6 +420,9 @@ def _ticket(f) -> TicketVista:
         usuario_id=f.usuario_id,
         evento_finaliza_en=f.evento_finaliza_en,
         invitado_id=f.invitado_id,
+        evento_lugar=f.evento_lugar,
+        evento_imagen_hero=f.evento_imagen_hero,
+        evento_imagen_tile=f.evento_imagen_tile,
     )
 
 

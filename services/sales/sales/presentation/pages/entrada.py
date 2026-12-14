@@ -6,6 +6,10 @@ navega a `/entradas`. Abrir `/entradas` sin una entrada elegida vuelve a "Mis en
 de un comprador invitado se muestra con la cookie de su token, sin sesión y sin el link a "Mis
 entradas" (etapa2-sales-checkout-invitado, design D9); si no, exige sesión. Una entrada ajena o
 inexistente muestra "Entrada no encontrada" sin revelar si existe.
+
+Diseño (etapa2-sales-entrada-visual, mockup `docs/mockups/sales/entrada.svg`): el banner del evento
+de `/mis-entradas` con un chip por estado, la entrada como un ticket con línea de corte y el código
+con "Copiar". Una entrada cancelada o devuelta se muestra apagada, con el código tachado.
 """
 
 import asyncio
@@ -16,18 +20,24 @@ import reflex as rx
 from sales import container as container_module
 from sales.domain.errores import TicketNoEncontrado
 from sales.presentation.invitado import token_de_cookies
-from sales.presentation.pages.evento import _cargar_sesion_header, _fecha, _hora, encabezado, formatear_ars
+from sales.presentation.pages.componentes_evento import (
+    CHIPS_ESTADO,
+    TEXTOS_ESTADO,
+    banner_evento,
+    formatear_fecha,
+    inicial,
+    ubicacion,
+    url_de_imagen,
+)
+from sales.presentation.pages.evento import _cargar_sesion_header, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
 
 log = get_logger("sales.pages.entrada")
 
 RUTA = "/entradas"
-TEXTOS_ESTADO = {
-    "VALIDO": ("Válida", "green"),
-    "CANCELADO": ("Cancelada", "gray"),
-    "DEVUELTO": ("Devuelta", "orange"),
-}
+SEGUNDOS_COPIADO = 2
+__all__ = ["TEXTOS_ESTADO", "EntradaState", "entrada_page"]
 
 
 def codigo_valido(codigo: str) -> uuid.UUID | None:
@@ -37,16 +47,31 @@ def codigo_valido(codigo: str) -> uuid.UUID | None:
         return None
 
 
-def mostrar(s, t) -> None:
+def partes_del_codigo(codigo: str) -> tuple[str, str]:
+    """El código en dos partes por el guion del medio ("234cb2ff-3929-4927-", "a44c-07510f3bc7f1"),
+    para que en celular se parta ahí y no en cualquier carácter."""
+    grupos = codigo.split("-")
+    if len(grupos) != 5:
+        return codigo, ""
+    return "-".join(grupos[:3]) + "-", "-".join(grupos[3:])
+
+
+def mostrar(s, t, catalog_ui_url: str) -> None:
     s.evento = t.evento_nombre
-    s.evento_fecha = _fecha(t.evento_inicia_en)
-    s.evento_fin = _hora(t.evento_finaliza_en) if t.evento_finaliza_en else ""
+    s.evento_inicial = inicial(t.evento_nombre)
+    s.evento_fecha = formatear_fecha(t.evento_inicia_en)
+    s.evento_lugar = t.evento_lugar or ""
+    s.evento_imagen = url_de_imagen(t.evento_imagen_hero, catalog_ui_url)
     s.sector = t.sector_nombre
-    s.lugar = f"Fila {t.fila}, asiento {t.numero}" if t.asiento_evento_id else "General"
-    s.estado_texto, s.estado_color = TEXTOS_ESTADO.get(t.estado, (t.estado, "gray"))
+    s.ubicacion = ubicacion(t)
+    s.estado_texto = TEXTOS_ESTADO.get(t.estado, (t.estado, "gray"))[0]
+    s.chip_clase = CHIPS_ESTADO.get(t.estado, "tk-me-chip tk-me-chip--neutro")
+    s.vigente = t.estado == "VALIDO"
     s.precio = formatear_ars(t.precio_pagado)
     s.codigo_mostrado = str(t.codigo)
+    s.codigo_inicio, s.codigo_fin = partes_del_codigo(s.codigo_mostrado)
     s.orden_id = t.orden_id
+    s.copiado = False
     s.estado = "ok"
 
 
@@ -54,15 +79,22 @@ class EntradaState(rx.State):
     codigo: str = ""  # entrada elegida: vive en el estado de la sesión, nunca en la URL
     estado: str = "cargando"  # cargando | ok | no_encontrada | no_disponible
     evento: str = ""
+    evento_inicial: str = ""
     evento_fecha: str = ""
-    evento_fin: str = ""
+    evento_lugar: str = ""
+    evento_imagen: str = ""
     sector: str = ""
-    lugar: str = ""
+    ubicacion: str = ""
     estado_texto: str = ""
-    estado_color: str = "gray"
+    chip_clase: str = "tk-me-chip"
+    vigente: bool = True
     precio: str = ""
     codigo_mostrado: str = ""
+    codigo_inicio: str = ""
+    codigo_fin: str = ""
     orden_id: int = 0
+    copiado: bool = False
+    copias: int = 0  # cuántas veces se copió: la espera de "Copiado" se reinicia con cada copia
     es_invitado: bool = False
     con_sesion: bool = False
     roles: list[str] = []
@@ -74,6 +106,20 @@ class EntradaState(rx.State):
         self.codigo = str(codigo)
         self.estado = "cargando"
         return rx.redirect(RUTA)
+
+    @rx.event
+    def copiar(self):
+        """Copia el código en el navegador y muestra "Copiado" unos segundos."""
+        self.copiado = True
+        self.copias += 1
+        return [rx.set_clipboard(self.codigo_mostrado), EntradaState.volver_a_copiar(self.copias)]
+
+    @rx.event(background=True)
+    async def volver_a_copiar(self, copia: int):
+        await asyncio.sleep(SEGUNDOS_COPIADO)
+        async with self:
+            if self.copias == copia:  # si se copió de nuevo, espera la última copia
+                self.copiado = False
 
     @rx.event
     async def on_load(self):
@@ -92,7 +138,7 @@ class EntradaState(rx.State):
                 self.estado = "no_disponible"
                 return None
             if t is not None:
-                mostrar(self, t)
+                mostrar(self, t, c.settings.catalog_ui_url)
                 self.es_invitado = True
                 return None
         session = await resolve_page_session(
@@ -123,62 +169,105 @@ class EntradaState(rx.State):
             log.error("entrada_no_disponible", error_type=type(exc).__name__)
             self.estado = "no_disponible"
             return None
-        mostrar(self, t)
+        mostrar(self, t, c.settings.catalog_ui_url)
         return None
 
 
 # --- componentes -------------------------------------------------------------------------------
 
 
+def chip_entrada() -> rx.Component:
+    E = EntradaState
+    return rx.el.span(rx.cond(E.vigente, rx.icon("check", size=14)), E.estado_texto, class_name=E.chip_clase)
+
+
 def dato(etiqueta: str, valor) -> rx.Component:
-    return rx.hstack(
-        rx.text(etiqueta, color="var(--tk-color-texto-suave)", min_width="9em"),
-        rx.text(valor),
-        width="100%",
-        wrap="wrap",
+    return rx.el.div(
+        rx.el.span(etiqueta, class_name="tk-ticket__etiqueta"),
+        rx.el.span(valor, class_name="tk-ticket__valor"),
+        class_name="tk-ticket__dato",
+    )
+
+
+def ticket_vigente() -> rx.Component:
+    """El ticket grande: datos arriba de la línea de corte y el código con "Copiar" abajo."""
+    E = EntradaState
+    return rx.el.div(
+        rx.el.div(
+            dato("Sector", E.sector),
+            dato("Ubicación", E.ubicacion),
+            dato("Precio pagado", E.precio),
+            class_name="tk-ticket__datos",
+        ),
+        rx.el.div(class_name="tk-ticket__corte", aria_hidden="true"),
+        rx.el.div(
+            rx.el.span("Código de la entrada", class_name="tk-ticket__etiqueta tk-ticket__etiqueta--codigo"),
+            rx.el.div(
+                rx.el.code(
+                    rx.el.span(E.codigo_inicio),
+                    rx.el.span(E.codigo_fin),
+                    class_name="tk-ticket__codigo",
+                    aria_label=E.codigo_mostrado,
+                ),
+                rx.button(
+                    rx.cond(E.copiado, rx.icon("check", size=16), rx.icon("copy", size=16)),
+                    rx.cond(E.copiado, "Copiado", "Copiar"),
+                    on_click=EntradaState.copiar,
+                    variant="soft",
+                    size="3",
+                    class_name="tk-ticket__copiar",
+                ),
+                class_name="tk-ticket__fila-codigo",
+            ),
+            class_name="tk-ticket__pie",
+        ),
+        class_name="tk-ticket",
+    )
+
+
+def ticket_anulado() -> rx.Component:
+    """Entrada cancelada o devuelta: el ticket compacto, apagado y con el código tachado."""
+    E = EntradaState
+    return rx.el.div(
+        rx.el.div(
+            rx.el.div(class_name="tk-entrada__muesca tk-entrada__muesca--izq"),
+            rx.el.div(class_name="tk-entrada__muesca tk-entrada__muesca--der"),
+            rx.text(E.sector, " · ", E.ubicacion, " · ", E.precio, size="2", weight="medium"),
+            rx.el.del_(E.codigo_mostrado, class_name="tk-me-codigo tk-ticket__codigo-anulado"),
+            class_name="tk-entrada tk-ticket--anulado",
+        ),
+        rx.text("Esta entrada ya no es válida para ingresar."),
+        class_name="tk-cp-bloque",
     )
 
 
 def contenido() -> rx.Component:
     E = EntradaState
-    return rx.vstack(
+    return rx.el.section(
         rx.el.div(
-            rx.hstack(
-                rx.vstack(
-                    rx.heading(E.evento, size="7"),
-                    rx.text(E.evento_fecha, " h a ", E.evento_fin, " h", color="var(--tk-color-texto-suave)"),
-                    spacing="1",
+            banner_evento(E.evento_inicial, E.evento_imagen, chip_entrada(), E.evento, E.evento_fecha, E.evento_lugar),
+            class_name=rx.cond(E.vigente, "", "tk-entrada-banner--anulado"),
+        ),
+        rx.el.div(
+            rx.cond(E.vigente, ticket_vigente(), ticket_anulado()),
+            rx.el.div(
+                rx.link(
+                    rx.button("Ver la compra", size="3"),
+                    href="/compra/" + E.orden_id.to_string(),
+                    class_name="tk-cp-boton",
                 ),
-                rx.spacer(),
-                rx.badge(E.estado_texto, color_scheme=E.estado_color, size="3", radius="full"),
-                width="100%",
-                align="start",
-                wrap="wrap",
+                rx.cond(
+                    E.es_invitado,
+                    rx.fragment(),
+                    rx.link("Ver mis entradas", href="/mis-entradas", class_name="tk-link"),
+                ),
+                rx.text("Compra #", E.orden_id, size="2", class_name="tk-ticket__compra"),
+                class_name="tk-cp-acciones",
             ),
-            class_name="tk-tarjeta",
-            width="100%",
+            class_name="tk-me-destacado__cuerpo",
         ),
-        rx.el.div(
-            rx.heading("Tu entrada", size="4"),
-            dato("Sector", E.sector),
-            dato("Lugar", E.lugar),
-            dato("Precio pagado", E.precio),
-            rx.hstack(
-                rx.text("Código", color="var(--tk-color-texto-suave)", min_width="9em"),
-                rx.code(E.codigo_mostrado),
-                width="100%",
-                wrap="wrap",
-            ),
-            rx.hstack(
-                rx.link("Ver la compra →", href="/compra/" + E.orden_id.to_string()),
-                rx.cond(E.es_invitado, rx.fragment(), rx.link("Mis entradas →", href="/mis-entradas")),
-                spacing="5",
-            ),
-            class_name="tk-tarjeta",
-            width="100%",
-        ),
-        spacing="4",
-        width="100%",
+        class_name="tk-tarjeta tk-me-destacado tk-cp",
+        aria_label="Tu entrada",
     )
 
 
