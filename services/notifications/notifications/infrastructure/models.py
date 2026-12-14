@@ -15,12 +15,12 @@ def _fecha(*, nullable: bool = False):
 
 
 class NotificacionRow(SQLModel, table=True):
-    """Agregado `Notificacion`. `UNIQUE (event_id, plantilla)` garantiza un aviso por evento (las
-    notificaciones directas tienen `event_id` nulo, y en PostgreSQL los nulos no chocan)."""
+    """Agregado `Notificacion`. `UNIQUE (event_id, plantilla, user_id)` garantiza un aviso por evento y
+    destinatario (las notificaciones directas tienen `event_id` nulo, y en PostgreSQL los nulos no chocan)."""
 
     __tablename__ = "notificacion"
     __table_args__ = (
-        UniqueConstraint("event_id", "plantilla", name="uq_notificacion_evento"),
+        UniqueConstraint("event_id", "plantilla", "user_id", name="uq_notificacion_evento"),
         Index("ix_notificacion_entrega", "estado", "proximo_intento_en"),
         Index("ix_notificacion_creada", "creada_en"),
     )

@@ -1242,6 +1242,7 @@ el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modifi
 
 **Problemas:**
 - Ninguno.
+
 ## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
 
 **Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
@@ -1497,6 +1498,57 @@ y lugares sintéticos con referencia, sin tocar el esquema SQLite.
 - Varias temáticas del SINCA (religiosa, cívica, productiva) no tienen género honesto en la
   taxonomía clásica: quedan en géneros temáticos nuevos en vez de forzarse a folklore o cuarteto.
 
+## 2026-12-13 — etapa2-notifications-nombres-redis (Etapa 2)
+
+**Resumen:** notifications adopta la convención de nombres en Redis de ADR-0004 (issue 02 de
+`nombres-en-redis`). El aviso de encolado pasa a `notifications:cola` y el simulador de SMS a
+`notifications:simulador_de_sms:*`. Los streams de la Etapa III (`sales.cortesia`) no se crean ni se
+leen salvo con `NOTIFICATIONS_CONSUMIR_ETAPA_III=true`, y al crear los grupos se borran los
+consumidores de reinicios anteriores sin pendientes. Se modificaron
+`notifications/event-notifications` y `notifications/delivery`.
+
+**Decisiones:**
+- La cortesía queda escrita y probada: `STREAMS_ETAPA_III` saca el stream de la lista que lee el
+  consumidor, y la variable lo vuelve a encender para probarla a mano.
+- Un consumidor con mensajes pendientes nunca se borra: sus mensajes los reclama `XAUTOCLAIM`.
+- El aviso de encolado no se migra: si se pierde al desplegar, el sondeo de la cola lo cubre.
+
+**Problemas:**
+- `XREADGROUP` sin streams es un error de Redis y el ciclo lo reintentaría para siempre: sin streams,
+  el consumidor espera la parada sin tocar Redis.
+- Cada reinicio dejaba un consumidor nuevo (`<host>-<pid>`) en el grupo: había 18 en
+  `sales.cortesia`.
+
+## 2026-12-13 — etapa2-notifications-avisos-identity (Etapa 2)
+
+**Resumen:** notifications consume los streams `identity.usuario` e `identity.solicitud_rol` y manda
+avisos por email: bienvenida al registrarse, contraseña restablecida, solicitud de rol nueva (a cada
+admin activo), solicitud aprobada o rechazada, cambios de rol hechos por un admin y estado de la
+cuenta. Siembra ocho plantillas del sistema, entre ellas `recuperar-contrasena`, que identity pide
+por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/users/{id}/contact` y
+`/api/v1/users/contacts?role=admin`). Spec nuevo `notifications/identity-notices`; se modificaron
+`notifications/event-notifications`, `notifications/delivery` y `notifications/templates`.
+
+**Decisiones:**
+- La idempotencia pasa a ser por destinatario: `(event_id, plantilla, user_id)`. Un evento puede
+  generar varias notificaciones, todas en una transacción.
+- La bienvenida sale solo con `origen=registro`: no a los demo, al alta por admin ni al registro de
+  compra.
+- Un `RolAsignado` o `RolRevocado` con `solicitud_id` no avisa: ya avisó la aprobación, así llega un
+  solo mail. Revocar `customer` tampoco avisa.
+- Las plantillas del sistema que solo usan las reglas de eventos se pueden desactivar (así se apaga
+  un aviso); las de envío directo (`completar-registro`, `verificacion-email`, `compra-confirmada`,
+  `recuperar-contrasena`) siguen dando 409. Con la plantilla inactiva, el evento se confirma sin aviso.
+- Sin admins activos, la solicitud se confirma sin aviso; si quien pide el rol no existe en
+  identity, el evento es inválido.
+- Los roles se nombran de forma legible ("organizador de eventos", "administrador de usuarios").
+
+**Problemas:**
+- El editor de plantillas seguía deshabilitando "Desactivar" en todas las del sistema; se habilita
+  según la misma regla que la API.
+- La verificación con Docker se hizo con otro nombre de proyecto y sin publicar los puertos de la base
+  y de Redis, porque los del stack local estaban en uso.
+- `curl` desde Git Bash rompe los JSON con tildes (`Lucía`): el 400 era de la consola, no del servicio.
 ## 2026-12-13 — etapa2-identity-notificaciones (Etapa 2)
 
 **Resumen:** la parte de identity de la spec `notificaciones-identity`.

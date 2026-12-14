@@ -382,3 +382,148 @@ def test_consultar_y_ver(entorno):
     assert uc.VerEnvio(deps)(r["envio_id"]).plantilla == "completar-registro"
     with pytest.raises(NoEncontrado):
         uc.VerEnvio(deps)("no-existe")
+
+
+# --- avisos de identity: varios destinatarios, sin aviso y plantilla inactiva ---------------------
+
+SOLICITUD = {"solicitud_id": "s-1", "user_id": "u-ana", "rol": "event_owner", "servicio": "catalog", "referencia": None}
+
+
+def evento_identity(event_type: str, event_id: str = "e-id-1", **data) -> dict[str, str]:
+    return campos(event_id=event_id, event_type=event_type, data=json.dumps(data))
+
+
+@pytest.fixture
+def con_admins(entorno):
+    datos, deps = entorno
+    deps.directorio = DirectorioFake(
+        {"u-ana": "ana@example.com", "u-a1": "admin1@x.com", "u-a2": "admin2@x.com"},
+        nombres={"u-ana": "Ana"},
+        admins=["u-a1", "u-a2"],
+    )
+    return datos, deps
+
+
+def test_solicitud_nueva_registra_un_aviso_por_admin(con_admins):
+    datos, deps = con_admins
+    r = uc.RegistrarNotificacionDeEvento(deps)(
+        "identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD)
+    )
+    assert r.resultado is uc.ResultadoEvento.REGISTRADA and len(r.notificacion_ids) == 2
+    assert r.notificacion_id == r.notificacion_ids[0]
+    ns = sorted(datos.notificaciones.values(), key=lambda n: n.user_id)
+    assert [(n.user_id, n.plantilla, n.event_id) for n in ns] == [
+        ("u-a1", "solicitud-rol-nueva", "e-id-1"),
+        ("u-a2", "solicitud-rol-nueva", "e-id-1"),
+    ]
+    for n in ns:
+        # el email de quien pide no queda legible: va cifrado con los secretos
+        assert n.parametros == {
+            "rol": "organizador de eventos",
+            "servicio": "catalog",
+            "link_solicitudes": "http://localhost:3001/admin/solicitudes",
+            "solicitante_nombre": "Ana",
+            "solicitante_email": REDACTADO,
+        }
+        assert deps.cifrador.descifrar(n.secretos_cifrados) == {"solicitante_email": "ana@example.com"}
+    assert sorted(deps.aviso.avisos) == sorted(r.notificacion_ids)
+    assert uc.EntregarPendientes(deps)() == 2
+    assert sorted(e.destino for e in email(deps).enviados) == ["admin1@x.com", "admin2@x.com"]
+    assert all("ana@example.com" in e.mensaje.texto for e in email(deps).enviados)
+
+
+def test_solicitud_nueva_repetida_no_suma_avisos(con_admins):
+    datos, deps = con_admins
+    registrar = uc.RegistrarNotificacionDeEvento(deps)
+    registrar("identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD))
+    r = registrar("identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD))
+    assert r.resultado is uc.ResultadoEvento.DUPLICADO
+    assert len(datos.notificaciones) == 2 and len(deps.aviso.avisos) == 2
+
+
+def test_solicitud_nueva_sin_admins(con_admins):
+    datos, deps = con_admins
+    deps.directorio.admins = []
+    r = uc.RegistrarNotificacionDeEvento(deps)(
+        "identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD)
+    )
+    assert r.resultado is uc.ResultadoEvento.SIN_AVISO and r.motivo == "no hay admins activos"
+    assert datos.notificaciones == {} and deps.directorio.consultas == []  # sin admins no busca a quien pide
+
+
+def test_solicitud_nueva_con_identity_caido_propaga_la_falla(con_admins):
+    datos, deps = con_admins
+    deps.directorio.caido = True
+    with pytest.raises(FallaTransitoria):
+        uc.RegistrarNotificacionDeEvento(deps)(
+            "identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD)
+        )
+    assert datos.notificaciones == {}
+    deps.directorio.caido = False  # al reprocesar, se avisa
+    r = uc.RegistrarNotificacionDeEvento(deps)(
+        "identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD)
+    )
+    assert r.resultado is uc.ResultadoEvento.REGISTRADA and len(datos.notificaciones) == 2
+
+
+def test_solicitud_de_quien_no_existe_es_invalida(con_admins):
+    datos, deps = con_admins
+    data = {**SOLICITUD, "user_id": "u-borrado"}
+    r = uc.RegistrarNotificacionDeEvento(deps)("identity.solicitud_rol", evento_identity("SolicitudRolCreada", **data))
+    assert r.resultado is uc.ResultadoEvento.INVALIDO and "no existe" in r.motivo
+    assert datos.notificaciones == {}
+
+
+def test_quien_pide_sin_nombre_se_muestra_por_su_email(con_admins):
+    datos, deps = con_admins
+    deps.directorio.nombres = {}
+    uc.RegistrarNotificacionDeEvento(deps)("identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD))
+    assert {n.parametros["solicitante_nombre"] for n in datos.notificaciones.values()} == {"ana@example.com"}
+
+
+@pytest.mark.parametrize(
+    ("event_type", "data"),
+    [
+        ("UsuarioRegistrado", {"user_id": "u-ana", "nombre": "Ana", "origen": "sistema"}),
+        ("RolAsignado", {"user_id": "u-ana", "rol": "event_owner", "solicitud_id": "s-1"}),
+        ("RolRevocado", {"user_id": "u-ana", "rol": "customer"}),
+        ("SolicitudRolCancelada", SOLICITUD),
+    ],
+)
+def test_eventos_con_regla_que_no_avisan(con_admins, event_type, data):
+    datos, deps = con_admins
+    r = uc.RegistrarNotificacionDeEvento(deps)("identity.usuario", evento_identity(event_type, **data))
+    assert r.resultado is uc.ResultadoEvento.SIN_AVISO and r.motivo is None
+    assert datos.notificaciones == {}
+
+
+def test_bienvenida_registrada_y_entregada(con_admins):
+    datos, deps = con_admins
+    deps.contexto_reglas = ContextoReglas("http://localhost:3001", catalog_ui_url="http://localhost:3002")
+    r = uc.RegistrarNotificacionDeEvento(deps)(
+        "identity.usuario", evento_identity("UsuarioRegistrado", user_id="u-ana", nombre="Ana", origen="registro")
+    )
+    assert r.resultado is uc.ResultadoEvento.REGISTRADA
+    assert uc.EntregarPendientes(deps)() == 1
+    [e] = email(deps).enviados
+    assert e.destino == "ana@example.com" and "http://localhost:3002/events" in e.mensaje.texto
+
+
+def test_plantilla_inactiva_no_registra_aviso(con_admins):
+    datos, deps = con_admins
+    datos.plantillas["bienvenida"] = replace(datos.plantillas["bienvenida"], activa=False)
+    r = uc.RegistrarNotificacionDeEvento(deps)(
+        "identity.usuario", evento_identity("UsuarioRegistrado", user_id="u-ana", nombre="Ana", origen="registro")
+    )
+    assert r.resultado is uc.ResultadoEvento.PLANTILLA_INACTIVA and "bienvenida" in r.motivo
+    assert datos.notificaciones == {}
+
+
+def test_un_aviso_invalido_deshace_los_demas_del_evento(con_admins):
+    datos, deps = con_admins
+    datos.plantillas["solicitud-rol-nueva"] = replace(datos.plantillas["solicitud-rol-nueva"], variables=())
+    r = uc.RegistrarNotificacionDeEvento(deps)(
+        "identity.solicitud_rol", evento_identity("SolicitudRolCreada", **SOLICITUD)
+    )
+    assert r.resultado is uc.ResultadoEvento.INVALIDO
+    assert datos.notificaciones == {} and deps.aviso.avisos == []

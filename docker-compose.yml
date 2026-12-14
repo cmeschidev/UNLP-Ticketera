@@ -384,6 +384,8 @@ services:
       NOTIFICATIONS_BACKOFF_SEGUNDOS: ${NOTIFICATIONS_BACKOFF_SEGUNDOS:-30}
       NOTIFICATIONS_MAX_INTENTOS: ${NOTIFICATIONS_MAX_INTENTOS:-6}
       NOTIFICATIONS_RECLAMO_SEGUNDOS: ${NOTIFICATIONS_RECLAMO_SEGUNDOS:-60}
+      # Leer los streams de la Etapa III (sales.cortesia); apagado hasta que sales publique cortesías
+      NOTIFICATIONS_CONSUMIR_ETAPA_III: ${NOTIFICATIONS_CONSUMIR_ETAPA_III:-false}
       # Secretos de los envíos pendientes (Fernet; varias claves separadas por coma para rotar).
       # El valor por defecto es SOLO para desarrollo.
       NOTIFICATIONS_CLAVE_CIFRADO: ${NOTIFICATIONS_CLAVE_CIFRADO:-PWlAKk5zHZHWHrvkPnWpH7FT_O4nCO2y6sico1nu6t8=}
