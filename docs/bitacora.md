@@ -1218,3 +1218,34 @@ consumidores de reinicios anteriores sin pendientes. Se modificaron
   el consumidor espera la parada sin tocar Redis.
 - Cada reinicio dejaba un consumidor nuevo (`<host>-<pid>`) en el grupo: había 18 en
   `sales.cortesia`.
+
+## 2026-12-13 — etapa2-notifications-avisos-identity (Etapa 2)
+
+**Resumen:** notifications consume los streams `identity.usuario` e `identity.solicitud_rol` y manda
+avisos por email: bienvenida al registrarse, contraseña restablecida, solicitud de rol nueva (a cada
+admin activo), solicitud aprobada o rechazada, cambios de rol hechos por un admin y estado de la
+cuenta. Siembra ocho plantillas del sistema, entre ellas `recuperar-contrasena`, que identity pide
+por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/users/{id}/contact` y
+`/api/v1/users/contacts?role=admin`). Spec nuevo `notifications/identity-notices`; se modificaron
+`notifications/event-notifications`, `notifications/delivery` y `notifications/templates`.
+
+**Decisiones:**
+- La idempotencia pasa a ser por destinatario: `(event_id, plantilla, user_id)`. Un evento puede
+  generar varias notificaciones, todas en una transacción.
+- La bienvenida sale solo con `origen=registro`: no a los demo, al alta por admin ni al registro de
+  compra.
+- Un `RolAsignado` o `RolRevocado` con `solicitud_id` no avisa: ya avisó la aprobación, así llega un
+  solo mail. Revocar `customer` tampoco avisa.
+- Las plantillas del sistema que solo usan las reglas de eventos se pueden desactivar (así se apaga
+  un aviso); las de envío directo (`completar-registro`, `verificacion-email`, `compra-confirmada`,
+  `recuperar-contrasena`) siguen dando 409. Con la plantilla inactiva, el evento se confirma sin aviso.
+- Sin admins activos, la solicitud se confirma sin aviso; si quien pide el rol no existe en
+  identity, el evento es inválido.
+- Los roles se nombran de forma legible ("organizador de eventos", "administrador de usuarios").
+
+**Problemas:**
+- El editor de plantillas seguía deshabilitando "Desactivar" en todas las del sistema; se habilita
+  según la misma regla que la API.
+- La verificación con Docker se hizo con otro nombre de proyecto y sin publicar los puertos de la base
+  y de Redis, porque los del stack local estaban en uso.
+- `curl` desde Git Bash rompe los JSON con tildes (`Lucía`): el 400 era de la consola, no del servicio.

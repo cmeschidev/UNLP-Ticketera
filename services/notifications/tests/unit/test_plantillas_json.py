@@ -10,6 +10,7 @@ from notifications.domain.plantillas import (
     COMPLETAR_REGISTRO,
     COMPRA_CONFIRMADA,
     CORTESIA_EMITIDA,
+    PLANTILLAS_IDENTITY,
     PLANTILLAS_SISTEMA,
     VERIFICACION_EMAIL,
     Plantilla,
@@ -25,6 +26,7 @@ from notifications.infrastructure.plantillas_json import (
 VERSIONES = Path(__file__).resolve().parents[2] / "alembic" / "versions"
 MIGRACION = VERSIONES / "9c3e5b7a2d41_cola_y_plantillas.py"
 MIGRACION_COMPRA = VERSIONES / "b7e4d2a9c513_plantillas_de_compra.py"
+MIGRACION_IDENTITY = VERSIONES / "d4a1f7c3e925_plantillas_de_identity.py"
 
 
 @pytest.mark.parametrize("p", [*PLANTILLAS_SISTEMA, Plantilla(nombre="solo-sms", sms=VarianteSms("hola"))])
@@ -68,6 +70,11 @@ def test_la_migracion_de_compra_carga_las_plantillas_de_compra_del_dominio():
     assert _como_json([VERIFICACION_EMAIL, COMPRA_CONFIRMADA]) == modulo.PLANTILLAS_SISTEMA
 
 
+def test_la_migracion_de_identity_carga_las_plantillas_de_identity_del_dominio():
+    assert _como_json(PLANTILLAS_IDENTITY) == _migracion(MIGRACION_IDENTITY).PLANTILLAS_SISTEMA
+
+
 def test_las_migraciones_cubren_todas_las_plantillas_del_sistema():
-    nombres = [p["nombre"] for m in (MIGRACION, MIGRACION_COMPRA) for p in _migracion(m).PLANTILLAS_SISTEMA]
+    migraciones = (MIGRACION, MIGRACION_COMPRA, MIGRACION_IDENTITY)
+    nombres = [p["nombre"] for m in migraciones for p in _migracion(m).PLANTILLAS_SISTEMA]
     assert nombres == [p.nombre for p in PLANTILLAS_SISTEMA]

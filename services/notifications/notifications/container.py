@@ -156,7 +156,7 @@ class Container:
             canales=self.canales,
             directorio=self.directorio,
             reloj=self._reloj or RelojDelSistema(),
-            contexto_reglas=ContextoReglas(identity_ui_url=s.identity_ui_url),
+            contexto_reglas=ContextoReglas(identity_ui_url=s.identity_ui_url, catalog_ui_url=s.catalog_ui_url),
             cifrador=self.cifrador,
             aviso=self.aviso,
             backoff_segundos=s.backoff_segundos,

@@ -8,6 +8,7 @@ from fakes import DirectorioFake, canales_fake
 from notifications.application import casos as uc
 from notifications.container import Container
 from notifications.domain.canales import Canal
+from notifications.domain.plantillas import PLANTILLAS_SISTEMA
 from notifications.infrastructure.redis_client import crear_cliente_redis
 from notifications.presentation.api.app import create_app
 from notifications.settings import NotificationsSettings
@@ -71,12 +72,9 @@ def cambio(p: dict, **campos) -> dict:
 
 async def test_listar_y_ver_las_del_sistema(api):
     items = (await api.get("/api/v1/plantillas", headers=ADMIN)).json()["items"]
-    assert [(p["nombre"], p["canales"], p["sistema"]) for p in items] == [
-        ("completar-registro", ["email", "sms"], True),
-        ("compra-confirmada", ["email", "sms"], True),
-        ("cortesia-emitida", ["email"], True),
-        ("verificacion-email", ["email"], True),
-    ]
+    assert [(p["nombre"], p["canales"], p["sistema"]) for p in items] == sorted(
+        (p.nombre, [c.value for c in p.canales], True) for p in PLANTILLAS_SISTEMA
+    )
     sms = (await api.get("/api/v1/plantillas?canal=sms", headers=ADMIN)).json()["items"]
     assert [p["nombre"] for p in sms] == ["completar-registro", "compra-confirmada"]
     p = (await api.get("/api/v1/plantillas/completar-registro", headers=ADMIN)).json()
@@ -138,7 +136,7 @@ async def test_proteccion_de_las_del_sistema(api):
     sin_email = cambio(p, variantes={"sms": {"texto": "{{ evento_nombre }}"}})
     r = await api.put("/api/v1/plantillas/cortesia-emitida", json=sin_email, headers=ADMIN)
     assert r.status_code == 409 and "variante email" in r.json()["detail"]
-    r = await api.delete("/api/v1/plantillas/cortesia-emitida", headers=ADMIN)
+    r = await api.delete("/api/v1/plantillas/completar-registro", headers=ADMIN)
     assert r.status_code == 409 and "del sistema" in r.json()["detail"]
     nuevo_asunto = {**p["variantes"], "email": {**p["variantes"]["email"], "asunto": "¡Regalo! {{ evento_nombre }}"}}
     r = await api.put("/api/v1/plantillas/cortesia-emitida", json=cambio(p, variantes=nuevo_asunto), headers=ADMIN)
@@ -207,3 +205,14 @@ async def test_solo_admin(api, headers, codigo):
     assert (await api.get("/api/v1/plantillas", headers=headers)).status_code == codigo
     assert (await api.post("/api/v1/plantillas", json=NUEVA, headers=headers)).status_code == codigo
     assert (await api.delete("/api/v1/plantillas/cortesia-emitida", headers=headers)).status_code == codigo
+
+
+async def test_un_aviso_del_sistema_se_desactiva_y_reactiva(api):
+    r = await api.delete("/api/v1/plantillas/bienvenida", headers=ADMIN)
+    assert r.status_code == 204
+    p = (await api.get("/api/v1/plantillas/bienvenida", headers=ADMIN)).json()
+    assert p["activa"] is False and p["sistema"] is True
+    r = await api.put("/api/v1/plantillas/bienvenida", json=cambio(p, activa=True), headers=ADMIN)
+    assert r.status_code == 200 and r.json()["activa"] is True
+    r = await api.delete("/api/v1/plantillas/recuperar-contrasena", headers=ADMIN)
+    assert r.status_code == 409 and "la piden otros servicios" in r.json()["detail"]

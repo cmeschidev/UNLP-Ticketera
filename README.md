@@ -477,8 +477,10 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        `/envios` que queda `pendiente` con el error del SMTP y los intentos. `docker compose start
        mailpit`: en el próximo reintento pasa a `enviada`. En `/fake-sms`, marcar "Caído (503)" y
        guardar tiene el mismo efecto sobre los SMS, sin frenar los mails.
-    4. Plantillas: `http://localhost:3005/plantillas` lista `completar-registro`, `cortesia-emitida`,
-       `verificacion-email` y `compra-confirmada` (del sistema). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
+    4. Plantillas: `http://localhost:3005/plantillas` lista las doce del sistema: `completar-registro`,
+       `cortesia-emitida`, `verificacion-email`, `compra-confirmada`, `recuperar-contrasena` y los avisos
+       de identity (`bienvenida`, `contrasena-restablecida`, `solicitud-rol-nueva`, `solicitud-rol-aprobada`,
+       `solicitud-rol-rechazada`, `rol-actualizado` y `cuenta-estado`). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
        variable `evento` y una variante SMS `Mañana es {{ evento }}`, previsualizarla y guardarla en
        la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
        declarada se marca junto al campo y no se guarda. Lo mismo está en la API
@@ -489,9 +491,8 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
-       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Hasta que identity
-       exponga el contacto de los usuarios (`GET /api/v1/usuarios/{id}/contacto`, en un change de
-       identity), identity responde 404 y la notificación termina `fallida` con
+       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Como `u-prueba` no existe,
+       identity responde 404 en `GET /api/v1/users/{id}/contact` y la notificación termina `fallida` con
        `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
 18. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
     de cada servicio empieza con el logo, que lleva al catálogo, conserva sus elementos propios y
@@ -566,6 +567,21 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
     2. Repetir el mismo comando informa `salteados: 10` y no crea nada nuevo.
     3. En `packages/ticketera-eventos-ar`, `uv run pytest -k versionado` pasa: el SQLite versionado tiene
        el mismo contenido que el que se ensambla de las instantáneas.
+
+23. Avisos de identity por email (`notifications`, con identity y Mailpit en `http://localhost:8025`):
+    1. Registrarse en `http://localhost:3001/registro` con un email nuevo, por ejemplo
+       `lucia@ejemplo.com`: llega "Te damos la bienvenida a tiketeAR" con un botón a
+       `http://localhost:3002/events`. Los usuarios demo no recibieron bienvenida al arrancar.
+    2. Pedir para Lucía el rol de organizador con el token de catalog, como en el paso 19.1 pero con su
+       email en `?email=lucia@`. A `admin@ticketera.local` le llega "Nueva solicitud de rol: organizador
+       de eventos", con el nombre y el email de Lucía y un botón a `http://localhost:3001/admin/solicitudes`.
+    3. Aprobarla ahí como `admin@ticketera.local` / `admin1234`: a Lucía le llega un solo mail, "Te
+       aprobaron el rol de organizador de eventos" (no otro de "Ahora tenés el rol…").
+    4. Recuperar la contraseña de Lucía como en el paso 22: llega "Restablecé tu contraseña de tiketeAR"
+       y, después de cambiarla, "Cambiaste tu contraseña de tiketeAR" con un botón al login.
+    5. Como admin, en `http://localhost:3005/plantillas/bienvenida`, "Desactivar": un registro nuevo ya no
+       recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
+       siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
 
 ### Detener y resetear
 
