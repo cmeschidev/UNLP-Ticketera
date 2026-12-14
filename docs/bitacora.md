@@ -1592,3 +1592,34 @@ mismos valores por defecto. Desbloquea el stress test, cuya carga sale toda de u
 **Problemas:**
 - El test de 150 intentos simultáneos con 150 hilos agotaba el pool de conexiones del cliente de Redis
   del test. Se corre con 30 hilos que reparten los 150 intentos.
+
+## 2026-12-14 — etapa2-platform-simulador-fase1 (Etapa 2)
+
+**Resumen:** fase 1 del simulador de carga del stress test. El servicio nuevo `services/simulador`, con
+Locust, genera navegación del catálogo y alta de usuarios solo por las APIs públicas:
+- un visitante anónimo pide portada, páginas, búsquedas con términos del dataset y la disponibilidad de
+  sales como detalle;
+- un cliente nuevo se registra con emails `sim-<corrida>-…@example.com`, inicia sesión y consulta sus
+  entradas.
+
+Al terminar, la corrida evalúa los umbrales de p95 y de errores y fija el código de salida. Corre con la
+interfaz web de Locust o sin interfaz, con CSV y HTML por corrida, en un entorno separado (perfil
+`simulador`, proyecto `ticketera-sim`). Se agregó la spec `platform/load-simulator`.
+
+**Decisiones:**
+- El detalle de un evento es la disponibilidad pública de sales, porque el detalle de catalog pide
+  `admin` o `catalog:reader`.
+- La lógica de los escenarios va fuera de Locust, para testearla con un cliente HTTP falso.
+- Protección del entorno de trabajo:
+  - el entrypoint exige `SIM_ENTORNO=simulador`, que solo define `simulador.env.example`;
+  - ese archivo fija `COMPOSE_PROJECT_NAME=ticketera-sim`, que le gana a `name: ticketera`.
+- El estado para el dashboard, las compras y la comparación de caché quedan para changes siguientes.
+
+**Problemas y hallazgos:**
+- Arrancar justo después de cargar eventos dio 404 en el detalle: sales copia los eventos de catalog cada
+  60 s. Se documentó esperar un minuto.
+- Con 100 registros en unos 2 s, todos superaron los 10 s de timeout aunque identity creó las cuentas:
+  el hash Argon2 satura identity. Queda para el informe del stress test.
+- `cargar-eventos --eventos 200` cargó 31 eventos. Queda para revisar en el cargador.
+- Locust ya antepone la operación al motivo de una falla: el motivo quedó solo con el código HTTP.
+
