@@ -663,6 +663,11 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 26. Dashboard de estado del sistema (solo admin):
     1. Como `admin@ticketera.local` / `admin1234`, el menú de usuario muestra "Dashboard", que lleva a
        `http://localhost:3007`. La página lista identity, catalog, sales, payments y notifications como
+       disponibles, cada uno con `postgres` y `redis` en `ok`, y el mail en `ok`. Identity muestra sus
+       indicadores: con los usuarios demo, 3 usuarios activos, 0 desactivados, la tabla por rol (`admin`,
+       `customer` y `event_owner`, 1 cada uno), 0 solicitudes pendientes y 0 eventos sin publicar. Los
+       servicios que todavía no publican `GET /api/v1/estadisticas` dicen "todavía no publica
+       estadísticas".
        disponibles, cada uno con `postgres` y `redis` en `ok`, recommendations disponible con `postgres`
        en `ok`, y el mail en `ok`. Mientras un servicio no
        publique `GET /api/v1/estadisticas`, sus indicadores dicen "todavía no publica estadísticas".
