@@ -1,92 +1,34 @@
 """Página `/` (solo admin): el panel de estado de todos los servicios.
 
-Dibuja lo que llega en el contrato sin conocer los dominios: números con su unidad y su nota, y tablas
-con sus columnas. Se refresca sola cada 30 s (una tarea en segundo plano acotada a dos horas por
+Cada servicio se dibuja con la tarjeta compartida de `ticketera_ui.estadisticas`, la misma de los mini
+dashboards. Se refresca sola cada 30 s (una tarea en segundo plano acotada a dos horas por
 página abierta) y tiene un botón para refrescar en el momento.
 """
 
 import asyncio
-import dataclasses
-from datetime import datetime, timedelta, timezone
 
 import reflex as rx
 
 from dashboard import container as container_module
 from dashboard.domain.panel import Panel
 from ticketera_auth import resolve_page_session
-from ticketera_estadisticas import Numero, Tabla
 from ticketera_ui import logo_inicio, menu_usuario
+from ticketera_ui.estadisticas import (
+    DependenciaVista,
+    ServicioVista,
+    hora,
+    tarjeta_servicio,
+    vista_de_indicadores,
+)
 
 INTERVALO_SEGUNDOS = 30
 VUELTAS_MAXIMAS = 240  # 2 horas por página abierta
-ARGENTINA = timezone(timedelta(hours=-3))
-
-
-@dataclasses.dataclass
-class DependenciaVista:
-    nombre: str = ""
-    tipo: str = ""
-    estado: str = ""
-
-
-@dataclasses.dataclass
-class NumeroVista:
-    etiqueta: str = ""
-    valor: str = ""
-    unidad: str = ""
-    nota: str = ""
-
-
-@dataclasses.dataclass
-class TablaVista:
-    etiqueta: str = ""
-    columnas: list[str] = dataclasses.field(default_factory=list)
-    filas: list[list[str]] = dataclasses.field(default_factory=list)
-    nota: str = ""
-
-
-@dataclasses.dataclass
-class ServicioVista:
-    nombre: str = ""
-    disponible: bool = False
-    motivo: str = ""
-    salud: str = ""
-    version: str = ""
-    salud_hora: str = ""
-    estadisticas_hora: str = ""
-    indicadores_motivo: str = ""
-    dependencias: list[DependenciaVista] = dataclasses.field(default_factory=list)
-    numeros: list[NumeroVista] = dataclasses.field(default_factory=list)
-    tablas: list[TablaVista] = dataclasses.field(default_factory=list)
-
-
-def hora(momento: datetime) -> str:
-    return momento.astimezone(ARGENTINA).strftime("%H:%M:%S")
-
-
-def formatear(valor) -> str:
-    if valor is None:
-        return "—"
-    if isinstance(valor, float) and not valor.is_integer():
-        return f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-    if isinstance(valor, int | float):
-        return f"{int(valor):,}".replace(",", ".")
-    return str(valor)
 
 
 def vista_de_servicios(panel: Panel) -> list[ServicioVista]:
     vistas = []
     for s in panel.servicios:
-        numeros = [
-            NumeroVista(i.etiqueta, formatear(i.valor), i.unidad or "", i.nota or "")
-            for i in s.estadisticas.indicadores
-            if isinstance(i, Numero)
-        ]
-        tablas = [
-            TablaVista(i.etiqueta, list(i.columnas), [[formatear(c) for c in f] for f in i.filas], i.nota or "")
-            for i in s.estadisticas.indicadores
-            if isinstance(i, Tabla)
-        ]
+        numeros, tablas = vista_de_indicadores(s.estadisticas.indicadores)
         vistas.append(
             ServicioVista(
                 nombre=s.nombre,
@@ -173,90 +115,6 @@ class PanelState(rx.State):
 _COLOR_ESTADO = (("ok", "green"), ("degradado", "orange"), ("caido", "red"), ("sin_chequeo", "gray"))
 
 
-def _chip_dependencia(d: rx.Var) -> rx.Component:
-    return rx.badge(
-        d.nombre,
-        ": ",
-        d.estado,
-        color_scheme=rx.match(d.estado, ("ok", "green"), "red"),
-        variant="soft",
-    )
-
-
-def _numero(n: rx.Var) -> rx.Component:
-    return rx.vstack(
-        rx.text(n.etiqueta, size="2", color_scheme="gray"),
-        rx.hstack(
-            rx.text(n.valor, size="7", weight="bold"),
-            rx.text(n.unidad, size="2", color_scheme="gray"),
-            align="baseline",
-            spacing="1",
-        ),
-        rx.cond(n.nota != "", rx.text(n.nota, size="1", color_scheme="orange")),
-        spacing="0",
-        min_width="9em",
-    )
-
-
-def _tabla(t: rx.Var) -> rx.Component:
-    return rx.vstack(
-        rx.text(t.etiqueta, size="2", weight="medium"),
-        rx.cond(t.nota != "", rx.text(t.nota, size="1", color_scheme="orange")),
-        rx.table.root(
-            rx.table.header(rx.table.row(rx.foreach(t.columnas, rx.table.column_header_cell))),
-            rx.table.body(rx.foreach(t.filas, lambda f: rx.table.row(rx.foreach(f, rx.table.cell)))),
-            size="1",
-            width="100%",
-        ),
-        width="100%",
-        spacing="1",
-    )
-
-
-def _tarjeta(s: rx.Var) -> rx.Component:
-    return rx.card(
-        rx.vstack(
-            rx.hstack(
-                rx.heading(s.nombre, size="5"),
-                rx.cond(s.version != "", rx.text("v", s.version, size="1", color_scheme="gray")),
-                rx.spacer(),
-                rx.cond(
-                    s.disponible,
-                    rx.badge(s.salud, color_scheme=rx.match(s.salud, ("ok", "green"), "orange"), size="2"),
-                    rx.badge("no disponible", color_scheme="red", size="2"),
-                ),
-                width="100%",
-                align="center",
-            ),
-            rx.cond(
-                s.disponible,
-                rx.flex(rx.foreach(s.dependencias, _chip_dependencia), wrap="wrap", spacing="2"),
-                rx.callout(s.motivo, color_scheme="red", size="1"),
-            ),
-            rx.cond(
-                s.indicadores_motivo != "",
-                rx.text("Indicadores: ", s.indicadores_motivo, size="2", color_scheme="gray"),
-                rx.vstack(
-                    rx.flex(rx.foreach(s.numeros, _numero), wrap="wrap", spacing="5"),
-                    rx.foreach(s.tablas, _tabla),
-                    width="100%",
-                ),
-            ),
-            rx.text(
-                "Salud a las ",
-                s.salud_hora,
-                " · indicadores a las ",
-                s.estadisticas_hora,
-                size="1",
-                color_scheme="gray",
-            ),
-            spacing="3",
-            width="100%",
-        ),
-        width="100%",
-    )
-
-
 def _panel() -> rx.Component:
     P = PanelState
     return rx.vstack(
@@ -281,7 +139,10 @@ def _panel() -> rx.Component:
             align="center",
         ),
         rx.grid(
-            rx.foreach(P.servicios, _tarjeta), columns=rx.breakpoints(initial="1", md="2"), spacing="4", width="100%"
+            rx.foreach(P.servicios, tarjeta_servicio),
+            columns=rx.breakpoints(initial="1", md="2"),
+            spacing="4",
+            width="100%",
         ),
         width="100%",
         spacing="4",
