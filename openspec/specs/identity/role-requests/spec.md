@@ -230,14 +230,15 @@ con el email y el nombre del usuario, el servicio y quién decidió y cuándo;
 
 ### Requirement: Aprobación
 `POST /api/v1/admin/role-requests/{id}/approve` SHALL pasar la solicitud a `aprobada`, agregar el rol al
-usuario y registrar los eventos en una sola transacción, y responder 200. SHALL exigir un token de
+usuario y registrar los eventos en una sola transacción, y responder 200. Los eventos de roles que publica
+SHALL llevar el `solicitud_id` de la solicitud. SHALL exigir un token de
 usuario con `admin` o `identity:admin` y que el actor pueda asignar ese rol a esa cuenta. Aprobar `admin`
 o `event_owner` SHALL quitar `customer` en la misma transacción.
 
 #### Scenario: Aprobar
 - **GIVEN** una solicitud pendiente de `event_owner`
 - **WHEN** un admin la aprueba
-- **THEN** se responde 200 con estado `aprobada` y quién decidió, el usuario tiene el rol y ya no tiene `customer`, y se publican `SolicitudRolAprobada`, `RolAsignado` y `RolRevocado` de `customer`
+- **THEN** se responde 200 con estado `aprobada` y quién decidió, el usuario tiene el rol y ya no tiene `customer`, y se publican `SolicitudRolAprobada`, `RolAsignado` y `RolRevocado` de `customer`, los dos últimos con el `solicitud_id`
 
 #### Scenario: Rol visible al renovar la sesión
 - **GIVEN** un usuario con sesión abierta cuya solicitud se aprobó
@@ -306,8 +307,9 @@ ni de cuentas ajenas que tienen `admin` o `identity:admin`. SHALL responder 403 
 
 ### Requirement: Eventos de solicitudes
 Identity SHALL publicar por outbox `SolicitudRolCreada`, `SolicitudRolAprobada`, `SolicitudRolRechazada` y
-`SolicitudRolCancelada` (versión 1) en el stream de solicitudes, con id, usuario, rol, servicio, referencia
-y, si la hubo, quién decidió. MUST NOT incluir resumen, link, email ni nombre.
+`SolicitudRolCancelada` (versión 1) en el stream `identity.solicitud_rol`, con un tope aproximado de 10.000
+mensajes, con id, usuario, rol, servicio, referencia y, si la hubo, quién decidió. MUST NOT incluir
+resumen, link, email ni nombre.
 
 #### Scenario: Contenido
 - **WHEN** un admin aprueba una solicitud con referencia `tramite-7`
@@ -317,6 +319,10 @@ y, si la hubo, quién decidió. MUST NOT incluir resumen, link, email ni nombre.
 - **GIVEN** Redis no responde
 - **WHEN** un admin rechaza una solicitud
 - **THEN** se responde 200 y el evento se publica cuando Redis vuelve
+
+#### Scenario: Stream de solicitudes
+- **WHEN** un usuario crea una solicitud de rol
+- **THEN** `SolicitudRolCreada` se publica en `identity.solicitud_rol`
 
 ### Requirement: Página de solicitudes
 `/admin/solicitudes` SHALL mostrar las solicitudes a un `admin` o `identity:admin`: por defecto las

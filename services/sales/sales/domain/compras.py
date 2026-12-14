@@ -72,7 +72,8 @@ class SolicitudDeCheckout:
 
 @dataclass(frozen=True)
 class DatosDeEvento:
-    """Lo que payments necesita del evento (desde `estado_venta_evento`)."""
+    """Lo que payments necesita del evento (desde `estado_venta_evento`), más el lugar y la imagen
+    para el banner de la página de la compra (etapa2-sales-compra-visual), que no van a payments."""
 
     evento_id: str
     nombre: str
@@ -80,6 +81,8 @@ class DatosDeEvento:
     estado: EstadoVenta
     inicia_en: datetime
     finaliza_en: datetime
+    lugar: str | None = None
+    imagen_hero: str | None = None
 
 
 @dataclass(frozen=True)

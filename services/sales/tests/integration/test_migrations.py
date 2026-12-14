@@ -22,6 +22,8 @@ REVISION_COMPRAS = "b7d1c4e9a2f0"
 REVISION_IDS_TEXTO = "c3e8a5f1d6b2"
 REVISION_INVITADO = "d4f2a7c9e1b3"
 REVISION_CHECKOUT_INVITADO = "e7b3c1d9a5f2"
+REVISION_COMPRA_CONFIRMADA = "f2a6c8e4b1d7"
+DESCRIPTIVOS = {"lugar", "imagen_hero", "imagen_tile"}
 
 
 def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
@@ -570,3 +572,27 @@ def test_bajar_la_migracion_de_la_compra_confirmada(engine, database_url):
         result = run_migrations(database_url)
         assert result.returncode == 0, result.stdout + result.stderr
     assert "envio_confirmacion" in inspect(engine).get_table_names(schema="sales")
+
+
+def test_descriptivos_del_evento_nulos_de_200(engine):
+    columnas = {c["name"]: c for c in inspect(engine).get_columns("estado_venta_evento", schema="sales")}
+    for nombre in DESCRIPTIVOS:
+        assert columnas[nombre]["nullable"] is True
+        assert columnas[nombre]["type"].length == 200
+
+
+def test_bajar_la_migracion_de_los_descriptivos(engine, database_url):
+    from conftest import run_migrations
+
+    _vaciar(engine)
+    try:
+        result = alembic(database_url, "downgrade", REVISION_COMPRA_CONFIRMADA)
+        assert result.returncode == 0, result.stdout + result.stderr
+        columnas = {c["name"] for c in inspect(engine).get_columns("estado_venta_evento", schema="sales")}
+        assert not columnas & DESCRIPTIVOS
+        assert "envio_confirmacion" in inspect(engine).get_table_names(schema="sales")
+    finally:
+        result = run_migrations(database_url)
+        assert result.returncode == 0, result.stdout + result.stderr
+    columnas = {c["name"] for c in inspect(engine).get_columns("estado_venta_evento", schema="sales")}
+    assert columnas >= DESCRIPTIVOS

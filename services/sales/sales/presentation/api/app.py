@@ -12,7 +12,7 @@ from fastapi import FastAPI
 
 from sales.container import Container, get_container
 from sales.infrastructure.tareas import TareaPeriodica
-from sales.presentation.api import comprador, compras, health, inventario, invitado, reservas, sesion
+from sales.presentation.api import cache, comprador, compras, health, inventario, invitado, reservas, sesion
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("sales.api")
@@ -49,13 +49,24 @@ def envio_de_confirmaciones(container: Container):
     return trabajo
 
 
+def sincronizacion_catalogo(container: Container):
+    """Trabajo asíncrono de la tarea de sincronización: pide el token de servicio en el event
+    loop (para la consulta individual) y corre el ciclo desde el listado en un hilo."""
+
+    async def trabajo() -> int:
+        caso = await container.sincronizar_catalogo()
+        return await asyncio.to_thread(caso.ejecutar)
+
+    return trabajo
+
+
 def tareas(container: Container) -> list[TareaPeriodica]:
     """La sincronización con catalog corre primero al arrancar y después cada
     `CATALOG_SYNC_INTERVALO_SEGUNDOS`; si catalog no responde, reintenta con backoff."""
     return [
         TareaPeriodica(
             "sincronizacion_catalog",
-            container.sincronizar_catalogo().ejecutar,
+            sincronizacion_catalogo(container),
             float(container.settings.catalog_sync_intervalo_segundos),
         ),
         TareaPeriodica(
@@ -90,6 +101,7 @@ async def lifespan(app: FastAPI):
     corriendo = [asyncio.create_task(t.run(stop)) for t in tareas(container)]
     log.info("sales_iniciado")
     avisar_verificacion_apagada(container.settings)
+    _ = container.cache_inventario  # la arma al arrancar: apagada, loguea `cache_deshabilitada`
     try:
         yield
     finally:
@@ -113,5 +125,6 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(invitado.router)
     app.include_router(comprador.router)
     app.include_router(compras.router)
+    app.include_router(cache.router)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app

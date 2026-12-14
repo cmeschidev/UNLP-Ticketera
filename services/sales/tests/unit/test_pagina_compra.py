@@ -163,7 +163,9 @@ async def test_actualizar_del_dueno(usar):
     s.orden_id, s.estado_orden = 77, "PENDIENTE"
     assert await CompraState.actualizar.fn(s) is None
     assert s.estado_orden == "PAGADA"
-    assert [(t.sector, t.lugar, t.precio) for t in s.tickets] == [("Platea", "Fila A, asiento 1", "$ 15.000,00")]
+    assert [(t.sector, t.ubicacion, t.precio, t.estado) for t in s.tickets] == [
+        ("Platea", "Fila A · Asiento 1", "$ 15.000,00", "Válida")
+    ]
     assert compras.llamadas == [(77, uuid.UUID(DUENO), False)]
 
 
@@ -259,7 +261,7 @@ def test_la_compra_oculta_mis_entradas_al_invitado():
     from sales.presentation.pages.compra import compra_page
 
     render = json.dumps(compra_page().render(), default=str, ensure_ascii=False)
-    assert "es_invitado" in render and "Mis entradas" in render
+    assert "es_invitado" in render and "Ver mis entradas" in render and "Ver mi compra" in render
 
 
 # --- etapa2-sales-compra-confirmada, tarea 5.3: aviso del código de compra ------------------------
@@ -292,3 +294,85 @@ def test_el_aviso_pide_compra_pagada_de_invitado_con_email():
     render = json.dumps(compra_page().render(), default=str, ensure_ascii=False)
     assert "para volver a ver tus entradas desde cualquier dispositivo" in render
     assert "/mi-compra" in render and "email_comprador" in render
+
+
+# --- etapa2-sales-compra-visual: chip, resumen y banner del evento --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("estado", "texto", "clase"),
+    [
+        ("PAGADA", "Compra confirmada", "tk-me-chip--exito"),
+        ("PENDIENTE", "Procesando tu pago", "tk-me-chip"),
+        ("VENCIDA", "El pago venció", "tk-me-chip--error"),
+        ("CANCELADA", "Compra cancelada", "tk-me-chip--neutro"),
+    ],
+)
+def test_chip_de_cada_estado(estado, texto, clase):
+    assert compra_module.chip_de(estado)[0] == texto
+    assert clase in compra_module.chip_de(estado)[1].split()
+
+
+def test_resumen_cuenta_los_items_de_la_reserva_aunque_el_pago_este_pendiente():
+    v = vista("PENDIENTE")
+    v.reserva = SimpleNamespace(id=5, items=[1, 2])
+    assert compra_module.resumen_de(v) == "2 entradas · Total $ 15.000,00"
+
+
+def test_resumen_sin_items_cuenta_los_tickets_en_singular():
+    assert compra_module.resumen_de(vista("PAGADA", tickets=[ticket()])) == "1 entrada · Total $ 15.000,00"
+
+
+def test_resumen_sin_items_ni_tickets_muestra_solo_el_total():
+    assert compra_module.resumen_de(vista("PENDIENTE")) == "Total $ 15.000,00"
+
+
+def test_banner_con_los_datos_del_evento():
+    from datetime import UTC, datetime
+
+    v = vista("PAGADA")
+    v.evento = SimpleNamespace(
+        inicia_en=datetime(2026, 12, 21, 23, 0, tzinfo=UTC),
+        lugar="Teatro Argentino",
+        imagen_hero="eventos/recital-hero.jpg",
+    )
+    s = SimpleNamespace()
+    compra_module.aplicar_evento(s, v, "http://localhost:3001/")
+    assert (s.evento, s.evento_inicial, s.evento_fecha, s.evento_lugar, s.evento_imagen) == (
+        "Recital",
+        "R",
+        "Lun 21/12/2026 · 20:00 h",
+        "Teatro Argentino",
+        "http://localhost:3001/eventos/recital-hero.jpg",
+    )
+
+
+def test_banner_sin_datos_del_evento_muestra_el_nombre_y_la_inicial():
+    v = vista("PAGADA")
+    v.evento_nombre = ""
+    s = SimpleNamespace()
+    compra_module.aplicar_evento(s, v, "http://localhost:3001")
+    assert (s.evento, s.evento_inicial, s.evento_fecha, s.evento_lugar, s.evento_imagen) == (
+        "Evento 900001",
+        "E",
+        "",
+        "",
+        "",
+    )
+
+
+async def test_la_carga_arma_chip_resumen_y_link_al_catalogo(usar):
+    usar(vista("PAGADA", tickets=[ticket()]))
+    s = state()
+    await CompraState.on_load.fn(s)
+    assert (s.chip_texto, s.resumen) == ("Compra confirmada", "1 entrada · Total $ 15.000,00")
+    assert s.catalogo_url and s.evento_inicial == "R"
+
+
+def test_la_pagina_muestra_banner_talones_y_acciones():
+    from sales.presentation.pages.compra import compra_page
+
+    render = json.dumps(compra_page().render(), default=str, ensure_ascii=False)
+    for texto in ("tk-me-imagen--banner", "tk-cp-resumen", "tk-entrada--fila", "Seguir explorando eventos"):
+        assert texto in render
+    assert "Continuar el pago" in render and "Volver al evento" in render

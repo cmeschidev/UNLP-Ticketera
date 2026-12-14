@@ -91,9 +91,15 @@ class AvisoFake:
 
 @dataclass
 class DirectorioFake:
+    """`contactos`: user_id → email; `nombres`: user_id → nombre (opcional); `admins`: los user_id que devuelve
+    `contactos_admin`, en ese orden. `caido` hace fallar las dos consultas con una falla transitoria."""
+
     contactos: dict[str, str] = field(default_factory=dict)
     caido: bool = False
     consultas: list[str] = field(default_factory=list)
+    nombres: dict[str, str] = field(default_factory=dict)
+    admins: list[str] = field(default_factory=list)
+    consultas_admins: int = 0
 
     def contacto(self, user_id: str) -> Contacto:
         self.consultas.append(user_id)
@@ -101,7 +107,13 @@ class DirectorioFake:
             raise FallaTransitoria("identity no disponible")
         if user_id not in self.contactos:
             raise FallaDefinitiva("destinatario_inexistente")
-        return Contacto(user_id, self.contactos[user_id])
+        return Contacto(user_id, self.contactos[user_id], self.nombres.get(user_id))
+
+    def contactos_admin(self) -> list[Contacto]:
+        self.consultas_admins += 1
+        if self.caido:
+            raise FallaTransitoria("identity no disponible")
+        return [Contacto(u, self.contactos[u], self.nombres.get(u)) for u in self.admins]
 
 
 class _Repos:
@@ -114,7 +126,8 @@ class _Repos:
     # NotificacionRepository
     def agregar(self, n: Notificacion) -> None:
         if n.event_id and any(
-            x.event_id == n.event_id and x.plantilla == n.plantilla for x in self.d.notificaciones.values()
+            (x.event_id, x.plantilla, x.user_id) == (n.event_id, n.plantilla, n.user_id)
+            for x in self.d.notificaciones.values()
         ):
             raise EventoDuplicado(n.event_id)
         self.d.notificaciones[n.id] = copy.deepcopy(n)

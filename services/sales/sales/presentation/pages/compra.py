@@ -6,6 +6,10 @@ el estado dentro de `async with self`, como exige Reflex.
 
 Primero prueba con la cookie del comprador invitado: si la orden es de ese token, la muestra sin
 resolver la sesión (etapa2-sales-checkout-invitado, design D9). Si no, sigue con la sesión o el login.
+
+La página (etapa2-sales-compra-visual) muestra el banner del evento con un chip según el estado, el
+resumen, las entradas como talones compactos y las acciones de cada estado. El banner y los talones son
+los de `/mis-entradas` (`componentes_evento`).
 """
 
 import asyncio
@@ -19,7 +23,16 @@ import reflex as rx
 from sales import container as container_module
 from sales.domain.errores import OrdenNoEncontrada
 from sales.presentation.invitado import token_de_cookies
-from sales.presentation.pages.entrada import EntradaState
+from sales.presentation.pages.componentes_evento import (
+    TicketEntradaVista,
+    banner_evento,
+    fila_ticket,
+    formatear_fecha,
+    inicial,
+    plural,
+    ticket_entrada_vista,
+    url_de_imagen,
+)
 from sales.presentation.pages.evento import _cargar_sesion_header, encabezado, formatear_ars
 from ticketera_auth import resolve_page_session
 from ticketera_logging import get_logger
@@ -28,6 +41,14 @@ log = get_logger("sales.pages.compra")
 
 INTERVALO_CONSULTA_SEGUNDOS = 5
 CONSULTAS_MAXIMAS = 24
+
+# Chip del banner por estado de la orden: texto y clase de color (design de etapa2-sales-compra-visual).
+CHIPS = {
+    "PAGADA": ("Compra confirmada", "tk-me-chip tk-me-chip--exito"),
+    "PENDIENTE": ("Procesando tu pago", "tk-me-chip"),
+    "VENCIDA": ("El pago venció", "tk-me-chip tk-me-chip--error"),
+    "CANCELADA": ("Compra cancelada", "tk-me-chip tk-me-chip--neutro"),
+}
 
 
 @dataclasses.dataclass
@@ -115,10 +136,33 @@ def tickets_de(vista) -> list[TicketCompraVista]:
     ]
 
 
+def chip_de(estado_orden: str) -> tuple[str, str]:
+    return CHIPS.get(estado_orden, (estado_orden, "tk-me-chip tk-me-chip--neutro"))
+
+
+def resumen_de(vista) -> str:
+    """ "2 entradas · Total $ 180,00": los ítems de la reserva, que existen aunque el pago esté pendiente."""
+    items = getattr(vista.reserva, "items", None) or ()
+    cantidad = len(items) or len(vista.tickets)
+    total = f"Total {formatear_ars(vista.orden.monto_total.valor)}"
+    return f"{plural(cantidad, 'entrada', 'entradas')} · {total}" if cantidad else total
+
+
+def aplicar_evento(s, vista, catalog_ui_url: str) -> None:
+    """Banner: nombre, fecha, lugar e imagen del evento; sin datos, solo el nombre y la inicial."""
+    evento = getattr(vista, "evento", None)
+    s.evento = vista.evento_nombre or f"Evento {vista.orden.evento_id}"
+    s.evento_inicial = inicial(s.evento)
+    s.evento_fecha = formatear_fecha(evento.inicia_en) if evento is not None else ""
+    s.evento_lugar = (evento.lugar or "") if evento is not None else ""
+    s.evento_imagen = url_de_imagen(evento.imagen_hero, catalog_ui_url) if evento is not None else ""
+
+
 def aplicar_estado(s, vista) -> None:
-    """Lo que cambia al actualizar: estado, tickets y acceso al checkout vigente."""
+    """Lo que cambia al actualizar: estado, chip, tickets y acceso al checkout vigente."""
     s.estado_orden = vista.orden.estado.value
-    s.tickets = tickets_de(vista)
+    s.chip_texto, s.chip_clase = chip_de(s.estado_orden)
+    s.tickets = [ticket_entrada_vista(t) for t in vista.tickets]
     s.checkout_url = str(getattr(vista.orden, "checkout_url", None) or "")
     # Sin una consulta exitosa a payments no se ofrece el link: puede estar vencido.
     s.puede_continuar_pago = bool(
@@ -132,9 +176,17 @@ class CompraState(rx.State):
     reserva_id: int = 0
     evento_id: str = ""
     evento: str = ""
+    evento_inicial: str = ""
+    evento_fecha: str = ""
+    evento_lugar: str = ""
+    evento_imagen: str = ""  # URL en catalog, o "" si el evento no tiene imagen
     estado_orden: str = ""
+    chip_texto: str = ""
+    chip_clase: str = "tk-me-chip"
     monto: str = ""
-    tickets: list[TicketCompraVista] = []
+    resumen: str = ""
+    catalogo_url: str = "http://localhost:3002/events"  # se completa con CATALOG_UI_URL al cargar
+    tickets: list[TicketEntradaVista] = []
     checkout_url: str = ""
     puede_continuar_pago: bool = False
     es_invitado: bool = False
@@ -162,8 +214,11 @@ class CompraState(rx.State):
         self.orden_id = vista.orden.id or orden_id
         self.reserva_id = vista.reserva.id or 0
         self.evento_id = vista.orden.evento_id
-        self.evento = vista.evento_nombre or f"Evento {vista.orden.evento_id}"
+        catalog_ui_url = container_module.get_container().settings.catalog_ui_url
+        self.catalogo_url = f"{catalog_ui_url}/events"
+        aplicar_evento(self, vista, catalog_ui_url)
         self.monto = formatear_ars(vista.orden.monto_total.valor)
+        self.resumen = resumen_de(vista)
         aplicar_estado(self, vista)
         self.estado = "ok"
         if vista.orden.pendiente:
@@ -199,14 +254,18 @@ class CompraState(rx.State):
 ComprarState = CompraState
 
 
-def fila_ticket(t: TicketCompraVista) -> rx.Component:
-    return rx.table.row(
-        rx.table.cell(t.sector),
-        rx.table.cell(t.lugar),
-        rx.table.cell(t.precio),
-        rx.table.cell(t.codigo),
-        rx.table.cell(rx.button("Ver", on_click=EntradaState.abrir(t.codigo), variant="soft", size="1")),
+def chip_compra() -> rx.Component:
+    C = CompraState
+    return rx.el.span(
+        rx.cond(C.estado_orden == "PENDIENTE", rx.spinner(size="1")),
+        rx.cond(C.estado_orden == "PAGADA", rx.icon("check", size=14)),
+        C.chip_texto,
+        class_name=C.chip_clase,
     )
+
+
+def boton(texto: str, href) -> rx.Component:
+    return rx.link(rx.button(texto, size="3"), href=href, class_name="tk-cp-boton")
 
 
 def compra_contenido() -> rx.Component:
@@ -215,73 +274,65 @@ def compra_contenido() -> rx.Component:
     pagada = C.estado_orden == "PAGADA"
     vencida = C.estado_orden == "VENCIDA"
     return rx.vstack(
-        rx.el.div(
-            rx.heading("Compra #", C.orden_id, size="7"),
-            rx.text(C.evento, color="var(--tk-color-texto-suave)"),
-            rx.hstack(
-                rx.badge(
-                    rx.cond(
-                        pendiente,
-                        "Estamos procesando tu pago",
-                        rx.cond(pagada, "Compra confirmada", rx.cond(vencida, "El pago venció", C.estado_orden)),
-                    ),
-                    color_scheme=rx.cond(pagada, "green", rx.cond(vencida, "red", "blue")),
-                ),
-                rx.text("Total ", C.monto, weight="bold"),
-                justify="between",
-                width="100%",
-            ),
-            class_name="tk-tarjeta",
-            width="100%",
-        ),
-        rx.cond(
-            pendiente,
+        rx.el.section(
+            banner_evento(C.evento_inicial, C.evento_imagen, chip_compra(), C.evento, C.evento_fecha, C.evento_lugar),
             rx.el.div(
-                rx.text("Estamos procesando tu pago"),
-                rx.hstack(
-                    rx.button("Actualizar", on_click=C.actualizar, size="2"),
-                    rx.cond(
-                        C.puede_continuar_pago,
-                        rx.link("Continuar el pago", href=C.checkout_url, class_name="tk-link"),
-                        rx.fragment(),
-                    ),
-                    spacing="4",
-                    align="center",
+                rx.el.div(
+                    rx.text(C.resumen, weight="bold"),
+                    rx.text("Compra #", C.orden_id, size="2", color="var(--tk-color-texto-suave)"),
+                    class_name="tk-cp-resumen",
                 ),
-                class_name="tk-tarjeta",
-                width="100%",
-            ),
-            rx.fragment(),
-        ),
-        rx.cond(
-            pagada,
-            rx.el.div(
-                rx.heading("Tickets", size="4"),
-                rx.table.root(
-                    rx.table.header(
-                        rx.table.row(
-                            rx.table.column_header_cell("Sector"),
-                            rx.table.column_header_cell("Lugar"),
-                            rx.table.column_header_cell("Precio"),
-                            rx.table.column_header_cell("Código"),
-                            rx.table.column_header_cell("Detalle"),
-                        )
+                rx.cond(
+                    pendiente,
+                    rx.el.div(
+                        rx.text("Estamos confirmando tu pago. Tarda unos segundos y la página se actualiza sola."),
+                        rx.text(
+                            "Tus entradas aparecen acá cuando se confirme.",
+                            size="2",
+                            color="var(--tk-color-texto-suave)",
+                        ),
+                        rx.hstack(
+                            rx.button("Actualizar", on_click=C.actualizar, variant="soft", size="2"),
+                            rx.cond(
+                                C.puede_continuar_pago,
+                                rx.link("Continuar el pago", href=C.checkout_url, class_name="tk-link"),
+                            ),
+                            spacing="4",
+                            align="center",
+                        ),
+                        class_name="tk-cp-bloque",
                     ),
-                    rx.table.body(rx.foreach(C.tickets, fila_ticket)),
-                    width="100%",
                 ),
-                rx.cond(C.es_invitado, rx.fragment(), rx.link("Mis entradas", href="/mis-entradas")),
-                class_name="tk-tarjeta",
-                width="100%",
+                rx.cond(
+                    pagada,
+                    rx.el.div(
+                        rx.el.ul(rx.foreach(C.tickets, fila_ticket), class_name="tk-me-talones"),
+                        rx.el.div(
+                            rx.cond(
+                                C.es_invitado,
+                                boton("Ver mi compra", "/mi-compra"),
+                                boton("Ver mis entradas", "/mis-entradas"),
+                            ),
+                            rx.link("Seguir explorando eventos", href=C.catalogo_url, class_name="tk-link"),
+                            class_name="tk-cp-acciones",
+                        ),
+                        class_name="tk-cp-bloque",
+                    ),
+                ),
+                rx.cond(
+                    vencida,
+                    rx.el.div(
+                        rx.text("El tiempo para pagar terminó y las butacas se liberaron. Podés volver a elegirlas."),
+                        rx.el.div(boton("Volver al evento", "/eventos/" + C.evento_id), class_name="tk-cp-acciones"),
+                        class_name="tk-cp-bloque",
+                    ),
+                ),
+                class_name="tk-me-destacado__cuerpo",
             ),
-            rx.fragment(),
+            class_name="tk-tarjeta tk-me-destacado tk-cp",
+            aria_label="Tu compra",
         ),
-        rx.cond(
-            pagada & C.es_invitado & (C.email_comprador != ""),
-            aviso_codigo_de_compra(),
-            rx.fragment(),
-        ),
-        rx.cond(vencida, rx.link("← Volver al evento", href="/eventos/" + C.evento_id), rx.fragment()),
+        rx.cond(pagada & C.es_invitado & (C.email_comprador != ""), aviso_codigo_de_compra()),
         spacing="4",
         width="100%",
     )

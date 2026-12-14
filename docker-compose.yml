@@ -38,6 +38,9 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Tope de memoria sin desalojo (ADR-0003): Redis es compartido y guarda locks de butacas, así que
+    # nunca borra claves por su cuenta; las claves de caché y los límites tienen TTL.
+    command: ["redis-server", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -115,6 +118,8 @@ services:
       SERVICE_CLIENT_IDENTITY_SECRET: ${SERVICE_CLIENT_IDENTITY_SECRET:-dev-identity-secret-change-me}
       SERVICE_CLIENT_IDENTITY_ROLES: ${SERVICE_CLIENT_IDENTITY_ROLES:-notifications:send}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
+      # Envío directo del link de recuperación de contraseña (con el cliente identity, notifications:send)
+      NOTIFICATIONS_URL: ${NOTIFICATIONS_URL:-http://notifications:8005}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
@@ -156,6 +161,9 @@ services:
       <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:-catalog}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
+      # Caché en Redis (ADR-0003): se apaga para las corridas sin caché del stress test.
+      CATALOG_CACHE_HABILITADA: ${CATALOG_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
@@ -203,6 +211,9 @@ services:
       <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://sales:${SALES_DB_PASSWORD:-sales}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
+      # Caché en Redis (ADR-0003): se apaga para las corridas sin caché del stress test.
+      SALES_CACHE_HABILITADA: ${SALES_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
@@ -216,6 +227,8 @@ services:
       CATALOG_SYNC_INTERVALO_SEGUNDOS: ${CATALOG_SYNC_INTERVALO_SEGUNDOS:-60}
       SALES_DURACION_EVENTO_HORAS: ${SALES_DURACION_EVENTO_HORAS:-3}
       SALES_OWNER_PROVISORIO_ID: ${SALES_OWNER_PROVISORIO_ID:-00000000-0000-4000-8000-000000000001}
+      SALES_CACHE_HABILITADA: ${SALES_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
       PAYMENTS_API_URL: ${PAYMENTS_API_URL:-http://payments:8004}
       PAYMENTS_TIMEOUT_SECONDS: ${PAYMENTS_TIMEOUT_SECONDS:-5}
       SALES_UI_URL: ${SALES_UI_URL:-http://localhost:3003}
@@ -371,6 +384,8 @@ services:
       NOTIFICATIONS_BACKOFF_SEGUNDOS: ${NOTIFICATIONS_BACKOFF_SEGUNDOS:-30}
       NOTIFICATIONS_MAX_INTENTOS: ${NOTIFICATIONS_MAX_INTENTOS:-6}
       NOTIFICATIONS_RECLAMO_SEGUNDOS: ${NOTIFICATIONS_RECLAMO_SEGUNDOS:-60}
+      # Leer los streams de la Etapa III (sales.cortesia); apagado hasta que sales publique cortesías
+      NOTIFICATIONS_CONSUMIR_ETAPA_III: ${NOTIFICATIONS_CONSUMIR_ETAPA_III:-false}
       # Secretos de los envíos pendientes (Fernet; varias claves separadas por coma para rotar).
       # El valor por defecto es SOLO para desarrollo.
       NOTIFICATIONS_CLAVE_CIFRADO: ${NOTIFICATIONS_CLAVE_CIFRADO:-PWlAKk5zHZHWHrvkPnWpH7FT_O4nCO2y6sico1nu6t8=}

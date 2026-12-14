@@ -32,6 +32,7 @@ KEYPAIR = generate_keypair("k-int")
 TABLES = ("notificacion", "idempotencia_envio", "log_entry", "plantilla")
 MIGRACION_COLA = SERVICE_DIR / "alembic" / "versions" / "9c3e5b7a2d41_cola_y_plantillas.py"
 MIGRACION_COMPRA = SERVICE_DIR / "alembic" / "versions" / "b7e4d2a9c513_plantillas_de_compra.py"
+MIGRACION_IDENTITY = SERVICE_DIR / "alembic" / "versions" / "d4a1f7c3e925_plantillas_de_identity.py"
 
 
 def _modulo(ruta: Path):
@@ -42,8 +43,8 @@ def _modulo(ruta: Path):
 
 
 def sembrar_plantillas_del_sistema(conn) -> None:
-    """Las cuatro plantillas del sistema, como las dejan las migraciones."""
-    for migracion in (MIGRACION_COLA, MIGRACION_COMPRA):
+    """Las doce plantillas del sistema, como las dejan las migraciones."""
+    for migracion in (MIGRACION_COLA, MIGRACION_COMPRA, MIGRACION_IDENTITY):
         _modulo(migracion).sembrar(conn, PlantillaRow.__table__)
 
 

@@ -27,7 +27,7 @@ import reflex as rx
 from reflex.config import get_config
 
 from sales import container as container_module
-from sales.application.inventario import ConsultarDisponibilidad, Disponibilidad
+from sales.application.inventario import Disponibilidad
 from sales.application.reservas import PedidoDeInvitado
 from sales.domain.errores import (
     AsientosNoDisponibles,
@@ -280,7 +280,7 @@ def _ids_del_sector(sec: SectorVista) -> set[int]:
 async def cargar_disponibilidad(s, evento_id: str, *, conservar: bool = False) -> None:
     """Carga la disponibilidad. Con `conservar`, mantiene la selección que sigue siendo válida."""
     c = container_module.get_container()
-    caso = ConsultarDisponibilidad(c.lectura)
+    caso = c.consultar_disponibilidad()
     try:
         d = await asyncio.to_thread(caso.ejecutar, evento_id)
     except EventoNoEncontrado:

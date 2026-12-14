@@ -21,6 +21,7 @@ def test_migracion_crea_las_tablas_en_el_schema_identity(engine):
         "cliente_servicio",
         "cliente_servicio_rol",
         "solicitud_rol",
+        "token_recuperacion",
     } <= tablas
     assert inspector.get_table_names(schema="public") == []
     with engine.connect() as conn:
@@ -184,6 +185,63 @@ def test_customer_minimo_repara_las_cuentas_sin_rol_de_negocio(engine, database_
         run_migrations(database_url, "downgrade", "c4e1a7d2f905")
     result = run_migrations(database_url, "upgrade", "head")
     assert result.returncode == 0, result.stderr
+
+
+def test_streams_con_punto_renombra_el_outbox_y_vuelve(engine, database_url):
+    """La migración pasa las filas del outbox a `identity.<agregado>` y el downgrade las devuelve."""
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", "673363b0e71b")
+    assert result.returncode == 0, result.stderr
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM outbox WHERE event_id LIKE 'ev-mig-%'"))
+            for i, stream in enumerate(("identity:events:usuario", "identity:events:solicitud_rol")):
+                conn.execute(
+                    text(
+                        "INSERT INTO outbox (event_id, event_type, version, stream, payload, occurred_at)"
+                        " VALUES (:id, 'X', 1, :stream, '{}', now())"
+                    ),
+                    {"id": f"ev-mig-{i}", "stream": stream},
+                )
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+
+    def streams():
+        with engine.connect() as conn:
+            filas = conn.execute(text("SELECT stream FROM outbox WHERE event_id LIKE 'ev-mig-%' ORDER BY event_id"))
+            return [s for (s,) in filas]
+
+    try:
+        assert streams() == ["identity.usuario", "identity.solicitud_rol"]
+        result = run_migrations(database_url, "downgrade", "673363b0e71b")
+        assert result.returncode == 0, result.stderr
+        assert streams() == ["identity:events:usuario", "identity:events:solicitud_rol"]
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM outbox WHERE event_id LIKE 'ev-mig-%'"))
+
+
+def test_downgrade_de_token_recuperacion_y_vuelta(engine, database_url):
+    """El downgrade borra solo la tabla de tokens de recuperación y se vuelve a aplicar."""
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", "e5b2c8d1f047")
+    assert result.returncode == 0, result.stderr
+    try:
+        tablas = set(inspect(engine).get_table_names(schema="identity"))
+        assert "token_recuperacion" not in tablas and "usuario" in tablas
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    inspector = inspect(engine)
+    assert inspector.get_pk_constraint("token_recuperacion")["constrained_columns"] == ["usuario_id"]
+    assert [tuple(c["column_names"]) for c in inspector.get_unique_constraints("token_recuperacion")] == [
+        ("token_hash",)
+    ]
 
 
 def test_el_modelo_coincide_con_las_migraciones(database_url):

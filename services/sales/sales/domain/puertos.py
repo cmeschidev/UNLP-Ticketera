@@ -74,6 +74,41 @@ class RepositorioInventario(Protocol):
 UnidadDeTrabajo = Callable[[], AbstractContextManager[RepositorioInventario]]
 
 
+class CacheDeInventario(Protocol):
+    """Copia del inventario de cada evento para mostrar la disponibilidad (ADR-0003).
+
+    Nunca decide una reserva. Ninguna operación lanza: si la caché falla, `leer` devuelve `None` y
+    `escribir` no hace nada. Después del commit de cada cambio de inventario hay que reescribir la
+    copia del evento (`RefrescarDisponibilidad`). Hoy lo hacen `ReservarEntradas`,
+    `VencerReservas.vencer`, `AplicarResultadoDePago`, `VencerOrdenSinIntento`,
+    `SincronizarInventario` y `SuspenderEvento`: un caso de uso nuevo que cambie el inventario
+    tiene que sumarse a esa lista.
+    """
+
+    def leer(self, evento_id: str) -> InventarioDeEvento | None:
+        """La copia vigente, o `None` si no hay o si la caché no respondió."""
+        ...
+
+    def escribir(self, inventario: InventarioDeEvento, leido_en: int, *, esperar: bool = True) -> None:
+        """Guarda la copia con su vencimiento corto. Una falla se ignora.
+
+        `leido_en` es `time.time_ns()` tomado **antes** de leer `inventario` de la base: una
+        escritura con una marca más vieja que la guardada se descarta, para que un refresco lento
+        no pise una copia más nueva. Con `esperar=False` la escritura sigue en segundo plano y no
+        demora a quien la pide (la usa la consulta sin copia)."""
+        ...
+
+
+class SinCache:
+    """Caché apagada: no guarda nada, así todas las lecturas van a la base."""
+
+    def leer(self, evento_id: str) -> InventarioDeEvento | None:
+        return None
+
+    def escribir(self, inventario: InventarioDeEvento, leido_en: int, *, esperar: bool = True) -> None:
+        return None
+
+
 class Reloj(Protocol):
     def ahora(self) -> datetime: ...
 
@@ -343,6 +378,10 @@ class TicketVista:
     usuario_id: uuid.UUID | None = None  # dueño del ticket, para decidir el acceso (no se expone)
     evento_finaliza_en: datetime | None = None
     invitado_id: uuid.UUID | None = None  # o el invitado dueño (etapa2-sales-checkout-invitado)
+    # Descriptivos del evento para mis entradas (etapa2-sales-mis-entradas-visual); nulos si catalog no los informó.
+    evento_lugar: str | None = None
+    evento_imagen_hero: str | None = None
+    evento_imagen_tile: str | None = None
 
 
 class LecturaDeCompras(Protocol):

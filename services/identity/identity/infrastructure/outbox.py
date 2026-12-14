@@ -1,9 +1,9 @@
-"""Relay del outbox a Redis Streams y limpieza de refresh tokens vencidos.
+"""Relay del outbox a Redis Streams y limpieza de refresh tokens y tokens de recuperación viejos.
 
 Cada ciclo toma hasta 100 eventos pendientes con `FOR UPDATE SKIP LOCKED` (varias réplicas no
 se pisan), hace un `XADD` por evento y marca `published_at`. Si Redis falla, los eventos
 quedan pendientes y se reintentan con backoff de hasta 30 s. La entrega es at-least-once: los
-consumidores deduplican por `event_id`.
+consumidores deduplican por `event_id`. Cada stream guarda unos `MAXLEN_STREAM` mensajes como máximo.
 """
 
 import asyncio
@@ -23,6 +23,8 @@ from ticketera_logging import get_logger
 log = get_logger("identity.outbox")
 
 LOTE = 100
+# Tope aproximado de cada stream (ADR-0004): la fuente durable de un evento es el outbox.
+MAXLEN_STREAM = 10_000
 RETENCION_TOKENS_VENCIDOS = timedelta(days=30)
 
 
@@ -73,7 +75,7 @@ class OutboxRelay:
             ).all()
             try:
                 for fila_id, stream, payload in filas:
-                    self.client.xadd(stream, stream_fields(payload))
+                    self.client.xadd(stream, stream_fields(payload), maxlen=MAXLEN_STREAM, approximate=True)
                     session.execute(update(OutboxRow).where(OutboxRow.id == fila_id).values(published_at=self._now()))
                     publicados += 1
             except redis.RedisError:
@@ -84,11 +86,15 @@ class OutboxRelay:
 
     def limpiar_vencidos(self) -> int:
         with SqlUnitOfWork(self.engine) as uow:
-            borrados = uow.sesiones.borrar_vencidos(self._now() - RETENCION_TOKENS_VENCIDOS)
+            antes_de = self._now() - RETENCION_TOKENS_VENCIDOS
+            borrados = uow.sesiones.borrar_vencidos(antes_de)
+            recuperaciones = uow.recuperaciones.borrar_viejos(antes_de)
             uow.commit()
         self._last_cleanup = self._now()
         if borrados:
             log.info("refresh_tokens_vencidos_borrados", borrados=borrados)
+        if recuperaciones:
+            log.info("tokens_recuperacion_borrados", borrados=recuperaciones)
         return borrados
 
     def _cleanup_due(self) -> bool:

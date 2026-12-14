@@ -48,3 +48,17 @@ class SesionEmitida:
 
     def __repr__(self) -> str:
         return f"SesionEmitida(usuario_id={self.usuario_id!r}, rota_refresh={self.refresh is not None})"
+
+
+@dataclass(frozen=True)
+class ContactoView:
+    """Lo que un servicio necesita para escribirle a una persona."""
+
+    user_id: str
+    email: str
+    nombre: str
+    registro_pendiente: bool = False  # true solo para los usuarios provisionales (Etapa III)
+
+    @classmethod
+    def de(cls, usuario: Usuario) -> "ContactoView":
+        return cls(user_id=usuario.id, email=usuario.email.valor, nombre=usuario.nombre)
