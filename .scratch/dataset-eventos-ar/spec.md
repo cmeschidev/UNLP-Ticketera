@@ -324,3 +324,6 @@ paquete del workspace. Ningún servicio lo usa en producción: es un dataset fue
 - **2026-12-13:** vuelve a haber Etapa III, con las entradas de cortesía
   (`.scratch/entradas-de-cortesia/`). No cambia nada de este dataset ni de los pendientes de la Etapa II
   que lo usan.
+- **2026-12-14:** el adaptador de carga entrega `ciudad` y `provincia` a Catalog (#256, #257)
+  y la suite del dataset pasó en el SHA de [validación integral](../../docs/validacion-recommendations-etapa2.md).
+  Esto no cambia el estado de otros trabajos del dataset ni acredita una carga masiva en producción.

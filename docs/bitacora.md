@@ -1675,6 +1675,38 @@ habilitada.
 - `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
   el `up --build` completo falla. La verificación levantó solo los servicios necesarios.
 
+## 2026-12-14 — etapa2-identity-estadisticas (Etapa 2)
+
+**Resumen:** identity es el primer servicio que publica `GET /api/v1/estadisticas` con el contrato de
+`ticketera-estadisticas`. El dashboard ya muestra sus indicadores:
+- usuarios activos y desactivados;
+- la tabla de usuarios activos por rol;
+- las solicitudes de roles pendientes;
+- los eventos del outbox sin publicar.
+
+Se agregó la spec `identity/service-statistics`.
+
+**Decisiones:**
+- Autorización estricta: `identity:stats_reader` solo vale en un token de servicio, y `admin` o
+  `identity:admin` solo en uno de usuario. Con `require_roles(..., servicios=True)`, una persona a la que
+  le asignaran el rol de lectura podría ver las estadísticas. El README de `ticketera-estadisticas` ahora
+  recomienda esta forma.
+- La salud usa los mismos chequeos que `/health/ready`, movidos a `api/dependencias.py`:
+  - con la base y Redis disponibles, `ok`;
+  - con Redis caído, `degradado`, con indicadores;
+  - con la base caída, 200 con salud `caido` y sin indicadores.
+- Los conteos se hacen en cada pedido, sin caché en identity: el dashboard ya guarda la respuesta 25 s.
+- La rama salió de `dev`, porque `service/identity` no tenía el paquete; se sincronizó con el PR #259.
+
+**Problemas y hallazgos:**
+- Un escenario de la spec ponía `customer` y `event_owner` en la misma cuenta, cuando son excluyentes.
+  Se corrigió.
+- En `dev`, `recommendations` queda `unhealthy`: el healthcheck del compose consulta `/api/v1/health` y
+  el servicio expone `/health`. Queda para un change de platform.
+- Con Redis detenido, identity responde `degradado` en unos 4 s, porque Docker resuelve lento el nombre
+  del contenedor detenido. El dashboard corta a los 3 s y lo muestra con `timeout`, y pedir un token de
+  servicio sin Redis también es lento. Queda para un change de platform: subir el timeout del dashboard
+  o hacer que el limitador de identity falle rápido.
 ## 2026-12-14 — etapa2-platform-recommendations-healthcheck (Etapa 2)
 
 **Resumen:** `recommendations` deja de quedar `unhealthy`: su healthcheck del compose pasa a
@@ -1719,3 +1751,74 @@ no disponibles" de `dashboard/status-panel`.
   El tercer intento anduvo.
 - En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
   servicios que usan Redis `degradado` y sin indicadores por `timeout`.
+
+## 2026-12-14 — etapa2-catalog-localidad-estructurada (Etapa 2)
+
+**Resumen:** localidad opcional en el evento, filtros de ciudad, provincia y tipo en el
+listado, y adaptación de la carga del dataset. Se actualizó `catalog/event-catalog`.
+**Decisiones:** backfill conservador y compatibilidad para eventos sin localidad.
+**Problemas:** una dirección histórica no identifica necesariamente la ciudad; lo no
+inferible queda sin completar. Integraciones #246 y #257.
+
+## 2026-12-14 — etapa2-sales-recommendations-contratos (Etapa 2)
+
+**Resumen:** se agregó `sales/recommendations-data`: historial de compras confirmadas
+y vendidos por evento.
+**Decisiones:** agregados SQL de tickets válidos y órdenes pagadas, solo para el cliente
+con el rol debidamente autorizado; sin acceso directo a la base de Sales. Integración #252.
+**Problemas:** las recomendaciones ya cacheadas se actualizan por TTL después de una compra.
+
+## 2026-12-14 — etapa2-recommendations-servicio-base (Etapa 2)
+
+**Resumen:** sexto microservicio, schema propio, preferencias y vistas deduplicadas;
+se agregó `recommendations/preferences`.
+**Decisiones:** persistencia propia y cliente de servicio de Identity; UI propia en 3006
+y API en 8006. Integraciones #254, #257 y #269.
+**Problemas:** el correctivo #269 completó el aprovisionamiento desde `.env.example` y
+alineó el puerto interno de la UI con el entrypoint.
+
+## 2026-12-14 — etapa2-recommendations-motor (Etapa 2)
+
+**Resumen:** tres estrategias deterministas en `recommendations/engine`, con variantes
+anónima y autenticada y motivos derivados de señales observables.
+**Decisiones:** ponderaciones normalizadas por señal disponible, consumo de Catalog y
+Sales por API y exclusión de eventos comprados o con venta cerrada. Ver ADR-0005.
+**Problemas:** la evaluación offline es sintética; no acredita precisión con usuarios reales.
+
+## 2026-12-14 — etapa2-recommendations-cache (Etapa 2)
+
+**Resumen:** caché de candidatos, vendidos y resultados, estadísticas, invalidación y
+fallback. Se agregó `recommendations/cache` y se amplió `recommendations/engine`.
+**Decisiones:** TTL de 60 s por defecto, invalidación por preferencias/vista, y último
+barrido de Catalog utilizable hasta 300 s. No se cachean resultados parciales como normales.
+**Problemas:** HTTP 200 en 27,56 s con Redis detenido; otro intento agotó 22 s. No se
+considera acotada la latencia degradada. Ver ADR-0003.
+
+## 2026-12-14 — etapa2-catalog-recomendaciones-ui (Etapa 2)
+
+**Resumen:** nueva spec `catalog/landing-recommendations` para la integración de la
+landing, el filtro de localidad, preferencias y el registro de vistas.
+**Decisiones:** la landing consume el motor en servidor, muestra motivos sin puntajes y
+se mantiene usable si el motor no responde. Integración #267 (#263 en Catalog).
+**Problemas:** el layout móvil y sus controles forman parte de la spec; no se repitieron
+las verificaciones visuales históricas en el cierre documental.
+
+## 2026-12-14 — etapa2-catalog-sales-inventario-directo (Etapa 2)
+
+**Resumen:** se actualizó el alcance HTTP de `catalog/event-contract` y
+`sales/inventory-sync`: Sales sincroniza el inventario por ID tras un aviso y mantiene
+la reconciliación periódica por listado.
+**Decisiones:** se reutiliza el endpoint autenticado de Catalog, sin agregar índices ni
+fallback al escaneo en la consulta individual.
+**Problemas:** Redis Streams, outbox transaccional y versionado incremental de eventos
+siguen pendientes de alineación; `version_evento: 1` no implementa versionado.
+
+## 2026-12-14 — Validación integrada de Recommendations (Etapa 2)
+
+**Resumen:** en `91e3ced0dbd951380bb48bd4c10584d40aa454f7` pasaron 5.018 pruebas,
+sin fallos, errores ni omitidas; también lock, Ruff, OpenSpec estricto y Compose.
+**Decisiones:** entorno aislado para probar navegación, preferencias y vistas, compra
+simulada, contratos HTTP, filtros, caché, degradación y recuperación.
+**Problemas:** degradación lenta sin Redis y evaluación de calidad sintética. Ver
+[evidencia y limitaciones](validacion-recommendations-etapa2.md). No es un cierre de
+etapa en `main` ni un tag de entrega.

@@ -10,6 +10,9 @@ El sistema es un monorepo de microservicios en Python ([Reflex](https://reflex.d
 interfaz y el backend), con PostgreSQL (un schema y un usuario por servicio) y Redis, y se
 levanta completo con Docker.
 
+Ver [Arquitectura de la Etapa II](docs/arquitectura.md) y el
+[registro de validación de Recommendations](docs/validacion-recommendations-etapa2.md).
+
 ## Estructura del monorepo
 
 ```text
@@ -24,6 +27,7 @@ levanta completo con Docker.
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
 │   ├── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
+│   ├── recommendations/      # motor, preferencias y vistas (interfaz :3006, API :8006)
 │   ├── simulador/            # simulador de carga con Locust (perfil simulador, interfaz :8089)
 │   └── dashboard/            # estado del sistema, solo admin (interfaz :3007, API :8007)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
@@ -79,6 +83,8 @@ docker compose build catalog
 docker compose build sales
 docker compose build payments
 docker compose build notifications
+docker compose build recommendations
+docker compose build dashboard
 docker compose up --wait
 ```
 
@@ -99,6 +105,8 @@ docker compose up --wait
 | `payments` (API) | 8004 | `PAYMENTS_API_PORT` | `http://localhost:8004/docs` (Swagger) |
 | `notifications` (interfaz) | 3005 | `NOTIFICATIONS_UI_PORT` | `http://localhost:3005` |
 | `notifications` (API) | 8005 | `NOTIFICATIONS_API_PORT` | `http://localhost:8005/docs` (Swagger) |
+| `recommendations` (interfaz propia) | 3006 | `RECOMMENDATIONS_UI_PORT` | `http://localhost:3006`; la UI de recomendaciones para compradores está en Catalog |
+| `recommendations` (API) | 8006 | `RECOMMENDATIONS_API_PORT` | `http://localhost:8006/docs` (Swagger) |
 | `dashboard` (interfaz) | 3007 | `DASHBOARD_UI_PORT` | `http://localhost:3007` (solo admin) |
 | `dashboard` (API) | 8007 | `DASHBOARD_API_PORT` | `http://localhost:8007/docs` (Swagger) |
 | `mailpit` (mail simulado) | 8025 | `MAILPIT_UI_PORT` | `http://localhost:8025` (bandeja de entrada) |
@@ -106,7 +114,7 @@ docker compose up --wait
 | `simulador` (Locust, solo con el perfil `simulador`) | 8089, solo en `127.0.0.1` | `SIMULADOR_PORT` | `http://127.0.0.1:8089`; en su entorno separado, `http://127.0.0.1:18089` |
 
 Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
-`payments` = 4, `notifications` = 5, `dashboard` = 7) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
+`payments` = 4, `notifications` = 5, `recommendations` = 6, `dashboard` = 7) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
 `http://localhost:800N/docs`).
 
 ### Usuarios demo
@@ -663,6 +671,11 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 26. Dashboard de estado del sistema (solo admin):
     1. Como `admin@ticketera.local` / `admin1234`, el menú de usuario muestra "Dashboard", que lleva a
        `http://localhost:3007`. La página lista identity, catalog, sales, payments y notifications como
+       disponibles, cada uno con `postgres` y `redis` en `ok`, y el mail en `ok`. Identity muestra sus
+       indicadores: con los usuarios demo, 3 usuarios activos, 0 desactivados, la tabla por rol (`admin`,
+       `customer` y `event_owner`, 1 cada uno), 0 solicitudes pendientes y 0 eventos sin publicar. Los
+       servicios que todavía no publican `GET /api/v1/estadisticas` dicen "todavía no publica
+       estadísticas".
        disponibles, cada uno con `postgres` y `redis` en `ok`, recommendations disponible con `postgres`
        en `ok`, y el mail en `ok`. Mientras un servicio no
        publique `GET /api/v1/estadisticas`, sus indicadores dicen "todavía no publica estadísticas".

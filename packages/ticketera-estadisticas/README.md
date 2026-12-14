@@ -48,12 +48,18 @@ estadísticas", sin marcarlo como caído.
 ```python
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
-from ticketera_auth import require_roles
+from fastapi import APIRouter, Depends, HTTPException
+from ticketera_auth import Principal, current_principal
 from ticketera_estadisticas import RUTA, EstadoServicio, Numero, Salud, rol_lector, roles_de_lectura
 
 router = APIRouter()
-lector = require_roles(*roles_de_lectura("sales"), rol_lector("sales"), servicios=True)
+
+
+async def lector(principal: Principal = Depends(current_principal)) -> Principal:
+    permitidos = {rol_lector("sales")} if principal.is_service else set(roles_de_lectura("sales"))
+    if not principal.has_any_role(permitidos):
+        raise HTTPException(403, "Sin permiso para leer las estadísticas de sales")
+    return principal
 
 
 @router.get(RUTA, response_model=EstadoServicio, dependencies=[Depends(lector)])
@@ -67,7 +73,10 @@ async def estadisticas() -> EstadoServicio:
     )
 ```
 
-`servicios=True` deja pasar el token de servicio del dashboard además de los usuarios. Para que el
+`stats_reader` solo vale en un token de servicio, y `admin` o `<servicio>:admin` solo en uno de usuario.
+No conviene usar `require_roles(*roles_de_lectura(...), rol_lector(...), servicios=True)`: con esa forma, una
+persona a la que se le asigne `<servicio>:stats_reader` leería las estadísticas sin ser administradora.
+Identity lo implementa así en `identity/presentation/api/estadisticas.py`. Para que el
 dashboard pueda leerla, el cliente `dashboard` de identity tiene que tener el rol `<servicio>:stats_reader`
 (`SERVICE_CLIENT_DASHBOARD_ROLES`; el compose ya lo da para los cinco servicios).
 

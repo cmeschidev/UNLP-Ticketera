@@ -207,6 +207,18 @@ class _Usuarios:
     def cambiar_password(self, usuario_id: str, password_hash: str) -> None:
         self.s.usuarios[usuario_id].password_hash = password_hash
 
+    def contar_por_estado(self) -> tuple[int, int]:
+        activos = sum(1 for u in self.s.usuarios.values() if u.activo)
+        return activos, len(self.s.usuarios) - activos
+
+    def contar_activos_por_rol(self) -> list[tuple[str, int]]:
+        conteo: dict[str, int] = {}
+        for u in self.s.usuarios.values():
+            if u.activo:
+                for rol in u.roles:
+                    conteo[rol] = conteo.get(rol, 0) + 1
+        return sorted(conteo.items())
+
     def contactos_admin(self) -> list[Usuario]:
         admins = [u for u in self.s.usuarios.values() if u.activo and u.roles & {"admin", "identity:admin"}]
         return [copy.deepcopy(u) for u in sorted(admins, key=lambda u: u.email.valor)]
@@ -346,6 +358,9 @@ class _Outbox:
 
     def registrar(self, evento: EventoDominio) -> None:
         self.s.outbox.append(evento)
+
+    def contar_sin_publicar(self) -> int:
+        return len(self.s.outbox)  # el fake no publica: todo queda pendiente
 
 
 class FakeUnitOfWork:
