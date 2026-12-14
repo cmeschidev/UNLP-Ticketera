@@ -34,6 +34,11 @@
 
 ## 4. Cierre
 
-- [ ] 4.1 Suites completas de catalog y sales, `ruff check` y `ruff format --check` desde la
-  raíz, `openspec validate etapa2-catalog-sales-inventario-directo --strict`.
-- [ ] 4.2 Archivar el change con su entrada en `docs/bitacora.md`.
+- [x] 4.1 Suites completas de catalog y sales (923 y 1.270), Ruff global (lint y formato) y
+  validación estricta del change, como parte de la validación integral de
+  `91e3ced0dbd951380bb48bd4c10584d40aa454f7`.
+- [x] 4.2 Archivar el change con su entrada en `docs/bitacora.md`.
+
+El cierre cubre la consulta individual por HTTP. No completa los requisitos de
+`catalog/event-contract` sobre Redis Streams, outbox ni versionado incremental;
+la consulta individual todavía devuelve `version_evento: 1`.
