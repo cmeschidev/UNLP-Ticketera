@@ -7,9 +7,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
+from sales.domain.comprador import DatosDeCuenta, EnvioDeCodigo, VerificacionComprador
 from sales.domain.compras import DatosDeEvento, Orden, PedidoDeIntento, ResultadoDePago, Ticket
 from sales.domain.configuracion import ConfiguracionDeVenta
+from sales.domain.confirmaciones import EnvioDeConfirmacion, PedidoDeConfirmacion
 from sales.domain.inventario import InventarioDeEvento
+from sales.domain.invitados import Dueño, TokenInvitado
 from sales.domain.reservas import EventoDeDominio, PlanDeReserva, Reserva
 from sales.domain.valores import EstadoReserva, ResultadoIntento
 
@@ -71,6 +74,41 @@ class RepositorioInventario(Protocol):
 UnidadDeTrabajo = Callable[[], AbstractContextManager[RepositorioInventario]]
 
 
+class CacheDeInventario(Protocol):
+    """Copia del inventario de cada evento para mostrar la disponibilidad (ADR-0003).
+
+    Nunca decide una reserva. Ninguna operación lanza: si la caché falla, `leer` devuelve `None` y
+    `escribir` no hace nada. Después del commit de cada cambio de inventario hay que reescribir la
+    copia del evento (`RefrescarDisponibilidad`). Hoy lo hacen `ReservarEntradas`,
+    `VencerReservas.vencer`, `AplicarResultadoDePago`, `VencerOrdenSinIntento`,
+    `SincronizarInventario` y `SuspenderEvento`: un caso de uso nuevo que cambie el inventario
+    tiene que sumarse a esa lista.
+    """
+
+    def leer(self, evento_id: str) -> InventarioDeEvento | None:
+        """La copia vigente, o `None` si no hay o si la caché no respondió."""
+        ...
+
+    def escribir(self, inventario: InventarioDeEvento, leido_en: int, *, esperar: bool = True) -> None:
+        """Guarda la copia con su vencimiento corto. Una falla se ignora.
+
+        `leido_en` es `time.time_ns()` tomado **antes** de leer `inventario` de la base: una
+        escritura con una marca más vieja que la guardada se descarta, para que un refresco lento
+        no pise una copia más nueva. Con `esperar=False` la escritura sigue en segundo plano y no
+        demora a quien la pide (la usa la consulta sin copia)."""
+        ...
+
+
+class SinCache:
+    """Caché apagada: no guarda nada, así todas las lecturas van a la base."""
+
+    def leer(self, evento_id: str) -> InventarioDeEvento | None:
+        return None
+
+    def escribir(self, inventario: InventarioDeEvento, leido_en: int, *, esperar: bool = True) -> None:
+        return None
+
+
 class Reloj(Protocol):
     def ahora(self) -> datetime: ...
 
@@ -78,15 +116,32 @@ class Reloj(Protocol):
 # --- Reservas -------------------------------------------------------------------------------
 
 
-class RepositorioReservas(Protocol):
+class RepositorioDeInvitados(Protocol):
+    """Tokens de invitado (solo su hash) y reservas activas de cada uno (etapa2-sales-reserva-invitado)."""
+
+    def guardar_token(self, token: TokenInvitado) -> None: ...
+
+    def token_por_hash(self, hash_token: str) -> TokenInvitado | None: ...
+
+    def bloquear_invitado(self, invitado_id: uuid.UUID) -> None:
+        """Advisory lock transaccional del invitado: serializa sus reservas para contar las activas.
+        Se toma antes que el de la clave (design D5)."""
+        ...
+
+    def reservas_activas_de_invitado(self, invitado_id: uuid.UUID, ahora: datetime) -> int:
+        """`PENDIENTE` vigentes y `PROCESANDO_PAGO` del invitado."""
+        ...
+
+
+class RepositorioReservas(RepositorioDeInvitados, Protocol):
     """Operaciones de una transacción de reservas. El orden global de locks es: reserva →
     estado_venta_evento → inventario_asiento (por id) → inventario_sector (por id) (design D2)."""
 
-    def bloquear_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> None:
-        """Advisory lock transaccional `sales:reserva:<usuario>:<clave>`."""
+    def bloquear_clave(self, dueño: Dueño, clave: uuid.UUID) -> None:
+        """Advisory lock transaccional `sales:reserva:<u:usuario | i:invitado>:<clave>`."""
         ...
 
-    def buscar_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Reserva | None: ...
+    def buscar_por_clave(self, dueño: Dueño, clave: uuid.UUID) -> Reserva | None: ...
 
     def inventario_para_reservar(self, evento_id: str) -> InventarioDeEvento | None:
         """Inventario del evento con `FOR SHARE` sobre `estado_venta_evento`."""
@@ -154,16 +209,29 @@ class LocksRapidos(Protocol):
         ...
 
 
+class LimitadorDeInvitados(Protocol):
+    """Límites por IP de los invitados (design D5). Si el almacén no responde, deja pasar."""
+
+    def consumir(self, recurso: str, ip: str) -> None:
+        """Cuenta un pedido de `recurso` (`reservas` o `tokens`) para la IP. Por encima del límite de
+        su ventana lanza `DemasiadosPedidos` con los segundos que faltan."""
+        ...
+
+
 @dataclass(frozen=True)
 class IntentoDeReserva:
+    """Sin dueño (`usuario_id` e `invitado_id` nulos) si un invitado fue rechazado antes de tener
+    token. Nunca guarda el token ni la IP."""
+
     clave: uuid.UUID
     evento_id: str
-    usuario_id: uuid.UUID
+    usuario_id: uuid.UUID | None
     resultado: ResultadoIntento
     duracion_ms: int
     reserva_id: int | None = None
     codigo_error: str | None = None
     detalle_error: dict | None = None
+    invitado_id: uuid.UUID | None = None
 
 
 class RegistroDeIntentos(Protocol):
@@ -183,7 +251,7 @@ class RepositorioCompras(RepositorioReservas, Protocol):
         """`estado_venta_evento` con `FOR SHARE`."""
         ...
 
-    def orden_por_clave(self, usuario_id: uuid.UUID, clave: uuid.UUID) -> Orden | None: ...
+    def orden_por_clave(self, dueño: Dueño, clave: uuid.UUID) -> Orden | None: ...
 
     def orden_de_reserva(self, reserva_id: int) -> Orden | None: ...
 
@@ -215,8 +283,70 @@ class RepositorioCompras(RepositorioReservas, Protocol):
 
     def guardar_tickets(self, tickets: Sequence[Ticket]) -> None: ...
 
+    def verificacion(self, reserva_id: int) -> VerificacionComprador | None:
+        """Los datos del comprador de una reserva de invitado y su verificación (sin bloquear: el
+        lock es el de la reserva)."""
+        ...
+
+    def guardar_verificacion(self, verificacion: VerificacionComprador) -> None:
+        """Inserta o reemplaza la verificación de la reserva."""
+        ...
+
+    # --- compra confirmada (etapa2-sales-compra-confirmada, design D2 y D3) ---
+
+    def registrar_envios(self, envios: Sequence[EnvioDeConfirmacion]) -> None:
+        """Inserta los envíos de confirmación; uno que ya existe para la orden y el canal se ignora."""
+        ...
+
+    def reclamar_envios(self, ahora: datetime, limite: int, lease_hasta: datetime) -> list[EnvioDeConfirmacion]:
+        """Envíos `PENDIENTE` con `proximo_intento_en <= ahora`, con `FOR UPDATE SKIP LOCKED`; les
+        pone `proximo_intento_en = lease_hasta` para que otra instancia no los tome."""
+        ...
+
+    def guardar_envio(self, envio: EnvioDeConfirmacion) -> None:
+        """Actualiza estado, intentos, próximo intento, `enviado_en` y el último error."""
+        ...
+
 
 UnidadDeTrabajoCompras = Callable[[], AbstractContextManager[RepositorioCompras]]
+
+
+class Notificador(Protocol):
+    """Notifications (envío directo, `POST /api/v1/envios`). Lanza `NotificacionesNoDisponibles` si
+    el envío no se aceptó, por la causa que sea."""
+
+    def enviar_codigo(self, envio: EnvioDeCodigo) -> None:
+        """Idempotente por `envio.clave` (`Idempotency-Key`)."""
+        ...
+
+
+class LimitadorDeConsultas(Protocol):
+    """Intentos fallidos de "Ver mi compra" por IP y por email u orden (design D6 de
+    etapa2-sales-compra-confirmada). Si el almacén no responde, deja pasar."""
+
+    def intentar(self, ip: str | None, email: str | None, orden_id: int | None) -> Any:
+        """Cuenta un intento antes de consultar; por encima del límite lanza `DemasiadosIntentos`.
+        Devuelve un recibo para `devolver` si la consulta acierta."""
+        ...
+
+    def devolver(self, recibo: Any) -> None: ...
+
+
+class NotificadorDeConfirmaciones(Protocol):
+    """Notifications, plantilla `compra-confirmada` (design D4 de etapa2-sales-compra-confirmada).
+    Lanza `NotificacionesNoDisponibles` si el envío no se aceptó; los reintentos son de la tarea."""
+
+    def enviar_confirmacion(self, pedido: PedidoDeConfirmacion) -> None:
+        """Idempotente por `pedido.clave` (`Idempotency-Key`)."""
+        ...
+
+
+class CuentasDeIdentity(Protocol):
+    """Identity, `GET /api/v1/users/me` con el token del usuario (design D5). Nunca lanza."""
+
+    def datos_de(self, access_token: str) -> DatosDeCuenta | None:
+        """Nombre y email de la cuenta, o None si identity no respondió o rechazó el token."""
+        ...
 
 
 class PasarelaDePagos(Protocol):
@@ -247,6 +377,11 @@ class TicketVista:
     creado_en: datetime
     usuario_id: uuid.UUID | None = None  # dueño del ticket, para decidir el acceso (no se expone)
     evento_finaliza_en: datetime | None = None
+    invitado_id: uuid.UUID | None = None  # o el invitado dueño (etapa2-sales-checkout-invitado)
+    # Descriptivos del evento para mis entradas (etapa2-sales-mis-entradas-visual); nulos si catalog no los informó.
+    evento_lugar: str | None = None
+    evento_imagen_hero: str | None = None
+    evento_imagen_tile: str | None = None
 
 
 class LecturaDeCompras(Protocol):
@@ -260,6 +395,14 @@ class LecturaDeCompras(Protocol):
 
     def ticket_por_codigo(self, codigo: uuid.UUID) -> TicketVista | None:
         """El ticket con ese código público, o None."""
+        ...
+
+    def token_por_hash(self, hash_token: str) -> TokenInvitado | None:
+        """Para reconocer al invitado dueño por su token (etapa2-sales-checkout-invitado, D9)."""
+        ...
+
+    def orden_por_codigo_compra(self, hash_codigo: str) -> Orden | None:
+        """La orden con ese hash de código de compra (etapa2-sales-compra-confirmada, D6), o None."""
         ...
 
 

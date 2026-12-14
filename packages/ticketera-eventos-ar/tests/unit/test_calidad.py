@@ -56,8 +56,25 @@ def test_evento_con_lugar_inexistente():
     assert ("evento e-0001", "referencias") in reglas(con_evento(lugar=otro))
 
 
-def test_evento_sin_artistas():
-    assert ("evento e-0001", "referencias") in reglas(con_evento(artistas=()))
+def test_evento_sin_artistas_es_valido():
+    # Las fiestas comunitarias pueden no tener artistas asociados (ajuste previo a la generación).
+    assert validar(con_evento(artistas=())) == []
+
+
+def test_lugar_sintetico_con_referencia_y_capacidad_estimada():
+    sintetico = replace(LUGAR, fuente="sintetico", capacidad_estimada=True, referencia="semilla:fiesta-x")
+    ds = dataset(lugares=(sintetico,), eventos=(replace(EVENTO, lugar=sintetico),))
+    assert validar(ds) == []
+
+
+def test_lugar_sintetico_sin_referencia_falla():
+    sintetico = replace(LUGAR, fuente="sintetico", capacidad_estimada=True, referencia="")
+    assert ("lugar teatro-gran-rex", "fuente") in reglas(dataset(lugares=(sintetico,)))
+
+
+def test_lugar_sintetico_sin_marcar_estimacion_falla():
+    sintetico = replace(LUGAR, fuente="sintetico", capacidad_estimada=False, referencia="semilla:fiesta-x")
+    assert ("lugar teatro-gran-rex", "fuente") in reglas(dataset(lugares=(sintetico,)))
 
 
 def test_persona_con_genero_inexistente():

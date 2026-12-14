@@ -110,3 +110,10 @@ def test_el_servicio_no_recibe_datos_del_usuario(spec):
 )
 def test_decidir_no_pide_un_cuerpo(spec, path):
     assert "requestBody" not in spec["paths"][path]["post"]
+
+
+def test_revocar_documenta_que_customer_no_se_revoca(spec):
+    operation = spec["paths"]["/api/v1/users/{usuario_id}/roles/{rol}"]["delete"]
+
+    assert "`customer` no se revoca" in operation["description"]
+    assert "customer solo se quita" in operation["responses"]["409"]["description"]

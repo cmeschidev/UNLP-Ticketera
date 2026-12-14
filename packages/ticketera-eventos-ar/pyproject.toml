@@ -11,6 +11,12 @@ dependencies = [
 [project.scripts]
 ensamblar-eventos = "ticketera_eventos_ar.ensamblado:main"
 cargar-eventos = "ticketera_eventos_ar.carga.cli:main"
+extraer-pares = "ticketera_eventos_ar.construccion.pares:main"
+resolver-lugares = "ticketera_eventos_ar.construccion.lugares:main"
+resolver-artistas = "ticketera_eventos_ar.construccion.artistas:main"
+extraer-fuentes = "ticketera_eventos_ar.construccion.fuentes_nacionales:main"
+extraer-semillas = "ticketera_eventos_ar.construccion.fiestas:main"
+generar-eventos = "ticketera_eventos_ar.construccion.generacion:main"
 
 [build-system]
 requires = ["uv_build>=0.8,<0.14"]

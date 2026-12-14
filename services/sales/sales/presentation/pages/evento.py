@@ -1,9 +1,15 @@
 """Página `/eventos/[evento_id]`: disponibilidad del evento, selección de lugares y reserva.
 
 Ver la disponibilidad es público (design D5 de inventario). Seleccionar y reservar se ofrece solo
-cuando el evento está a la venta; reservar exige una sesión con el rol `customer` (design D10 de
-reservas). Llama a los casos de uso `ConsultarDisponibilidad` y `ReservarEntradas` en el mismo
-proceso, sin HTTP.
+cuando el evento está a la venta. Con sesión reserva un `customer` (design D10 de reservas); sin
+sesión, un comprador invitado con la cookie de su token o con uno nuevo (design D4 y D7 de
+etapa2-sales-reserva-invitado). Llama a los casos de uso `ConsultarDisponibilidad` y
+`ReservarEntradas` en el mismo proceso, sin HTTP.
+
+El websocket de Reflex no puede escribir la cookie `HttpOnly` del invitado: cuando la reserva emite un
+token, la página manda al navegador a `/api/v1/invitado/sesion`, que la escribe y vuelve a la reserva.
+El token emitido se guarda en el estado del backend (nunca en el navegador) para reusarlo si la
+reserva falla y se reintenta enseguida.
 
 La clave de idempotencia (K1) se genera en el primer "Reservar" de una selección y se reutiliza
 mientras la selección no cambie: un doble clic o un reintento tras un error crea una sola reserva.
@@ -11,26 +17,33 @@ mientras la selección no cambie: un doble clic o un reintento tras un error cre
 
 import asyncio
 import dataclasses
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import reflex as rx
+from reflex.config import get_config
 
 from sales import container as container_module
-from sales.application.inventario import ConsultarDisponibilidad, Disponibilidad
+from sales.application.inventario import Disponibilidad
+from sales.application.reservas import PedidoDeInvitado
 from sales.domain.errores import (
     AsientosNoDisponibles,
     CupoInsuficiente,
+    DemasiadasReservasActivas,
+    DemasiadosPedidos,
     ErrorDeSales,
     EventoNoEncontrado,
     ReservaOcupada,
 )
 from sales.domain.reservas import ClaveIdempotencia, ItemSolicitado
 from sales.domain.valores import EstadoAsiento, EstadoVenta, TipoSector, es_id_catalogo
+from sales.presentation.invitado import RUTA_ENTREGA, token_de_cookies
 from sales.presentation.roles import puede_comprar
-from ticketera_auth import resolve_page_session
+from ticketera_auth import ACCESS_TOKEN_COOKIE, resolve_page_session
+from ticketera_auth.validation import parse_cookie_header
 from ticketera_logging import get_logger
 from ticketera_ui import logo_inicio, menu_usuario
 
@@ -53,6 +66,23 @@ COLORES = {
 SELECCIONADO = "var(--tk-color-acento, #4fa8dc)"
 
 MENSAJE_REINTENTAR = "No pudimos completar la reserva. Intentá de nuevo: no se duplica."
+MENSAJE_MUCHOS_PEDIDOS = "Hiciste muchas reservas seguidas. Probá de nuevo en unos minutos."
+# Un token emitido en esta pestaña se reusa en el reintento solo mientras la entrega a la página
+# todavía lo acepte (2 minutos, design D4); después, el reintento emite otro.
+REUSO_TOKEN_SEGUNDOS = 90
+
+
+def mensaje_reservas_activas(maximo: int) -> str:
+    return f"Ya tenés {maximo} reservas sin pagar. Pagalas o esperá a que venzan para reservar otra."
+
+
+def url_de_entrega(api_url: str, token: str, reserva_id: int) -> str:
+    """El link que escribe la cookie del invitado y vuelve a la reserva (design D4)."""
+    return f"{api_url.rstrip('/')}{RUTA_ENTREGA}?" + urlencode({"token": token, "next": f"/reservas/{reserva_id}"})
+
+
+def _api_url() -> str:
+    return get_config().api_url
 
 
 @dataclasses.dataclass
@@ -250,7 +280,7 @@ def _ids_del_sector(sec: SectorVista) -> set[int]:
 async def cargar_disponibilidad(s, evento_id: str, *, conservar: bool = False) -> None:
     """Carga la disponibilidad. Con `conservar`, mantiene la selección que sigue siendo válida."""
     c = container_module.get_container()
-    caso = ConsultarDisponibilidad(c.lectura)
+    caso = c.consultar_disponibilidad()
     try:
         d = await asyncio.to_thread(caso.ejecutar, evento_id)
     except EventoNoEncontrado:
@@ -264,7 +294,7 @@ async def cargar_disponibilidad(s, evento_id: str, *, conservar: bool = False) -
     s.evento_id = evento_id
     s.nombre = inv.nombre
     s.fechas = f"{_fecha(inv.inicia_en)} a {_hora(inv.finaliza_en)} h"
-    s.ventana = f"Venta: del {_fecha(inv.ventas.desde)} h al {_fecha(inv.ventas.hasta)} h"
+    s.ventana = f"Venta: del {_fecha(inv.ventas.desde)} h al {_fecha(inv.cierra_venta_en)} h"
     s.aviso, s.aviso_color = aviso_de_venta(d, caso.reloj.ahora())
     s.a_la_venta = d.a_la_venta
     s.max_entradas = c.settings.reserva_max_entradas
@@ -332,6 +362,9 @@ class EventoDisponibilidadState(rx.State):
     con_sesion: bool = False
     roles: list[str] = []
     reservas_pendientes: int = 0
+    # Token de invitado emitido en esta pestaña (solo en el backend) y cuándo (time.monotonic()).
+    _token_invitado: str = ""
+    _token_invitado_emitido: float = 0.0
 
     @rx.event
     async def on_load(self):
@@ -358,36 +391,68 @@ class EventoDisponibilidadState(rx.State):
             yield evento
 
 
+def _token_de_la_pestaña(s) -> str | None:
+    token = getattr(s, "_token_invitado", "")
+    if token and time.monotonic() - getattr(s, "_token_invitado_emitido", 0.0) < REUSO_TOKEN_SEGUNDOS:
+        return token
+    return None
+
+
+def _ip(s) -> str | None:
+    return getattr(getattr(s.router, "session", None), "client_ip", "") or None
+
+
 async def reservar(s):
     """Crea la reserva de la selección. Generador: emite actualizaciones y, al terminar, la redirección."""
     if not s.a_la_venta or s.enviando or s.total_entradas == 0:
         return
     c = container_module.get_container()
-    session = await resolve_page_session(
-        s.router.headers.cookie, str(s.router.url), config=c.auth_config, validator=c.validator
-    )
-    if session.redirect_to:
+    cookies = s.router.headers.cookie
+    session = await resolve_page_session(cookies, str(s.router.url), config=c.auth_config, validator=c.validator)
+    # Sin access token reserva un invitado. Con uno que no valida (vencido, firma rotada), la página
+    # renueva la sesión como siempre: nunca pasa a invitado (design D3).
+    invitado = session.redirect_to is not None and not parse_cookie_header(cookies).get(ACCESS_TOKEN_COOKIE)
+    if session.redirect_to and not invitado:
         yield rx.redirect(session.redirect_to)  # login de identity; vuelve a esta página
         return
     if session.unavailable:
         s.mensaje = "No pudimos verificar tu sesión. Probá de nuevo en unos minutos."
         return
-    if not puede_comprar(session.principal.roles):
-        s.mensaje = "Tu usuario no puede comprar entradas."
-        return
-    try:
-        usuario = uuid.UUID(session.principal.user_id)
-    except ValueError:
-        s.mensaje = "Tu usuario no puede comprar entradas."
-        return
+    usuario = None
+    if not invitado:
+        if not puede_comprar(session.principal.roles):
+            s.mensaje = "Tu usuario no puede comprar entradas."
+            return
+        try:
+            usuario = uuid.UUID(session.principal.user_id)
+        except ValueError:
+            s.mensaje = "Tu usuario no puede comprar entradas."
+            return
     if not s.clave_intento:
         s.clave_intento = str(uuid.uuid4())
     s.enviando, s.mensaje = True, ""
     yield
+    clave = ClaveIdempotencia(uuid.UUID(s.clave_intento))
+    cookie_invitado = token_de_cookies(cookies)
+    token = _token_de_la_pestaña(s) or cookie_invitado
+    emitidos: list[str] = []
+    exito = False
     try:
-        r = await asyncio.to_thread(
-            c.reservar().ejecutar, usuario, ClaveIdempotencia(uuid.UUID(s.clave_intento)), s.evento_id, items_de(s)
-        )
+        if invitado:
+            r = await asyncio.to_thread(
+                c.reservar().ejecutar_invitado,
+                PedidoDeInvitado(token, _ip(s)),
+                clave,
+                s.evento_id,
+                items_de(s),
+                emitidos.append,
+            )
+        else:
+            r = await asyncio.to_thread(c.reservar().ejecutar, usuario, clave, s.evento_id, items_de(s))
+    except DemasiadasReservasActivas:
+        s.mensaje = mensaje_reservas_activas(c.settings.invitado_max_reservas_activas)
+    except DemasiadosPedidos:
+        s.mensaje = MENSAJE_MUCHOS_PEDIDOS
     except AsientosNoDisponibles as exc:
         tomados = ", ".join(nombre_de_asiento(s, a) for a in exc.asientos)
         s.seleccion = [a for a in s.seleccion if a not in exc.asientos]
@@ -408,11 +473,19 @@ async def reservar(s):
         log.error("reserva_desde_pagina_fallida", evento_id=s.evento_id, error_type=type(exc).__name__)
         s.mensaje = MENSAJE_REINTENTAR
     else:
-        s.enviando = False
-        yield rx.redirect(f"/reservas/{r.reserva.id}")
+        exito, s.enviando = True, False
+        s._token_invitado, s._token_invitado_emitido = "", 0.0
+        usado = r.token_emitido or (token if invitado else None)
+        if usado and usado != cookie_invitado:
+            # El navegador todavía no tiene la cookie de este token: la API la escribe y vuelve.
+            yield rx.redirect(url_de_entrega(_api_url(), usado, r.reserva.id))
+        else:
+            yield rx.redirect(f"/reservas/{r.reserva.id}")
         return
     finally:
         s.enviando = False
+        if emitidos and not exito:  # emitido y la reserva falló: se reusa si se reintenta enseguida
+            s._token_invitado, s._token_invitado_emitido = emitidos[0], time.monotonic()
 
 
 # --- componentes -------------------------------------------------------------------------------

@@ -187,7 +187,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    3. El evento quedó publicado en Redis Streams:
 
       ```bash
-      docker compose exec redis redis-cli XRANGE identity:events:usuario - +
+      docker compose exec redis redis-cli XRANGE identity.usuario - +
       ```
 
       La salida incluye un mensaje con `event_type` `RolAsignado` y su `data` (`user_id`, `rol`,
@@ -540,7 +540,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        ```
 
     4. Los eventos, sin el resumen ni el link:
-       `docker compose exec redis redis-cli XRANGE identity:events:solicitud_rol - +`.
+       `docker compose exec redis redis-cli XRANGE identity.solicitud_rol - +`.
 
 20. Navegación (todas las interfaces). La entrada a tiketeAR es `http://localhost:3002/events`:
     1. La `/` de cada interfaz, de `http://localhost:3001` a `http://localhost:3005`, lleva a la entrada,

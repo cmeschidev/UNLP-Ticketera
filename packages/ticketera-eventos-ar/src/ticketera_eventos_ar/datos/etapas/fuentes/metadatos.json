@@ -1,0 +1,54 @@
+{
+ "atribucion": "Sistema de Información Cultural de la Argentina (SINCA) — Ministerio de Cultura de la Nación (CC-BY-4.0)",
+ "fecha_consulta": "2026-12-11",
+ "licencias": {
+  "agentes-culturales-argentina": "CC-BY-4.0",
+  "espacios-culturales-argentina-sinca": "CC-BY-4.0"
+ },
+ "recursos": {
+  "casas": {
+   "bytes_descargados": 46030,
+   "fecha_consulta": "2026-12-11",
+   "modificado": "2022-05-11T14:38:26.654883",
+   "nombre": "Casas del Bicentenario",
+   "paquete": "espacios-culturales-argentina-sinca",
+   "recurso_id": "8d0b7f33-d570-4189-9961-9e907193aebc",
+   "sha256": "47c2669a759d930ff422f8b42a5e2cf82ecc49371d96317f2a51868f237204b3",
+   "tamano_metadato": 46030,
+   "url_descarga": "https://datos.cultura.gob.ar/dataset/37305de4-3cce-4d4b-9d9a-fec3ca61d09f/resource/8d0b7f33-d570-4189-9961-9e907193aebc/download/casas-del-bicentenario.csv"
+  },
+  "centros": {
+   "bytes_descargados": 288287,
+   "fecha_consulta": "2026-12-11",
+   "modificado": "2022-09-09T11:43:32.358572",
+   "nombre": "Centros Culturales",
+   "paquete": "espacios-culturales-argentina-sinca",
+   "recurso_id": "0e9a431c-b4f7-455b-aa1a-f419b5740900",
+   "sha256": "d3539d717b99a14a26118aa33cd4d597d6af254add8c9d2e4ba5d83ecff944a0",
+   "tamano_metadato": 288287,
+   "url_descarga": "https://datos.cultura.gob.ar/dataset/37305de4-3cce-4d4b-9d9a-fec3ca61d09f/resource/0e9a431c-b4f7-455b-aa1a-f419b5740900/download/centros_culturales.csv"
+  },
+  "fiestas": {
+   "bytes_descargados": 873998,
+   "fecha_consulta": "2026-12-11",
+   "modificado": "2023-06-23T16:54:37.798269",
+   "nombre": "Fiestas y Festivales",
+   "paquete": "agentes-culturales-argentina",
+   "recurso_id": "d948730c-e029-49c2-b63d-86fac65ac30a",
+   "sha256": "09db1e63ac07adaefa9ec365d150649bfe61bb0a8abdbfeeb55b0fb58ace70b2",
+   "tamano_metadato": 873998,
+   "url_descarga": "https://datos.cultura.gob.ar/dataset/0560ef96-55ca-4026-b70a-d638e1541c05/resource/d948730c-e029-49c2-b63d-86fac65ac30a/download/10_fiestaspopulares_festivales-datos_abiertos-2.csv"
+  },
+  "teatro": {
+   "bytes_descargados": 399358,
+   "fecha_consulta": "2026-12-11",
+   "modificado": "2022-03-22T16:25:20.189822",
+   "nombre": "Sala de Teatro",
+   "paquete": "espacios-culturales-argentina-sinca",
+   "recurso_id": "87ebac9c-774c-4ef2-afa7-044c41ee4190",
+   "sha256": "7886e4c4e8b102cfc3a6ebce25eddbb14ec24508d889902bf8a7d05f5d2cc62b",
+   "tamano_metadato": 399358,
+   "url_descarga": "https://datos.cultura.gob.ar/dataset/37305de4-3cce-4d4b-9d9a-fec3ca61d09f/resource/87ebac9c-774c-4ef2-afa7-044c41ee4190/download/17_teatro.xlsx-datos-abiertos.csv"
+  }
+ }
+}

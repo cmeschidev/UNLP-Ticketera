@@ -75,7 +75,8 @@ class AdminUsuariosState(rx.State):
             return not resguardada and puede_administrar_rol(actor, rol, u.id, u.roles)
 
         return {
-            "roles": [{"rol": r, "quitable": puede(r)} for r in u.roles],
+            # `customer` no se quita: es el único rol de negocio de la cuenta que lo tiene.
+            "roles": [{"rol": r, "quitable": r != CUSTOMER and puede(r)} for r in u.roles],
             "propio": propio,
             "puede_asignar": puede(CUSTOMER),
             "puede_activar": actor.es_admin and not propio,
