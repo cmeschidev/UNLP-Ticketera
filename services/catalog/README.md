@@ -43,8 +43,38 @@ El catálogo es público:
   "Este fin de semana" y "Esta semana" según la fecha de Buenos Aires, y la grilla "Próximos
   eventos" con "Ver más eventos". Cada evento es un boleto con la foto del tipo y el talón del color
   del tipo (`colores_tipo.py` y las clases `tk-boleto--<tipo>`); sin tipo usa el color de la marca.
-  Muestra los estados de carga, sin eventos, sin resultados, búsqueda inválida y no disponible. El encabezado tiene el
-  logo, "Mis reservas" para un cliente con reservas pendientes y, al final, el menú de
+  Muestra los estados de carga, sin eventos, sin resultados, búsqueda inválida y no disponible.
+  Debajo del carrusel, a la izquierda, la columna «Recomendaciones» del servicio
+  `recommendations` (consumido server-side vía `RECOMMENDATIONS_API_URL`, reenviando la cookie
+  de sesión): tres bloques («Eventos populares» o «Populares en tu zona» según haya zona
+  elegida/guardada, «Recomendados para vos» y «Porque viste…») con tarjetas compactas
+  (miniatura, nombre, localidad, fecha localizada y motivo, sin puntajes). La provincia y la
+  ciudad se eligen sin sesión (base de provincias argentinas y sus ciudades principales,
+  más las localidades de todos los publicados vía `localidades()` del repositorio; la ciudad
+  depende de la provincia elegida) y con sesión la columna muestra el resumen persistente
+  «Tus intereses» (localidad y tipos guardados, desde el servidor) con editar (✎, abre el
+  modal «Mis preferencias»: selects de provincia/ciudad — cualquier localidad argentina,
+  haya o no eventos, con texto libre para ciudades fuera de la lista — y tipos) y limpiar
+  (icono de papelera, con confirmación; usa el PUT con nulos y tipos
+  vacíos, sin tocar historial de compras ni visualizaciones). Guardar o limpiar invalida la
+  caché de resultados en recommendations (60 s de TTL como respaldo) y recarga la columna,
+  mostrando confirmación visible. La zona de exploración es temporal e independiente de lo
+  guardado: «Volver a mi zona» la restaura o «Ver todas las localidades» la quita, conservando
+  las demás señales (historial, vistas, tipos). Al hacer clic en un evento con sesión se
+  registra la visualización antes de navegar a sales. Sin resultados un bloque no se muestra;
+  si recommendations no responde, la columna avisa sin bloquear el catálogo. El carrusel rota
+  cada 2,5 s (transición horizontal de 600 ms, circular animado sin saltos vía clones, con
+  puntos; se pausa ante hover/foco/contacto táctil/arrastre conservando la posición y no
+  rota con `prefers-reduced-motion`). En pantallas ≤ 900 px hay pestañas «Próximos
+  eventos»/«Para vos» bajo el carrusel (catálogo por defecto) que, al desplazarse, se pegan
+  bajo el encabezado sticky —sin fila nueva— y vuelven a su lugar al subir. Con búsqueda
+  activa (`q`/`desde`/`hasta`) la
+  columna no aparece, «Volver a todos los eventos» restaura la landing y el buscador no
+  cambia. El encabezado es sticky también en móvil, compacto y con las fechas dentro del
+  desplegable «Filtros». En escritorio la landing ocupa el 96 % (máx. 1800 px), la columna es
+  de 320 px con scroll vertical propio bajo el encabezado y la grilla muestra 3 columnas
+  (4 en pantallas grandes).
+  El encabezado tiene el logo, "Mis reservas" para un cliente con reservas pendientes y, al final, el menú de
   usuario compartido ([`ticketera-ui`](../../packages/ticketera-ui/README.md)); si la página llega a
   ejecutar `on_load`, una cookie vencida, inválida o un fallo de identity deja el encabezado de
   visitante, sin redirigir. El middleware global puede responder 401/503 antes de que Reflex
