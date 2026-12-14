@@ -1822,3 +1822,11 @@ simulada, contratos HTTP, filtros, caché, degradación y recuperación.
 **Problemas:** degradación lenta sin Redis y evaluación de calidad sintética. Ver
 [evidencia y limitaciones](validacion-recommendations-etapa2.md). No es un cierre de
 etapa en `main` ni un tag de entrega.
+
+## 2026-12-14 — etapa2-platform-ui-estadisticas (Etapa 2)
+
+**Resumen:** la tarjeta de estado de un servicio, sus vistas y el formato de valores y horas
+pasan del dashboard a `ticketera_ui.estadisticas`. Nueva spec `platform/statistics-ui`.
+**Decisiones:** el dashboard usa los componentes compartidos sin cambios visibles; el paquete
+suma la dependencia `ticketera-estadisticas`. Prepara `etapa2-identity-mini-dashboard`.
+**Problemas:** ninguno; la comparación visual antes y después no mostró diferencias.
