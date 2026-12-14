@@ -671,14 +671,17 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 26. Dashboard de estado del sistema (solo admin):
     1. Como `admin@ticketera.local` / `admin1234`, el menú de usuario muestra "Dashboard", que lleva a
        `http://localhost:3007`. La página lista identity, catalog, sales, payments y notifications como
-       disponibles, cada uno con `postgres` y `redis` en `ok`, y el mail en `ok`. Identity muestra sus
-       indicadores: con los usuarios demo, 3 usuarios activos, 0 desactivados, la tabla por rol (`admin`,
-       `customer` y `event_owner`, 1 cada uno), 0 solicitudes pendientes y 0 eventos sin publicar. Los
-       servicios que todavía no publican `GET /api/v1/estadisticas` dicen "todavía no publica
-       estadísticas".
        disponibles, cada uno con `postgres` y `redis` en `ok`, recommendations disponible con `postgres`
-       en `ok`, y el mail en `ok`. Mientras un servicio no
-       publique `GET /api/v1/estadisticas`, sus indicadores dicen "todavía no publica estadísticas".
+       en `ok`, y el mail en `ok`.
+       - Identity muestra sus indicadores: con los usuarios demo, 3 usuarios activos, 0 desactivados,
+         la tabla por rol (`admin`, `customer` y `event_owner`, 1 cada uno), 0 solicitudes pendientes y
+         0 eventos sin publicar.
+       - Notifications muestra los envíos pendientes, el pendiente más antiguo (en minutos), los
+         enviados y fallidos de las últimas 24 h y la tabla por canal (`email` y `sms`). Además suma las
+         dependencias `smtp`, `sms` e `identity` en `ok`, según sus circuit breakers. Una compra o un
+         registro suma un envío en `enviadas_24h` y en la fila `email`.
+       - Los servicios que todavía no publican `GET /api/v1/estadisticas` dicen "todavía no publica
+         estadísticas".
     2. Con `owner@ticketera.local` / `demo1234`, el menú no muestra "Dashboard" y
        `GET http://localhost:8007/api/v1/panel` con su token responde 403; sin token, 401.
     3. `docker compose stop sales` y "Refrescar": sales aparece no disponible (con `timeout` o "error de conexión") y
@@ -686,8 +689,13 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        actualización (la página se actualiza sola cada 30 s).
     4. `docker compose stop redis` y "Refrescar": los servicios siguen disponibles, con salud `degradado`
        y `redis` en `caido` (tardan unos segundos, por la resolución DNS de Docker).
-       `docker compose start redis` los devuelve a `ok`.
-    5. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
+       `docker compose start redis` los devuelve a `ok`. Notifications informa `smtp`, `sms` e
+       `identity` con "sin datos del circuito", porque el estado de los circuitos se guarda en Redis.
+    5. `docker compose stop mailpit` y varios envíos (por ejemplo, registros): los pendientes de
+       notifications crecen y, tras 5 fallas seguidas, `smtp` aparece `caido` ("circuito abierto") y la
+       salud `degradado`. `docker compose start mailpit`: los pendientes salen en uno o dos minutos,
+       cuando el circuito se vuelve a cerrar (30 s) y llega el reintento de cada envío.
+    6. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
 
 ### Detener y resetear
 
