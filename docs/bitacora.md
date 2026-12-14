@@ -1572,3 +1572,23 @@ por envío directo. Lee los contactos en las rutas nuevas de identity (`/api/v1/
 - Al archivar, el requisito "Eventos de cambios de usuarios" superó los 500 caracteres y no pasaba `openspec validate --specs --strict`; la validación del change no lo había detectado en el bloque MODIFIED. Las reglas de `origen` y `solicitud_id` pasaron a un requisito nuevo, "Origen y solicitud en los eventos de usuarios", y se actualizaron tanto la spec principal como el delta archivado.
 - Como el compose fija `name: ticketera`, la verificación desde un clon aparte corrió sobre los volúmenes locales. Se repitió con `-p tkverif` sobre volúmenes nuevos, y lo que había quedado en los volúmenes locales se limpió a mano: el usuario de prueba, la plantilla, los streams y la migración.
 - Con notifications detenido, el pedido tarda unos 7 s en responder, por el timeout y el reintento.
+
+## 2026-12-14 — etapa2-identity-limite-login-configurable (Etapa 2)
+
+**Resumen:** el límite de login de identity, que estaba fijo en el código (30 intentos por IP por
+minuto y 5 fallos por email en 15 minutos), se configura con `LOGIN_INTENTOS_POR_IP`,
+`LOGIN_VENTANA_IP_SEGUNDOS`, `LOGIN_FALLOS_POR_EMAIL` y `LOGIN_VENTANA_EMAIL_SEGUNDOS`, con los
+mismos valores por defecto. Desbloquea el stress test, cuya carga sale toda de una IP. Se modificó
+`identity/sessions`.
+
+**Decisiones:**
+- El límite no se puede apagar: un `0` o un texto impiden que identity arranque. Para una carga grande
+  se sube el valor.
+- Se configuran también los fallos por email, aunque el stress test no los necesita, para que el
+  requisito quede completo.
+- El compose deja los valores actuales; el entorno del simulador define los suyos. Los límites de
+  `oauth/token` y de la recuperación de contraseña siguen fijos.
+
+**Problemas:**
+- El test de 150 intentos simultáneos con 150 hilos agotaba el pool de conexiones del cliente de Redis
+  del test. Se corre con 30 hilos que reparten los 150 intentos.
