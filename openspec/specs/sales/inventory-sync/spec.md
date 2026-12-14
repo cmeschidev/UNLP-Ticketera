@@ -79,10 +79,11 @@ estado), o un evento con fechas incoherentes.
 - **THEN** la base lo rechaza
 
 ### Requirement: Notificación de sincronización
-`PUT /api/v1/events/{event_id}/inventory`, sin cuerpo, SHALL sincronizar ese evento desde catalog
-y responder 200 con el id del evento, su estado local, la cantidad de sectores y de asientos y el
-resultado (`creado`, `actualizado` o `sin_cambios`). Solo SHALL aceptar tokens de servicio con el
-rol `sales:inventario`.
+`PUT /api/v1/events/{event_id}/inventory` (sin cuerpo, rol de servicio `sales:inventario`)
+SHALL sincronizar por `GET /api/v1/events/{evento_id}` de Catalog con `catalog:reader`,
+sin recorrer el listado. SHALL responder 200 con ID, estado local, cantidad de sectores
+y asientos y resultado (`creado`, `actualizado` o `sin_cambios`). La reconciliación
+periódica sigue usando el listado completo.
 
 #### Scenario: Primera notificación de un evento
 - **GIVEN** catalog publica el evento 101 con un sector numerado y uno general
@@ -109,6 +110,11 @@ rol `sales:inventario`.
 #### Scenario: Id de evento con formato inválido
 - **WHEN** llega la notificación con un `event_id` de más de 36 caracteres con un token válido
 - **THEN** responde 422 y no consulta a catalog
+
+#### Scenario: Consulta directa por id
+- **GIVEN** el listado de catalog tiene cientos de eventos y se notifica el último
+- **WHEN** sales sincroniza ese evento por la notificación
+- **THEN** hace una única consulta individual por id, sin pedir ninguna página del listado
 
 ### Requirement: Sincronización desde el listado de catalog
 Al arrancar y cada `CATALOG_SYNC_INTERVALO_SEGUNDOS` (60 por defecto), sales SHALL leer todas las

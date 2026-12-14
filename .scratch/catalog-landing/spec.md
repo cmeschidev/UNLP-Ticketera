@@ -101,3 +101,6 @@ respaldo. La página funciona sin sesión.
   en la API y en el header, hero, filas por fecha y grilla de boletos. Quedan para más adelante la
   subida de imágenes por el owner, `imagen_credito` e `imagen_descripcion`.
 - 2026-12-03: estado `done`; el change se archivó y llegó a `dev` (#118, #119).
+- 2026-12-14: en la Etapa II se añadió la UI de Recommendations en la landing (#263, #267);
+  ver [tracker de Recommendations](../recommendations/spec.md). El cierre previo de la landing
+  no cambia.
