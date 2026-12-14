@@ -5,7 +5,9 @@ from dashboard.settings import ServicioConfigurado, SettingsError, load_settings
 
 def test_valores_por_defecto():
     s = load_settings({})
-    assert [x.nombre for x in s.servicios] == ["identity", "catalog", "sales", "payments", "notifications"]
+    nombres = [x.nombre for x in s.servicios]
+    assert nombres == ["identity", "catalog", "sales", "payments", "notifications", "recommendations"]
+    assert s.servicios[5] == ServicioConfigurado("recommendations", "http://recommendations:8006")
     assert s.servicios[2] == ServicioConfigurado("sales", "http://sales:8003")
     assert (s.mailpit_url, s.timeout_segundos, s.cache_segundos) == ("http://mailpit:8025", 3.0, 25.0)
 

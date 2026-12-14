@@ -13,7 +13,8 @@ from ticketera_auth import StaticKeyProvider, load_config
 from ticketera_auth.testing import generate_keypair, issue_token
 
 KEYPAIR = generate_keypair("k-dashboard")
-NOMBRES = ["identity", "catalog", "sales", "payments", "notifications"]
+NOMBRES = ["identity", "catalog", "sales", "payments", "notifications"]  # publican estadísticas
+POR_DEFECTO = [*NOMBRES, "recommendations"]
 
 
 @pytest.fixture
@@ -44,7 +45,7 @@ async def test_panel_completo(servicios):
         r = await c.get("/api/v1/panel", headers=auth("admin"))
     assert r.status_code == 200
     cuerpo = r.json()
-    assert [s["nombre"] for s in cuerpo["servicios"]] == NOMBRES
+    assert [s["nombre"] for s in cuerpo["servicios"]] == POR_DEFECTO
     assert cuerpo["mail"]["estado"] == "ok"
     sales = cuerpo["servicios"][2]
     assert sales["disponible"] and sales["salud"] == "ok" and sales["version"] == "0.3.0"
@@ -133,6 +134,24 @@ async def test_servicio_agregado_por_configuracion(servicios):
     async with cliente(servicios, DASHBOARD_SERVICIOS=lista) as c:
         cuerpo = (await c.get("/api/v1/panel", headers=auth("admin"))).json()
     assert [s["nombre"] for s in cuerpo["servicios"]] == ["sales", "recommendations"]
+
+
+async def test_recommendations_por_defecto_sin_redis_ni_estadisticas(servicios):
+    import asyncio
+
+    # Su /health/ready solo informa la base, y todavía no publica estadísticas (404).
+    servicios.salud["recommendations"] = (200, {"status": "ok", "database": True})
+    servicios.demora["recommendations"] = 0.05
+    async with cliente(servicios) as c:
+        respuestas = await asyncio.gather(*(c.get("/api/v1/panel", headers=auth("admin")) for _ in range(2)))
+    assert all(r.status_code == 200 for r in respuestas)
+    for r in respuestas:
+        rec = r.json()["servicios"][5]
+        assert rec["nombre"] == "recommendations" and rec["disponible"] and rec["salud"] == "ok"
+        assert [(d["nombre"], d["estado"]) for d in rec["dependencias"]] == [("postgres", "ok")]
+        assert rec["indicadores"] == [] and rec["indicadores_motivo"] == "todavía no publica estadísticas"
+    assert servicios.consultas[("recommendations", "/health/ready")] == 1
+    assert servicios.consultas[("recommendations", "/api/v1/estadisticas")] == 1
 
 
 async def test_health(servicios):

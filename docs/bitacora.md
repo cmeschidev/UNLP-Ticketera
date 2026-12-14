@@ -1674,3 +1674,25 @@ habilitada.
 - Con los puertos corridos, el login falla si `AUTH_ALLOWED_ORIGINS` no incluye los orígenes 1300x.
 - `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
   el `up --build` completo falla. La verificación levantó solo los servicios necesarios.
+
+## 2026-12-14 — etapa2-platform-recommendations-healthcheck (Etapa 2)
+
+**Resumen:** `recommendations` deja de quedar `unhealthy`: su healthcheck del compose pasa a
+`curl -fsS http://localhost:8006/health/ready`, como el de los demás servicios. Antes consultaba
+`/api/v1/health`, una ruta que no existe, y `docker compose up --wait` terminaba con código 1. Además,
+`recommendations` se suma al panel del dashboard:
+- `DASHBOARD_SERVICIOS` lo incluye en el compose, en `.env.example` y en el valor por defecto;
+- el cliente `dashboard` recibe `recommendations:stats_reader`.
+
+La spec `dashboard/status-panel` suma el requisito "Todos los servicios del compose en el panel".
+
+**Decisiones:**
+- El healthcheck usa `/health/ready`, que controla la base, y no `/health`.
+- Recommendations se suma solo por configuración, sin cambiar su código. Hasta que publique estadísticas,
+  el panel muestra su salud y `postgres`, porque su `ReadyOut` no informa `redis`.
+
+**Problemas y hallazgos:**
+- Lo encontró la verificación en Docker de `etapa2-identity-estadisticas`.
+- El primer `up` de la verificación falló por DNS al bajar `psycopg-binary` desde PyPI. El reintento anduvo.
+- Con `recommendations` detenido, el panel lo muestra con `timeout`, por la resolución DNS lenta de
+  Docker. Lo trata `etapa2-platform-dashboard-timeout`.

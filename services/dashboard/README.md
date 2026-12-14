@@ -48,7 +48,7 @@ actualiza sola cada 30 s mientras está abierta, durante dos horas como máximo.
 
 | Variable | Por defecto | Qué |
 |---|---|---|
-| `DASHBOARD_SERVICIOS` | los cinco servicios por su nombre en la red del compose | `nombre=url` separados por coma |
+| `DASHBOARD_SERVICIOS` | los seis servicios (identity, catalog, sales, payments, notifications y recommendations) por su nombre en la red del compose | `nombre=url` separados por coma |
 | `DASHBOARD_MAILPIT_URL` | `http://mailpit:8025` | vacía: sin chequeo del mail (`sin_chequeo`) |
 | `DASHBOARD_TIMEOUT_SEGUNDOS` | `3` | plazo de cada consulta |
 | `DASHBOARD_CACHE_SEGUNDOS` | `25` | vida de cada respuesta guardada |
@@ -61,7 +61,9 @@ Un valor inválido hace fallar el arranque con un mensaje que nombra la variable
 
 1. El servicio publica `GET /api/v1/estadisticas` con `ticketera-estadisticas` (ver su README). Mientras
    no lo haga, el panel igual muestra su salud.
-2. En identity, sumar `<servicio>:stats_reader` a `SERVICE_CLIENT_DASHBOARD_ROLES`.
+2. En identity, sumar `<servicio>:stats_reader` a `SERVICE_CLIENT_DASHBOARD_ROLES`. Si tu `.env` fija esa
+   variable, también hay que sumarlo ahí, porque el valor del `.env` reemplaza al del compose. Sin el rol,
+   los indicadores del servicio dicen `error HTTP 403`.
 3. Sumar `<servicio>=http://<servicio>:800N` a `DASHBOARD_SERVICIOS`. No hace falta tocar código.
 
 ## Tests
