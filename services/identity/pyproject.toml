@@ -12,6 +12,7 @@ dependencies = [
     "reflex[db]==0.11.0",
     "ticketera-assets",
     "ticketera-auth",
+    "ticketera-estadisticas",
     "ticketera-logging",
     "ticketera-ui",
 ]
@@ -27,6 +28,7 @@ module-root = ""
 ticketera-assets = { workspace = true }
 ticketera-logging = { workspace = true }
 ticketera-auth = { workspace = true }
+ticketera-estadisticas = { workspace = true }
 ticketera-dbtools = { workspace = true }
 ticketera-ui = { workspace = true }
 

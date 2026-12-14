@@ -77,6 +77,14 @@ class UsuarioRepository(Protocol):
 
     def cambiar_password(self, usuario_id: str, password_hash: str) -> None: ...
 
+    def contar_por_estado(self) -> tuple[int, int]:
+        """Cuentas activas e inactivas."""
+        ...
+
+    def contar_activos_por_rol(self) -> Sequence[tuple[str, int]]:
+        """Cuentas activas por rol, ordenadas por rol; sin los roles que no tiene ninguna."""
+        ...
+
     def contactos_admin(self) -> Sequence[Usuario]:
         """Cuentas activas con `admin` o `identity:admin`, sin repetidos y ordenadas por email."""
         ...
@@ -163,6 +171,8 @@ class TokenRecuperacionRepository(Protocol):
 
 class Outbox(Protocol):
     def registrar(self, evento: EventoDominio) -> None: ...
+
+    def contar_sin_publicar(self) -> int: ...
 
 
 class UnitOfWork(Protocol):

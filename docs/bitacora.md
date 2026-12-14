@@ -1674,3 +1674,36 @@ habilitada.
 - Con los puertos corridos, el login falla si `AUTH_ALLOWED_ORIGINS` no incluye los orígenes 1300x.
 - `service/platform` incluye `recommendations` en el compose, pero su carpeta todavía no está en esa rama:
   el `up --build` completo falla. La verificación levantó solo los servicios necesarios.
+
+## 2026-12-14 — etapa2-identity-estadisticas (Etapa 2)
+
+**Resumen:** identity es el primer servicio que publica `GET /api/v1/estadisticas` con el contrato de
+`ticketera-estadisticas`. El dashboard ya muestra sus indicadores:
+- usuarios activos y desactivados;
+- la tabla de usuarios activos por rol;
+- las solicitudes de roles pendientes;
+- los eventos del outbox sin publicar.
+
+Se agregó la spec `identity/service-statistics`.
+
+**Decisiones:**
+- Autorización estricta: `identity:stats_reader` solo vale en un token de servicio, y `admin` o
+  `identity:admin` solo en uno de usuario. Con `require_roles(..., servicios=True)`, una persona a la que
+  le asignaran el rol de lectura podría ver las estadísticas. El README de `ticketera-estadisticas` ahora
+  recomienda esta forma.
+- La salud usa los mismos chequeos que `/health/ready`, movidos a `api/dependencias.py`:
+  - con la base y Redis disponibles, `ok`;
+  - con Redis caído, `degradado`, con indicadores;
+  - con la base caída, 200 con salud `caido` y sin indicadores.
+- Los conteos se hacen en cada pedido, sin caché en identity: el dashboard ya guarda la respuesta 25 s.
+- La rama salió de `dev`, porque `service/identity` no tenía el paquete; se sincronizó con el PR #259.
+
+**Problemas y hallazgos:**
+- Un escenario de la spec ponía `customer` y `event_owner` en la misma cuenta, cuando son excluyentes.
+  Se corrigió.
+- En `dev`, `recommendations` queda `unhealthy`: el healthcheck del compose consulta `/api/v1/health` y
+  el servicio expone `/health`. Queda para un change de platform.
+- Con Redis detenido, identity responde `degradado` en unos 4 s, porque Docker resuelve lento el nombre
+  del contenedor detenido. El dashboard corta a los 3 s y lo muestra con `timeout`, y pedir un token de
+  servicio sin Redis también es lento. Queda para un change de platform: subir el timeout del dashboard
+  o hacer que el limitador de identity falle rápido.
