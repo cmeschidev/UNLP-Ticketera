@@ -8,6 +8,16 @@ Etapa II, alcance adicional (no figura en `docs/requerimientos.pdf`); se pasó d
 dashboards con un rol de administrador por servicio y dashboard del owner). El destino por rol al
 iniciar sesión que definía esta spec lo reemplaza `.scratch/navegacion/spec.md` (2026-11-25).
 
+**2026-12-14: alcance partido entre etapas.** Quedan en la Etapa II el contrato compartido, el dashboard
+central, las estadísticas de identity y de notifications y el mini dashboard de identity. Pasan a la
+Etapa III:
+- las estadísticas (endpoint, métricas y mini dashboard) de catalog, sales, payments y recommendations;
+- las métricas por owner de sales y payments y el dashboard del owner en catalog, que dependen de esas
+  métricas;
+- el mini dashboard de notifications.
+
+Mientras tanto el panel central muestra esos servicios con "todavía no publica estadísticas".
+
 ## Problem Statement
 
 El administrador no tiene un lugar donde ver si tiketeAR está funcionando ni cómo le va. Para saber
@@ -121,7 +131,7 @@ administrador las reúne todas. A los tableros se entra por un link; no son el d
 ## Further Notes
 
 - Alcance adicional de la Etapa II (antes Etapa I): los changes tienen que declararlo así y usar el prefijo
-  `etapa2-`. Los roles `<servicio>:admin` ya existen desde la Etapa I (`etapa1-identity-solicitudes-roles`), y
+  `etapa2-`; lo que pasó a la Etapa III (ver la nota del 2026-12-14 al principio) usa `etapa3-`. Los roles `<servicio>:admin` ya existen desde la Etapa I (`etapa1-identity-solicitudes-roles`), y
   la entrada "Dashboard" del menú sigue apagada (`TICKETERA_MENU_DASHBOARD=false`) hasta que exista.
 - Orden sugerido: el contrato compartido primero; después los roles de administración por servicio en identity; luego las métricas, el endpoint y el mini dashboard de cada servicio (sales ya tiene la venta de entradas, así que sus métricas tienen datos reales); después las métricas por owner en sales y payments y el dashboard del owner en catalog; los links a cada tablero cuando exista; y el dashboard central, que puede empezar en paralelo con fakes.
 - El dashboard necesita un cliente de servicio propio en identity con los roles de lectura de estadísticas de cada servicio.
