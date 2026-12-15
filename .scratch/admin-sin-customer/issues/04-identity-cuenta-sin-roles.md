@@ -1,6 +1,6 @@
 # 04 — Identity: una cuenta activa nunca queda sin roles de negocio
 
-Status: ready-for-agent
+Status: done
 Spec: [`admin-sin-customer`](../spec.md)
 Change OpenSpec sugerido: `etapa2-identity-customer-minimo` (rama
 `feature/identity/etapa2-identity-customer-minimo`, desde `service/identity`)
@@ -61,3 +61,5 @@ a mano.
 
 - 2026-12-11: creado a partir de la prueba local de la reserva sin sesión
   (`compra-sin-sesion`, issue 03).
+- 2026-12-15 (cierre de la Etapa II): hecho con `etapa2-identity-customer-minimo`, archivado el
+  2026-12-11.

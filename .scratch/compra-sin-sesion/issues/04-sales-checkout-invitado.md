@@ -1,6 +1,6 @@
 # Checkout de invitado en sales
 
-Status: blocked
+Status: done
 
 Change `etapa2-sales-checkout-invitado`. Ver [la spec](../spec.md).
 
@@ -40,3 +40,5 @@ Change `etapa2-sales-checkout-invitado`. Ver [la spec](../spec.md).
 ## Comments
 - 2026-12-10: creado a partir de la entrevista con `/grilling`. Estado `blocked` hasta que estén los
   issues 01, 02 y 03.
+- 2026-12-15 (cierre de la Etapa II): hecho con `etapa2-sales-checkout-invitado` y
+  `etapa2-sales-compra-confirmada`, archivados el 2026-12-11.

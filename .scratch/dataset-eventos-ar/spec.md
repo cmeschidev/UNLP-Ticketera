@@ -1,6 +1,6 @@
 # Spec: dataset de eventos de Argentina
 
-Status: ready-for-agent
+Status: done
 
 Etapa II, pieza de plataforma. Nombre del change previsto: `etapa2-platform-dataset-eventos`. Surge de
 una entrevista con `/grill-me` del 2026-12-09. Es previo e independiente del simulador
@@ -327,3 +327,5 @@ paquete del workspace. Ningún servicio lo usa en producción: es un dataset fue
 - **2026-12-14:** el adaptador de carga entrega `ciudad` y `provincia` a Catalog (#256, #257)
   y la suite del dataset pasó en el SHA de [validación integral](../../docs/validacion-recommendations-etapa2.md).
   Esto no cambia el estado de otros trabajos del dataset ni acredita una carga masiva en producción.
+- **2026-12-15:** cierre de la Etapa II. Las dos fases están hechas. El dataset de 1.500 eventos se cargó
+  completo en un entorno local aislado: 1.425 publicados, 75 borradores y 0 fallidos en 668,5 s.

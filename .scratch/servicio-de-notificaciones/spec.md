@@ -1,6 +1,6 @@
 # Spec: servicio de notificaciones
 
-Status: ready-for-agent
+Status: done
 
 Etapa II, alcance adicional: no figura en `docs/requerimientos.pdf`. El servicio base se adelantó a la
 Etapa I (`etapa1-notifications-service`). El 2026-12-09 lo amplió el change
@@ -244,3 +244,6 @@ destinatario, plantilla y resultado.
   publicación de `sales.cortesia.emitida` pasó a la Etapa III con las cortesías. Lo de identity (los
   endpoints de contacto, los avisos por sus eventos y la recuperación de contraseña) queda en
   `.scratch/notificaciones-identity/spec.md`.
+- 2026-12-15 (cierre de la Etapa II): las integraciones de identity están hechas
+  (`.scratch/notificaciones-identity/spec.md`). El aviso de cortesías va en la Etapa III, con
+  `.scratch/entradas-de-cortesia/spec.md`.
