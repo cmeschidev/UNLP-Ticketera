@@ -21,7 +21,7 @@ from recommendations.application.motor import DependenciasMotor, ObtenerRecomend
 from recommendations.container import Container
 from recommendations.domain.errores import CatalogoNoDisponible
 from recommendations.domain.preferencias import DatosPreferencia
-from recommendations.infrastructure.cache import BreakerEnMemoria, CacheRedis, ProveedorConCache, VentasConCache
+from recommendations.infrastructure.cache import CacheRedis, CorteDeCache, ProveedorConCache, VentasConCache
 from recommendations.presentation.api.app import create_app
 from recommendations.settings import RecommendationsSettings
 from ticketera_auth import StaticKeyProvider, load_config
@@ -158,7 +158,10 @@ def test_breaker_redis_caido_degrada_sin_romper():
         def get(self, clave):
             raise ConnectionError("sin redis")
 
-        def setex(self, *args):
+        def eval(self, *args):
+            raise ConnectionError("sin redis")
+
+        def set(self, *args, **kw):
             raise ConnectionError("sin redis")
 
         def incr(self, *args):
@@ -170,7 +173,7 @@ def test_breaker_redis_caido_degrada_sin_romper():
         def delete(self, *args):
             raise ConnectionError("sin redis")
 
-    cache = CacheRedis(RedisRoto(), BreakerEnMemoria(reloj=lambda: 0.0))
+    cache = CacheRedis(RedisRoto(), CorteDeCache(reloj=lambda: 0.0))
     assert cache.obtener("k", "candidatos") is None
     cache.guardar("k", "v", 60)  # no lanza
     cache.borrar_con_patron("k:*")  # no lanza
@@ -219,3 +222,101 @@ async def test_endpoint_estadisticas_formato_y_roles(entorno_stats):
     assert servicio.status_code == 200
     assert cliente_comun.status_code == 403
     assert sin_token.status_code == 401
+
+
+# -- Redis caído o colgado (etapa2-recommendations-cache-sin-redis) --------------------------
+
+
+class RedisColgado:
+    """No contesta nada hasta que el test lo suelta (como una resolución de nombre colgada)."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.soltar = threading.Event()
+        self.llamadas = 0
+
+    def _colgar(self, *args, **kw):
+        self.llamadas += 1
+        self.soltar.wait(5)
+        raise ConnectionError("sin redis")
+
+    eval = set = scan = delete = incr = _colgar
+
+
+@pytest.fixture
+def redis_colgado():
+    r = RedisColgado()
+    yield r
+    r.soltar.set()
+
+
+def test_corte_abre_a_las_cinco_fallas_y_prueba_una_sola_vez():
+    ahora = [0.0]
+    corte = CorteDeCache(reloj=lambda: ahora[0])
+    for _ in range(4):
+        assert corte.permitir()
+        corte.falla()
+    assert corte.estado == "cerrado"
+    corte.falla()
+    assert corte.estado == "abierto" and not corte.permitir()
+
+    ahora[0] = 10.0
+    assert corte.permitir()  # la única prueba
+    assert not corte.permitir()  # el resto sigue sin Redis mientras prueba
+    corte.falla()
+    assert corte.estado == "abierto"
+
+    ahora[0] = 20.0
+    assert corte.permitir()
+    corte.exito()
+    assert corte.estado == "cerrado" and corte.permitir()
+
+
+def test_lectura_con_redis_colgado_respeta_el_plazo(redis_colgado):
+    import time
+
+    cache = CacheRedis(redis_colgado, plazo_segundos=0.3)
+    inicio = time.monotonic()
+    assert cache.obtener("k", "candidatos") is None
+    assert time.monotonic() - inicio < 0.6
+    assert cache.errores == 1
+    assert cache.estadisticas()["datos"]["candidatos"]["fallos"] == 1
+
+
+def test_escritura_no_hace_esperar(redis_colgado):
+    import time
+
+    cache = CacheRedis(redis_colgado, plazo_segundos=0.3)
+    inicio = time.monotonic()
+    cache.guardar("k", "v", 60)
+    assert time.monotonic() - inicio < 0.1
+
+
+def test_con_el_corte_abierto_no_toca_redis(redis_colgado):
+    cache = CacheRedis(redis_colgado, CorteDeCache(reloj=lambda: 0.0), plazo_segundos=0.05)
+    for _ in range(5):
+        cache.obtener("k", "candidatos")
+    llamadas = redis_colgado.llamadas
+    for _ in range(20):
+        assert cache.obtener("k", "candidatos") is None
+        cache.guardar("k", "v", 60)
+    assert redis_colgado.llamadas == llamadas  # ni lecturas ni contadores ni escrituras
+
+
+async def test_diez_solicitudes_con_redis_colgado_responden_en_menos_de_2_s(redis_colgado):
+    import asyncio
+    import time
+
+    cache = CacheRedis(redis_colgado, plazo_segundos=0.5)
+    deps, *_ = escenario(cache)
+
+    async def una():
+        inicio = time.monotonic()
+        r = await ObtenerRecomendaciones(deps).ejecutar(usuario_id=U1, limite=5)
+        return time.monotonic() - inicio, r
+
+    resultados = await asyncio.gather(*(una() for _ in range(10)))
+    for duracion, r in resultados:
+        assert duracion < 2.0
+        assert r.recomendados  # se calculó desde la fuente

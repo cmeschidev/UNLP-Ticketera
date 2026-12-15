@@ -136,8 +136,13 @@ Redis compartido del compose, prefijo `recommendations:cache:`, TTL inicial de 6
 
 - **Nunca se cachea una respuesta degradada o parcial** (`avisos` no vacío): se recalcula en
   el pedido siguiente. Las claves de resultados de un usuario no sirven a otro.
-- **Si Redis falla**, se lee de la fuente y se sigue (con breaker en memoria: 5 fallos ⇒ 10 s
-  sin consultarlo). Apagada con `RECOMMENDATIONS_CACHE_HABILITADA=false`, no lee ni escribe.
+- **Si Redis falla**, se lee de la fuente y se sigue. Cada operación tiene un plazo total de
+  `RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS` (0,5 s), resolución del nombre de Redis incluida, y corre en
+  un pool propio de 8 hilos. Un corte en memoria deja de consultarlo 10 s después de 5 fallos seguidos y
+  luego prueba con una sola operación. Las escrituras no se esperan, y la lectura cuenta su acierto o
+  fallo en el mismo viaje. Con Redis detenido o colgado, la respuesta tarda menos de 2 s (change
+  `etapa2-recommendations-cache-sin-redis`). Apagada con `RECOMMENDATIONS_CACHE_HABILITADA=false`, no
+  lee ni escribe.
 - **Fallback de candidatos:** si catalog cae y el último barrido tiene ≤
   `RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS` (300), se sirve ese barrido avisando
   `candidatos_de_cache`; la ventana de venta se revalida contra la hora actual al puntuar.
@@ -145,7 +150,8 @@ Redis compartido del compose, prefijo `recommendations:cache:`, TTL inicial de 6
 - **Estadísticas**: `GET /api/v1/cache/estadisticas` (solo `admin`, `recommendations:admin` o
   rol de servicio `recommendations:stats_reader`) con el formato común del ADR-0003
   (`datos.candidatos|resultados|ventas` con aciertos/fallos/tasa). Las claves
-  `recommendations:cache:stats:<dato>:aciertos|fallos` espejan los contadores en Redis.
+  `recommendations:cache:stats:<dato>:aciertos|fallos` espejan los contadores en Redis; se
+  incrementan con la lectura misma, nunca aparte.
 
 ## Persistencia
 

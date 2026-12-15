@@ -94,7 +94,7 @@ class Container:
             timeout_seconds=self.settings.cache_timeout_segundos,
             connect_timeout_seconds=min(0.2, self.settings.cache_timeout_segundos),
         )
-        return CacheRedis(cliente)
+        return CacheRedis(cliente, plazo_segundos=self.settings.cache_timeout_segundos)
 
     @cached_property
     def deps(self) -> uc.Dependencias:
