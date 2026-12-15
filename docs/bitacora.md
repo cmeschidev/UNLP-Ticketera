@@ -1896,3 +1896,21 @@ tarjeta compartida de `ticketera-ui` y un botón "Refrescar", y un link "Estado 
 el `Container`. Sin refresco automático ni entrada en el menú.
 **Problemas:** ninguno. En Docker la tarjeta quedó igual a la del panel central, el `identity:admin` la
 ve sin acceso al panel (403) y "Refrescar" sumó el registro nuevo.
+
+## 2026-12-14 — Corrección: token de servicio de sales para catalog (Etapa 2)
+
+**Resumen:** sales ya no se queda sin token de servicio para consultar a catalog cuando identity no
+responde en el primer uso del cliente. Antes, ese cliente sin token quedaba guardado hasta reiniciar
+sales, y cada aviso de publicación de catalog terminaba en 502.
+
+**Decisiones:**
+- Sin token, el cliente se devuelve sin guardarlo: el listado público sigue funcionando y la llamada
+  siguiente vuelve a pedir el token. El proveedor ya espacia los reintentos (5 s), así que identity no
+  recibe una ráfaga.
+- No se agregó una dependencia de sales sobre identity en `docker-compose.yml`: el arreglo cubre
+  también una caída de identity con el sistema en marcha.
+
+**Problemas y hallazgos:**
+- Apareció al verificar `etapa2-catalog-contrato-eventos-a-etapa3` desde un clon limpio. Se reprodujo
+  en Docker: se arrancó sales con identity detenido y luego se levantó identity. Con el arreglo, el
+  aviso siguiente respondió 200 y el evento llegó a sales.
