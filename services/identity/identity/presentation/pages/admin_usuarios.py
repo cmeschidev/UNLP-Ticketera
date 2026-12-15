@@ -351,7 +351,13 @@ def _solicitudes() -> rx.Component:
 
 def _listado() -> rx.Component:
     return rx.vstack(
-        rx.heading("Usuarios", size="6"),
+        rx.hstack(
+            rx.heading("Usuarios", size="6"),
+            rx.spacer(),
+            rx.link("Estado del servicio", href="/admin/estado", class_name="tk-link"),
+            align="center",
+            width="100%",
+        ),
         rx.cond(AdminUsuariosState.mensaje != "", aviso(AdminUsuariosState.mensaje, "red")),
         _popup_asignar(),
         rx.form(

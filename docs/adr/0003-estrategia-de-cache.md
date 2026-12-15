@@ -4,9 +4,11 @@
 - **Fecha:** 2026-12-12
 - **Spec:** [`estrategia-de-cache`](../../.scratch/estrategia-de-cache/spec.md)
 
-Para la Etapa II cacheamos solo las dos lecturas calientes que ya existen: el **listado público de
-eventos** de catalog y la **disponibilidad** de un evento en sales. Las dos van en el Redis del
-compose, el único que hay, y cada servicio decide su propia política. El listado se invalida con una
+La decisión inicial de la Etapa II cubrió dos lecturas calientes: el **listado público de
+eventos** de catalog y la **disponibilidad** de un evento en sales. Ambas usan el Redis del
+compose, y cada servicio decide su propia política. El motor de Recommendations incorpora
+candidatos, agregados y resultados en el mismo Redis, según el
+[ADR-0005](0005-estrategia-de-recomendacion-hibrida-de-eventos.md). El listado se invalida con una
 **versión del catálogo**, que sube al publicar un evento. La disponibilidad se mantiene por
 **write-through**: después de cada cambio de inventario, sales la recalcula y la escribe en Redis.
 Lo decidimos así porque un evento publicado ya no se edita ni se despublica, así que el listado
@@ -22,19 +24,45 @@ provocar una doble venta.
 |---|---|---|---|---|---|
 | Listado público (`GET /api/v1/events`, landing `/events` y el polling de sales) | Redis, en el caso de uso `ListarEventos` de catalog | `catalog:cache:eventos:v<N>:<parámetros>` | 60 s | `PublicarEvento` sube la versión `N` después del commit y antes de avisar a sales; las claves viejas vencen solas | `Cache-Control: public, max-age=10` |
 | Disponibilidad de un evento (`GET /api/v1/events/{id}/availability` y la página `/eventos/{id}`) | Redis, en sales: el inventario (lugares libres, fechas de venta y estado); `a_la_venta` se calcula en cada lectura con la hora actual | `sales:cache:disponibilidad:<evento>` | 5 s | Write-through después del commit de cada cambio de inventario: reserva, vencimiento, resultado del pago y sincronización con catalog | `Cache-Control: no-store`, sin cambios |
+| Candidatos de Recommendations | Redis, compartidos entre usuarios | `recommendations:cache:candidatos:<desde>:<máximo>:<desde_futuro>:<provincia>:<ciudad>` | 60 s; última pasada completa (`:ultimo`) utilizable hasta 300 s por defecto | Cache-aside desde la API de Catalog; no se invalidan por cambios de usuario | — |
+| Entradas vendidas por evento | Redis, agregado compartido de Sales; no incluye el historial personal | `recommendations:cache:ventas` | 60 s | Cache-aside desde la API de Sales; vence por TTL | — |
+| Resultados de Recommendations | Redis, aislados por usuario o anónimo | `recommendations:cache:resultado:<identidad>:<zona+tipos>:<contexto>:<estrategia>:<límite>` | 60 s | Se invalidan para ese usuario al guardar o limpiar preferencias o al registrar una vista nueva; no se guardan resultados parciales o degradados | — |
 
 Catalog no tiene un endpoint público de detalle: el detalle del evento que ve el comprador es la
 disponibilidad de sales. Sí tiene una consulta entre servicios, `GET /api/v1/events/{evento_id}`
 (token de servicio `catalog:reader` o `admin`), que sales usa para sincronizar un evento cuando
 catalog le avisa que se publicó. **No se cachea**: la usa un solo cliente, una vez por aviso, busca
 por clave primaria (mediana medida de 4 ms) y una copia vieja haría que sales sincronizara con datos
-atrasados. Las recomendaciones todavía no existen. Cuando se agreguen, van en esta
-misma caché, con su propia fila en esta tabla.
+atrasados.
+
+## Política de Recommendations
+
+- El inicio de la ventana de candidatos se agrupa por semana. La copia `:ultimo` es de la
+  misma consulta y solo se actualiza con un barrido completo. Al servirla tras una caída de
+  Catalog se revalida la ventana de venta con la hora actual y se informa `candidatos_de_cache`;
+  sin copia utilizable se responde 503. Si falla Sales, el motor renormaliza sin sus señales
+  y avisa `sales_no_disponible`.
+- Preferencias y vistas persisten en PostgreSQL; el resultado se recalcula cuando la caché
+  no está disponible. No hay invalidación por compras ni un consumidor de eventos para esa
+  caché: el agregado de vendidos y los resultados vigentes vencen por TTL. La alineación
+  con Redis Streams, outbox y contratos de eventos versionados sigue pendiente con el equipo.
+- `RECOMMENDATIONS_CACHE_HABILITADA` (por defecto `true`) desactiva lecturas, escrituras e
+  invalidación. `RECOMMENDATIONS_CACHE_TTL_SEGUNDOS` y
+  `RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS` configuran 60 y 300 s por defecto.
+- El breaker en memoria abre tras cinco fallos consecutivos y vuelve a admitir intentos
+  después de 10 s. `RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS` configura el timeout de socket
+  (0,5 s por defecto; conexión: 0,2 s), no un plazo total que incluya DNS y las operaciones
+  del pedido. La API expone aciertos, fallos y errores del proceso; los contadores por dato
+  se reflejan en Redis a mejor esfuerzo, con prefijo `recommendations:cache:stats:`.
+- En la [validación final](../validacion-recommendations-etapa2.md), con Redis detenido,
+  el motor devolvió HTTP 200 con resultados, pero tardó **27,56 s**. Un intento previo
+  agotó los 22 s del cliente. El fallback es funcional, no una garantía de latencia.
 
 ## Reglas comunes
 
 - **Un solo Redis**, el del compose, que también guarda locks y límites. Cada clave de caché lleva
-  el prefijo de su servicio (`catalog:cache:`, `sales:cache:`) y un TTL.
+  el prefijo de su servicio (`catalog:cache:`, `sales:cache:`, `recommendations:cache:`) y
+  las entradas de datos tienen TTL.
 - **Memoria: `maxmemory 512mb` con `maxmemory-policy noeviction`.** Redis nunca borra claves por su
   cuenta: si borrara un lock de butaca para hacer lugar, dos personas podrían tomar la misma butaca.
   Los locks y los límites también tienen TTL, así que una política que "solo desaloja claves con
@@ -45,13 +73,14 @@ misma caché, con su propia fila en esta tabla.
   butacas); los 1.500 eventos cacheados a la vez ocuparían unos 75 MB. Se toma 512 MB por
   precaución, con margen para el dataset de 5.000 eventos (unos 250 MB en el peor caso) y para el
   stress test. Toda clave de caché vence, así que la memoria no crece sin límite.
-- **Si Redis falla, se lee de la base.** Se loguea `cache_no_disponible` y una invalidación fallida
+- **Si Redis falla, se lee de la fuente.** Catalog y Sales leen su base; Recommendations
+  vuelve a consultar sus APIs proveedoras y su persistencia local. Se loguea `cache_no_disponible` y una invalidación fallida
   se ignora, porque el TTL la corrige. Un circuit breaker deja de consultar Redis después de 5 fallos
   seguidos y vuelve a probar a los 10 s. Ese breaker guarda su estado **en la memoria del proceso**,
   no en Redis como los breakers que sales ya tiene para catalog y payments: se abre justamente
   cuando Redis falla.
-- **Timeout:** 0.5 s por operación (`CACHE_TIMEOUT_SEGUNDOS`, una sola variable en `.env` que el
-  compose pasa a cada servicio) y 0.2 s para conectar. Un timeout cuenta como error en las
+- **Timeout en Catalog y Sales:** 0.5 s por operación (`CACHE_TIMEOUT_SEGUNDOS`) y 0.2 s
+  para conectar. Un timeout cuenta como error en las
   estadísticas. Los 0.5 s son el **plazo total** de la operación, con la resolución DNS, la
   conexión y el comando: los timeouts del socket no cubren el DNS, que con el contenedor de Redis
   detenido tarda unos 4 s en fallar (medido en sales).
@@ -59,7 +88,8 @@ misma caché, con su propia fila en esta tabla.
   que dentro de un proceso las operaciones pasan de a una. Con Redis caído, 10 lecturas simultáneas
   de sales tardaron 19 s cada una. La caché usa un breaker propio que solo protege los cambios de
   estado y deja pasar una sola prueba al reabrir (sales: `CorteDeCache`).
-- **Interruptor de caché** por servicio: `CATALOG_CACHE_HABILITADA` y `SALES_CACHE_HABILITADA`,
+- **Interruptor de caché** por servicio: `CATALOG_CACHE_HABILITADA`, `SALES_CACHE_HABILITADA` y
+  `RECOMMENDATIONS_CACHE_HABILITADA`,
   encendidos por defecto. Apagado, el servicio lee de la base, no escribe ni invalida nada en Redis y
   avisa al arrancar. Los headers HTTP no cambian. Permite comparar en el stress test tres corridas:
   sin caché, solo catalog, y catalog y sales.

@@ -1,6 +1,6 @@
 # Spec: integración de sales con los eventos de catalog
 
-Status: en curso — queda el issue 01 (solo la semilla demo) y la decisión del 03; el 04 y el 05 ya están terminados y el 07 quedó fuera de alcance (ver Comments del 2026-12-11)
+Status: en curso — el issue 03 está entregado por HTTP; quedan el 01 (semilla demo) y el 11 (alineación del contrato de eventos)
 
 Etapa I. Surge de la revisión de sales contra catalog del 2026-11-23 (ver `docs/sales/modelo-de-datos.md`,
 puntos abiertos 1 a 3).
@@ -76,3 +76,7 @@ venta.
 - 2026-12-03: estado `blocked`. Las etapas 1 y 2 están hechas (`etapa1-sales-ids-catalog` y `etapa1-sales-eventos-catalog`, archivados). La etapa 3, `etapa1-sales-contrato-catalog`, espera que catalog publique los datos que hoy sales completa de forma provisoria (fin del evento, asientos, owner), que dependen del contrato de eventos de catalog.
 - 2026-12-03: el contrato de eventos pasó a la Etapa II como `etapa2-catalog-contrato-eventos`, así que la etapa 3 de esta spec también queda para la Etapa II. En la Etapa I sales sigue con la sincronización periódica y los datos provisorios. Los issues 03, 04, 07 y 08 quedan listos para esa etapa.
 - 2026-12-11: actualización de estado. Por decisiones académicas no habrá Etapa III: las funcionalidades previstas exclusivamente para esa etapa (estados cancelado/suspendido/despublicado, reprogramación y devoluciones) quedan fuera del alcance de la entrega final y podrán incorporarse en una evolución futura del sistema, orientada a un entorno productivo o a necesidades reales de negocio; el issue 07 pasa a `wontfix`. El issue 04 (fin del evento) pasa a `done`: el fin real ya se publica en el listado y sales lo consume, con fallback solo para eventos sin fin. La tabla «Datos de catalog en sales» refleja la implementación real. Quedan pendientes el 01 (solo la semilla demo), el 03 (consulta por id; el endpoint del contrato no incluye sectores) y el 05 (fin de la ventana de venta). La spec vigente `catalog/event-contract` (stream en Redis, outbox, `version_evento` y consulta por id) se conserva tal cual como especificación todavía sin implementar: no se retiran esos requerimientos por esta decisión.
+- 2026-12-14: cerrado el alcance HTTP de la consulta por ID en
+  `etapa2-catalog-sales-inventario-directo`, con reconciliación paginada preservada.
+  No se retiraron los requisitos de `catalog/event-contract`; Streams, outbox y versionado
+  quedan pendientes de alineación (issue 11).

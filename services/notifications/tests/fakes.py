@@ -13,6 +13,7 @@ from notifications.domain.notificacion import EstadoNotificacion, Notificacion
 from notifications.domain.plantillas import PLANTILLAS_SISTEMA, MensajeRenderizado, Plantilla
 from notifications.domain.puertos import (
     Contacto,
+    ConteoCanal,
     EventoDuplicado,
     FallaDefinitiva,
     FallaTransitoria,
@@ -158,6 +159,25 @@ class _Repos:
             and (filtro.user_id is None or n.user_id == filtro.user_id)
         ]
         return [copy.deepcopy(n) for n in items[: filtro.limite]], None
+
+    def contar_por_canal(self, desde: datetime) -> dict[Canal, ConteoCanal]:
+        conteos: dict[Canal, ConteoCanal] = {}
+        for n in self.d.notificaciones.values():
+            pendiente = n.estado is EstadoNotificacion.PENDIENTE
+            reciente = n.creada_en >= desde
+            if not (pendiente or reciente):
+                continue
+            c = conteos.get(n.canal, ConteoCanal())
+            conteos[n.canal] = ConteoCanal(
+                c.pendientes + pendiente,
+                c.enviadas + (reciente and n.estado is EstadoNotificacion.ENVIADA),
+                c.fallidas + (reciente and n.estado is EstadoNotificacion.FALLIDA),
+            )
+        return conteos
+
+    def pendiente_mas_antiguo(self) -> datetime | None:
+        fechas = [n.creada_en for n in self.d.notificaciones.values() if n.estado is EstadoNotificacion.PENDIENTE]
+        return min(fechas, default=None)
 
 
 class _Idempotencia:
