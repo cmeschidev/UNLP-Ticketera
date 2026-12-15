@@ -1,6 +1,6 @@
 # Recommendations — Etapa II
 
-Status: entrega integrada; queda seguimiento de latencia sin Redis
+Status: done
 
 El alcance incluye localidad estructurada, contratos de historial y vendidos de Sales,
 servicio y persistencia propios, motor determinista, caché y UI en Catalog. Ver
@@ -9,7 +9,7 @@ servicio y persistencia propios, motor determinista, caché y UI en Catalog. Ver
 ## Issues
 
 - [01 — Entrega integrada](issues/01-entrega-integrada.md): `done`.
-- [02 — Latencia sin Redis](issues/02-latencia-sin-redis.md): `needs-triage`.
+- [02 — Latencia sin Redis](issues/02-latencia-sin-redis.md): `done`.
 
 ## Comments
 
