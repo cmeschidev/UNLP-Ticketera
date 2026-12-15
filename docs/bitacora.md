@@ -1966,3 +1966,25 @@ agregó la capacidad `catalog/listing-cache`.
 - Medido en Docker con 30 lecturas seguidas de la primera página: p50 16 ms con caché. Con Redis
   detenido o pausado, el listado respondió 200 desde la base, con 5 errores contados y los contadores
   del endpoint en `null`.
+
+## 2026-12-14 — etapa2-recommendations-cache-sin-redis (Etapa 2)
+
+**Resumen:** con Redis caído, recommendations responde en menos de 2 s, que es el objetivo obligatorio
+de la decisión Q3 del cierre de la Etapa II (antes: 27,56 s y otra solicitud que llegó al timeout de
+22 s). Cada operación de la caché tiene un plazo total, el breaker pasa a ser un corte con una sola
+prueba, los contadores viajan con la lectura y las escrituras no se esperan. Se modificó el requisito
+"Caché compartida de candidatos y agregados" de `recommendations/cache`.
+
+**Decisiones:**
+- Se copió el patrón de sales (`CorteDeCache` y `EjecutorConPlazo`): los timeouts del socket no cubren
+  la resolución del nombre `redis`, que con el contenedor detenido tarda segundos.
+- La lectura y su contador son un script de Lua (`GET` + `INCR`); antes había un `INCR` aparte en cada
+  lectura, que esperaba su timeout aunque el breaker estuviera abierto.
+- `ProveedorConCache` y `VentasConCache` leen con `asyncio.to_thread`; antes bloqueaban el event loop
+  y las solicitudes simultáneas se encolaban.
+
+**Problemas y hallazgos:**
+- Medido en Docker con 10 solicitudes simultáneas a `GET /api/v1/recommendations`, en rondas. Código
+  anterior: con Redis detenido, ninguna respondió en 60 s; con Redis pausado, entre 14 y 22 s y algunas
+  con 503. Con el cambio: máximo 1,09 s con Redis detenido y 0,45 s con Redis pausado, las demás rondas
+  en unos 0,3 s, y al volver Redis la caché se recupera sola.
