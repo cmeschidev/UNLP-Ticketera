@@ -21,7 +21,7 @@ def usar_container(monkeypatch):
 
     def _usar(repositorio=None):
         c = Container(
-            CatalogSettings(),
+            CatalogSettings(cache_habilitada=False),
             load_config({}),
             key_provider=StaticKeyProvider(base_eventos.KEYPAIR.jwks),
         )

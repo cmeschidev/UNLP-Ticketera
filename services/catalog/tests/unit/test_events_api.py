@@ -55,7 +55,7 @@ def evento(**kwargs):
 
 def contenedor(repositorio=None) -> Container:
     app_container = Container(
-        CatalogSettings(),
+        CatalogSettings(cache_habilitada=False),
         load_config({}),
         key_provider=StaticKeyProvider(KEYPAIR.jwks),
     )

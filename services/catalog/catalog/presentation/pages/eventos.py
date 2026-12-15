@@ -954,7 +954,7 @@ class EventosState(rx.State):
     ) -> uc.ResultadoListado:
         c = container_module.get_container()
         return await asyncio.to_thread(
-            uc.ListarEventos(c.repositorio_eventos),
+            uc.ListarEventos(c.repositorio_eventos, c.cache_listado),
             page=page,
             size=TAMANIO_PAGINA,
             texto=texto,

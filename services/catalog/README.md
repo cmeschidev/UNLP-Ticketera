@@ -109,6 +109,25 @@ Gestión del organizador disponible:
   publicado queda en solo lectura. Un evento ajeno o inexistente muestra "Evento no encontrado" y
   una sesión sin el rol muestra "Sin permiso".
 
+Caché del listado público (ADR-0003, change `etapa2-catalog-cache-listado`):
+
+- `ListarEventos` (la API `GET /api/v1/events`, la landing `/events` y el polling de sales) lee
+  primero de Redis la clave `catalog:cache:eventos:v<N>:p<page>:s<size>:<filtro>` (`todos` o un hash
+  de los filtros), con TTL de 60 s. Si no está, consulta la base y guarda la página sin hacer esperar
+  la respuesta. `GET /api/v1/events/{evento_id}` no se cachea.
+- La versión `N` está en `catalog:cache:eventos:version`. Publicar la sube después del commit y antes
+  de avisar a sales, así que la lectura siguiente ya trae el evento. Si Redis falla, se publica igual.
+- `GET /api/v1/events` responde `Cache-Control: public, max-age=10`.
+- Cada operación con Redis tiene un plazo total de `CACHE_TIMEOUT_SEGUNDOS` (0,5 s), resolución del
+  nombre incluida. Ante un fallo responde desde la base y loguea `cache_no_disponible`; con 5 fallos
+  seguidos deja de usar Redis 10 s y después prueba con una sola operación.
+- `CATALOG_CACHE_HABILITADA=false` apaga la caché (para el stress test); al arrancar avisa
+  `cache_deshabilitada`.
+- `GET /api/v1/cache/estadisticas` (`admin`, `catalog:admin` o token de servicio con
+  `catalog:stats_reader`) devuelve `{servicio, habilitada, errores, datos: {listado: {aciertos,
+  fallos, tasa_aciertos}}}`. Los contadores están en Redis (`catalog:cache:stats:listado:*`) y vienen en
+  `null` si Redis no responde; `errores` es de este proceso.
+
 Base común del servicio:
 
 - `GET /health` y `GET /health/ready` (base y Redis).

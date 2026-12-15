@@ -1751,3 +1751,34 @@ no disponibles" de `dashboard/status-panel`.
   El tercer intento anduvo.
 - En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
   servicios que usan Redis `degradado` y sin indicadores por `timeout`.
+
+## 2026-12-14 — etapa2-catalog-cache-listado (Etapa 2)
+
+**Resumen:** el listado público de eventos (`GET /api/v1/events`, la landing y el polling de sales) se
+lee de Redis con la clave `catalog:cache:eventos:v<N>:<parámetros>` y TTL de 60 s. Publicar sube la
+versión del catálogo antes de avisar a sales. La respuesta lleva `Cache-Control: public, max-age=10`, y
+hay interruptor (`CATALOG_CACHE_HABILITADA`) y estadísticas (`GET /api/v1/cache/estadisticas`). Cierra
+el issue 02 de `.scratch/estrategia-de-cache`, obligatorio para cerrar la Etapa II (decisión Q2). Se
+agregó la capacidad `catalog/listing-cache`.
+
+**Decisiones:**
+- Se cachea el `ResultadoListado` del caso de uso y no la respuesta HTTP, porque la landing usa el caso
+  de uso directo.
+- La lectura es un solo viaje a Redis (script de Lua): versión, copia y contador. La escritura usa la
+  versión leída, así que una página escrita durante una publicación queda en la versión vieja y nadie
+  la lee.
+- La base de la caché (`CorteDeCache` y `EjecutorConPlazo`) es copia de la de sales, para que el PR toque
+  solo catalog. Los contadores del endpoint se leen de Redis, como en sales.
+
+**Problemas y hallazgos:**
+- Un `tests/unit/conftest.py` tapaba al de integración (`from conftest import run_migrations`); se
+  sacó y los helpers de los tests unitarios apagan la caché explícitamente.
+- Las escrituras en segundo plano de un test podían caer en Redis después de que el siguiente lo
+  vaciara. Los tests de integración existentes usan el container sin caché, y los de caché esperan sus
+  escrituras.
+- En Docker, sales arrancado a la par de identity guardó su cliente de catalog sin token y la consulta
+  del evento recién publicado dio 401. Es un comportamiento previo de sales: reiniciado sales, la
+  publicación se sincronizó. No se cambió en este change.
+- Medido en Docker con 30 lecturas seguidas de la primera página: p50 16 ms con caché. Con Redis
+  detenido o pausado, el listado respondió 200 desde la base, con 5 errores contados y los contadores
+  del endpoint en `null`.

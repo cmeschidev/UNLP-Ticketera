@@ -1,6 +1,6 @@
 # Listado público de eventos con caché
 
-Status: ready-for-agent
+Status: done
 
 Ver [la spec](../spec.md) y [ADR-0003](../../../docs/adr/0003-estrategia-de-cache.md).
 
@@ -62,3 +62,8 @@ Ninguna. Puede ir en paralelo con los issues 01 y 03.
   - Los contadores se llaman `aciertos` y `fallos`, como en el endpoint de estadísticas.
   - El código de sales (`sales/infrastructure/cache_inventario.py`: `CorteDeCache` y
     `EjecutorConPlazo`) sirve de referencia, o para extraer un paquete común si se repite.
+- 2026-12-14: done con el change `etapa2-catalog-cache-listado`. Pasó a ser obligatorio para cerrar la
+  Etapa II (decisión Q2). La base de la caché es copia de la de sales. Los contadores del endpoint se
+  leen de Redis, como en sales. Verificado en Docker: la segunda lectura sale de la caché, al publicar
+  la versión sube y el evento aparece en la lectura siguiente, y con Redis detenido o colgado el listado
+  responde desde la base.
