@@ -1,6 +1,6 @@
 # I4 — Preservación del borrador ante el vencimiento de la sesión
 
-Status: ready-for-human
+Status: done
 Change OpenSpec: [`etapa1-catalog-gestion-eventos`](../../../openspec/changes/archive/2026-12-01-etapa1-catalog-gestion-eventos/proposal.md)
 Spec: [`catalog/event-management`](../../../openspec/specs/catalog/event-management/spec.md)
 Origen: reproducción controlada del 2026-11-30 con Identity en `ACCESS_TOKEN_TTL_SECONDS=30`
@@ -118,9 +118,10 @@ completa: 425 passed).
 - [x] Suite unitaria de `catalog` en verde.
 - [x] Verificación manual en navegador del vencimiento, la restauración con aviso ámbar y la
   ausencia de cambios netos en la base, con Identity en TTL 30.
-- [ ] Descarte por usuario, operación y expiración en navegador (`9.7b`).
+- [x] Descarte por usuario y por operación en navegador (`9.7b`), verificado el 2026-12-14. El descarte
+  por expiración (TTL fijo de 3600 s) queda cubierto solo por los tests unitarios.
 - [x] Restauración de Identity a `ACCESS_TOKEN_TTL_SECONDS=900` al cerrar el ciclo de pruebas.
-- [ ] Entrada en `docs/bitacora.md` al archivar el change (no antes).
+- [x] Entrada en `docs/bitacora.md`: la cubre la entrada del cierre de la Etapa II.
 
 ## Comments
 
@@ -141,3 +142,20 @@ completa: 425 passed).
   realizaron más pruebas manuales. Change archivado; ADR-0001 y `pruebas.md` actualizados.
 - 2026-12-03: estado normalizado de `cerrado-verificacion-manual-diferida` a `ready-for-human`. La implementación y los tests están; falta repetir a mano la prueba con `ACCESS_TOKEN_TTL_SECONDS=30` y confirmar que el formulario recupera el borrador.
 - 2026-12-14 (cierre de la Etapa II): entra en el cierre de la Etapa II: prueba con Playwright en un entorno aparte con identity en `ACCESS_TOKEN_TTL_SECONDS=30`; si pasa, se cierra el issue.
+- 2026-12-14: **verificado con Playwright y cerrado.** Entorno aparte (`origin/dev` en `71caf22`,
+  puertos +10000, volúmenes nuevos) con identity en `ACCESS_TOKEN_TTL_SECONDS=30` y sesión real
+  (cookies `access_token` y `refresh_token` del login). Resultado: 12/12, con el chequeo 1a
+  confirmado en los logs de identity:
+  1. Mismo owner y misma operación: completa el alta, espera 68 s (TTL de 30 s más 30 s de
+     tolerancia), guarda. La página pasa por `GET /api/v1/auth/refresh` (302 en los logs de
+     identity), vuelve con `auth_refreshed=1`, muestra el aviso ámbar exacto y los 12 campos
+     restaurados. No se creó ningún evento. Al volver a guardar se crea exactamente uno.
+  2. Otro `event_owner` en la misma pestaña, con el borrador del primero ya capturado y la
+     renovación cortada: formulario vacío, sin aviso, sin eventos nuevos.
+  3. Otra operación: el borrador capturado en el alta no aparece en el detalle de otro evento, que
+     muestra sus propios datos. Al volver al alta, el borrador ya fue descartado.
+  - El descarte por expiración no se probó en navegador. El TTL es una constante de 3600 s
+    (`TTL_BORRADOR_SEGUNDOS`); lo cubren los tests unitarios.
+  - Observación sin reproducir: en una corrida, la primera carga en frío de la UI tardó más de
+    30 s. La renovación de esa carga terminó en el login. Con la UI ya cargada, el flujo funcionó
+    en las corridas siguientes.
