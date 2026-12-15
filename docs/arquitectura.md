@@ -29,9 +29,9 @@ La topología integrada y validada de la Etapa II es la siguiente:
   para sincronizar inventario. La reconciliación periódica mantiene el listado paginado.
 
 Dashboard, Simulador y RedisInsight conservan sus roles operativos; el Simulador y RedisInsight
-se habilitan mediante perfiles. La entrega de inventario directo y Recommendations no acredita
-el contrato pendiente de eventos de Catalog: Redis Streams, outbox transaccional y versionado
-incremental siguen sujetos a alineación con el equipo. `version_evento: 1` en la consulta
-individual es un valor fijo, no una versión persistida.
+se habilitan mediante perfiles. En la Etapa II, Catalog se integra con Sales solo por HTTP: el
+aviso al publicar y la consulta individual. El contrato asíncrono de eventos de Catalog (Redis
+Streams, outbox transaccional y versionado incremental) pasa a la Etapa III. `version_evento` vale
+`1` en la consulta individual porque un evento publicado no cambia; no es una versión persistida.
 
 Ver [validación y límites de la entrega](validacion-recommendations-etapa2.md).
