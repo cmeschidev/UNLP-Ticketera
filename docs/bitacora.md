@@ -1885,3 +1885,14 @@ Pueden leerla el token de servicio con `notifications:stats_reader` y los usuari
 - Al levantar Mailpit después de abrir el circuito, la cola tardó unos 70 s en vaciarse: cada envío
   espera su reintento con backoff. El README dice "uno o dos minutos".
 - El paso 26 del README raíz tenía un párrafo duplicado del merge de #265 y #266. Se reescribió.
+
+## 2026-12-14 — etapa2-identity-mini-dashboard (Etapa 2)
+
+**Resumen:** identity suma `/admin/estado`, su mini dashboard para `admin` e `identity:admin`, con la
+tarjeta compartida de `ticketera-ui` y un botón "Refrescar", y un link "Estado del servicio" en
+`/admin/usuarios`. Se amplió `identity/service-statistics`.
+**Decisiones:** la ruta de estadísticas y la página calculan el estado con la misma función
+(`identity.presentation.estado`) y el mismo contenedor, sin HTTP; los chequeos de base y Redis reciben
+el `Container`. Sin refresco automático ni entrada en el menú.
+**Problemas:** ninguno. En Docker la tarjeta quedó igual a la del panel central, el `identity:admin` la
+ve sin acceso al panel (403) y "Refrescar" sumó el registro nuevo.
