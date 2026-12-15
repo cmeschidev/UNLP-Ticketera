@@ -1897,6 +1897,28 @@ el `Container`. Sin refresco automático ni entrada en el menú.
 **Problemas:** ninguno. En Docker la tarjeta quedó igual a la del panel central, el `identity:admin` la
 ve sin acceso al panel (403) y "Refrescar" sumó el registro nuevo.
 
+## 2026-12-14 — etapa2-catalog-contrato-eventos-a-etapa3 (Etapa 2)
+
+**Resumen:** el contrato asíncrono de eventos de catalog pasa a la Etapa III: Redis Stream
+`catalog.evento`, outbox transaccional, orden, entrega al menos una vez y versionado. Se quitaron sus
+seis requisitos de `catalog/event-contract`. La spec describe ahora lo entregado en la Etapa II: la
+consulta individual `GET /api/v1/events/{evento_id}`, con `version_evento` fijo en `1`. Se actualizaron
+`docs/arquitectura.md`, `docs/sales/modelo-de-datos.md` y el issue 11 de `.scratch`. Además, el issue I4
+de catalog (borrador ante el vencimiento de la sesión) quedó verificado con Playwright y cerrado.
+
+**Decisiones:**
+- Q6 del cierre de la Etapa II. El enunciado no pide el contrato asíncrono de catalog en la Etapa II, y
+  la comunicación asíncrona ya está cubierta por los streams de identity, payments y notifications.
+- `version_evento` queda como requisito propio y se mantiene en la respuesta para no cambiar el
+  contrato HTTP. El Purpose de la spec se reescribió a mano.
+
+**Problemas y hallazgos:**
+- La validación estricta marcó como demasiado largo el requisito de la consulta, así que
+  `version_evento` pasó a un requisito separado.
+- En la verificación con Docker desde un clon limpio, el aviso de catalog a sales respondió 502: sales
+  guardaba su cliente de catalog sin token si identity no atendía en el primer uso. Se corrige aparte,
+  en sales.
+
 ## 2026-12-14 — etapa2-catalog-cache-listado (Etapa 2)
 
 **Resumen:** el listado público de eventos (`GET /api/v1/events`, la landing y el polling de sales) se

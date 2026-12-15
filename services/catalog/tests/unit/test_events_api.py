@@ -1,5 +1,6 @@
 """Tests unitarios de `GET /api/v1/events` (tarea 3.1)."""
 
+import asyncio
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
@@ -350,6 +351,21 @@ async def test_consultas_repetidas_son_iguales_y_no_mutan_el_evento():
     assert primera.json() == segunda.json()
     assert primera.json()["version_evento"] == segunda.json()["version_evento"] == 1
     assert repositorio.lecturas_publicadas == ["e-1", "e-1"]
+
+
+async def test_consultas_concurrentes_de_sales_y_admin_devuelven_lo_mismo():
+    repositorio = RepositorioEventosEnMemoria([evento()])
+
+    async with client(contenedor(repositorio)) as c:
+        sales, admin = await asyncio.gather(
+            c.get("/api/v1/events/e-1", headers=bearer(token_servicio())),
+            c.get("/api/v1/events/e-1", headers=bearer(token_admin())),
+        )
+
+    assert sales.status_code == admin.status_code == 200
+    assert sales.json() == admin.json()
+    assert sales.json()["version_evento"] == 1
+    assert sorted(repositorio.lecturas_publicadas) == ["e-1", "e-1"]
 
 
 @pytest.mark.parametrize(
