@@ -28,7 +28,7 @@ entradas de la entrega de Recommendations e inventario directo el 2026-12-14.
 | [dataset-eventos-ar](dataset-eventos-ar/spec.md) | Dataset de eventos de Argentina (semillas y corpus de recomendaciones) | II | fase 1 done (`etapa2-platform-dataset-eventos`); fase 2 ready-for-agent |
 | [compra-sin-sesion](compra-sin-sesion/spec.md) | Compra de entradas sin iniciar sesión (comprador invitado) | II | en curso; issues: 01 y 02 done (PRs #169 y #170), 03 ready-for-agent, 04 blocked |
 | [simulador-stress](simulador-stress/spec.md) | Simulador y stress test, con la comparación con y sin caché | II y III | fase 1 done; comparación de caché en la II; fase 2 e informe en la III |
-| [estrategia-de-cache](estrategia-de-cache/spec.md) | Estrategia de caché (listado de catalog y disponibilidad de sales); ver ADR-0003 | II | en curso; issues: 01 y 03 done (este PR y #219), 02 ready-for-agent (ADR-0003 aceptado) |
+| [estrategia-de-cache](estrategia-de-cache/spec.md) | Estrategia de caché (listado de catalog y disponibilidad de sales); ver ADR-0003 | II | done; issues: 01, 02 y 03 done (02 con `etapa2-catalog-cache-listado`) |
 | [recommendations](recommendations/spec.md) | Recommendations: servicio, contratos y UI de Catalog | II | 01 done; 02 ready-for-agent (menos de 2 s sin Redis, obligatorio para el cierre) |
 | [nombres-en-redis](nombres-en-redis/spec.md) | Nombres y vida de las claves en Redis; ver ADR-0004 | II | done; issues 01–03 done (#222, #221 y #220; ADR-0004 aceptado) |
 | [entradas-de-cortesia](entradas-de-cortesia/spec.md) | Cortesías y transferencia | III | ready-for-agent |

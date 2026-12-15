@@ -77,7 +77,7 @@ class ValidadorEspia:
 def usar_container(monkeypatch):
     def _usar(repositorio=None, key_provider=None):
         c = Container(
-            CatalogSettings(),
+            CatalogSettings(cache_habilitada=False),
             load_config({}),
             key_provider=key_provider or StaticKeyProvider(KEYPAIR.jwks),
         )
