@@ -2,11 +2,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ArchivoEntorno,
-    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$ShaDesplegado
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$ShaDesplegado,
+    [switch]$OrdenInvertido
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 no carga System.Net.Http por defecto (PowerShell 7 lo hace).
+Add-Type -AssemblyName System.Net.Http
 $PSNativeCommandUseErrorActionPreference = $false
 $proyecto = 'ticketera-sim'
 $archivo = (Resolve-Path -LiteralPath $ArchivoEntorno).Path
@@ -27,6 +30,35 @@ $corridas = @(
     @{ modo = 'solo-catalog'; catalog = $true; sales = $false }
     @{ modo = 'ambas'; catalog = $true; sales = $true }
 )
+# Con el orden invertido se separa el efecto del modo del efecto de correr ultimo.
+if ($OrdenInvertido) { [Array]::Reverse($corridas) }
+
+function Duracion([TimeSpan]$t) {
+    '{0}:{1:00}' -f [Math]::Floor($t.TotalMinutes), $t.Seconds
+}
+
+function Aviso([string]$texto) {
+    Write-Host "[$([DateTime]::Now.ToString('HH:mm:ss'))] $texto"
+}
+
+# Anuncia una etapa, la ejecuta y muestra cuanto tardo. Devuelve lo que devuelva la accion.
+function Etapa([string]$titulo, [scriptblock]$accion, [int]$estimadoS = 0) {
+    $fin = ''
+    if ($estimadoS) {
+        $fin = " (aprox. $(Duracion ([TimeSpan]::FromSeconds($estimadoS))), hasta las " +
+            "$([DateTime]::Now.AddSeconds($estimadoS).ToString('HH:mm:ss')))"
+    }
+    Aviso "$titulo...$fin"
+    $cronoEtapa = [Diagnostics.Stopwatch]::StartNew()
+    $etapaOk = $false
+    try {
+        & $accion
+        $etapaOk = $true
+    } finally {
+        $resultadoEtapa = if ($etapaOk) { 'listo en' } else { 'INTERRUMPIDO tras' }
+        Aviso "$titulo - $resultadoEtapa $(Duracion $cronoEtapa.Elapsed)"
+    }
+}
 
 function Docker {
     $salida = & docker.exe @args
@@ -152,7 +184,6 @@ function Recrear($valores) {
 
 function Locust([string]$id, [string]$tiempo) {
     $log = Join-Path $salida "$id.log"
-    Write-Host "Locust $id ($tiempo)"
     # Un visitante anonimo; nunca se pasa el token de snapshots al contenedor.
     $ErrorActionPreference = 'Continue' # PowerShell 5.1 envuelve stderr nativo como errores.
     & docker.exe @base run --rm --no-deps --pull never -T `
@@ -184,7 +215,9 @@ $bloqueado = $false
 $http = $null
 $restaurar = $false
 $manifiesto = $null
+$cronoTotal = [Diagnostics.Stopwatch]::StartNew()
 try {
+    Aviso 'Preparacion: verificando proyecto, imagenes y configuracion...'
     try { $bloqueado = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $bloqueado = $true }
     if (-not $bloqueado) { throw 'Ya hay una comparacion en curso.' }
     $contexto = @(Docker context inspect desktop-linux | ConvertFrom-Json)[0]
@@ -259,6 +292,7 @@ try {
     $admin = Get-Credential -Message "Cuenta admin de $proyecto (solo para las estadisticas)"
     if ($null -eq $admin) { throw 'No se ingresaron credenciales.' }
 
+    $cronoTotal.Restart() # No contar la espera de las credenciales.
     $lote = [Guid]::NewGuid().ToString('N').Substring(0, 8)
     $salida = Join-Path $resultados "cache-$lote"
     New-Item -ItemType Directory -Path $salida | Out-Null
@@ -276,6 +310,7 @@ try {
             umbral_p95_ms = $config.services.simulador.environment.SIM_P95_MS
             umbral_errores = $config.services.simulador.environment.SIM_MAX_ERRORES
         }
+        orden = @($corridas | ForEach-Object { $_.modo })
         corridas = @(); estado = 'incompleto'; restaurada = $false
     }
     Guardar $manifiesto $rutaManifiesto
@@ -285,17 +320,27 @@ try {
         $estadoOriginal[$s] = $inicial[$s] -ceq 'true'
     }
     # Comprobar Q2 antes de detener nada: ambos endpoints y el contrato de estadisticas.
-    Snapshot (Join-Path $salida 'preflight.json') $estadoOriginal (Token)
+    Aviso "Lote ${lote}: $total eventos publicados, $($corridas.Count) modos. Resultados en $salida"
+    Aviso "Orden: $($manifiesto.orden -join ', ')"
+    Etapa 'Preflight: estadisticas de cache' {
+        Snapshot (Join-Path $salida 'preflight.json') $estadoOriginal (Token)
+    }
     $n = 0
     foreach ($modo in $corridas) {
         if ((Contenedor 'redis').Id -cne $original.redis.Id -or (Contenedor 'identity').Id -cne $original.identity.Id) {
             throw 'Redis o Identity cambio durante la comparacion.'
         }
+        $cronoModo = [Diagnostics.Stopwatch]::StartNew()
+        $prefijo = "[modo $($n + 1)/$($corridas.Count) $($modo.modo)]"
+        Write-Host ''
+        Aviso "$prefijo comienza: cache catalog=$($modo.catalog), sales=$($modo.sales)"
         $restaurar = $true
-        Docker @base stop @servicios
+        Etapa "$prefijo 1/5 detener catalog y sales" { Docker @base stop @servicios }
         # Redis tambien contiene locks y otros datos: no se borra ninguna clave.
-        Start-Sleep -Seconds 65
-        Recrear @{ catalog = "$($modo.catalog)".ToLowerInvariant(); sales = "$($modo.sales)".ToLowerInvariant() }
+        Etapa "$prefijo 2/5 esperar que venzan las copias en Redis" { Start-Sleep -Seconds 65 } 65
+        Etapa "$prefijo 3/5 recrear catalog y sales" {
+            Recrear @{ catalog = "$($modo.catalog)".ToLowerInvariant(); sales = "$($modo.sales)".ToLowerInvariant() }
+        }
         $n++
         $id = "$lote-c$n"
         $pagina = Pagina
@@ -303,14 +348,14 @@ try {
         Disponibilidad $pagina
         $token = Token
         Snapshot (Join-Path $salida "$id-inicial.json") $modo $token
-        $warm = Locust "$id-w" '30s'
+        $warm = Etapa "$prefijo 4/5 calentamiento con Locust" { Locust "$id-w" '30s' } 35
         $procesos = @{}
         foreach ($s in @('redis') + $servicios) {
             $c = Contenedor $s
             $procesos[$s] = "$($c.Id)/$($c.State.StartedAt)/$($c.RestartCount)"
         }
         Snapshot (Join-Path $salida "$id-warmup.json") $modo $token
-        $codigo = Locust $id '3m'
+        $codigo = Etapa "$prefijo 5/5 medicion con Locust" { Locust $id '3m' } 185
         Snapshot (Join-Path $salida "$id-final.json") $modo $token
         foreach ($s in $procesos.Keys) {
             $c = Contenedor $s
@@ -325,13 +370,15 @@ try {
             salida_warmup = $warm; salida_locust = $codigo; publicados = $total
         }
         Guardar $manifiesto $rutaManifiesto
+        Aviso "$prefijo terminado en $(Duracion $cronoModo.Elapsed) (total: $(Duracion $cronoTotal.Elapsed))"
     }
     $manifiesto.estado = 'medido'
+    Write-Host ''
 } finally {
     try {
         if ($restaurar) {
             try {
-                Recrear $inicial
+                Etapa 'Restaurar la configuracion original de catalog y sales' { Recrear $inicial }
                 $manifiesto.restaurada = $true
             } finally {
                 foreach ($s in $servicios) {
@@ -346,6 +393,7 @@ try {
         $mutex.Dispose()
     }
 }
+Aviso 'Generando el resumen...'
 & python (Join-Path $PSScriptRoot 'resumir.py') $rutaManifiesto
 if ($LASTEXITCODE -ne 0) { throw "No se pudo generar el resumen. Artefactos en $salida." }
-Write-Host "Resultados en $salida"
+Aviso "Comparacion terminada en $(Duracion $cronoTotal.Elapsed). Resultados en $salida"

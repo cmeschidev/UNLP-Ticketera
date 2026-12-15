@@ -41,9 +41,11 @@ def csv_locust(ruta, requests=20):
         escritor.writerow(valores | {"Type": "", "Name": "Aggregated"})
 
 
-def test_resumen_de_tres_corridas_usa_stats_medidas_y_descuenta_warmup(tmp_path):
+@pytest.mark.parametrize("orden", [list(resumir.MODOS), list(reversed(resumir.MODOS))])
+def test_resumen_de_tres_corridas_usa_stats_medidas_y_descuenta_warmup(tmp_path, orden):
     corridas = []
-    for i, (modo, (catalog, sales)) in enumerate(resumir.MODOS.items()):
+    for i, modo in enumerate(orden):
+        catalog, sales = resumir.MODOS[modo]
         corrida = f"abc-c{i}"
         corridas.append(
             dict(modo=modo, id=corrida, catalog=catalog, sales=sales, salida_warmup=0, salida_locust=1, publicados=1487)
@@ -63,6 +65,8 @@ def test_resumen_de_tres_corridas_usa_stats_medidas_y_descuenta_warmup(tmp_path)
         filas = list(csv.DictReader(archivo))
 
     assert len(filas) == 12
+    # El orden de las tablas no depende del orden de ejecución.
+    assert list(dict.fromkeys(fila["modo"] for fila in filas)) == list(resumir.MODOS)
     busqueda, agregado = filas[:2]
     assert busqueda["operacion"] == "catalog búsqueda"
     assert agregado["operacion"] == "Aggregated"
@@ -77,6 +81,7 @@ def test_resumen_de_tres_corridas_usa_stats_medidas_y_descuenta_warmup(tmp_path)
     assert filas[-1]["errores_cache"] == "3"
     informe = (tmp_path / "resumen.md").read_text(encoding="utf-8")
     assert "1487" in informe and "80.00%" in informe and "0 / 1" in informe
+    assert f"Orden de ejecución: {', '.join(orden)}." in informe
 
 
 @pytest.mark.parametrize("primero, ultimo", [(None, 10), (10, None), (0, 0)])
@@ -109,4 +114,12 @@ def test_rechaza_manifiesto_incompleto(tmp_path):
     ruta = tmp_path / "manifiesto.json"
     guardar_json(ruta, {"estado": "incompleto", "corridas": []})
     with pytest.raises(ValueError, match="tres corridas"):
+        resumir.generar(ruta)
+
+
+def test_rechaza_un_orden_distinto_de_los_previstos(tmp_path):
+    ruta = tmp_path / "manifiesto.json"
+    corridas = [{"modo": modo} for modo in ("solo-catalog", "sin-cache", "ambas")]
+    guardar_json(ruta, {"estado": "medido", "corridas": corridas})
+    with pytest.raises(ValueError, match="en el inverso"):
         resumir.generar(ruta)

@@ -30,6 +30,10 @@ Desde el worktree con estos scripts:
   -ShaDesplegado <SHA-completo-de-las-imagenes>
 ```
 
+Con `-OrdenInvertido` los modos corren al revés: `ambas`, `solo-catalog`, `sin-cache`. Sirve para
+ver si una diferencia acompaña al modo o a la posición en la que corrió. El manifiesto y el resumen
+registran el orden de ejecución; las tablas mantienen siempre el orden de abajo.
+
 ## Qué se ejecuta
 
 | Orden | Modo | Catalog | Sales |
