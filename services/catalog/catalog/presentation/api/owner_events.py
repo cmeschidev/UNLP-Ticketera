@@ -152,7 +152,9 @@ async def publicar_evento(
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    caso_de_uso = PublicarEvento(contenedor.repositorio_eventos, reloj=contenedor.reloj_publicacion)
+    caso_de_uso = PublicarEvento(
+        contenedor.repositorio_eventos, reloj=contenedor.reloj_publicacion, cache=contenedor.cache_listado
+    )
     evento = await asyncio.to_thread(caso_de_uso, principal, evento_id)
     await contenedor.notificador_sales.notificar_publicacion(evento.id)
     return EventoGestionOut.de(evento)

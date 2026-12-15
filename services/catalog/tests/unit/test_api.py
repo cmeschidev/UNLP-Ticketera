@@ -33,7 +33,10 @@ class Ok:
 
 def container(key_provider=None, **kwargs) -> Container:
     return Container(
-        CatalogSettings(), load_config({}), key_provider=key_provider or StaticKeyProvider(KEYPAIR.jwks), **kwargs
+        CatalogSettings(cache_habilitada=False),
+        load_config({}),
+        key_provider=key_provider or StaticKeyProvider(KEYPAIR.jwks),
+        **kwargs,
     )
 
 

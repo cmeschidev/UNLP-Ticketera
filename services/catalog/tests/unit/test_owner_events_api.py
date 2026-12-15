@@ -74,7 +74,7 @@ def contenedor(
     repositorio=None, *, reloj=None, allowed_origins=None, notificador_sales=None
 ) -> tuple[Container, object]:
     app_container = Container(
-        CatalogSettings(),
+        CatalogSettings(cache_habilitada=False),
         load_config({}),
         key_provider=StaticKeyProvider(KEYPAIR.jwks),
     )

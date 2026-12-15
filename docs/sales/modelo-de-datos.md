@@ -569,7 +569,7 @@ En la Etapa III, el consumo del stream `payments.pago` (`payments.pago.aprobado`
 
 **Concurrencia.** Cada evento se serializa con `pg_advisory_xact_lock(hashtextextended('sales:inventario:<evento_id>', 0))` desde antes de leer el inventario hasta completar la escritura; el ciclo, una notificación y otra réplica se serializan por evento. La suspensión relee el estado bajo el mismo lock y espera a las reservas que tienen el evento `FOR SHARE`.
 
-> **Desvío del patrón general.** La sincronización es por consulta HTTP periódica, en lugar del patrón de eventos por Redis Streams con outbox. Con el contrato definitivo, Catalog publicaría `catalog.evento` y Sales lo consumiría deduplicando por el id del evento; la lógica de "aplicar la configuración vigente bajo el lock del evento" no cambia.
+> **Desvío del patrón general.** La sincronización es por consulta HTTP periódica, en lugar del patrón de eventos por Redis Streams con outbox. El contrato por eventos pasó a la Etapa III: entonces Catalog publicará `catalog.evento` y Sales lo consumiría deduplicando por el id del evento; la lógica de "aplicar la configuración vigente bajo el lock del evento" no cambia.
 
 ## 9. Eventos
 

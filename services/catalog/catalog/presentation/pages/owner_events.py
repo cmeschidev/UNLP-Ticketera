@@ -1115,7 +1115,7 @@ class FormularioEventoState(rx.State):
         c = container_module.get_container()
         try:
             publicado = await asyncio.to_thread(
-                uc.PublicarEvento(c.repositorio_eventos, reloj=c.reloj_publicacion),
+                uc.PublicarEvento(c.repositorio_eventos, reloj=c.reloj_publicacion, cache=c.cache_listado),
                 principal,
                 self.evento_id,
             )

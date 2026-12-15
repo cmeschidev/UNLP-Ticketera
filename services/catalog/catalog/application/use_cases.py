@@ -22,6 +22,7 @@ from catalog.application.alcance_owner import (
     owner_id_para_alta,
     owner_id_para_listado,
 )
+from catalog.application.cache_listado import CacheDeListado, SinCacheDeListado, parametros_de_clave
 from catalog.application.errors import FiltroInvalido, SinPermiso
 from catalog.domain.errors import EventoNoEncontrado, EventoYaPublicado
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
@@ -105,8 +106,9 @@ def filtro_de_busqueda(
 class ListarEventos:
     """Devuelve una página de eventos publicados que cumplen la búsqueda, y su total."""
 
-    def __init__(self, repositorio: RepositorioEventos) -> None:
+    def __init__(self, repositorio: RepositorioEventos, cache: CacheDeListado | None = None) -> None:
         self.repositorio = repositorio
+        self.cache = cache or SinCacheDeListado()
 
     def __call__(
         self,
@@ -122,11 +124,18 @@ class ListarEventos:
     ) -> ResultadoListado:
         page, size = _normalizar_paginacion(page, size)
         filtro = filtro_de_busqueda(texto, desde, hasta, provincia, ciudad, tipo)
+        parametros = parametros_de_clave(page, size, filtro)
+        cacheado, version = self.cache.leer(parametros)
+        if cacheado is not None:
+            return cacheado
         if filtro is None:
             eventos, total = self.repositorio.listar_publicados(page, size)
         else:
             eventos, total = self.repositorio.listar_publicados(page, size, filtro)
-        return ResultadoListado(eventos=eventos, page=page, size=size, total=total)
+        resultado = ResultadoListado(eventos=eventos, page=page, size=size, total=total)
+        if version is not None:
+            self.cache.escribir(version, parametros, resultado)
+        return resultado
 
 
 class CrearEvento:
@@ -278,9 +287,11 @@ class PublicarEvento:
         repositorio: RepositorioEventos,
         *,
         reloj: Callable[[], datetime] | None = None,
+        cache: CacheDeListado | None = None,
     ) -> None:
         self.repositorio = repositorio
         self.reloj = reloj or (lambda: datetime.now(ZONA_REFERENCIA))
+        self.cache = cache or SinCacheDeListado()
 
     def __call__(self, principal: Principal, evento_id: str) -> Evento:
         alcance = alcance_para_gestion(principal)
@@ -295,6 +306,9 @@ class PublicarEvento:
         if resultado is ResultadoPublicacion.YA_PUBLICADO:
             raise EventoYaPublicado()
 
+        # Después del commit y antes de que quien llama avise a sales (ADR-0003): la lectura
+        # siguiente del listado, como la reconciliación de sales, ya ve el evento.
+        self.cache.subir_version()
         publicado = self.repositorio.obtener_por_id(evento_id, alcance)
         if publicado is None:
             raise EventoNoEncontrado()

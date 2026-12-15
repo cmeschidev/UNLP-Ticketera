@@ -1,6 +1,6 @@
 # Spec: estrategia de caché
 
-Status: ready-for-agent
+Status: done
 
 Etapa II. Surge de una entrevista con `/grilling` del 2026-12-12, que retoma lo que la minuta del
 2026-12-09 (`docs/reuniones/2026-12-09-etapa2.md`) dejó pendiente. La decisión de fondo está en
