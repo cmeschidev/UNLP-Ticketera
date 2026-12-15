@@ -16,7 +16,7 @@ entradas de la entrega de Recommendations e inventario directo el 2026-12-14.
 |---|---|---|---|
 | [admin-sin-customer](admin-sin-customer/spec.md) | Un admin no es cliente | I | 01–03 done; 04 ready-for-agent |
 | [catalog-landing](catalog-landing/spec.md) | Landing de `/events` | I | done |
-| [etapa1-catalog-gestion-eventos](etapa1-catalog-gestion-eventos/pruebas.md) | Issues de la auditoría de gestión de eventos | I | 01–03 done; 04 ready-for-human |
+| [etapa1-catalog-gestion-eventos](etapa1-catalog-gestion-eventos/pruebas.md) | Issues de la auditoría de gestión de eventos | I | 01–04 done (04 verificado en el cierre de la Etapa II) |
 | [menu-usuario](menu-usuario/spec.md) | Menú de usuario en el header | I | done (issue 01 done) |
 | [navegacion](navegacion/spec.md) | Navegación, inicio por rol y restricción de compra | I | done |
 | [sales-integracion-catalog](sales-integracion-catalog/spec.md) | Sales con los eventos de catalog | I y II | 02–06, 08 y 10 done (03 y 08 por HTTP); 01 y 11 pendientes; 07 y 09 fuera de alcance de este cierre |
