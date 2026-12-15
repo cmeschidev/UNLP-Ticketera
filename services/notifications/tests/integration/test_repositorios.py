@@ -15,6 +15,7 @@ from notifications.domain.eventos import ContextoReglas
 from notifications.domain.notificacion import EstadoNotificacion, Notificacion
 from notifications.domain.plantillas import COMPLETAR_REGISTRO, PLANTILLAS_SISTEMA, Plantilla, Variable, VarianteSms
 from notifications.domain.puertos import (
+    ConteoCanal,
     EventoDuplicado,
     FiltroEnvios,
     FiltroPlantillas,
@@ -121,6 +122,38 @@ def test_filtro_por_canal(db):
         [sms] = uow.notificaciones.listar(FiltroEnvios(canal=Canal.SMS))[0]
         [mail] = uow.notificaciones.listar(FiltroEnvios(canal=Canal.EMAIL))[0]
     assert sms.destino == "+5492215550101" and mail.event_id == "e-1"
+
+
+def con_estado(n: Notificacion, estado: EstadoNotificacion) -> Notificacion:
+    if estado is EstadoNotificacion.ENVIADA:
+        n.marcar_enviada(n.creada_en)
+    elif estado is EstadoNotificacion.FALLIDA:
+        n.registrar_falla_definitiva("rechazado")
+    return n
+
+
+def test_conteos_por_canal(db):
+    hace = lambda **kw: AHORA - timedelta(**kw)  # noqa: E731
+    with SqlUnitOfWork(db) as uow:
+        for i, creada in enumerate((hace(days=3), hace(minutes=5), hace(minutes=1))):
+            uow.notificaciones.agregar(evento(f"p-{i}", creada))  # pendientes por email, uno viejo
+        for i in range(2):
+            uow.notificaciones.agregar(con_estado(evento(f"e-{i}", hace(hours=2)), EstadoNotificacion.ENVIADA))
+        uow.notificaciones.agregar(con_estado(evento("f-1", hace(hours=1)), EstadoNotificacion.FALLIDA))
+        uow.notificaciones.agregar(con_estado(evento("f-viejo", hace(days=2)), EstadoNotificacion.FALLIDA))
+        uow.notificaciones.agregar(con_estado(evento("e-viejo", hace(days=2)), EstadoNotificacion.ENVIADA))
+        uow.notificaciones.agregar(con_estado(directa(), EstadoNotificacion.ENVIADA))
+    with SqlUnitOfWork(db) as uow:
+        conteos = uow.notificaciones.contar_por_canal(hace(hours=24))
+        antiguo = uow.notificaciones.pendiente_mas_antiguo()
+    assert conteos == {Canal.EMAIL: ConteoCanal(3, 2, 1), Canal.SMS: ConteoCanal(0, 1, 0)}
+    assert antiguo == hace(days=3)
+
+
+def test_conteos_sin_envios(db):
+    with SqlUnitOfWork(db) as uow:
+        assert uow.notificaciones.contar_por_canal(AHORA - timedelta(hours=24)) == {}
+        assert uow.notificaciones.pendiente_mas_antiguo() is None
 
 
 def test_tomas_concurrentes_no_se_pisan(db):

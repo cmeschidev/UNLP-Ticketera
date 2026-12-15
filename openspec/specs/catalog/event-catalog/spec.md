@@ -243,11 +243,12 @@ evento SHALL renderizarse como texto escapado.
 - **THEN** el texto aparece escapado en el buscador y en el mensaje sin resultados, y no se ejecuta código
 
 ### Requirement: Búsqueda de eventos por texto y fechas
-`GET /api/v1/events` SHALL aceptar los filtros opcionales `q` (texto de 1 a 100 caracteres que
-coincide, sin distinguir mayúsculas, con el nombre o el lugar), `desde` y `hasta` (fechas ISO
-inclusivas sobre `fecha_inicio`), combinables entre sí y con `page` y `size`. `total` SHALL contar
-los publicados que cumplen los filtros. Un texto vacío o de más de 100 caracteres, una fecha mal
-formada o `desde` posterior a `hasta` SHALL responder 422.
+`GET /api/v1/events` SHALL combinar `q` (1–100 caracteres en nombre o lugar), `desde` y
+`hasta` (fechas ISO inclusivas de `fecha_inicio`), `provincia` y `ciudad` (campos
+estructurados, hasta 100 caracteres), y `tipo` (uno de los seis vigentes), con `page` y
+`size`. Los filtros de texto no distinguen mayúsculas. `total` SHALL contar los publicados
+que coincidan. Parámetros inválidos, incluida una fecha `desde` posterior a `hasta`,
+SHALL responder 422.
 
 #### Scenario: Texto en el nombre o en el lugar
 - **GIVEN** un evento publicado "Jazz bajo las estrellas" y otro en el "Teatro Coliseo"
@@ -264,12 +265,17 @@ formada o `desde` posterior a `hasta` SHALL responder 422.
 - **WHEN** se consulta `?q=jazz&desde=2026-12-01&page=2&size=2`
 - **THEN** responde 200 con el tercero y `total: 3`
 
+#### Scenario: Filtro por provincia, ciudad y tipo
+- **GIVEN** un evento publicado folk en Rosario, Santa Fe, y otro de rock en Córdoba
+- **WHEN** se consulta `?provincia= santa fe &tipo=folk` y después `?ciudad=ROSARIO`
+- **THEN** la primera respuesta incluye solo el evento de Rosario, y la segunda también, con `total: 1` en ambas
+
 #### Scenario: Sin resultados
 - **WHEN** se consulta con un `q` que no coincide con ningún evento publicado
 - **THEN** responde 200 con `items: []` y `total: 0`
 
 #### Scenario: Filtros inválidos
-- **WHEN** se consulta con `q=` vacío, un `q` de 101 caracteres, `desde=2026-13-01` o `desde=2026-12-10&hasta=2026-12-05`
+- **WHEN** se consulta con `q=` vacío, un `q` de 101 caracteres, `desde=2026-13-01`, `desde=2026-12-10&hasta=2026-12-05` o `tipo=sinfonia`
 - **THEN** responde 422 con el detalle del parámetro y no se ejecuta la consulta
 
 #### Scenario: Texto con caracteres de SQL

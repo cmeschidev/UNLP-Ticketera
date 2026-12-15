@@ -1243,6 +1243,23 @@ el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modifi
 **Problemas:**
 - Ninguno.
 
+## 2026-12-13 — etapa2-payments-nombres-redis (Etapa 2)
+
+**Resumen:** payments adopta la convención de nombres en Redis de ADR-0004 (issue 03 de
+`nombres-en-redis`). La configuración de fallas de las pasarelas simuladas pasa a
+`payments:simulador_de_pagos:<pasarela>:fallas` y el stream `payments.pago` se publica con un tope
+aproximado de 10.000 mensajes. Se modificaron `payments/simulator` y `payments/payment-intents`.
+
+**Decisiones:**
+- Sin migrar la clave vieja: la configuración de fallas es de prueba y se reinicializa desde
+  `FAKE_GW_*`.
+- `MAXLEN ~ 10000` aproximado: Redis recorta por bloques, y la fuente durable de cada evento es el
+  outbox.
+
+**Problemas:**
+- Con un tope aproximado chico Redis no recorta, así que el test del tope verifica los argumentos
+  del `XADD` con un cliente espía en lugar de contar mensajes.
+
 ## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
 
 **Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
@@ -1830,3 +1847,52 @@ pasan del dashboard a `ticketera_ui.estadisticas`. Nueva spec `platform/statisti
 **Decisiones:** el dashboard usa los componentes compartidos sin cambios visibles; el paquete
 suma la dependencia `ticketera-estadisticas`. Prepara `etapa2-identity-mini-dashboard`.
 **Problemas:** ninguno; la comparación visual antes y después no mostró diferencias.
+
+## 2026-12-14 — etapa2-notifications-estadisticas (Etapa 2)
+
+**Resumen:** notifications publica `GET /api/v1/estadisticas` con el contrato de `ticketera-estadisticas`
+y el dashboard muestra sus indicadores:
+- envíos pendientes;
+- el pendiente más antiguo, en minutos;
+- enviados y fallidos de las últimas 24 h;
+- la tabla por canal (`email` y `sms`).
+
+Además de `postgres` y `redis`, informa `smtp`, `sms` e `identity` según su circuit breaker. La salud
+queda así:
+- `caido` con la base caída: responde 200 sin indicadores;
+- `degradado` con Redis caído o un circuito abierto;
+- `ok` en los demás casos.
+
+Pueden leerla el token de servicio con `notifications:stats_reader` y los usuarios con `admin` o
+`notifications:admin`. Se agregó la capability `notifications/service-statistics`.
+
+**Decisiones:**
+- La ventana de 24 h se mide por `creada_en`, porque tiene índice y la tabla no guarda la fecha de la
+  falla. Los pendientes se cuentan todos, sin importar la fecha.
+- El estado de los circuitos se lee de los breakers en Redis. Sin Redis no se lee: se informa "sin datos
+  del circuito", porque pybreaker devolvería `closed` como si lo supiera y la lectura sumaría otra espera
+  de Redis.
+- El circuito no prueba la conexión al SMTP. Refleja las entregas reales, y el panel ya consulta Mailpit
+  directamente.
+- La autorización estricta se repite en notifications, igual que en identity, en lugar de moverla a
+  `ticketera-estadisticas`, que es solo el formato.
+
+**Problemas y hallazgos:**
+- El primer build de la verificación se colgó unos 20 minutos en el `reflex export` de recommendations.
+  El reintento anduvo.
+- En el entorno de verificación se cambió por error `NOTIFICATIONS_SMTP_PORT`, que es el puerto SMTP
+  interno y no uno publicado, y las entregas fallaron. Al quitarlo, la verificación pasó entera.
+- Al levantar Mailpit después de abrir el circuito, la cola tardó unos 70 s en vaciarse: cada envío
+  espera su reintento con backoff. El README dice "uno o dos minutos".
+- El paso 26 del README raíz tenía un párrafo duplicado del merge de #265 y #266. Se reescribió.
+
+## 2026-12-14 — etapa2-identity-mini-dashboard (Etapa 2)
+
+**Resumen:** identity suma `/admin/estado`, su mini dashboard para `admin` e `identity:admin`, con la
+tarjeta compartida de `ticketera-ui` y un botón "Refrescar", y un link "Estado del servicio" en
+`/admin/usuarios`. Se amplió `identity/service-statistics`.
+**Decisiones:** la ruta de estadísticas y la página calculan el estado con la misma función
+(`identity.presentation.estado`) y el mismo contenedor, sin HTTP; los chequeos de base y Redis reciben
+el `Container`. Sin refresco automático ni entrada en el menú.
+**Problemas:** ninguno. En Docker la tarjeta quedó igual a la del panel central, el `identity:admin` la
+ve sin acceso al panel (403) y "Refrescar" sumó el registro nuevo.

@@ -14,7 +14,7 @@ La unidad de trabajo confirma al salir del bloque sin errores y deshace si hubo 
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Engine, and_, or_, select, update
+from sqlalchemy import Engine, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
@@ -23,6 +23,7 @@ from notifications.domain.canales import Canal
 from notifications.domain.notificacion import EstadoNotificacion, Notificacion, Origen
 from notifications.domain.plantillas import Plantilla
 from notifications.domain.puertos import (
+    ConteoCanal,
     EventoDuplicado,
     FiltroEnvios,
     FiltroPlantillas,
@@ -147,6 +148,33 @@ class SqlNotificaciones:
         filas = list(self.s.execute(stmt).scalars().all())
         siguiente = filas[filtro.limite - 1].id if len(filas) > filtro.limite else None
         return [_a_dominio(f) for f in filas[: filtro.limite]], siguiente
+
+    def contar_por_canal(self, desde: datetime) -> dict[Canal, ConteoCanal]:
+        fila = NotificacionRow
+        pendiente = fila.estado == EstadoNotificacion.PENDIENTE.value
+        reciente = fila.creada_en >= desde
+
+        def cuantos(condicion) -> object:
+            return func.count().filter(condicion)
+
+        filas = self.s.execute(
+            select(
+                fila.canal,
+                cuantos(pendiente),
+                cuantos(and_(reciente, fila.estado == EstadoNotificacion.ENVIADA.value)),
+                cuantos(and_(reciente, fila.estado == EstadoNotificacion.FALLIDA.value)),
+            )
+            .where(or_(pendiente, reciente))
+            .group_by(fila.canal)
+        ).all()
+        return {Canal(canal): ConteoCanal(p, e, f) for canal, p, e, f in filas}
+
+    def pendiente_mas_antiguo(self) -> datetime | None:
+        return self.s.execute(
+            select(func.min(NotificacionRow.creada_en)).where(
+                NotificacionRow.estado == EstadoNotificacion.PENDIENTE.value
+            )
+        ).scalar_one_or_none()
 
 
 class SqlIdempotencia:
