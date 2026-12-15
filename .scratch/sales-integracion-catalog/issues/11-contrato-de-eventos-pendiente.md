@@ -13,3 +13,4 @@ esa versión.
 
 - 2026-12-14: `needs-triage`. Separado del cierre del aviso HTTP y la consulta directa para
   acordar con el equipo alcance, publicación, consumo e idempotencia antes de implementar.
+- 2026-12-14 (cierre de la Etapa II): sin decidir todavía (consulta en curso). Propuesta: Redis Streams, outbox y versionado a la Etapa III, y ajustar `catalog/event-contract` a la sincronización HTTP antes de cerrar la Etapa II.

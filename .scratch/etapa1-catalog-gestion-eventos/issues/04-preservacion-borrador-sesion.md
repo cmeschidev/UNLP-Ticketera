@@ -140,3 +140,4 @@ completa: 425 passed).
   ejecutadas**, con el riesgo residual aceptado y respaldo en la cobertura automatizada. No se
   realizaron más pruebas manuales. Change archivado; ADR-0001 y `pruebas.md` actualizados.
 - 2026-12-03: estado normalizado de `cerrado-verificacion-manual-diferida` a `ready-for-human`. La implementación y los tests están; falta repetir a mano la prueba con `ACCESS_TOKEN_TTL_SECONDS=30` y confirmar que el formulario recupera el borrador.
+- 2026-12-14 (cierre de la Etapa II): entra en el cierre de la Etapa II: prueba con Playwright en un entorno aparte con identity en `ACCESS_TOKEN_TTL_SECONDS=30`; si pasa, se cierra el issue.
