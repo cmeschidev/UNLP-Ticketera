@@ -124,8 +124,11 @@ def tabla(filas: list[dict], columnas: tuple[str, ...]) -> list[str]:
 def generar(ruta: Path) -> None:
     manifiesto = leer_json(ruta)
     corridas = manifiesto["corridas"]
-    if manifiesto["estado"] != "medido" or [r["modo"] for r in corridas] != list(MODOS):
-        raise ValueError("se necesitan las tres corridas medidas en el orden acordado")
+    orden = [r["modo"] for r in corridas]
+    if manifiesto["estado"] != "medido" or orden not in (list(MODOS), list(reversed(MODOS))):
+        raise ValueError("se necesitan las tres corridas medidas en el orden acordado o en el inverso")
+    # Las tablas usan siempre el mismo orden, para comparar lotes fila por fila.
+    corridas = sorted(corridas, key=lambda r: list(MODOS).index(r["modo"]))
     locust, cache = [], []
     for r in corridas:
         modo, id_corrida = r["modo"], r["id"]
@@ -146,6 +149,8 @@ def generar(ruta: Path) -> None:
         "# Comparación de cachés",
         "",
         f"SHA desplegado: `{manifiesto['sha_desplegado']}`. Eventos publicados: **{manifiesto['publicados']}**.",
+        "",
+        f"Orden de ejecución: {', '.join(orden)}.",
         "",
         "Códigos de Locust (warmup / medida; 1 = no pasó los umbrales):",
         *(f"- {r['modo']}: {r['salida_warmup']} / {r['salida_locust']}" for r in corridas),

@@ -1,6 +1,6 @@
 # Reserva de invitado en sales
 
-Status: ready-for-agent
+Status: done
 
 Change `etapa2-sales-reserva-invitado`. Ver [la spec](../spec.md).
 
@@ -32,3 +32,5 @@ Ninguna técnica. Va antes del issue 04.
 
 ## Comments
 - 2026-12-10: creado a partir de la entrevista con `/grilling`.
+- 2026-12-15 (cierre de la Etapa II): hecho con `etapa2-sales-reserva-invitado`, archivado el
+  2026-12-11.

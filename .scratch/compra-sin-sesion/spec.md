@@ -1,6 +1,6 @@
 # Spec: compra de entradas sin iniciar sesión
 
-Status: ready-for-agent
+Status: done
 
 Etapa II. Surge de una entrevista con `/grilling` del 2026-12-10. La decisión de fondo está en
 [ADR-0002](../../docs/adr/0002-comprador-invitado-sin-cuenta.md) y los términos, en
@@ -136,3 +136,4 @@ Para la Etapa III o más adelante:
 
 ## Comments
 - 2026-12-10: spec creada a partir de la entrevista con `/grilling`. Estado `ready-for-agent`.
+- 2026-12-15 (cierre de la Etapa II): los cuatro issues están hechos.

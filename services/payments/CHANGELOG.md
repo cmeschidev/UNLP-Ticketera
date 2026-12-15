@@ -2,6 +2,12 @@
 
 Versionado semántico ([semver.org](https://semver.org/lang/es/)). Generado por el skill `semver` a partir de los commits convencionales que tocaron `services/payments/`.
 
+## [0.3.0] - 2026-12-15
+
+### Funcionalidades
+
+- checkout de comprador invitado con token de checkout (37319b1)
+
 ## [0.2.0] - 2026-12-05
 
 ### Funcionalidades

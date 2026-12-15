@@ -1989,3 +1989,49 @@ agregó la capacidad `catalog/listing-cache`.
 - Medido en Docker con 30 lecturas seguidas de la primera página: p50 16 ms con caché. Con Redis
   detenido o pausado, el listado respondió 200 desde la base, con 5 errores contados y los contadores
   del endpoint en `null`.
+
+## 2026-12-15 — Cierre de la Etapa 2
+
+**Resumen:** la Etapa II cierra con el tag `etapa-2` sobre `main`. Incluye 44 changes archivados:
+
+- platform: `config-integracion-catalog-sales`, `dataset-eventos`, `dataset-fuentes`,
+  `db-init-eventos`, `dashboard-central`, `dashboard-timeout`, `recommendations-healthcheck`,
+  `redisinsight`, `simulador-fase1` y `ui-estadisticas`;
+- identity: `customer-minimo`, `nombres-redis`, `notificaciones`, `limite-login-configurable`,
+  `estadisticas` y `mini-dashboard`;
+- catalog: `gestion-sectores-asientos`, `layouts-y-publicacion`, `contrato-eventos`,
+  `localidad-estructurada`, `recomendaciones-ui`, `sales-inventario-directo`, `cache-listado` y
+  `contrato-eventos-a-etapa3`;
+- sales: `layout-catalog`, `reserva-invitado`, `checkout-invitado`, `compra-confirmada`,
+  `cache-disponibilidad`, `mis-entradas-visual`, `compra-visual`, `entrada-visual` y
+  `recommendations-contratos`;
+- payments: `checkout-invitado` y `nombres-redis`;
+- notifications: `cola-plantillas`, `plantillas-compra`, `nombres-redis`, `avisos-identity` y
+  `estadisticas`;
+- recommendations: `servicio-base`, `motor`, `cache` y `cache-sin-redis`.
+
+Todos con el prefijo `etapa2-<servicio>-`. Con la release, catalog, identity, notifications, payments,
+sales y `ticketera-ui` pasan a 0.3.0, y dashboard, recommendations, simulador,
+`ticketera-estadisticas` y `ticketera-eventos-ar` a 0.2.0, con sus tags `<componente>-vX.Y.Z`.
+`ticketera-assets` y `ticketera-auth` siguen en 0.2.0, y `ticketera-dbtools` y `ticketera-logging`, en
+0.1.0.
+
+**Decisiones:**
+- La comparación con y sin caché cierra con una corrida por modo. Cumple el criterio (0 errores y
+  aciertos en las dos cachés). El detalle está en
+  [`validacion-cache-etapa2.md`](validacion-cache-etapa2.md).
+- Pasan a la Etapa III: el contrato asíncrono de eventos de catalog; la solicitud del rol `event_owner`
+  desde catalog; el login con Google y Microsoft; las compras simuladas con competencia por butacas y el
+  informe del stress test; las estadísticas de catalog, sales, payments y recommendations, con el
+  dashboard del owner y los demás mini dashboards; los UUID de la semilla demo; y las cortesías.
+- Las versiones se calculan desde el tag `etapa-1` (`semver.py --desde etapa-1`). Los tags `-v0.2.0`
+  están sobre el merge de `main`, que no es parte del historial de `dev`, y sin esa opción el script
+  vuelve a contar los commits de la Etapa I.
+
+**Problemas:**
+- Con las dos cachés encendidas, la latencia fue mayor que con la de catalog sola, en las dos corridas
+  hechas. No se encontró la causa; queda para la Etapa III. `cache.ps1 -OrdenInvertido` permite
+  repetir la comparación con los modos al revés.
+- Ninguno al levantar: desde un clon limpio de `dev` (`239dcb5`) se construyeron las imágenes de a una,
+  como indica el README para equipos con poca memoria, y `docker compose up --wait` dejó sanos todos
+  los servicios.

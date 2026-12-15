@@ -1,6 +1,6 @@
 [project]
 name = "ticketera-eventos-ar"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dataset de eventos de Argentina (semillas de carga y corpus de recomendaciones) y su cargador por API"
 requires-python = ">=3.12,<3.13"
 dependencies = [

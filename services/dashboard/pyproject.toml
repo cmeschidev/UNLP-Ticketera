@@ -1,6 +1,6 @@
 [project]
 name = "dashboard"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dashboard de estado de tiketeAR: salud, dependencias y estadísticas de cada servicio, solo para admin"
 requires-python = ">=3.12,<3.13"
 dependencies = [
