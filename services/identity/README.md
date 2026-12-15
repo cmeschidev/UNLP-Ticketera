@@ -225,6 +225,17 @@ Las dependencias `postgres` y `redis` se chequean igual que en `/health/ready`:
 
 Los conteos se hacen en cada pedido; el dashboard guarda la respuesta 25 s.
 
+### Página `/admin/estado`
+
+El mini dashboard de identity: la misma tarjeta que el dashboard central (salud, `postgres` y `redis`,
+los indicadores de arriba y la hora del cálculo), con un botón "Refrescar". La ven `admin` e
+`identity:admin`; un `identity:admin` la usa para seguir identity sin acceso al panel central, que es
+solo de `admin`. Otro rol ve "No tenés permiso para ver esta página." y, sin sesión, se pasa por el login
+con `next` hacia la página. Se llega por el link "Estado del servicio" de `/admin/usuarios`.
+
+La página y la ruta calculan el estado con la misma función (`identity.presentation.estado`) y el mismo
+contenedor, sin HTTP. Cada apertura y cada "Refrescar" corren los conteos.
+
 ## Eventos de usuarios
 
 Stream `identity.usuario`, versión 1: `UsuarioRegistrado` (`user_id`, `nombre`, `roles` y `origen`:

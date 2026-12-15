@@ -695,7 +695,12 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        notifications crecen y, tras 5 fallas seguidas, `smtp` aparece `caido` ("circuito abierto") y la
        salud `degradado`. `docker compose start mailpit`: los pendientes salen en uno o dos minutos,
        cuando el circuito se vuelve a cerrar (30 s) y llega el reintento de cada envío.
-    6. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
+    6. Mini dashboard de identity: en `http://localhost:3001/admin/usuarios`, el link "Estado del
+       servicio" lleva a `/admin/estado`, con la misma tarjeta de identity que el panel. Si el admin le
+       asigna a una cuenta el rol `identity:admin` (servicio `identity`, rol `admin`), esa cuenta ve la
+       página sin acceso al panel central. "Refrescar" recalcula: un registro nuevo suma uno a los
+       usuarios activos.
+    7. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
 
 ### Detener y resetear
 
