@@ -284,3 +284,38 @@ def test_redis_caido_al_crear_el_breaker_usa_memoria():
     breaker = crear_breaker(caido)
     assert isinstance(breaker._state_storage, pybreaker.CircuitMemoryStorage)
     assert resiliente(Catalog(evento("e-1")), breaker=breaker).obtener_configuracion("e-1").evento_id == "e-1"
+
+
+def test_el_container_reintenta_el_token_si_identity_no_respondio_al_arrancar():
+    """Si identity no responde en el primer uso, el cliente sin token no queda guardado: la consulta
+    individual siguiente vuelve a pedir el token en lugar de salir sin él hasta reiniciar sales."""
+    import asyncio
+
+    from sales.container import Container
+    from sales.settings import SalesSettings
+    from ticketera_auth import ServiceTokenUnavailable, load_config
+
+    class Tokens:
+        def __init__(self):
+            self.pedidos = 0
+
+        async def get_token(self):
+            self.pedidos += 1
+            if self.pedidos == 1:
+                raise ServiceTokenUnavailable("identity todavía no responde")
+            return "tok-sales"
+
+        def invalidate(self, token):
+            pass
+
+    tokens = Tokens()
+    c = Container(SalesSettings(redis_url="redis://127.0.0.1:1/0"), load_config({}), service_tokens=tokens)
+
+    async def armar():
+        return await c.catalogo(), await c.catalogo(), await c.catalogo()
+
+    sin_token, con_token, guardado = asyncio.run(armar())
+    assert sin_token.inner.token is None
+    assert con_token.inner.token.valor == "tok-sales"
+    assert guardado is con_token
+    assert tokens.pedidos == 2
