@@ -19,3 +19,4 @@ Acepta cualquier texto de hasta 36 caracteres, sin validar el formato.
 ## Comments
 - 2026-12-03: triage. Los eventos que crea un owner ya tienen id UUID; falta pasar la semilla (`e-*`, `s-*`) a UUIDs estables. Ojo: cambiar ids de la semilla obliga a migrar lo que sales y payments ya guardaron con los ids viejos.
 - 2026-12-10: revisión. Los eventos y sectores nuevos ya se crean con `uuid4`; sigue pendiente solo la semilla demo (`e-*`, `s-*` en las migraciones `5759f691b78e` y `f1c9a4e6b2d8`).
+- 2026-12-14 (cierre de la Etapa II): pasa a la Etapa III: solo falta la semilla demo y cambiarla obliga a migrar sales y payments.

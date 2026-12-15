@@ -155,6 +155,44 @@ formateadas: notifications no formatea fechas ni montos.
 - `GET /api/v1/envios` (filtros `estado`, `canal`, `plantilla`, `user_id`; paginado con `limite` y
   `desde`) y `GET /api/v1/envios/{envio_id}`, solo `admin`. La página `/envios` muestra lo mismo.
 
+## Estadísticas para el dashboard
+
+`GET /api/v1/estadisticas` publica el estado de notifications con el contrato de
+[`ticketera-estadisticas`](../../packages/ticketera-estadisticas/README.md). Pueden leerlo:
+- el token de servicio con `notifications:stats_reader` (en el compose, el cliente `dashboard`);
+- los usuarios con `admin` o `notifications:admin`.
+
+Sin token responde 401. Responde 403 en estos casos:
+- otro rol;
+- un servicio sin ese rol (por ejemplo, uno que solo tiene `notifications:send`);
+- una persona con `notifications:stats_reader`, porque ese rol solo vale en un token de servicio.
+
+| Indicador | Qué cuenta |
+|---|---|
+| `envios_pendientes` | envíos en la cola, de cualquier fecha |
+| `pendiente_mas_antiguo` | minutos desde que se creó el pendiente más antiguo. Sin pendientes no tiene valor y lleva la nota "sin pendientes" |
+| `enviadas_24h` / `fallidas_24h` | enviados y fallidos entre los creados en las últimas 24 h |
+| `envios_por_canal` | tabla `canal` / `pendientes` / `enviadas_24h` / `fallidas_24h`, con las filas `email` y `sms` |
+
+Dependencias:
+- `postgres` y `redis`, con el mismo chequeo que `/health/ready`;
+- `smtp` (tipo `smtp`), `sms` e `identity` (tipo `otro`), según su circuit breaker:
+  - abierto: `caido` con "circuito abierto";
+  - en prueba: `ok` con "circuito en prueba";
+  - cerrado: `ok`.
+
+  El circuito refleja las entregas reales, no prueba la conexión: sin envíos, el del SMTP sigue
+  cerrado aunque el SMTP esté caído.
+
+Salud:
+- `caido` si falla la base. Responde 200, sin indicadores y sin leer los circuitos;
+- `degradado` si falla Redis o hay un circuito abierto. Los indicadores se calculan igual. Sin Redis,
+  los circuitos no se leen y se informan en `ok` con "sin datos del circuito";
+- `ok` en los demás casos.
+
+Los conteos se hacen en cada pedido, con índices y sin bloquear filas. El dashboard guarda la respuesta
+25 s.
+
 ## Gateway SMS simulado
 
 Con `NOTIFICATIONS_SMS_SIMULADOR=true` (por defecto en el compose) el servicio expone la "API del

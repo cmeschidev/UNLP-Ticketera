@@ -1,6 +1,6 @@
 """Fallas inyectables de los gateways simulados, compartidas por todos los procesos (Redis).
 
-Hash `payments:fakegw:<gateway>:fallas` con `caido`, `latencia_ms`, `tasa_error` y
+Hash `payments:simulador_de_pagos:<gateway>:fallas` con `caido`, `latencia_ms`, `tasa_error` y
 `perder_webhooks`. Se inicializa desde las variables `FAKE_GW_<GATEWAY>_*` solo si la clave no
 existe (no pisa lo que se cambió en caliente) y el simulador la cambia sin reiniciar. Si Redis
 falla, el gateway funciona sin fallas.
@@ -18,7 +18,7 @@ log = get_logger("payments.fake_gateways")
 
 
 def _clave(gateway: str) -> str:
-    return f"payments:fakegw:{gateway}:fallas"
+    return f"payments:simulador_de_pagos:{gateway}:fallas"
 
 
 def _a_hash(f: FallasGateway) -> dict[str, str]:
