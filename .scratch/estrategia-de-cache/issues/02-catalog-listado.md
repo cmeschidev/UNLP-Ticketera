@@ -62,6 +62,7 @@ Ninguna. Puede ir en paralelo con los issues 01 y 03.
   - Los contadores se llaman `aciertos` y `fallos`, como en el endpoint de estadísticas.
   - El código de sales (`sales/infrastructure/cache_inventario.py`: `CorteDeCache` y
     `EjecutorConPlazo`) sirve de referencia, o para extraer un paquete común si se repite.
+- 2026-12-14 (cierre de la Etapa II): obligatorio para cerrar la Etapa II; va antes de la comparación con y sin caché del simulador.
 - 2026-12-14: done con el change `etapa2-catalog-cache-listado`. Pasó a ser obligatorio para cerrar la
   Etapa II (decisión Q2). La base de la caché es copia de la de sales. Los contadores del endpoint se
   leen de Redis, como en sales. Verificado en Docker: la segunda lectura sale de la caché, al publicar

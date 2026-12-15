@@ -143,3 +143,6 @@ Numeradas como las preguntas de la entrevista.
   documentación; lo valida quien desarrolla la caché.
 - 2026-12-12: ADR-0003 aceptado. Los issues 01, 02 y 03 pasan a ready-for-agent.
 - 2026-12-13: issues 01 y 03 done; queda el 02 (listado de catalog), ready-for-agent.
+- 2026-12-14: [ADR-0003](../../docs/adr/0003-estrategia-de-cache.md) registra la caché entregada
+  por Recommendations. Su seguimiento está en [recommendations](../recommendations/spec.md);
+  no se cambia el estado de los issues de Catalog y Sales en este cierre.

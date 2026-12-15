@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from notifications.application.errores import Conflicto, DatosInvalidos, NoEncontrado
 from notifications.container import Container, get_container
 from notifications.fake_sms import api as fake_sms_api
-from notifications.presentation.api import envios, health, plantillas, sesion
+from notifications.presentation.api import envios, estadisticas, health, plantillas, sesion
 from ticketera_logging import RequestLogMiddleware, get_logger
 
 log = get_logger("notifications.api")
@@ -78,6 +78,7 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.state.container = container
     app.include_router(health.router)
     app.include_router(sesion.router)
+    app.include_router(estadisticas.router)
     app.include_router(envios.router)
     app.include_router(plantillas.router)
     if container.settings.sms_simulador:

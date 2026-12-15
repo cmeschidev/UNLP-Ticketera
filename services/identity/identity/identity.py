@@ -4,6 +4,7 @@ import reflex as rx
 
 from identity.infrastructure import models  # noqa: F401  (tablas para reflex db makemigrations)
 from identity.presentation.api.app import create_app
+from identity.presentation.pages.admin_estado import AdminEstadoState, admin_estado_page
 from identity.presentation.pages.admin_solicitudes import AdminSolicitudesState, admin_solicitudes_page
 from identity.presentation.pages.admin_usuarios import AdminUsuariosState, admin_usuarios_page
 from identity.presentation.pages.cuenta import CuentaState, cuenta_page
@@ -35,4 +36,7 @@ app.add_page(
     route="/admin/solicitudes",
     title="Solicitudes de roles | tiketeAR",
     on_load=AdminSolicitudesState.on_load,
+)
+app.add_page(
+    admin_estado_page, route="/admin/estado", title="Estado de identity | tiketeAR", on_load=AdminEstadoState.on_load
 )
