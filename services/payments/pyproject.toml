@@ -1,6 +1,6 @@
 [project]
 name = "payments"
-version = "0.2.0"
+version = "0.3.0"
 description = "Pagos de tiketeAR: cobros de las compras y devoluciones"
 requires-python = ">=3.12,<3.13"
 dependencies = [
