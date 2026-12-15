@@ -7,7 +7,7 @@ configuración comercial mínima para sincronizar el inventario sin recorrer el 
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from catalog.application.use_cases import TEXTO_BUSQUEDA_MAX, ListarEventos, ObtenerEventoPublicado
 from catalog.domain.evento import CIUDAD_MAX, PROVINCIA_MAX, TipoEvento
@@ -15,6 +15,9 @@ from catalog.presentation.api.schemas import ErrorConCampoOut, ErrorOut, EventoP
 from ticketera_auth import AUTH_RESPONSES, Principal, require_roles
 
 router = APIRouter(prefix="/api/v1", tags=["events"])
+
+# ADR-0003: el listado cambia solo al publicar; un cliente puede reusar su copia 10 s.
+CACHE_CONTROL_LISTADO = "public, max-age=10"
 
 RESPUESTAS = {
     422: {
@@ -46,6 +49,7 @@ RESPUESTAS_DETALLE = {
 )
 def listar_eventos(
     request: Request,
+    response: Response,
     page: int = Query(default=1, ge=1, description="Número de página, empezando en 1"),
     size: int = Query(default=20, ge=1, le=100, description="Cantidad de eventos por página"),
     q: str | None = Query(
@@ -69,7 +73,7 @@ def listar_eventos(
     tipo: TipoEvento | None = Query(default=None, description="Tipo de evento, uno de los seis vigentes"),
 ) -> PaginaEventos:
     contenedor = request.app.state.container
-    resultado = ListarEventos(contenedor.repositorio_eventos)(
+    resultado = ListarEventos(contenedor.repositorio_eventos, contenedor.cache_listado)(
         page=page,
         size=size,
         texto=q,
@@ -79,6 +83,7 @@ def listar_eventos(
         ciudad=ciudad,
         tipo=tipo.value if tipo is not None else None,
     )
+    response.headers["Cache-Control"] = CACHE_CONTROL_LISTADO
     return PaginaEventos.de(resultado)
 
 

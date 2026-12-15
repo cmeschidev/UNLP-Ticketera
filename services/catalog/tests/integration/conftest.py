@@ -21,6 +21,7 @@ from sqlalchemy import Engine, create_engine, delete, event, func, insert, selec
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
 
+from catalog.application.cache_listado import SinCacheDeListado
 from catalog.container import Container
 from catalog.infrastructure.models import EventoRow, SectorRow
 from catalog.infrastructure.redis_client import crear_cliente_redis
@@ -81,6 +82,18 @@ def redis_url() -> Iterator[str]:
     container.stop()
 
 
+@pytest.fixture(autouse=True)
+def redis_limpio(request):
+    """Cada test arranca con Redis vacío: la caché del listado no arrastra páginas de otro test."""
+    if "redis_url" not in request.fixturenames:
+        yield
+        return
+    cliente = crear_cliente_redis(request.getfixturevalue("redis_url"))
+    cliente.flushdb()
+    yield
+    cliente.close()
+
+
 @pytest.fixture
 def container(engine, database_url, redis_url) -> Container:
     settings = CatalogSettings(database_url=database_url, redis_url=redis_url)
@@ -89,6 +102,9 @@ def container(engine, database_url, redis_url) -> Container:
         load_config({}),
         engine=engine,
         redis_client=crear_cliente_redis(redis_url),
+        # Sin caché del listado: estos tests escriben la base directo entre lecturas. La caché se
+        # prueba en test_cache_listado_integracion.py.
+        cache_listado=SinCacheDeListado(),
         key_provider=StaticKeyProvider(KEYPAIR.jwks),
     )
 
@@ -210,6 +226,9 @@ def contenedor_api(
         load_config({}),
         engine=motor,
         redis_client=crear_cliente_redis(redis_url),
+        # Sin caché del listado: estos tests escriben la base directo entre lecturas. La caché se
+        # prueba en test_cache_listado_integracion.py.
+        cache_listado=SinCacheDeListado(),
         key_provider=proveedor_claves or StaticKeyProvider(KEYPAIR.jwks),
     )
     if repositorio is not None:

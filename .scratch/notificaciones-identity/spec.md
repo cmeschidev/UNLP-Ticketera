@@ -1,6 +1,6 @@
 # Spec: notificaciones de identity
 
-Status: ready-for-agent
+Status: done
 
 Etapa II, alcance adicional: no figura en `docs/requerimientos.pdf`. Completa la integración de identity
 con el servicio de notificaciones (`.scratch/servicio-de-notificaciones/spec.md`), sin los avisos de
@@ -319,3 +319,7 @@ Se implementa en dos changes de OpenSpec, en este orden:
 - Esta spec deja hecha la parte de identity que pide `.scratch/servicio-de-notificaciones/spec.md`
   (el endpoint de contacto). La llamada al envío directo para el link de registro queda para las
   cortesías; la recuperación de contraseña es el primer uso real de identity.
+
+## Comments
+- 2026-12-15 (cierre de la Etapa II): hecho con `etapa2-identity-notificaciones` y
+  `etapa2-notifications-avisos-identity`, archivados el 2026-12-13.

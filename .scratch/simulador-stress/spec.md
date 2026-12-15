@@ -114,3 +114,6 @@ Al terminar, se verifica que ninguna entrada se haya vendido dos veces.
 - 2026-12-13: vuelve a haber Etapa III, con las entradas de cortesía
   (`.scratch/entradas-de-cortesia/`). El simulador y el informe del stress test siguen en la Etapa II.
 - 2026-12-14 (cierre de la Etapa II): la fase 1 y la comparación con y sin caché (tres corridas de lectura con los 1.500 eventos del dataset, resultado en `docs/validacion-cache-etapa2.md`, criterio: cero errores y aciertos mayores que cero, sin umbral de mejora) quedan en la Etapa II. La fase 2 (compras con competencia por butacas y doble venta) y el informe del stress test pasan a la Etapa III.
+- 2026-12-15 (cierre de la Etapa II): la comparación con y sin caché cumple el criterio: 0 errores y
+  aciertos en las dos cachés ([resultado](../../docs/validacion-cache-etapa2.md)). Para la Etapa III se
+  suma encontrar por qué el modo con las dos cachés fue más lento que el de solo catalog.

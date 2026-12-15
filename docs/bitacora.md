@@ -1896,3 +1896,142 @@ tarjeta compartida de `ticketera-ui` y un botón "Refrescar", y un link "Estado 
 el `Container`. Sin refresco automático ni entrada en el menú.
 **Problemas:** ninguno. En Docker la tarjeta quedó igual a la del panel central, el `identity:admin` la
 ve sin acceso al panel (403) y "Refrescar" sumó el registro nuevo.
+
+## 2026-12-14 — Corrección: token de servicio de sales para catalog (Etapa 2)
+
+**Resumen:** sales ya no se queda sin token de servicio para consultar a catalog cuando identity no
+responde en el primer uso del cliente. Antes, ese cliente sin token quedaba guardado hasta reiniciar
+sales, y cada aviso de publicación de catalog terminaba en 502.
+
+**Decisiones:**
+- Sin token, el cliente se devuelve sin guardarlo: el listado público sigue funcionando y la llamada
+  siguiente vuelve a pedir el token. El proveedor ya espacia los reintentos (5 s), así que identity no
+  recibe una ráfaga.
+- No se agregó una dependencia de sales sobre identity en `docker-compose.yml`: el arreglo cubre
+  también una caída de identity con el sistema en marcha.
+
+**Problemas y hallazgos:**
+- Apareció al verificar `etapa2-catalog-contrato-eventos-a-etapa3` desde un clon limpio. Se reprodujo
+  en Docker: se arrancó sales con identity detenido y luego se levantó identity. Con el arreglo, el
+  aviso siguiente respondió 200 y el evento llegó a sales.
+
+## 2026-12-14 — etapa2-recommendations-cache-sin-redis (Etapa 2)
+
+**Resumen:** con Redis caído, recommendations responde en menos de 2 s, que es el objetivo obligatorio
+de la decisión Q3 del cierre de la Etapa II (antes: 27,56 s y otra solicitud que llegó al timeout de
+22 s). Cada operación de la caché tiene un plazo total, el breaker pasa a ser un corte con una sola
+prueba, los contadores viajan con la lectura y las escrituras no se esperan. Se modificó el requisito
+"Caché compartida de candidatos y agregados" de `recommendations/cache`.
+
+**Decisiones:**
+- Se copió el patrón de sales (`CorteDeCache` y `EjecutorConPlazo`): los timeouts del socket no cubren
+  la resolución del nombre `redis`, que con el contenedor detenido tarda segundos.
+- La lectura y su contador son un script de Lua (`GET` + `INCR`); antes había un `INCR` aparte en cada
+  lectura, que esperaba su timeout aunque el breaker estuviera abierto.
+- `ProveedorConCache` y `VentasConCache` leen con `asyncio.to_thread`; antes bloqueaban el event loop
+  y las solicitudes simultáneas se encolaban.
+
+**Problemas y hallazgos:**
+- Medido en Docker con 10 solicitudes simultáneas a `GET /api/v1/recommendations`, en rondas. Código
+  anterior: con Redis detenido, ninguna respondió en 60 s; con Redis pausado, entre 14 y 22 s y algunas
+  con 503. Con el cambio: máximo 1,09 s con Redis detenido y 0,45 s con Redis pausado, las demás rondas
+  en unos 0,3 s, y al volver Redis la caché se recupera sola.
+
+## 2026-12-14 — etapa2-catalog-contrato-eventos-a-etapa3 (Etapa 2)
+
+**Resumen:** el contrato asíncrono de eventos de catalog pasa a la Etapa III: Redis Stream
+`catalog.evento`, outbox transaccional, orden, entrega al menos una vez y versionado. Se quitaron sus
+seis requisitos de `catalog/event-contract`. La spec describe ahora lo entregado en la Etapa II: la
+consulta individual `GET /api/v1/events/{evento_id}`, con `version_evento` fijo en `1`. Se actualizaron
+`docs/arquitectura.md`, `docs/sales/modelo-de-datos.md` y el issue 11 de `.scratch`. Además, el issue I4
+de catalog (borrador ante el vencimiento de la sesión) quedó verificado con Playwright y cerrado.
+
+**Decisiones:**
+- Q6 del cierre de la Etapa II. El enunciado no pide el contrato asíncrono de catalog en la Etapa II, y
+  la comunicación asíncrona ya está cubierta por los streams de identity, payments y notifications.
+- `version_evento` queda como requisito propio y se mantiene en la respuesta para no cambiar el
+  contrato HTTP. El Purpose de la spec se reescribió a mano.
+
+**Problemas y hallazgos:**
+- La validación estricta marcó como demasiado largo el requisito de la consulta, así que
+  `version_evento` pasó a un requisito separado.
+- En la verificación con Docker desde un clon limpio, el aviso de catalog a sales respondió 502: sales
+  guardaba su cliente de catalog sin token si identity no atendía en el primer uso. Se corrige aparte,
+  en sales.
+
+## 2026-12-14 — etapa2-catalog-cache-listado (Etapa 2)
+
+**Resumen:** el listado público de eventos (`GET /api/v1/events`, la landing y el polling de sales) se
+lee de Redis con la clave `catalog:cache:eventos:v<N>:<parámetros>` y TTL de 60 s. Publicar sube la
+versión del catálogo antes de avisar a sales. La respuesta lleva `Cache-Control: public, max-age=10`, y
+hay interruptor (`CATALOG_CACHE_HABILITADA`) y estadísticas (`GET /api/v1/cache/estadisticas`). Cierra
+el issue 02 de `.scratch/estrategia-de-cache`, obligatorio para cerrar la Etapa II (decisión Q2). Se
+agregó la capacidad `catalog/listing-cache`.
+
+**Decisiones:**
+- Se cachea el `ResultadoListado` del caso de uso y no la respuesta HTTP, porque la landing usa el caso
+  de uso directo.
+- La lectura es un solo viaje a Redis (script de Lua): versión, copia y contador. La escritura usa la
+  versión leída, así que una página escrita durante una publicación queda en la versión vieja y nadie
+  la lee.
+- La base de la caché (`CorteDeCache` y `EjecutorConPlazo`) es copia de la de sales, para que el PR toque
+  solo catalog. Los contadores del endpoint se leen de Redis, como en sales.
+
+**Problemas y hallazgos:**
+- Un `tests/unit/conftest.py` tapaba al de integración (`from conftest import run_migrations`); se
+  sacó y los helpers de los tests unitarios apagan la caché explícitamente.
+- Las escrituras en segundo plano de un test podían caer en Redis después de que el siguiente lo
+  vaciara. Los tests de integración existentes usan el container sin caché, y los de caché esperan sus
+  escrituras.
+- En Docker, sales arrancado a la par de identity guardó su cliente de catalog sin token y la consulta
+  del evento recién publicado dio 401. Es un comportamiento previo de sales: reiniciado sales, la
+  publicación se sincronizó. No se cambió en este change.
+- Medido en Docker con 30 lecturas seguidas de la primera página: p50 16 ms con caché. Con Redis
+  detenido o pausado, el listado respondió 200 desde la base, con 5 errores contados y los contadores
+  del endpoint en `null`.
+
+## 2026-12-15 — Cierre de la Etapa 2
+
+**Resumen:** la Etapa II cierra con el tag `etapa-2` sobre `main`. Incluye 44 changes archivados:
+
+- platform: `config-integracion-catalog-sales`, `dataset-eventos`, `dataset-fuentes`,
+  `db-init-eventos`, `dashboard-central`, `dashboard-timeout`, `recommendations-healthcheck`,
+  `redisinsight`, `simulador-fase1` y `ui-estadisticas`;
+- identity: `customer-minimo`, `nombres-redis`, `notificaciones`, `limite-login-configurable`,
+  `estadisticas` y `mini-dashboard`;
+- catalog: `gestion-sectores-asientos`, `layouts-y-publicacion`, `contrato-eventos`,
+  `localidad-estructurada`, `recomendaciones-ui`, `sales-inventario-directo`, `cache-listado` y
+  `contrato-eventos-a-etapa3`;
+- sales: `layout-catalog`, `reserva-invitado`, `checkout-invitado`, `compra-confirmada`,
+  `cache-disponibilidad`, `mis-entradas-visual`, `compra-visual`, `entrada-visual` y
+  `recommendations-contratos`;
+- payments: `checkout-invitado` y `nombres-redis`;
+- notifications: `cola-plantillas`, `plantillas-compra`, `nombres-redis`, `avisos-identity` y
+  `estadisticas`;
+- recommendations: `servicio-base`, `motor`, `cache` y `cache-sin-redis`.
+
+Todos con el prefijo `etapa2-<servicio>-`. Con la release, catalog, identity, notifications, payments,
+sales y `ticketera-ui` pasan a 0.3.0, y dashboard, recommendations, simulador,
+`ticketera-estadisticas` y `ticketera-eventos-ar` a 0.2.0, con sus tags `<componente>-vX.Y.Z`.
+`ticketera-assets` y `ticketera-auth` siguen en 0.2.0, y `ticketera-dbtools` y `ticketera-logging`, en
+0.1.0.
+
+**Decisiones:**
+- La comparación con y sin caché cierra con una corrida por modo. Cumple el criterio (0 errores y
+  aciertos en las dos cachés). El detalle está en
+  [`validacion-cache-etapa2.md`](validacion-cache-etapa2.md).
+- Pasan a la Etapa III: el contrato asíncrono de eventos de catalog; la solicitud del rol `event_owner`
+  desde catalog; el login con Google y Microsoft; las compras simuladas con competencia por butacas y el
+  informe del stress test; las estadísticas de catalog, sales, payments y recommendations, con el
+  dashboard del owner y los demás mini dashboards; los UUID de la semilla demo; y las cortesías.
+- Las versiones se calculan desde el tag `etapa-1` (`semver.py --desde etapa-1`). Los tags `-v0.2.0`
+  están sobre el merge de `main`, que no es parte del historial de `dev`, y sin esa opción el script
+  vuelve a contar los commits de la Etapa I.
+
+**Problemas:**
+- Con las dos cachés encendidas, la latencia fue mayor que con la de catalog sola, en las dos corridas
+  hechas. No se encontró la causa; queda para la Etapa III. `cache.ps1 -OrdenInvertido` permite
+  repetir la comparación con los modos al revés.
+- Ninguno al levantar: desde un clon limpio de `dev` (`239dcb5`) se construyeron las imágenes de a una,
+  como indica el README para equipos con poca memoria, y `docker compose up --wait` dejó sanos todos
+  los servicios.

@@ -1,6 +1,6 @@
 # Spec: integración de sales con los eventos de catalog
 
-Status: en curso — el issue 03 está entregado por HTTP; quedan el 01 (semilla demo) y el 11 (alineación del contrato de eventos)
+Status: en curso — el issue 03 está entregado por HTTP; el 01 (semilla demo) y el 11 (contrato asíncrono de eventos) pasan a la Etapa III
 
 Etapa I. Surge de la revisión de sales contra catalog del 2026-11-23 (ver `docs/sales/modelo-de-datos.md`,
 puntos abiertos 1 a 3).
@@ -80,3 +80,6 @@ venta.
   `etapa2-catalog-sales-inventario-directo`, con reconciliación paginada preservada.
   No se retiraron los requisitos de `catalog/event-contract`; Streams, outbox y versionado
   quedan pendientes de alineación (issue 11).
+- 2026-12-14 (Q6): el contrato asíncrono de catalog pasa a la Etapa III. El change
+  `etapa2-catalog-contrato-eventos-a-etapa3` retira esos requisitos de `catalog/event-contract`
+  (issue 11).
