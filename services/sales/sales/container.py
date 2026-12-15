@@ -358,7 +358,9 @@ class Container:
         """Cliente de catalog, con reintentos y circuit breaker. El listado es público (sin token,
         design D1); la consulta individual por evento usa el token de servicio (`catalog:reader`).
         Sin token disponible devuelve el cliente sin token: el listado sigue funcionando y la
-        consulta individual fallará como rechazo, sin tumbar la reconciliación periódica."""
+        consulta individual fallará como rechazo, sin tumbar la reconciliación periódica. Ese
+        cliente no se guarda: la llamada siguiente vuelve a pedir el token, así un arranque con
+        identity todavía caído no deja a sales sin token hasta reiniciarse."""
         if self._catalogo is not None:
             return self._catalogo
         try:
@@ -372,8 +374,10 @@ class Container:
             client=self._catalog_http_client,
             token=token,
         )
-        self._catalogo = CatalogoResiliente(http, self.catalog_breaker)
-        return self._catalogo
+        catalogo = CatalogoResiliente(http, self.catalog_breaker)
+        if token is not None:
+            self._catalogo = catalogo
+        return catalogo
 
     async def sincronizar_catalogo(self) -> SincronizarCatalogo:
         return SincronizarCatalogo(self.uow, await self.catalogo(), self.provisorios, cache=self.cache_inventario)

@@ -5,6 +5,7 @@ imita al State, sin levantar Reflex.
 """
 
 import copy
+import dataclasses
 import inspect
 import json
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ import reflex as rx
 from reflex.istate.data import ReflexURL
 
 import identity.container as container_module
+import identity.presentation.estado as estado_module
 from identity.application import solicitudes as sol
 from identity.application import use_cases as uc
 from identity.application.errors import (
@@ -24,9 +26,11 @@ from identity.application.errors import (
     SolicitudYaDecidida,
     TokenRecuperacionInvalido,
 )
+from identity.application.estadisticas import ConsultarEstadisticas, EstadisticasView
 from identity.application.recuperacion import RestablecerContrasena
 from identity.application.views import Pagina, UsuarioView
 from identity.domain.permisos import Actor
+from identity.presentation.pages.admin_estado import AdminEstadoState, admin_estado_page
 from identity.presentation.pages.admin_solicitudes import AdminSolicitudesState, _detalle, admin_solicitudes_page
 from identity.presentation.pages.admin_usuarios import GENERAL, AdminUsuariosState, _fila, admin_usuarios_page
 from identity.presentation.pages.cuenta import CuentaState, cuenta_page
@@ -830,3 +834,114 @@ async def test_restablecer_con_password_invalida(c):
     await RestablecerState.restablecer.fn(s, {"password": "corta", "confirmacion": "corta"})
 
     assert s.error == "La contraseña debe tener entre 8 y 128" and s.link_invalido is False
+
+
+# --- /admin/estado: mini dashboard de identity -----------------------------------------------------
+
+ESTADISTICAS = EstadisticasView(
+    usuarios_activos=4,
+    usuarios_inactivos=1,
+    activos_por_rol=(("admin", 1), ("customer", 3)),
+    solicitudes_pendientes=2,
+    eventos_sin_publicar=0,
+)
+URL_ESTADO = f"{UI}/admin/estado"
+
+
+@pytest.fixture
+def chequeos(monkeypatch):
+    """Base y Redis disponibles salvo que el test diga otra cosa."""
+    resultado = {"base": True, "redis": True}
+
+    async def chequear(_container):
+        return resultado["base"], resultado["redis"]
+
+    monkeypatch.setattr(estado_module, "chequear", chequear)
+    return resultado
+
+
+def numeros(s) -> dict:
+    return {n.etiqueta: n.valor for n in s.servicio.numeros}
+
+
+async def test_estado_identity_admin_ve_la_tarjeta(c, chequeos):
+    c.respuestas[ConsultarEstadisticas] = ESTADISTICAS
+    s = state(AdminEstadoState, url=URL_ESTADO, cookie=cookie(roles=["identity:admin", "customer"]))
+
+    assert await AdminEstadoState.on_load.fn(s) is None
+
+    assert s.cargado and not s.no_autorizado
+    assert (s.servicio.nombre, s.servicio.salud, s.servicio.disponible) == ("identity", "ok", True)
+    assert [(d.nombre, d.estado) for d in s.servicio.dependencias] == [("postgres", "ok"), ("redis", "ok")]
+    assert numeros(s)["Usuarios activos"] == "4" and numeros(s)["Solicitudes de roles pendientes"] == "2"
+    assert s.servicio.tablas[0].filas == [["admin", "1"], ["customer", "3"]]
+    assert s.servicio.salud_hora != ""
+
+
+@pytest.mark.parametrize("roles", [["customer"], ["event_owner"]])
+async def test_estado_sin_permiso(c, chequeos, roles):
+    s = state(AdminEstadoState, url=URL_ESTADO, cookie=cookie(roles=roles))
+
+    assert await AdminEstadoState.on_load.fn(s) is None
+
+    assert s.no_autorizado and not s.cargado and s.servicio.numeros == []
+    assert c.llamadas == []
+
+
+async def test_estado_sin_sesion_redirige_con_next(c, chequeos):
+    s = state(AdminEstadoState, url=URL_ESTADO)
+
+    evento = await AdminEstadoState.on_load.fn(s)
+
+    destino = redirect_url(evento)
+    assert destino.startswith(REFRESH) and "admin%2Festado" in destino
+
+
+async def _refrescar(s) -> list:
+    return [e async for e in AdminEstadoState.refrescar.fn(s)]
+
+
+async def test_refrescar_recalcula(c, chequeos):
+    c.respuestas[ConsultarEstadisticas] = ESTADISTICAS
+    s = state(AdminEstadoState, url=URL_ESTADO, cookie=cookie(roles=["admin"]))
+    await AdminEstadoState.on_load.fn(s)
+
+    c.respuestas[ConsultarEstadisticas] = dataclasses.replace(ESTADISTICAS, usuarios_activos=5)
+    chequeos["redis"] = False
+    eventos = await _refrescar(s)
+
+    assert [e for e in eventos if e is not None] == [] and not s.cargando
+    assert numeros(s)["Usuarios activos"] == "5"
+    assert s.servicio.salud == "degradado"
+    assert [d.estado for d in s.servicio.dependencias] == ["ok", "caido"]
+    assert [n for n, _ in c.llamadas] == ["ConsultarEstadisticas", "ConsultarEstadisticas"]
+
+
+async def test_refrescar_ignora_un_pedido_en_curso(c, chequeos):
+    s = state(AdminEstadoState, url=URL_ESTADO, cookie=cookie(roles=["admin"]), cargando=True)
+
+    assert await _refrescar(s) == []
+    assert c.llamadas == []
+
+
+async def test_refrescar_con_la_sesion_vencida_redirige(c, chequeos):
+    s = state(AdminEstadoState, url=URL_ESTADO, cookie=cookie(roles=["admin"], ttl_seconds=-120))
+
+    eventos = [e for e in await _refrescar(s) if e is not None]
+
+    assert len(eventos) == 1 and redirect_url(eventos[0]).startswith(REFRESH)
+    assert c.llamadas == [] and not s.cargando
+
+
+def test_la_pagina_de_estado_compila_con_la_tarjeta_y_refrescar():
+    render = str(admin_estado_page())
+
+    assert "Estado de identity" in render and "Refrescar" in render
+    assert "admin_estado_state.servicio" in render and "/admin/usuarios" in render
+    assert "permiso para ver esta p" in render
+
+
+def test_usuarios_tiene_el_link_al_estado_del_servicio():
+    render = str(admin_usuarios_page())
+
+    assert "Estado del servicio" in render and render.count('"/admin/estado"') == 1
