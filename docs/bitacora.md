@@ -1243,6 +1243,23 @@ el relay del outbox publica con un tope aproximado de 10.000 mensajes. Se modifi
 **Problemas:**
 - Ninguno.
 
+## 2026-12-13 — etapa2-payments-nombres-redis (Etapa 2)
+
+**Resumen:** payments adopta la convención de nombres en Redis de ADR-0004 (issue 03 de
+`nombres-en-redis`). La configuración de fallas de las pasarelas simuladas pasa a
+`payments:simulador_de_pagos:<pasarela>:fallas` y el stream `payments.pago` se publica con un tope
+aproximado de 10.000 mensajes. Se modificaron `payments/simulator` y `payments/payment-intents`.
+
+**Decisiones:**
+- Sin migrar la clave vieja: la configuración de fallas es de prueba y se reinicializa desde
+  `FAKE_GW_*`.
+- `MAXLEN ~ 10000` aproximado: Redis recorta por bloques, y la fuente durable de cada evento es el
+  outbox.
+
+**Problemas:**
+- Con un tope aproximado chico Redis no recorta, así que el test del tope verifica los argumentos
+  del `XADD` con un cliente espía en lugar de contar mensajes.
+
 ## 2026-12-11 — etapa2-catalog-contrato-eventos (Etapa 2)
 
 **Resumen:** se fija el contrato que catalog ofrece a los demás servicios sobre un evento publicado:
@@ -1751,3 +1768,149 @@ no disponibles" de `dashboard/status-panel`.
   El tercer intento anduvo.
 - En Docker, con Redis detenido y sin token guardado, el panel respondió en 5,5 s, con los cinco
   servicios que usan Redis `degradado` y sin indicadores por `timeout`.
+
+## 2026-12-14 — etapa2-catalog-localidad-estructurada (Etapa 2)
+
+**Resumen:** localidad opcional en el evento, filtros de ciudad, provincia y tipo en el
+listado, y adaptación de la carga del dataset. Se actualizó `catalog/event-catalog`.
+**Decisiones:** backfill conservador y compatibilidad para eventos sin localidad.
+**Problemas:** una dirección histórica no identifica necesariamente la ciudad; lo no
+inferible queda sin completar. Integraciones #246 y #257.
+
+## 2026-12-14 — etapa2-sales-recommendations-contratos (Etapa 2)
+
+**Resumen:** se agregó `sales/recommendations-data`: historial de compras confirmadas
+y vendidos por evento.
+**Decisiones:** agregados SQL de tickets válidos y órdenes pagadas, solo para el cliente
+con el rol debidamente autorizado; sin acceso directo a la base de Sales. Integración #252.
+**Problemas:** las recomendaciones ya cacheadas se actualizan por TTL después de una compra.
+
+## 2026-12-14 — etapa2-recommendations-servicio-base (Etapa 2)
+
+**Resumen:** sexto microservicio, schema propio, preferencias y vistas deduplicadas;
+se agregó `recommendations/preferences`.
+**Decisiones:** persistencia propia y cliente de servicio de Identity; UI propia en 3006
+y API en 8006. Integraciones #254, #257 y #269.
+**Problemas:** el correctivo #269 completó el aprovisionamiento desde `.env.example` y
+alineó el puerto interno de la UI con el entrypoint.
+
+## 2026-12-14 — etapa2-recommendations-motor (Etapa 2)
+
+**Resumen:** tres estrategias deterministas en `recommendations/engine`, con variantes
+anónima y autenticada y motivos derivados de señales observables.
+**Decisiones:** ponderaciones normalizadas por señal disponible, consumo de Catalog y
+Sales por API y exclusión de eventos comprados o con venta cerrada. Ver ADR-0005.
+**Problemas:** la evaluación offline es sintética; no acredita precisión con usuarios reales.
+
+## 2026-12-14 — etapa2-recommendations-cache (Etapa 2)
+
+**Resumen:** caché de candidatos, vendidos y resultados, estadísticas, invalidación y
+fallback. Se agregó `recommendations/cache` y se amplió `recommendations/engine`.
+**Decisiones:** TTL de 60 s por defecto, invalidación por preferencias/vista, y último
+barrido de Catalog utilizable hasta 300 s. No se cachean resultados parciales como normales.
+**Problemas:** HTTP 200 en 27,56 s con Redis detenido; otro intento agotó 22 s. No se
+considera acotada la latencia degradada. Ver ADR-0003.
+
+## 2026-12-14 — etapa2-catalog-recomendaciones-ui (Etapa 2)
+
+**Resumen:** nueva spec `catalog/landing-recommendations` para la integración de la
+landing, el filtro de localidad, preferencias y el registro de vistas.
+**Decisiones:** la landing consume el motor en servidor, muestra motivos sin puntajes y
+se mantiene usable si el motor no responde. Integración #267 (#263 en Catalog).
+**Problemas:** el layout móvil y sus controles forman parte de la spec; no se repitieron
+las verificaciones visuales históricas en el cierre documental.
+
+## 2026-12-14 — etapa2-catalog-sales-inventario-directo (Etapa 2)
+
+**Resumen:** se actualizó el alcance HTTP de `catalog/event-contract` y
+`sales/inventory-sync`: Sales sincroniza el inventario por ID tras un aviso y mantiene
+la reconciliación periódica por listado.
+**Decisiones:** se reutiliza el endpoint autenticado de Catalog, sin agregar índices ni
+fallback al escaneo en la consulta individual.
+**Problemas:** Redis Streams, outbox transaccional y versionado incremental de eventos
+siguen pendientes de alineación; `version_evento: 1` no implementa versionado.
+
+## 2026-12-14 — Validación integrada de Recommendations (Etapa 2)
+
+**Resumen:** en `91e3ced0dbd951380bb48bd4c10584d40aa454f7` pasaron 5.018 pruebas,
+sin fallos, errores ni omitidas; también lock, Ruff, OpenSpec estricto y Compose.
+**Decisiones:** entorno aislado para probar navegación, preferencias y vistas, compra
+simulada, contratos HTTP, filtros, caché, degradación y recuperación.
+**Problemas:** degradación lenta sin Redis y evaluación de calidad sintética. Ver
+[evidencia y limitaciones](validacion-recommendations-etapa2.md). No es un cierre de
+etapa en `main` ni un tag de entrega.
+
+## 2026-12-14 — etapa2-platform-ui-estadisticas (Etapa 2)
+
+**Resumen:** la tarjeta de estado de un servicio, sus vistas y el formato de valores y horas
+pasan del dashboard a `ticketera_ui.estadisticas`. Nueva spec `platform/statistics-ui`.
+**Decisiones:** el dashboard usa los componentes compartidos sin cambios visibles; el paquete
+suma la dependencia `ticketera-estadisticas`. Prepara `etapa2-identity-mini-dashboard`.
+**Problemas:** ninguno; la comparación visual antes y después no mostró diferencias.
+
+## 2026-12-14 — etapa2-notifications-estadisticas (Etapa 2)
+
+**Resumen:** notifications publica `GET /api/v1/estadisticas` con el contrato de `ticketera-estadisticas`
+y el dashboard muestra sus indicadores:
+- envíos pendientes;
+- el pendiente más antiguo, en minutos;
+- enviados y fallidos de las últimas 24 h;
+- la tabla por canal (`email` y `sms`).
+
+Además de `postgres` y `redis`, informa `smtp`, `sms` e `identity` según su circuit breaker. La salud
+queda así:
+- `caido` con la base caída: responde 200 sin indicadores;
+- `degradado` con Redis caído o un circuito abierto;
+- `ok` en los demás casos.
+
+Pueden leerla el token de servicio con `notifications:stats_reader` y los usuarios con `admin` o
+`notifications:admin`. Se agregó la capability `notifications/service-statistics`.
+
+**Decisiones:**
+- La ventana de 24 h se mide por `creada_en`, porque tiene índice y la tabla no guarda la fecha de la
+  falla. Los pendientes se cuentan todos, sin importar la fecha.
+- El estado de los circuitos se lee de los breakers en Redis. Sin Redis no se lee: se informa "sin datos
+  del circuito", porque pybreaker devolvería `closed` como si lo supiera y la lectura sumaría otra espera
+  de Redis.
+- El circuito no prueba la conexión al SMTP. Refleja las entregas reales, y el panel ya consulta Mailpit
+  directamente.
+- La autorización estricta se repite en notifications, igual que en identity, en lugar de moverla a
+  `ticketera-estadisticas`, que es solo el formato.
+
+**Problemas y hallazgos:**
+- El primer build de la verificación se colgó unos 20 minutos en el `reflex export` de recommendations.
+  El reintento anduvo.
+- En el entorno de verificación se cambió por error `NOTIFICATIONS_SMTP_PORT`, que es el puerto SMTP
+  interno y no uno publicado, y las entregas fallaron. Al quitarlo, la verificación pasó entera.
+- Al levantar Mailpit después de abrir el circuito, la cola tardó unos 70 s en vaciarse: cada envío
+  espera su reintento con backoff. El README dice "uno o dos minutos".
+- El paso 26 del README raíz tenía un párrafo duplicado del merge de #265 y #266. Se reescribió.
+
+## 2026-12-14 — etapa2-identity-mini-dashboard (Etapa 2)
+
+**Resumen:** identity suma `/admin/estado`, su mini dashboard para `admin` e `identity:admin`, con la
+tarjeta compartida de `ticketera-ui` y un botón "Refrescar", y un link "Estado del servicio" en
+`/admin/usuarios`. Se amplió `identity/service-statistics`.
+**Decisiones:** la ruta de estadísticas y la página calculan el estado con la misma función
+(`identity.presentation.estado`) y el mismo contenedor, sin HTTP; los chequeos de base y Redis reciben
+el `Container`. Sin refresco automático ni entrada en el menú.
+**Problemas:** ninguno. En Docker la tarjeta quedó igual a la del panel central, el `identity:admin` la
+ve sin acceso al panel (403) y "Refrescar" sumó el registro nuevo.
+
+## 2026-12-14 — Corrección: token de servicio de sales para catalog (Etapa 2)
+
+**Resumen:** sales ya no se queda sin token de servicio para consultar a catalog cuando identity no
+responde en el primer uso del cliente. Antes, ese cliente sin token quedaba guardado hasta reiniciar
+sales, y cada aviso de publicación de catalog terminaba en 502.
+
+**Decisiones:**
+- Sin token, el cliente se devuelve sin guardarlo: el listado público sigue funcionando y la llamada
+  siguiente vuelve a pedir el token. El proveedor ya espacia los reintentos (5 s), así que identity no
+  recibe una ráfaga.
+- No se agregó una dependencia de sales sobre identity en `docker-compose.yml`: el arreglo cubre
+  también una caída de identity con el sistema en marcha.
+
+**Problemas y hallazgos:**
+- Apareció al verificar `etapa2-catalog-contrato-eventos-a-etapa3` desde un clon limpio. Se reprodujo
+  en Docker: se arrancó sales con identity detenido y luego se levantó identity. Con el arreglo, el
+  aviso siguiente respondió 200 y el evento llegó a sales.
