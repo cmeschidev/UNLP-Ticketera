@@ -55,6 +55,36 @@ class RateLimiter(Protocol):
         """Cuenta un pedido de token fallido del cliente desde la IP. Puede lanzar `LimitadorNoDisponible`."""
         ...
 
+    # --- recuperación de contraseña ---
+
+    def registrar_pedido_recuperacion(self, ip: str) -> int | None:
+        """Cuenta un pedido del link desde la IP. Devuelve los segundos de espera si superó el límite.
+        Puede lanzar `LimitadorNoDisponible`."""
+        ...
+
+    def reservar_envio_recuperacion(self, email: str) -> bool:
+        """Reserva un envío para el email: `False` si ya hubo uno en el último minuto o cinco en la
+        última hora. Es atómica: de dos reservas a la vez, solo una gana. Puede lanzar
+        `LimitadorNoDisponible`."""
+        ...
+
+    def liberar_envio_recuperacion(self, email: str) -> None:
+        """Deshace la reserva de un envío que no salió. Puede lanzar `LimitadorNoDisponible`."""
+        ...
+
+
+class NotificacionesNoDisponibles(Exception):
+    """Notificaciones no aceptó el envío (no responde, rechazó el pedido o falta el token)."""
+
+
+class Notificador(Protocol):
+    def enviar_recuperacion(self, *, email: str, nombre: str, link: str, clave: str) -> None:
+        """Pide el mail con el link de recuperación (`clave` es la `Idempotency-Key`).
+
+        Lanza `NotificacionesNoDisponibles` si no lo pudo pedir. El mensaje nunca incluye el link.
+        """
+        ...
+
 
 class Clock(Protocol):
     def ahora(self) -> datetime: ...

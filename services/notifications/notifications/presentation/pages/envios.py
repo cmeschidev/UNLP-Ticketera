@@ -1,4 +1,4 @@
-"""Página `/envios` (admin): registro de notificaciones con su estado, intentos y último error."""
+"""Página `/envios` (admin): registro de notificaciones por email y SMS con su estado, intentos y último error."""
 
 import asyncio
 
@@ -6,29 +6,35 @@ import reflex as rx
 
 from notifications import container as container_module
 from notifications.application import casos as uc
+from notifications.domain.canales import Canal
 from notifications.domain.notificacion import EstadoNotificacion
 from notifications.domain.puertos import FiltroEnvios
 from notifications.presentation.pages.encabezado import encabezado
 from ticketera_auth import resolve_page_session
 
 FILTROS = ["todos", "pendiente", "enviada", "fallida"]
+FILTROS_CANAL = ["todos los canales", "email", "sms"]
 
 
 class EnviosState(rx.State):
     estado: str = "cargando"  # cargando | ok | sin_permiso | no_disponible
     filtro: str = "todos"
+    filtro_canal: str = "todos los canales"
     filas: list[dict[str, str]] = []
 
     def _cargar(self) -> None:
         c = container_module.get_container()
         estado = None if self.filtro == "todos" else EstadoNotificacion(self.filtro)
-        items, _ = c.caso(uc.ConsultarEnvios)(FiltroEnvios(estado=estado, limite=100))
+        canal = Canal(self.filtro_canal) if self.filtro_canal in ("email", "sms") else None
+        items, _ = c.caso(uc.ConsultarEnvios)(FiltroEnvios(estado=estado, canal=canal, limite=100))
         self.filas = [
             {
                 "envio_id": n.id,
                 "creada_en": n.creada_en.strftime("%d/%m/%Y %H:%M:%S"),
                 "plantilla": n.plantilla,
-                "user_id": n.user_id,
+                "canal": n.canal.value,
+                # el destino del pedido directo; en los de evento, el usuario (el email se resuelve al entregar)
+                "destinatario": n.destino or n.user_id or "",
                 "origen": n.origen.value,
                 "estado": n.estado.value,
                 "intentos": str(n.intentos),
@@ -63,12 +69,20 @@ class EnviosState(rx.State):
         self.filtro = valor
         await asyncio.to_thread(self._cargar)
 
+    @rx.event
+    async def cambiar_filtro_canal(self, valor: str):
+        if self.estado != "ok" or valor not in FILTROS_CANAL:
+            return
+        self.filtro_canal = valor
+        await asyncio.to_thread(self._cargar)
+
 
 def _fila(f: rx.Var) -> rx.Component:
     return rx.table.row(
         rx.table.cell(f["creada_en"]),
         rx.table.cell(f["plantilla"]),
-        rx.table.cell(rx.code(f["user_id"])),
+        rx.table.cell(rx.badge(f["canal"], variant="outline")),
+        rx.table.cell(rx.code(f["destinatario"])),
         rx.table.cell(f["origen"]),
         rx.table.cell(
             rx.badge(
@@ -86,7 +100,9 @@ def _tabla() -> rx.Component:
         rx.hstack(
             rx.heading("Envíos", size="6"),
             rx.spacer(),
+            rx.select(FILTROS_CANAL, value=EnviosState.filtro_canal, on_change=EnviosState.cambiar_filtro_canal),
             rx.select(FILTROS, value=EnviosState.filtro, on_change=EnviosState.cambiar_filtro),
+            rx.link(rx.button("Plantillas", variant="soft"), href="/plantillas"),
             width="100%",
             align="center",
         ),
@@ -100,6 +116,7 @@ def _tabla() -> rx.Component:
                             for t in (
                                 "Creada",
                                 "Plantilla",
+                                "Canal",
                                 "Destinatario",
                                 "Origen",
                                 "Estado",

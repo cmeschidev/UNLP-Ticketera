@@ -2,13 +2,14 @@
 
 import copy
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
-from identity.application.ports import AccessToken, LimitadorNoDisponible
+from identity.application.ports import AccessToken, LimitadorNoDisponible, NotificacionesNoDisponibles
 from identity.application.use_cases import Dependencias
 from identity.domain.cliente_servicio import ClienteDeServicio
 from identity.domain.events import EventoDominio
+from identity.domain.recuperacion import TokenRecuperacion
 from identity.domain.repositories import EmailDuplicado, FiltroSolicitudes, FiltroUsuarios
 from identity.domain.sesion import RefreshToken, SesionRefresh
 from identity.domain.solicitud_rol import EstadoSolicitud, SolicitudRol
@@ -58,6 +59,11 @@ class FakeLimiter:
         self.limite_cliente = 10
         self.fallos_cliente: dict[tuple[str, str], int] = {}
         self.caido = False
+        # recuperación: 10 pedidos por IP; por email, uno "reciente" y hasta 5 en la hora
+        self.limite_recuperacion_ip = 10
+        self.recuperacion_ip: dict[str, int] = {}
+        self.envio_reciente: set[str] = set()
+        self.envios_hora: dict[str, int] = {}
 
     def registrar_intento(self, ip: str, email: str) -> int | None:
         if self.caido:
@@ -86,10 +92,48 @@ class FakeLimiter:
             raise LimitadorNoDisponible()
         self.fallos_cliente[(client_id, ip)] = self.fallos_cliente.get((client_id, ip), 0) + 1
 
+    def registrar_pedido_recuperacion(self, ip: str) -> int | None:
+        if self.caido:
+            raise LimitadorNoDisponible()
+        self.recuperacion_ip[ip] = self.recuperacion_ip.get(ip, 0) + 1
+        return 60 if self.recuperacion_ip[ip] > self.limite_recuperacion_ip else None
+
+    def reservar_envio_recuperacion(self, email: str) -> bool:
+        if self.caido:
+            raise LimitadorNoDisponible()
+        if email in self.envio_reciente or self.envios_hora.get(email, 0) >= 5:
+            return False
+        self.envio_reciente.add(email)
+        self.envios_hora[email] = self.envios_hora.get(email, 0) + 1
+        return True
+
+    def liberar_envio_recuperacion(self, email: str) -> None:
+        if self.caido:
+            raise LimitadorNoDisponible()
+        self.envio_reciente.discard(email)
+        self.envios_hora[email] = max(0, self.envios_hora.get(email, 0) - 1)
+
+    def pasar_un_minuto(self) -> None:
+        self.envio_reciente.clear()
+        self.recuperacion_ip.clear()
+
     def vencer(self) -> None:
         self.por_ip.clear()
         self.fallos.clear()
         self.fallos_cliente.clear()
+
+
+class FakeNotificador:
+    """Registra los pedidos de envío; con `caido` falla como notificaciones sin responder."""
+
+    def __init__(self) -> None:
+        self.pedidos: list[dict[str, str]] = []
+        self.caido = False
+
+    def enviar_recuperacion(self, *, email: str, nombre: str, link: str, clave: str) -> None:
+        if self.caido:
+            raise NotificacionesNoDisponibles("notifications no respondió")
+        self.pedidos.append({"email": email, "nombre": nombre, "link": link, "clave": clave})
 
 
 @dataclass
@@ -100,6 +144,7 @@ class Store:
     outbox: list[EventoDominio] = field(default_factory=list)
     clientes: dict[str, ClienteDeServicio] = field(default_factory=dict)
     solicitudes: dict[str, SolicitudRol] = field(default_factory=dict)
+    recuperaciones: dict[str, TokenRecuperacion] = field(default_factory=dict)  # por usuario
 
 
 class _Usuarios:
@@ -158,6 +203,25 @@ class _Usuarios:
             return False
         u.activo = activo
         return True
+
+    def cambiar_password(self, usuario_id: str, password_hash: str) -> None:
+        self.s.usuarios[usuario_id].password_hash = password_hash
+
+    def contar_por_estado(self) -> tuple[int, int]:
+        activos = sum(1 for u in self.s.usuarios.values() if u.activo)
+        return activos, len(self.s.usuarios) - activos
+
+    def contar_activos_por_rol(self) -> list[tuple[str, int]]:
+        conteo: dict[str, int] = {}
+        for u in self.s.usuarios.values():
+            if u.activo:
+                for rol in u.roles:
+                    conteo[rol] = conteo.get(rol, 0) + 1
+        return sorted(conteo.items())
+
+    def contactos_admin(self) -> list[Usuario]:
+        admins = [u for u in self.s.usuarios.values() if u.activo and u.roles & {"admin", "identity:admin"}]
+        return [copy.deepcopy(u) for u in sorted(admins, key=lambda u: u.email.valor)]
 
 
 class _Sesiones:
@@ -260,12 +324,43 @@ class _Solicitudes:
         return sum(s.pendiente for s in self.s.solicitudes.values())
 
 
+class _Recuperaciones:
+    def __init__(self, store: Store) -> None:
+        self.s = store
+
+    def guardar(self, token: TokenRecuperacion) -> None:
+        self.s.recuperaciones[token.usuario_id] = token
+
+    def anular(self, usuario_id: str, token_hash: str) -> bool:
+        actual = self.s.recuperaciones.get(usuario_id)
+        if actual is None or actual.token_hash != token_hash:
+            return False
+        del self.s.recuperaciones[usuario_id]
+        return True
+
+    def consumir(self, token_hash: str, ahora: datetime) -> str | None:
+        token = next((t for t in self.s.recuperaciones.values() if t.token_hash == token_hash), None)
+        if token is None or not token.vigente(ahora):
+            return None
+        self.s.recuperaciones[token.usuario_id] = replace(token, usado_en=ahora)
+        return token.usuario_id
+
+    def borrar_viejos(self, antes_de: datetime) -> int:
+        viejos = [k for k, t in self.s.recuperaciones.items() if (t.usado_en or t.vence_en) < antes_de]
+        for k in viejos:
+            del self.s.recuperaciones[k]
+        return len(viejos)
+
+
 class _Outbox:
     def __init__(self, store: Store) -> None:
         self.s = store
 
     def registrar(self, evento: EventoDominio) -> None:
         self.s.outbox.append(evento)
+
+    def contar_sin_publicar(self) -> int:
+        return len(self.s.outbox)  # el fake no publica: todo queda pendiente
 
 
 class FakeUnitOfWork:
@@ -280,6 +375,7 @@ class FakeUnitOfWork:
         self.sesiones = _Sesiones(self._work)
         self.clientes = _Clientes(self._work)
         self.solicitudes = _Solicitudes(self._work)
+        self.recuperaciones = _Recuperaciones(self._work)
         self.outbox = _Outbox(self._work)
         return self
 
@@ -297,13 +393,14 @@ class Entorno:
     hasher: FakeHasher
     limiter: FakeLimiter
     deps: Dependencias
+    notificador: FakeNotificador
 
     def eventos(self, tipo: str | None = None) -> list[EventoDominio]:
         return [e for e in self.store.outbox if tipo is None or e.event_type == tipo]
 
 
 def crear_entorno() -> Entorno:
-    store, clock, hasher, limiter = Store(), FakeClock(), FakeHasher(), FakeLimiter()
+    store, clock, hasher, limiter, notificador = Store(), FakeClock(), FakeHasher(), FakeLimiter(), FakeNotificador()
     deps = Dependencias(
         uow=lambda: FakeUnitOfWork(store),
         hasher=hasher,
@@ -312,5 +409,7 @@ def crear_entorno() -> Entorno:
         clock=clock,
         roles_administrados={"catalog": frozenset({"event_owner"}), "payments": frozenset({"payments:operador"})},
         origenes_permitidos=frozenset({"http://localhost:3002"}),
+        notificador=notificador,
+        url_restablecer="http://localhost:3001/restablecer",
     )
-    return Entorno(store, clock, hasher, limiter, deps)
+    return Entorno(store, clock, hasher, limiter, deps, notificador)

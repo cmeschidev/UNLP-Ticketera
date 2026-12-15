@@ -1,6 +1,6 @@
 [project]
 name = "notifications"
-version = "0.2.0"
+version = "0.3.0"
 description = "Notificaciones de tiketeAR: avisos por email a partir de eventos de dominio y envíos directos"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -11,9 +11,12 @@ dependencies = [
     "reflex[db]==0.11.0",
     "ticketera-assets",
     "ticketera-auth",
+    "ticketera-estadisticas",
     "ticketera-logging",
     "tenacity>=9",
     "ticketera-ui",
+    "jinja2>=3.1",
+    "cryptography>=44",
 ]
 
 [build-system]
@@ -27,6 +30,7 @@ module-root = ""
 ticketera-assets = { workspace = true }
 ticketera-auth = { workspace = true }
 ticketera-dbtools = { workspace = true }
+ticketera-estadisticas = { workspace = true }
 ticketera-logging = { workspace = true }
 ticketera-ui = { workspace = true }
 

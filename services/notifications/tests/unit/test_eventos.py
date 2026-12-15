@@ -36,8 +36,7 @@ def campos(**cambios) -> dict[str, str]:
 
 
 def test_cortesia_valida_genera_aviso_sin_secretos():
-    aviso = aplicar_regla(parsear_envoltorio(campos()), CTX)
-    assert aviso is not None
+    [aviso] = aplicar_regla(parsear_envoltorio(campos()), CTX)
     assert aviso.user_id == "u-invitado" and aviso.plantilla == "cortesia-emitida"
     assert aviso.parametros == {
         "evento_nombre": "Recital X",
@@ -79,4 +78,19 @@ def test_inicio_no_iso_se_deja_como_vino():
 
 
 def test_streams_con_regla():
-    assert streams_con_regla() == ["sales.cortesia"]
+    # sales.cortesia es de la Etapa III; los de identity se leen siempre
+    assert streams_con_regla() == ["identity.solicitud_rol", "identity.usuario"]
+    assert streams_con_regla(incluir_etapa_iii=True) == ["identity.solicitud_rol", "identity.usuario", "sales.cortesia"]
+
+
+def test_la_regla_de_cortesia_declara_lo_que_usa_de_su_plantilla():
+    from notifications.domain.canales import Canal
+    from notifications.domain.eventos import usos_de
+    from notifications.domain.plantillas import CORTESIA_EMITIDA
+
+    [aviso] = aplicar_regla(parsear_envoltorio(campos()), CTX)
+    (uso,) = usos_de("cortesia-emitida")
+    assert aviso.canal is Canal.EMAIL and uso.canal is Canal.EMAIL
+    assert set(aviso.parametros) == uso.variables
+    assert uso.variables <= CORTESIA_EMITIDA.nombres and CORTESIA_EMITIDA.tiene_canal(Canal.EMAIL)
+    assert usos_de("completar-registro") == []

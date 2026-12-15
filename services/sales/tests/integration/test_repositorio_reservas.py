@@ -13,6 +13,7 @@ from structlog.contextvars import bind_contextvars, unbind_contextvars
 
 from sales.application.reservas import VencerReservas
 from sales.domain.errores import AsientosNoDisponibles, CupoInsuficiente, ReservaOcupada
+from sales.domain.invitados import Dueño, emitir_token
 from sales.domain.puertos import IntentoDeReserva
 from sales.domain.reservas import (
     ClaveIdempotencia,
@@ -66,12 +67,13 @@ def reservar(engine, evento, items, *, usuario=USUARIO, clave=None, ahora=None, 
     ahora = ahora or datetime.now(UTC)
     clave = clave or ClaveIdempotencia(uuid.uuid4())
     solicitud = SolicitudDeReserva.desde_items(evento["id"], items)
+    dueño = usuario if isinstance(usuario, Dueño) else Dueño.de_usuario(usuario)
     with (uow or UnidadDeTrabajoReservasSql(engine))() as repo:
-        repo.bloquear_clave(usuario, clave.valor)
+        repo.bloquear_clave(dueño, clave.valor)
         inventario = repo.inventario_para_reservar(evento["id"])
         plan = ValidadorDeSolicitud(10).planificar(inventario, solicitud, ahora)
         repo.apartar(plan)
-        reserva = repo.guardar_nueva(Reserva.nueva(plan, usuario, clave, solicitud.hash, ahora, ttl))
+        reserva = repo.guardar_nueva(Reserva.nueva(plan, dueño, clave, solicitud.hash, ahora, ttl))
         repo.registrar_evento(reserva_creada(reserva, ahora))
     return reserva
 
@@ -127,9 +129,9 @@ def test_buscar_por_clave_y_obtener(engine, evento):
     clave = ClaveIdempotencia(uuid.uuid4())
     r = reservar(engine, evento, [campo(evento, 2), seat(evento, 3)], clave=clave)
     with UnidadDeTrabajoReservasSql(engine)() as repo:
-        por_clave = repo.buscar_por_clave(USUARIO, clave.valor)
+        por_clave = repo.buscar_por_clave(Dueño.de_usuario(USUARIO), clave.valor)
         por_id = repo.obtener(r.id)
-        assert repo.buscar_por_clave(uuid.uuid4(), clave.valor) is None
+        assert repo.buscar_por_clave(Dueño.de_usuario(uuid.uuid4()), clave.valor) is None
         assert repo.obtener(999_999_999) is None
     assert por_clave == por_id
     assert por_id.estado is EstadoReserva.PENDIENTE
@@ -192,14 +194,15 @@ def test_for_share_del_evento_frena_una_cancelacion(engine, evento):
 def test_advisory_lock_por_clave(engine, evento):
     clave = uuid.uuid4()
     with UnidadDeTrabajoReservasSql(engine)() as repo:
-        repo.bloquear_clave(USUARIO, clave)
+        repo.bloquear_clave(Dueño.de_usuario(USUARIO), clave)
         # Misma clave del mismo usuario: espera (y con lock_timeout corto, se rinde).
         with pytest.raises(ReservaOcupada), UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)() as otro:
-            otro.bloquear_clave(USUARIO, clave)
-        # Otra clave, u otro usuario con la misma clave: no esperan.
+            otro.bloquear_clave(Dueño.de_usuario(USUARIO), clave)
+        # Otra clave, otro usuario o un invitado con el mismo id y la misma clave: no esperan.
         with UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)() as otro:
-            otro.bloquear_clave(USUARIO, uuid.uuid4())
-            otro.bloquear_clave(uuid.uuid4(), clave)
+            otro.bloquear_clave(Dueño.de_usuario(USUARIO), uuid.uuid4())
+            otro.bloquear_clave(Dueño.de_usuario(uuid.uuid4()), clave)
+            otro.bloquear_clave(Dueño.de_invitado(USUARIO), clave)
 
 
 # --- 3.4 vencimiento ---------------------------------------------------------------------------
@@ -346,3 +349,94 @@ def test_falla_del_registro_no_lanza():
             clave=uuid.uuid4(), evento_id=1, usuario_id=USUARIO, resultado=ResultadoIntento.EXITO, duracion_ms=1
         )
     )
+
+
+# --- comprador invitado (etapa2-sales-reserva-invitado) -------------------------------------------
+
+
+def nuevo_invitado(engine, ahora=None):
+    emitido = emitir_token(ahora or datetime.now(UTC), timedelta(hours=24))
+    with UnidadDeTrabajoReservasSql(engine)() as repo:
+        repo.guardar_token(emitido.fila)
+    return emitido
+
+
+def test_token_guardado_y_buscado_por_hash(engine):
+    emitido = nuevo_invitado(engine)
+    with UnidadDeTrabajoReservasSql(engine)() as repo:
+        assert repo.token_por_hash(emitido.fila.hash) == emitido.fila
+        assert repo.token_por_hash("0" * 64) is None
+    with engine.connect() as conn:
+        guardados = conn.execute(text("SELECT hash_token FROM token_invitado WHERE id = :i"), {"i": emitido.fila.id})
+        assert [h for (h,) in guardados] == [emitido.fila.hash]  # el token en claro no se guarda
+
+
+def test_reserva_de_un_invitado_por_clave(engine, evento):
+    invitado = Dueño.de_invitado(nuevo_invitado(engine).fila.id)
+    clave = ClaveIdempotencia(uuid.uuid4())
+    r = reservar(engine, evento, [seat(evento, 0)], usuario=invitado, clave=clave)
+    assert (r.usuario_id, r.invitado_id) == (None, invitado.invitado_id)
+    with UnidadDeTrabajoReservasSql(engine)() as repo:
+        assert repo.buscar_por_clave(invitado, clave.valor) == repo.obtener(r.id)
+        assert repo.obtener(r.id).dueño == invitado
+        # El mismo id como usuario no encuentra la reserva del invitado.
+        assert repo.buscar_por_clave(Dueño.de_usuario(invitado.invitado_id), clave.valor) is None
+    # Un usuario puede usar la misma clave.
+    reservar(engine, evento, [seat(evento, 1)], clave=clave)
+
+
+def test_advisory_lock_por_invitado(engine):
+    invitado = uuid.uuid4()
+    with UnidadDeTrabajoReservasSql(engine)() as repo:
+        repo.bloquear_invitado(invitado)
+        with pytest.raises(ReservaOcupada), UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)() as otro:
+            otro.bloquear_invitado(invitado)
+        with UnidadDeTrabajoReservasSql(engine, lock_timeout_ms=200)() as otro:
+            otro.bloquear_invitado(uuid.uuid4())
+
+
+def test_reservas_activas_de_un_invitado(engine, evento):
+    ahora = datetime.now(UTC)
+    invitado = Dueño.de_invitado(nuevo_invitado(engine).fila.id)
+    vigente = reservar(engine, evento, [seat(evento, 0)], usuario=invitado)
+    vencida = reservar(engine, evento, [seat(evento, 1)], usuario=invitado, ahora=ahora - timedelta(minutes=11))
+    pagando = reservar(engine, evento, [seat(evento, 2)], usuario=invitado)
+    confirmada = reservar(engine, evento, [seat(evento, 3)], usuario=invitado)
+    reservar(engine, evento, [seat(evento, 4)])  # de un usuario: no cuenta
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE reserva SET estado = 'PROCESANDO_PAGO' WHERE id = :r"), {"r": pagando.id})
+        conn.execute(
+            text("UPDATE reserva SET estado = 'CONFIRMADA', confirmada_en = now() WHERE id = :r"), {"r": confirmada.id}
+        )
+    with UnidadDeTrabajoReservasSql(engine)() as repo:
+        assert repo.reservas_activas_de_invitado(invitado.invitado_id, ahora) == 2  # vigente y pagando
+        assert repo.reservas_activas_de_invitado(uuid.uuid4(), ahora) == 0
+    assert vigente.id and vencida.id
+
+
+def test_intento_de_un_invitado_y_sin_dueno(engine, evento):
+    invitado = nuevo_invitado(engine).fila.id
+    registro = RegistroDeIntentosSql(engine)
+    claves = uuid.uuid4(), uuid.uuid4()
+    for clave, invitado_id in zip(claves, (invitado, None), strict=True):
+        registro.registrar(
+            IntentoDeReserva(
+                clave=clave,
+                evento_id=evento["id"],
+                usuario_id=None,
+                invitado_id=invitado_id,
+                resultado=ResultadoIntento.RECHAZADO,
+                duracion_ms=3,
+                codigo_error="TOO_MANY_REQUESTS",
+            )
+        )
+    with engine.connect() as conn:
+        filas = dict(
+            conn.execute(
+                text(
+                    "SELECT clave_idempotencia, invitado_id FROM intento_reserva WHERE clave_idempotencia IN (:a, :b)"
+                ),
+                {"a": claves[0], "b": claves[1]},
+            ).all()
+        )
+    assert filas == {claves[0]: invitado, claves[1]: None}

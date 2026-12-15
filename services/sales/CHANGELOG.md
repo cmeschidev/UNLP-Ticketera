@@ -2,6 +2,25 @@
 
 Versionado semántico ([semver.org](https://semver.org/lang/es/)). Generado por el skill `semver` a partir de los commits convencionales que tocaron `services/sales/`.
 
+## [0.3.0] - 2026-12-15
+
+### Funcionalidades
+
+- contratos internos de historial y ventas para recommendations (2115bcf)
+- rediseñar mis entradas, compra y entrada con el banner (8d870ed)
+- caché de la disponibilidad en Redis con write-through (f068be2)
+- sincronizar inventario por consulta individual a catalog (e898fa5)
+- cerrar la venta digital una hora antes del evento (ddbecaa)
+- confirmación de compra por mail y SMS y "Ver mi compra" con código (bc0078f)
+- checkout del comprador invitado con verificación de email (cf3a0a9)
+- reserva sin sesión con token de comprador invitado (efab37f)
+- consumir la fecha de finalización de Catalog (1d3d036)
+- consumir los asientos por fila de Catalog (c064eb5)
+
+### Correcciones
+
+- reintentar el token de servicio para catalog (218a655)
+
 ## [0.2.0] - 2026-12-05
 
 ### Cambios incompatibles

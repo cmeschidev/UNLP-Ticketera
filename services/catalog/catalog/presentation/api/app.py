@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from catalog.application.errors import CatalogoNoDisponible, FiltroInvalido, SinPermiso
 from catalog.container import Container, get_container
 from catalog.domain.errors import DatoInvalido, EventoNoEncontrado, EventoYaPublicado, PublicacionInvalida
-from catalog.presentation.api import events, health, owner_events, sesion
+from catalog.presentation.api import cache_stats, events, health, owner_events, sesion
 from catalog.presentation.api.schemas import ErrorConCampoOut, ErrorOut
 from ticketera_logging import REQUEST_ID_HEADER, RequestLogMiddleware, get_logger, outgoing_headers
 from ticketera_logging.context import is_valid_request_id, new_request_id
@@ -150,6 +150,7 @@ def _error_handlers(app: FastAPI) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     log.info("catalog_iniciado")
+    app.state.container.cache_listado  # noqa: B018 - avisa al arrancar si la caché está apagada
     yield
 
 
@@ -166,6 +167,7 @@ def create_app(container: Container | None = None, *, run_lifespan: bool = True)
     app.include_router(sesion.router)
     app.include_router(events.router)
     app.include_router(owner_events.router)
+    app.include_router(cache_stats.router)
     _error_handlers(app)
     app.add_middleware(RequestLogMiddleware, authenticator=container.authenticator())
     return app

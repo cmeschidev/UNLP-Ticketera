@@ -7,11 +7,12 @@ servicios externos. Los casos de uso se ejercitan con el repositorio en memoria 
 import asyncio
 import json
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 import reflex as rx
-from fakes import RepositorioEventosEnMemoria
+from fakes import NotificadorSalesFalso, RepositorioEventosEnMemoria
 from reflex.istate.data import ReflexURL
 
 import catalog.catalog as app_module
@@ -19,15 +20,24 @@ import catalog.container as container_module
 from catalog.application.errors import CatalogoNoDisponible, SinPermiso
 from catalog.container import Container
 from catalog.domain.errors import DatoInvalido
-from catalog.domain.evento import MENSAJE_VENTA_ANTERIOR, Evento
+from catalog.domain.evento import MENSAJE_FIN_INCOMPLETO, MENSAJE_FIN_POSTERIOR, MENSAJE_VENTA_ANTERIOR, Evento
 from catalog.domain.repositories import ResultadoPublicacion
+from catalog.domain.sector import Sector
 from catalog.presentation.api.schemas import EventoGestionOut
 from catalog.presentation.pages.owner_events import (
+    AVISO_INMUTABLE,
+    BOTON_DESCARTAR_CAMBIOS,
+    BOTON_SEGUIR_EDITANDO,
+    MENSAJE_DESCARTE,
+    TITULO_DESCARTE,
     TITULO_DETALLE,
+    TITULO_ERROR_PUBLICACION,
     TITULO_MIS_EVENTOS,
     TITULO_NUEVO,
+    TITULO_PUBLICACION,
     FormularioEventoState,
     MisEventosState,
+    _aviso,
     _campo,
     _detalle_solo_lectura,
     _evento_id_de_url,
@@ -53,8 +63,12 @@ FORMULARIO = {
     "descripcion": "Una noche de jazz",
     "lugar": "Teatro Argentino",
     "direccion": "Av. Colón 1234",
+    "ciudad": "La Plata",
+    "provincia": "Buenos Aires",
     "fecha_inicio": "2027-12-15",
     "hora_inicio": "20:00",
+    "fecha_fin": "2027-12-15",
+    "hora_fin": "23:00",
     "inicio_venta": "2027-11-01T12:30",
     "tipo": "concierto",
 }
@@ -68,14 +82,15 @@ class SinClaves:
 
 @pytest.fixture
 def usar_container(monkeypatch):
-    def _usar(repositorio=None, key_provider=None):
+    def _usar(repositorio=None, key_provider=None, notificador_sales=None):
         c = Container(
-            CatalogSettings(),
+            CatalogSettings(cache_habilitada=False),
             load_config({}),
             key_provider=key_provider or StaticKeyProvider(KEYPAIR.jwks),
         )
         if repositorio is not None:
             c.__dict__["repositorio_eventos"] = repositorio
+        c.__dict__["notificador_sales"] = notificador_sales or NotificadorSalesFalso()
         monkeypatch.setattr(container_module, "get_container", lambda: c)
         return c
 
@@ -114,10 +129,15 @@ def estado_formulario(url=f"{UI}/owner/events/nuevo", cookie_header="", listado=
         descripcion="",
         lugar="",
         direccion="",
+        ciudad="",
+        provincia="",
         fecha_inicio="",
         hora_inicio="",
+        fecha_fin="",
+        hora_fin="",
         inicio_venta="",
         tipo="",
+        sectores=[],
         owner_id="",
         publicado=False,
         errores={},
@@ -126,8 +146,12 @@ def estado_formulario(url=f"{UI}/owner/events/nuevo", cookie_header="", listado=
         guardando=False,
         publicando=False,
         confirmando=False,
+        confirmando_descarte=False,
+        hay_cambios=False,
+        alerta_publicacion="",
         roles=[],
         _borrador={},
+        _original={},
         _usuario_autorizado="",
         _operacion_autorizada="",
     )
@@ -184,12 +208,23 @@ def evento(evento_id="e-1", owner_id="u-1", publicado=False, nombre="Concierto d
         descripcion="Una noche de jazz",
         fecha_inicio=date(2027, 12, 15),
         hora_inicio=time(20, 0),
+        fecha_fin=date(2027, 12, 15),
+        hora_fin=time(23, 0),
         lugar="Teatro Argentino",
         direccion="Av. Colón 1234",
         inicio_venta=datetime(2027, 11, 1, tzinfo=UTC),
         owner_id=owner_id,
         publicado=publicado,
-        sectores=[],
+        sectores=[
+            Sector(
+                id="s-1",
+                nombre="Platea",
+                es_numerado=True,
+                capacidad=100,
+                precio=Decimal("1500.00"),
+                asientos_por_fila=10,
+            )
+        ],
         tipo="concierto",
     )
 
@@ -209,6 +244,8 @@ def todos_los_nodos(componente):
         if id(nodo) in vistos:
             return
         vistos.add(id(nodo))
+        if isinstance(nodo, rx.Var):
+            return
         yield nodo
         for atributo in ("children", "true_value", "false_value", "cond"):
             valor = getattr(nodo, atributo, None)
@@ -284,6 +321,9 @@ async def test_listado_vacio_muestra_estado_vacio(usar_container):
     ids=["admin", "customer", "admin_customer"],
 )
 async def test_sin_event_owner_no_carga_eventos(usar_container, roles):
+    s = estado_listado(cookie_header=cookie(roles=roles))
+    s.roles = ["event_owner"]
+    s.estado = "ok"
     repositorio = RepositorioEventosEnMemoria([evento()])
     usar_container(repositorio)
     s = estado_listado(cookie_header=cookie(roles=roles))
@@ -292,6 +332,9 @@ async def test_sin_event_owner_no_carga_eventos(usar_container, roles):
 
     assert s.estado == "sin_permiso"
     assert repositorio.llamadas_owner == []
+
+    assert "event_owner" not in s.roles
+    assert MisEventosState.computed_vars["puede_crear_evento"]._fget(s) is False
 
 
 async def test_sin_sesion_redirige_a_renovar(usar_container):
@@ -412,6 +455,28 @@ def test_estado_calcula_los_roles(usar_container):
 
     s.roles = ["event_owner"]
     assert MisEventosState.computed_vars["es_owner"]._fget(s) is True
+
+
+@pytest.mark.parametrize(
+    "roles, estado, esperado",
+    [
+        (["event_owner"], "ok", True),
+        (["event_owner"], "vacio", True),
+        (["event_owner"], "cargando", False),
+        (["event_owner"], "sin_permiso", False),
+        (["event_owner"], "no_disponible", False),
+        (["admin"], "ok", False),
+        (["customer"], "ok", False),
+        ([], "ok", False),
+    ],
+)
+def test_puede_crear_evento_segun_rol_y_estado(usar_container, roles, estado, esperado):
+    usar_container()
+    s = estado_listado()
+    s.roles = roles
+    s.estado = estado
+
+    assert MisEventosState.computed_vars["puede_crear_evento"]._fget(s) is esperado
 
 
 # --- Alta de eventos -----------------------------------------------------------------------
@@ -680,7 +745,8 @@ async def test_guardar_muestra_error_de_campo(usar_container):
 
 async def test_publicar_confirma_y_actualiza_el_estado(usar_container):
     repositorio = RepositorioEventosEnMemoria([evento()])
-    usar_container(repositorio)
+    notificador = NotificadorSalesFalso()
+    usar_container(repositorio, notificador_sales=notificador)
     s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
     s.evento_id = "e-1"
     s.confirmando = True
@@ -692,6 +758,7 @@ async def test_publicar_confirma_y_actualiza_el_estado(usar_container):
     assert redirect_url(redirect) == "/owner/events"
     assert s.mensaje == ""
     assert s.notificaciones.notificacion == "Evento publicado"
+    assert notificador.eventos == ["e-1"]
 
 
 async def test_publicar_rechaza_fecha_pasada_y_muestra_error_por_campo(usar_container):
@@ -706,6 +773,16 @@ async def test_publicar_rechaza_fecha_pasada_y_muestra_error_por_campo(usar_cont
         inicio_venta=datetime(2019, 1, 1, tzinfo=UTC),
         owner_id="u-1",
         publicado=False,
+        sectores=[
+            Sector(
+                id="s-1",
+                nombre="Platea",
+                es_numerado=True,
+                capacidad=100,
+                precio=Decimal("1500.00"),
+                asientos_por_fila=10,
+            )
+        ],
         tipo="concierto",
     )
     usar_container(RepositorioEventosEnMemoria([vencido]))
@@ -716,6 +793,8 @@ async def test_publicar_rechaza_fecha_pasada_y_muestra_error_por_campo(usar_cont
 
     assert s.publicado is False
     assert "fecha_inicio" in s.errores
+    assert s.alerta_publicacion == s.errores["fecha_inicio"]
+    assert s.confirmando is False
     assert s.mensaje == "" and s.notificaciones.notificacion == ""
 
 
@@ -766,6 +845,10 @@ def test_confirmacion_no_se_abre_para_publicado():
     s.publicado = False
     assert FormularioEventoState.abrir_confirmacion.fn(s) is None
     assert s.confirmando is True
+    assert FormularioEventoState.cambiar_confirmacion.fn(s, True) is None
+    assert s.confirmando is True
+    assert FormularioEventoState.cambiar_confirmacion.fn(s, False) is None
+    assert s.confirmando is False
     assert FormularioEventoState.cerrar_confirmacion.fn(s) is None
     assert s.confirmando is False
 
@@ -818,6 +901,16 @@ def test_paginas_muestran_titulos_y_avisos(usar_container):
     assert "Total:" in render_listado
 
 
+def test_listado_resalta_estado_borrador(usar_container):
+    usar_container()
+    render = str(mis_eventos_page())
+
+    assert jsx("Borrador") in render
+    assert "Badge" in render
+    assert "amber" in render
+    assert "bold" in render
+
+
 def test_campo_de_formulario_muestra_error_y_estado_solo_lectura(usar_container):
     usar_container()
     render = str(_campo("Nombre", "nombre", valor=rx.Var.create("x")))
@@ -832,7 +925,17 @@ def test_formulario_expone_campos_y_confirmacion(usar_container):
     usar_container()
     render = str(nuevo_evento_page())
 
-    for campo in ("nombre", "descripcion", "lugar", "direccion", "fecha_inicio", "hora_inicio", "inicio_venta"):
+    for campo in (
+        "nombre",
+        "descripcion",
+        "lugar",
+        "direccion",
+        "fecha_inicio",
+        "hora_inicio",
+        "fecha_fin",
+        "hora_fin",
+        "inicio_venta",
+    ):
         assert f'"{campo}"' in render
     assert jsx("Publicar evento") in render
     assert jsx("Sin permiso") in render
@@ -924,6 +1027,67 @@ async def test_formulario_acepta_venta_un_segundo_antes_del_inicio(usar_containe
     assert s.errores == {} and len(repositorio.agregados) == 1
 
 
+@pytest.mark.parametrize(
+    "cambios,campo",
+    [
+        ({"fecha_fin": "", "hora_fin": ""}, "fecha_fin"),
+        ({"fecha_fin": ""}, "fecha_fin"),
+        ({"hora_fin": ""}, "hora_fin"),
+    ],
+)
+async def test_formulario_exige_un_fin_completo(usar_container, cambios, campo):
+    repositorio = RepositorioEventosEnMemoria()
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+
+    assert await FormularioEventoState.crear.fn(s, dict(FORMULARIO, **cambios)) is None
+
+    assert campo in s.errores
+    assert repositorio.agregados == []
+
+
+async def test_formulario_rechaza_un_fin_no_posterior_al_inicio(usar_container):
+    repositorio = RepositorioEventosEnMemoria()
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+
+    datos = dict(FORMULARIO, hora_fin=FORMULARIO["hora_inicio"])
+    assert await FormularioEventoState.crear.fn(s, datos) is None
+
+    assert s.errores["hora_fin"] == MENSAJE_FIN_POSTERIOR
+    assert repositorio.agregados == []
+
+
+def test_validar_formulario_compone_el_fin_valido():
+    datos, errores = _validar_formulario(dict(FORMULARIO, fecha_fin="2027-12-16", hora_fin="01:00"))
+
+    assert errores == {}
+    assert datos.fecha_fin == date(2027, 12, 16) and datos.hora_fin == time(1, 0)
+
+
+def test_validar_formulario_marca_el_fin_incompleto():
+    _, errores = _validar_formulario(dict(FORMULARIO, fecha_fin="", hora_fin=""))
+
+    assert errores["fecha_fin"] == MENSAJE_FIN_INCOMPLETO
+    assert errores["hora_fin"] == MENSAJE_FIN_INCOMPLETO
+
+
+def test_revalidacion_del_fin_depende_del_inicio(usar_container):
+    usar_container()
+    s = estado_formulario(cookie_header=cookie())
+    for campo, valor in FORMULARIO.items():
+        setattr(s, campo, valor)
+
+    FormularioEventoState.revalidar_campo.fn(s, "hora_fin", "20:00")
+    assert s.errores["hora_fin"] == MENSAJE_FIN_POSTERIOR
+
+    FormularioEventoState.revalidar_campo.fn(s, "hora_inicio", "21:00")
+    assert s.errores["hora_fin"] == MENSAJE_FIN_POSTERIOR
+
+    FormularioEventoState.revalidar_campo.fn(s, "hora_fin", "23:00")
+    assert "hora_fin" not in s.errores
+
+
 async def test_el_indicador_de_la_url_no_genera_confirmacion(usar_container):
     usar_container(RepositorioEventosEnMemoria([evento()]))
     con_indicador = estado_formulario(url=f"{UI}/owner/events/e-1?guardado=borrador", cookie_header=cookie())
@@ -954,7 +1118,8 @@ def test_formulario_es_blanco_y_explica_la_regla_sin_alertas(usar_container):
 
     assert "#ffffff" in render and "#111827" in render
     assert jsx(MENSAJE_VENTA_ANTERIOR) in render
-    assert jsx("Ej.: Concierto de primavera") in render
+    assert jsx("Ej.: Concierto de primavera") not in render
+    assert jsx("Nombre del evento tal como aparecerá en el catálogo.") in render
     assert jsx("Los campos marcados con * son obligatorios.") in render
     assert "window.alert" not in render and "alert(" not in render
     assert "required" in render
@@ -1127,8 +1292,9 @@ def test_modal_usa_el_texto_aprobado(usar_container):
     usar_container()
     render = str(detalle_evento_page())
 
-    assert jsx("¿Publicar evento?") in render
-    assert jsx(" estará disponible en el catálogo público") in render
+    assert jsx("¿Estás seguro de publicar el evento?") in render
+    assert jsx(" se publicará en el catálogo público.") in render
+    assert jsx("Una vez publicado, no vas a poder modificar los sectores, las capacidades ni los precios.") in render
     assert jsx("Publicar evento") in render
     assert jsx("Cancelar") in render
     assert "Confirmar publicación" not in render
@@ -1156,6 +1322,179 @@ def test_detalle_publicado_es_solo_lectura_y_no_muestra_el_owner(usar_container)
     assert FormularioEventoState.computed_vars["etiqueta_estado"]._fget(SimpleNamespace(publicado=True)) == "Publicado"
     assert "owner_id" not in render and '"u-1"' not in render
     assert "DebounceInput" not in render and "RadixThemesTextArea" not in render
+
+
+# --- Cancelar, descarte de cambios y avisos (correcciones UX) -------------------------------
+
+
+async def test_cancelar_sin_cambios_vuelve_a_mis_eventos_sin_escribir(usar_container):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+    await FormularioEventoState.on_load_nuevo.fn(s)
+
+    assert s.hay_cambios is False
+    redirect = FormularioEventoState.cancelar.fn(s)
+
+    assert redirect_url(redirect) == "/owner/events"
+    assert s.confirmando_descarte is False
+    assert repositorio.agregados == [] and repositorio.escrituras == []
+
+
+async def test_cancelar_edicion_sin_cambios_vuelve_sin_tocar_el_evento(usar_container):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    usar_container(repositorio)
+    s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
+    await FormularioEventoState.on_load_detalle.fn(s)
+
+    assert s.hay_cambios is False
+    assert redirect_url(FormularioEventoState.cancelar.fn(s)) == "/owner/events"
+    assert repositorio.escrituras == [] and repositorio.publicaciones_atomicas == []
+
+
+async def test_cancelar_con_cambios_pide_confirmacion_y_permite_seguir_editando(usar_container):
+    usar_container(RepositorioEventosEnMemoria())
+    s = estado_formulario(cookie_header=cookie())
+    await FormularioEventoState.on_load_nuevo.fn(s)
+    FormularioEventoState.revalidar_campo.fn(s, "nombre", "Otro nombre")
+
+    assert s.hay_cambios is True
+    assert FormularioEventoState.cancelar.fn(s) is None
+
+    assert s.confirmando_descarte is True
+    assert FormularioEventoState.cambiar_confirmacion_descarte.fn(s, True) is None
+    assert s.confirmando_descarte is True
+    assert FormularioEventoState.cambiar_confirmacion_descarte.fn(s, False) is None
+    assert s.confirmando_descarte is False
+    assert FormularioEventoState.cerrar_confirmacion_descarte.fn(s) is None
+    assert s.confirmando_descarte is False
+    assert s.nombre == "Otro nombre"
+
+
+async def test_descartar_cambios_restaura_los_datos_persistidos_y_no_borra_el_evento(usar_container):
+    repositorio = RepositorioEventosEnMemoria([evento()])
+    usar_container(repositorio)
+    s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
+    await FormularioEventoState.on_load_detalle.fn(s)
+    FormularioEventoState.revalidar_campo.fn(s, "nombre", "Nombre editado")
+    FormularioEventoState.eliminar_sector.fn(s, 0)
+
+    assert s.hay_cambios is True
+    assert FormularioEventoState.cancelar.fn(s) is None
+    assert s.confirmando_descarte is True
+    assert redirect_url(FormularioEventoState.descartar_cambios.fn(s)) == "/owner/events"
+
+    assert s.nombre == "Concierto de primavera"
+    assert [sector["nombre"] for sector in s.sectores] == ["Platea"]
+    assert s.confirmando_descarte is False and s.hay_cambios is False
+    assert repositorio.escrituras == [] and repositorio.publicaciones_atomicas == []
+    assert repositorio._eventos[0].nombre == "Concierto de primavera"
+
+
+async def test_cancelar_tras_recuperar_el_borrador_descarta_solo_lo_no_guardado(usar_container, reloj):
+    repositorio = RepositorioEventosEnMemoria()
+    usar_container(repositorio)
+    s = estado_formulario(cookie_header=cookie())
+    await FormularioEventoState.on_load_nuevo.fn(s)
+    expirar_sesion(s)
+    await FormularioEventoState.crear.fn(s, dict(FORMULARIO))
+    renovar_sesion(s, f"{UI}/owner/events/nuevo", cookie())
+    await FormularioEventoState.on_load_nuevo.fn(s)
+
+    assert campos_de(s) == FORMULARIO and s.hay_cambios is True
+    assert FormularioEventoState.cancelar.fn(s) is None
+    assert s.confirmando_descarte is True
+
+    assert redirect_url(FormularioEventoState.descartar_cambios.fn(s)) == "/owner/events"
+    assert campos_de(s) == {campo: "" for campo in FORMULARIO}
+    assert s._borrador == {} and s.aviso_borrador == ""
+    assert repositorio.agregados == []
+
+
+async def test_descartar_borrador_recuperado_restaura_el_evento_persistido(usar_container):
+    usar_container(RepositorioEventosEnMemoria([evento()]))
+    s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
+    await FormularioEventoState.on_load_detalle.fn(s)
+    s.nombre = "Borrador recuperado"
+    s.sectores = []
+    s.aviso_borrador = AVISO_RECUPERACION
+    FormularioEventoState._recalcular_cambios(s)
+    assert s.hay_cambios is True
+
+    assert FormularioEventoState.descartar_borrador.fn(s) is None
+
+    assert s.nombre == "Concierto de primavera"
+    assert [sector["nombre"] for sector in s.sectores] == ["Platea"]
+    assert s.hay_cambios is False and s.aviso_borrador == ""
+
+
+def test_aviso_de_exito_es_compacto_y_no_ocupa_todo_el_ancho(usar_container):
+    usar_container()
+    render = str(_aviso(rx.Var.create("Evento publicado")))
+
+    assert '["width"] : "auto"' in render
+    assert '["maxWidth"] : "32em"' in render
+    assert '["width"] : "100%"' not in render
+
+
+def test_campos_declaran_autofill_legible_en_claro_y_oscuro(usar_container):
+    usar_container()
+    render = str(nuevo_evento_page())
+
+    assert "-webkit-autofill" in render
+    assert "-webkit-text-fill-color" in render
+    assert "caret-color" in render
+
+
+async def test_publicar_sin_sectores_cierra_la_confirmacion_y_explica_el_motivo(usar_container):
+    sin_sectores = evento()
+    sin_sectores.sectores = []
+    usar_container(RepositorioEventosEnMemoria([sin_sectores]))
+    s = estado_formulario(url=f"{UI}/owner/events/e-1", cookie_header=cookie())
+    await FormularioEventoState.on_load_detalle.fn(s)
+    s.confirmando = True
+
+    assert await FormularioEventoState.publicar.fn(s) is None
+
+    assert s.publicado is False and s.confirmando is False
+    assert s.alerta_publicacion == "El evento debe tener al menos un sector válido para publicarse"
+    assert s.errores["sectores"] == s.alerta_publicacion
+    assert s.nombre == "Concierto de primavera"
+    assert s.notificaciones.notificacion == ""
+
+    assert FormularioEventoState.cerrar_alerta_publicacion.fn(s, False) is None
+    assert s.alerta_publicacion == ""
+
+
+def test_modal_de_descarte_y_alerta_de_publicacion_usan_el_texto_aprobado(usar_container):
+    usar_container()
+    render = str(detalle_evento_page())
+
+    assert jsx(TITULO_DESCARTE) in render
+    assert jsx(MENSAJE_DESCARTE) in render
+    assert jsx(BOTON_SEGUIR_EDITANDO) in render
+    assert jsx(BOTON_DESCARTAR_CAMBIOS) in render
+    assert jsx(TITULO_PUBLICACION) in render
+    assert jsx(AVISO_INMUTABLE) in render
+    assert jsx(TITULO_ERROR_PUBLICACION) in render
+
+
+def test_acciones_de_alta_y_edicion_estan_condicionadas_a_los_roles(usar_container):
+    usar_container()
+    listado = str(mis_eventos_page())
+    formulario = str(detalle_evento_page())
+
+    assert "puede_crear_evento" in listado
+    assert "es_owner" in formulario and "es_admin" in formulario
+    assert "Nuevo evento" in listado and "Cancelar" in formulario
+
+
+def test_formulario_reduce_ancho_y_agrupa_campos_en_grillas(usar_container):
+    usar_container()
+    render = str(detalle_evento_page())
+
+    assert '["maxWidth"] : "44em"' in render
+    assert '"repeat(auto-fit, minmax(' in render
 
 
 # --- Preservación del borrador ante el vencimiento de la sesión -----------------------------

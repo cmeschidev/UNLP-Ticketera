@@ -79,10 +79,11 @@ estado), o un evento con fechas incoherentes.
 - **THEN** la base lo rechaza
 
 ### Requirement: Notificación de sincronización
-`PUT /api/v1/events/{event_id}/inventory`, sin cuerpo, SHALL sincronizar ese evento desde catalog
-y responder 200 con el id del evento, su estado local, la cantidad de sectores y de asientos y el
-resultado (`creado`, `actualizado` o `sin_cambios`). Solo SHALL aceptar tokens de servicio con el
-rol `sales:inventario`.
+`PUT /api/v1/events/{event_id}/inventory` (sin cuerpo, rol de servicio `sales:inventario`)
+SHALL sincronizar por `GET /api/v1/events/{evento_id}` de Catalog con `catalog:reader`,
+sin recorrer el listado. SHALL responder 200 con ID, estado local, cantidad de sectores
+y asientos y resultado (`creado`, `actualizado` o `sin_cambios`). La reconciliación
+periódica sigue usando el listado completo.
 
 #### Scenario: Primera notificación de un evento
 - **GIVEN** catalog publica el evento 101 con un sector numerado y uno general
@@ -109,6 +110,11 @@ rol `sales:inventario`.
 #### Scenario: Id de evento con formato inválido
 - **WHEN** llega la notificación con un `event_id` de más de 36 caracteres con un token válido
 - **THEN** responde 422 y no consulta a catalog
+
+#### Scenario: Consulta directa por id
+- **GIVEN** el listado de catalog tiene cientos de eventos y se notifica el último
+- **WHEN** sales sincroniza ese evento por la notificación
+- **THEN** hace una única consulta individual por id, sin pedir ninguna página del listado
 
 ### Requirement: Sincronización desde el listado de catalog
 Al arrancar y cada `CATALOG_SYNC_INTERVALO_SEGUNDOS` (60 por defecto), sales SHALL leer todas las
@@ -141,28 +147,34 @@ evento por separado: todo o nada por evento, serializado por evento y sin frenar
 - **THEN** el evento queda con una sola fila por sector y por asiento
 
 ### Requirement: Datos provisorios del listado
-Mientras catalog no los publique, sales SHALL completar: el inicio en hora de Argentina (UTC−3);
-el fin, inicio + `SALES_DURACION_EVENTO_HORAS`; la venta, de `inicio_venta` al inicio; y los asientos
-de un sector numerado, generados desde su capacidad. El owner SHALL ser el `owner_id` del listado, o
-`SALES_OWNER_PROVISORIO_ID` si falta. Un evento con `moneda` distinta de `ARS` SHALL saltearse como
-inválido.
+Sales SHALL interpretar el inicio en UTC−3 y la venta desde `inicio_venta`, con cierre efectivo una
+hora antes del inicio (fijo, de sales). SHALL usar `fecha_fin` + `hora_fin` del listado como fin
+cuando ambas vienen; si faltan, fin = inicio + `SALES_DURACION_EVENTO_HORAS`. Un fin a medias o no
+posterior al inicio SHALL rechazar el evento. SHALL usar `owner_id` o `SALES_OWNER_PROVISORIO_ID` si
+falta, y rechazar una `moneda` distinta de `ARS`.
 
-#### Scenario: Fechas del evento
+#### Scenario: Fechas del evento sin fin en el listado
 - **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00 e `inicio_venta`
-  2026-11-01T00:00:00Z
+  2026-11-01T00:00:00Z, sin `fecha_fin` ni `hora_fin`
 - **WHEN** se sincroniza
 - **THEN** sales guarda el inicio 2026-12-15T23:00Z, el fin 2026-12-16T02:00Z y la venta desde
   2026-11-01T00:00Z hasta el inicio
 
-#### Scenario: Asientos generados
-- **GIVEN** un sector numerado de capacidad 25
+#### Scenario: Fin real del listado
+- **GIVEN** un evento con `fecha_inicio` 2026-12-15, `hora_inicio` 20:00, `fecha_fin` 2026-12-16 y
+  `hora_fin` 01:30
 - **WHEN** se sincroniza
-- **THEN** sales tiene 25 asientos: A1..A10, B1..B10 y C1..C5, todos `DISPONIBLE`
+- **THEN** sales guarda el fin real 2026-12-16T04:30Z en lugar de la duración provisoria
 
-#### Scenario: Ids de asiento estables
-- **GIVEN** un evento ya sincronizado
-- **WHEN** se vuelve a sincronizar sin cambios
-- **THEN** cada asiento conserva su id y el resultado es `sin_cambios`
+#### Scenario: Fin a medias en el listado
+- **GIVEN** un evento que trae solo `fecha_fin` o solo `hora_fin`
+- **WHEN** se sincroniza
+- **THEN** sales lo saltea como inválido y sincroniza los demás
+
+#### Scenario: Fin no posterior al inicio
+- **GIVEN** un evento cuyo fin real es igual o anterior a su inicio
+- **WHEN** se sincroniza
+- **THEN** sales lo saltea como inválido y sincroniza los demás
 
 #### Scenario: Owner del listado
 - **GIVEN** un evento del listado con `owner_id` `00000000-0000-4000-8000-000000000101`
@@ -188,6 +200,37 @@ inválido.
 - **GIVEN** un evento del listado sin `moneda`, de un catalog anterior a ese campo
 - **WHEN** se sincroniza
 - **THEN** sales asume `ARS` y lo sincroniza
+
+### Requirement: Distribución de asientos desde el listado
+Sales SHALL generar los asientos de cada sector numerado a partir de su capacidad y
+`asientos_por_fila`. Si el campo falta o es `null`, SHALL usar 10. Un valor no nulo que no sea un
+entero de 1 a 100 SHALL invalidar la configuración del evento. Sales SHALL ignorar el campo en los
+sectores generales.
+
+#### Scenario: Asientos generados con el layout del listado
+- **GIVEN** un sector numerado de capacidad 25 y `asientos_por_fila` 5
+- **WHEN** se sincroniza
+- **THEN** sales tiene 25 asientos: A1..A5, B1..B5, C1..C5, D1..D5 y E1..E5, todos `DISPONIBLE`
+
+#### Scenario: Sector sin asientos por fila
+- **GIVEN** un sector numerado de capacidad 25 con `asientos_por_fila` ausente o `null`
+- **WHEN** se sincroniza
+- **THEN** sales asume 10 asientos por fila y genera A1..A10, B1..B10 y C1..C5, todos `DISPONIBLE`
+
+#### Scenario: Layout inválido
+- **GIVEN** un sector numerado con `asientos_por_fila` 0, 101 o de otro tipo
+- **WHEN** se sincroniza
+- **THEN** sales marca la configuración del evento como inválida y no crea filas para ese evento
+
+#### Scenario: Sector general ignora el layout
+- **GIVEN** un sector general con `asientos_por_fila` 20
+- **WHEN** se sincroniza
+- **THEN** sales no genera asientos para ese sector
+
+#### Scenario: Ids de asiento estables
+- **GIVEN** un evento ya sincronizado
+- **WHEN** se vuelve a sincronizar sin cambios
+- **THEN** cada asiento conserva su id y el resultado es `sin_cambios`
 
 ### Requirement: Evento que deja de publicarse
 Si un ciclo leyó el listado completo y un evento `HABILITADO` de sales no está en él, sales SHALL
@@ -325,3 +368,29 @@ hasta la escritura local. Las de eventos distintos SHALL poder ejecutarse a la v
 #### Scenario: Eventos distintos en paralelo
 - **WHEN** llegan a la vez notificaciones de los eventos 101 y 104
 - **THEN** la del 104 no espera a que termine la del 101
+
+### Requirement: Lugar e imágenes del evento
+Al sincronizar un evento, sales SHALL guardar su lugar y las rutas de sus imágenes (`imagen_hero` e
+`imagen_tile`) tal como las informa catalog, o nulas si no las tiene. Son datos descriptivos: SHALL
+actualizarse como el nombre o las fechas y MUST NOT considerarse un cambio comercial. Una ruta que
+no cumple el formato de catalog SHALL guardarse como nula, con un aviso en el log, sin rechazar el
+evento.
+
+#### Scenario: Evento con lugar e imágenes
+- **GIVEN** catalog publica el evento `e-1` en "Teatro Argentino" con `imagen_tile` `eventos/e1.webp`
+- **WHEN** sales lo sincroniza
+- **THEN** guarda ese lugar y esa ruta, y el resultado es `creado`
+
+#### Scenario: Lugar cambiado
+- **GIVEN** `e-1` sincronizado en "Teatro Argentino"
+- **WHEN** catalog informa "Sala Ópera" y se sincroniza
+- **THEN** el resultado es `actualizado`, el lugar es "Sala Ópera" y el inventario no cambia
+
+#### Scenario: Catalog sin los campos
+- **GIVEN** una consulta individual de catalog que no trae `lugar` ni las imágenes
+- **WHEN** sales sincroniza el evento por la notificación
+- **THEN** la sincronización se completa y el lugar y las imágenes quedan como estaban
+
+#### Scenario: Ruta inválida
+- **WHEN** catalog informa `imagen_hero` `https://otro.sitio/x.png`
+- **THEN** sales guarda `imagen_hero` nula, registra un aviso y sincroniza el resto del evento

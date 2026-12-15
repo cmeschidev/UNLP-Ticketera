@@ -73,6 +73,19 @@ def redis_url() -> Iterator[str]:
     container.stop()
 
 
+class CuentasFalsas:
+    """Identity falso para el checkout con sesión (etapa2-sales-compra-confirmada, design D5): sin
+    datos, como si identity no respondiera, salvo que el test los cargue."""
+
+    def __init__(self):
+        self.datos = None
+        self.tokens: list[str] = []
+
+    def datos_de(self, access_token):
+        self.tokens.append(access_token)
+        return self.datos
+
+
 @pytest.fixture
 def container(engine, database_url, redis_url) -> Container:
     settings = SalesSettings(database_url=database_url, redis_url=redis_url)
@@ -82,6 +95,7 @@ def container(engine, database_url, redis_url) -> Container:
         engine=engine,
         redis_client=crear_cliente_redis(redis_url),
         key_provider=StaticKeyProvider(KEYPAIR.jwks),
+        cuentas=CuentasFalsas(),
     )
 
 

@@ -1,6 +1,7 @@
 """Casos de uso de gestión contra PostgreSQL real (autorización, propiedad y publicación)."""
 
 from datetime import UTC, date, datetime, time
+from decimal import Decimal
 
 import pytest
 import redis
@@ -16,7 +17,8 @@ from catalog.application.use_cases import (
 )
 from catalog.domain.errors import EventoNoEncontrado
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento
-from catalog.infrastructure.models import EventoRow
+from catalog.domain.sector import DatosSector
+from catalog.infrastructure.models import EventoRow, SectorRow
 from catalog.infrastructure.sql import RepositorioEventosSQL
 from ticketera_auth import Principal, PrincipalKind, TokenSource
 
@@ -50,6 +52,18 @@ def datos(**kwargs):
     return DatosEdicionEvento(**values)
 
 
+def datos_sector(**kwargs):
+    values = {
+        "nombre": "Platea",
+        "es_numerado": True,
+        "capacidad": 25,
+        "precio": Decimal("1500.00"),
+        "asientos_por_fila": 10,
+    }
+    values.update(kwargs)
+    return DatosSector(**values)
+
+
 def insertar_evento(engine, evento_id, owner_id):
     with engine.begin() as conn:
         conn.execute(
@@ -67,6 +81,18 @@ def insertar_evento(engine, evento_id, owner_id):
                 tipo="concierto",
             )
         )
+        conn.execute(
+            insert(SectorRow).values(
+                id=f"s-{evento_id}",
+                evento_id=evento_id,
+                nombre="Platea",
+                es_numerado=True,
+                capacidad=25,
+                precio=Decimal("1500.00"),
+                asientos_por_fila=10,
+                orden=0,
+            )
+        )
 
 
 def borrar_eventos(engine, eventos):
@@ -81,7 +107,7 @@ def ids(eventos):
 def test_flujo_completo_del_owner_sobre_la_base(engine):
     repositorio = RepositorioEventosSQL(engine)
     owner = principal("o-int-owner", ("event_owner",))
-    creado = CrearEvento(repositorio)(owner, datos())
+    creado = CrearEvento(repositorio)(owner, datos(), [datos_sector()])
     try:
         propios = ListarEventosPropios(repositorio)(owner, page=1, size=20)
         editado = EditarEvento(repositorio)(owner, creado.id, datos(nombre="Nombre editado"))
@@ -91,7 +117,9 @@ def test_flujo_completo_del_owner_sobre_la_base(engine):
         borrar_eventos(engine, [creado.id])
 
     assert ids(propios.eventos) == [creado.id] and propios.total == 1
+    assert [sector.nombre for sector in propios.eventos[0].sectores] == ["Platea"]
     assert editado.nombre == "Nombre editado" and editado.publicado is False
+    assert [sector.nombre for sector in editado.sectores] == ["Platea"]
     assert publicado.publicado is True and publicado.owner_id == "o-int-owner"
     assert creado.id in ids(visibles)
 
@@ -139,7 +167,7 @@ def test_fallo_de_conexion_se_propaga_como_catalogo_no_disponible(motor_caido_ap
 def test_una_publicacion_no_genera_mensajes_ni_outbox(engine, redis_url):
     repositorio = RepositorioEventosSQL(engine)
     owner = principal("o-int-owner", ("event_owner",))
-    creado = CrearEvento(repositorio)(owner, datos())
+    creado = CrearEvento(repositorio)(owner, datos(), [datos_sector()])
     try:
         PublicarEvento(repositorio, reloj=lambda: AHORA)(owner, creado.id)
         with engine.connect() as conn:

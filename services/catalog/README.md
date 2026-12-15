@@ -13,21 +13,68 @@ El catálogo es público:
   Acepta `page` (default 1) y `size` (default 20, máximo 100) y responde
   `{"items": [...], "page": 1, "size": 20, "total": 9}`. Filtros opcionales: `q` (1 a 100
   caracteres, busca en el nombre o el lugar sin distinguir mayúsculas; `%` y `_` son literales),
-  `desde` y `hasta` (fechas ISO, rango inclusivo sobre `fecha_inicio`); `desde` posterior a `hasta`
-  da 422 con `campo`. El total cuenta con el mismo filtro. Cada evento incluye `nombre`,
-  `fecha_inicio`, `hora_inicio`, `lugar`, `precio_desde`, `sectores`, `tipo`, `owner_id` (el `sub`
+  `desde` y `hasta` (fechas ISO, rango inclusivo sobre `fecha_inicio`), `provincia` y `ciudad`
+  (localidad estructurada, sin distinguir mayúsculas) y `tipo` (uno de los seis vigentes); `desde`
+  posterior a `hasta` da 422 con `campo`. El total cuenta con el mismo filtro. Cada evento incluye `nombre`,
+  `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `ciudad`, `provincia` (nulas si no se cargaron),
+  `precio_desde`, `sectores`, `tipo`, `owner_id` (el `sub`
   del organizador en identity), `moneda` (siempre `ARS`, la de todos los precios) y las rutas
   relativas `imagen_hero` e `imagen_tile` (o `null`). No exige sesión. Los fallos
   dan mensajes genéricos (503 si la base no está disponible, 500 ante fallos inesperados) y no
   exponen DSN, SQL ni credenciales.
+- `GET /api/v1/events/{evento_id}`: consulta entre servicios de un evento publicado (contrato
+  `catalog/event-contract`), separada de la gestión del organizador. Exige un token de servicio
+  con el rol `catalog:reader` o un usuario `admin` (sin token 401; sin esos roles 403) y devuelve
+  `evento_id`, `owner_id`, `nombre`, `estado` (`publicado`), `inicio` y `fin` en UTC
+  (`fin` es `null` si el evento no tiene fecha de fin), `ciudad` y `provincia` (o `null`),
+  `version_evento`, `inicio_venta`,
+  `moneda` (`ARS`) y `sectores` (con `asientos_por_fila`): la configuración mínima para que
+  sales sincronice el inventario por ID sin recorrer el listado. Suma, como datos descriptivos,
+  `lugar` y las rutas `imagen_hero` e `imagen_tile` (o `null`), que sales guarda para mostrar las
+  entradas del cliente. Hoy `version_evento`
+  vale siempre `1` y no se persiste: un evento publicado no cambia, así que no hay contador que
+  incrementar hasta que existan cambios posteriores a la publicación (stream/outbox). Un evento
+  inexistente o en borrador responde el mismo 404. La gestión del organizador sigue en
+  `/api/v1/owner/*`; sales usa este endpoint solo para la sincronización individual y mantiene
+  la reconciliación periódica desde el listado público.
 - Página `/events`: la landing pública, que no llama a `resolve_page_session`. Es la entrada a toda
   la aplicación. Tiene un buscador en el encabezado (formulario GET con `q`, `desde` y `hasta` en la
   URL), un hero con los próximos eventos que tienen imagen (o el respaldo de marca), las filas
   "Este fin de semana" y "Esta semana" según la fecha de Buenos Aires, y la grilla "Próximos
   eventos" con "Ver más eventos". Cada evento es un boleto con la foto del tipo y el talón del color
   del tipo (`colores_tipo.py` y las clases `tk-boleto--<tipo>`); sin tipo usa el color de la marca.
-  Muestra los estados de carga, sin eventos, sin resultados, búsqueda inválida y no disponible. El encabezado tiene el
-  logo, "Mis reservas" para un cliente con reservas pendientes y, al final, el menú de
+  Muestra los estados de carga, sin eventos, sin resultados, búsqueda inválida y no disponible.
+  Debajo del carrusel, a la izquierda, la columna «Recomendaciones» del servicio
+  `recommendations` (consumido server-side vía `RECOMMENDATIONS_API_URL`, reenviando la cookie
+  de sesión): tres bloques («Eventos populares» o «Populares en tu zona» según haya zona
+  elegida/guardada, «Recomendados para vos» y «Porque viste…») con tarjetas compactas
+  (miniatura, nombre, localidad, fecha localizada y motivo, sin puntajes). La provincia y la
+  ciudad se eligen sin sesión (base de provincias argentinas y sus ciudades principales,
+  más las localidades de todos los publicados vía `localidades()` del repositorio; la ciudad
+  depende de la provincia elegida) y con sesión la columna muestra el resumen persistente
+  «Tus intereses» (localidad y tipos guardados, desde el servidor) con editar (✎, abre el
+  modal «Mis preferencias»: selects de provincia/ciudad — cualquier localidad argentina,
+  haya o no eventos, con texto libre para ciudades fuera de la lista — y tipos) y limpiar
+  (icono de papelera, con confirmación; usa el PUT con nulos y tipos
+  vacíos, sin tocar historial de compras ni visualizaciones). Guardar o limpiar invalida la
+  caché de resultados en recommendations (60 s de TTL como respaldo) y recarga la columna,
+  mostrando confirmación visible. La zona de exploración es temporal e independiente de lo
+  guardado: «Volver a mi zona» la restaura o «Ver todas las localidades» la quita, conservando
+  las demás señales (historial, vistas, tipos). Al hacer clic en un evento con sesión se
+  registra la visualización antes de navegar a sales. Sin resultados un bloque no se muestra;
+  si recommendations no responde, la columna avisa sin bloquear el catálogo. El carrusel rota
+  cada 2,5 s (transición horizontal de 600 ms, circular animado sin saltos vía clones, con
+  puntos; se pausa ante hover/foco/contacto táctil/arrastre conservando la posición y no
+  rota con `prefers-reduced-motion`). En pantallas ≤ 900 px hay pestañas «Próximos
+  eventos»/«Para vos» bajo el carrusel (catálogo por defecto) que, al desplazarse, se pegan
+  bajo el encabezado sticky —sin fila nueva— y vuelven a su lugar al subir. Con búsqueda
+  activa (`q`/`desde`/`hasta`) la
+  columna no aparece, «Volver a todos los eventos» restaura la landing y el buscador no
+  cambia. El encabezado es sticky también en móvil, compacto y con las fechas dentro del
+  desplegable «Filtros». En escritorio la landing ocupa el 96 % (máx. 1800 px), la columna es
+  de 320 px con scroll vertical propio bajo el encabezado y la grilla muestra 3 columnas
+  (4 en pantallas grandes).
+  El encabezado tiene el logo, "Mis reservas" para un cliente con reservas pendientes y, al final, el menú de
   usuario compartido ([`ticketera-ui`](../../packages/ticketera-ui/README.md)); si la página llega a
   ejecutar `on_load`, una cookie vencida, inválida o un fallo de identity deja el encabezado de
   visitante, sin redirigir. El middleware global puede responder 401/503 antes de que Reflex
@@ -61,6 +108,25 @@ Gestión del organizador disponible:
   guardar. En el detalle se puede editar el borrador y publicarlo tras confirmar; una vez
   publicado queda en solo lectura. Un evento ajeno o inexistente muestra "Evento no encontrado" y
   una sesión sin el rol muestra "Sin permiso".
+
+Caché del listado público (ADR-0003, change `etapa2-catalog-cache-listado`):
+
+- `ListarEventos` (la API `GET /api/v1/events`, la landing `/events` y el polling de sales) lee
+  primero de Redis la clave `catalog:cache:eventos:v<N>:p<page>:s<size>:<filtro>` (`todos` o un hash
+  de los filtros), con TTL de 60 s. Si no está, consulta la base y guarda la página sin hacer esperar
+  la respuesta. `GET /api/v1/events/{evento_id}` no se cachea.
+- La versión `N` está en `catalog:cache:eventos:version`. Publicar la sube después del commit y antes
+  de avisar a sales, así que la lectura siguiente ya trae el evento. Si Redis falla, se publica igual.
+- `GET /api/v1/events` responde `Cache-Control: public, max-age=10`.
+- Cada operación con Redis tiene un plazo total de `CACHE_TIMEOUT_SEGUNDOS` (0,5 s), resolución del
+  nombre incluida. Ante un fallo responde desde la base y loguea `cache_no_disponible`; con 5 fallos
+  seguidos deja de usar Redis 10 s y después prueba con una sola operación.
+- `CATALOG_CACHE_HABILITADA=false` apaga la caché (para el stress test); al arrancar avisa
+  `cache_deshabilitada`.
+- `GET /api/v1/cache/estadisticas` (`admin`, `catalog:admin` o token de servicio con
+  `catalog:stats_reader`) devuelve `{servicio, habilitada, errores, datos: {listado: {aciertos,
+  fallos, tasa_aciertos}}}`. Los contadores están en Redis (`catalog:cache:stats:listado:*`) y vienen en
+  `null` si Redis no responde; `errores` es de este proceso.
 
 Base común del servicio:
 

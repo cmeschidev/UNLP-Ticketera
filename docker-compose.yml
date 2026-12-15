@@ -13,9 +13,8 @@ x-menu-usuario: &menu-usuario
   TICKETERA_SALES_UI_URL: http://localhost:${SALES_UI_PORT:-3003}
   TICKETERA_PAYMENTS_UI_URL: http://localhost:${PAYMENTS_UI_PORT:-3004}
   TICKETERA_NOTIFICATIONS_UI_URL: http://localhost:${NOTIFICATIONS_UI_PORT:-3005}
-  TICKETERA_DASHBOARD_UI_URL: ${TICKETERA_DASHBOARD_UI_URL:-http://localhost:3006}
-  # Activar cuando exista el dashboard.
-  TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-false}
+  TICKETERA_DASHBOARD_UI_URL: http://localhost:${DASHBOARD_UI_PORT:-3007}
+  TICKETERA_MENU_DASHBOARD: ${TICKETERA_MENU_DASHBOARD:-true}
   # Activar cuando exista `/owner/events` de catalog.
   TICKETERA_MENU_MIS_EVENTOS: ${TICKETERA_MENU_MIS_EVENTOS:-true}
 
@@ -38,6 +37,9 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Tope de memoria sin desalojo (ADR-0003): Redis es compartido y guarda locks de butacas, así que
+    # nunca borra claves por su cuenta; las claves de caché y los límites tienen TTL.
+    command: ["redis-server", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -56,14 +58,24 @@ services:
       dockerfile: docker/platform-tools/Dockerfile
     environment:
       POSTGRES_ADMIN_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ticketera}
-      SERVICES: ${SERVICES:-identity,catalog,sales,payments,notifications}
+      SERVICES: ${SERVICES:-identity,catalog,sales,payments,notifications,recommendations}
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:-identity}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
       SALES_DB_PASSWORD: ${SALES_DB_PASSWORD:-sales}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
       NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications}
+      RECOMMENDATIONS_DB_PASSWORD: ${RECOMMENDATIONS_DB_PASSWORD:-recommendations}
+      # Carga opcional del dataset de eventos, a demanda y con el sistema levantado:
+      #   docker compose run --rm db-init cargar-eventos --todos
+      TICKETERA_IDENTITY_URL: http://identity:8001
+      TICKETERA_CATALOG_URL: http://catalog:8002
+      TICKETERA_ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ticketera.local}
+      TICKETERA_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
     command: ["ticketera-db", "provision-all"]
     restart: "no"
+    volumes:
+      # Registros de las corridas de cargar-eventos, para poder reanudarlas
+      - eventos-ar-estado:/root/.cache/ticketera-eventos-ar
     depends_on:
       db:
         condition: service_healthy
@@ -90,10 +102,16 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
       ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador}
       DEMO_DATA: ${DEMO_DATA:-true}
+      # Límite de login: intentos por IP y fallos por email, cada uno con su ventana. No se apaga;
+      # el stress test los sube en su propio entorno (toda su carga sale de la misma IP).
+      LOGIN_INTENTOS_POR_IP: ${LOGIN_INTENTOS_POR_IP:-30}
+      LOGIN_VENTANA_IP_SEGUNDOS: ${LOGIN_VENTANA_IP_SEGUNDOS:-60}
+      LOGIN_FALLOS_POR_EMAIL: ${LOGIN_FALLOS_POR_EMAIL:-5}
+      LOGIN_VENTANA_EMAIL_SEGUNDOS: ${LOGIN_VENTANA_EMAIL_SEGUNDOS:-900}
       # Clientes de servicio (client credentials); secretos solo de desarrollo
-      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity}
+      SERVICE_CLIENTS: ${SERVICE_CLIENTS:-sales,payments-simulador,catalog,notifications,identity,recommendations,dashboard}
       SERVICE_CLIENT_SALES_SECRET: ${SERVICE_CLIENT_SALES_SECRET:-dev-sales-secret-change-me}
-      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader}
+      SERVICE_CLIENT_SALES_ROLES: ${SERVICE_CLIENT_SALES_ROLES:-payments:client,catalog:reader,notifications:send}
       SERVICE_CLIENT_CATALOG_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
       SERVICE_CLIENT_CATALOG_ROLES: ${SERVICE_CLIENT_CATALOG_ROLES:-sales:inventario,identity:role_manager}
       # Roles que catalog puede pedir (con aprobación de un administrador) y quitar a un usuario
@@ -105,7 +123,15 @@ services:
       SERVICE_CLIENT_NOTIFICATIONS_ROLES: ${SERVICE_CLIENT_NOTIFICATIONS_ROLES:-identity:contact_reader}
       SERVICE_CLIENT_IDENTITY_SECRET: ${SERVICE_CLIENT_IDENTITY_SECRET:-dev-identity-secret-change-me}
       SERVICE_CLIENT_IDENTITY_ROLES: ${SERVICE_CLIENT_IDENTITY_ROLES:-notifications:send}
+      # recommendations lee catalog y los agregados de sales para el motor (incrementos siguientes).
+      SERVICE_CLIENT_RECOMMENDATIONS_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
+      SERVICE_CLIENT_RECOMMENDATIONS_ROLES: ${SERVICE_CLIENT_RECOMMENDATIONS_ROLES:-catalog:reader,sales:recommendations_reader}
+      # El dashboard lee GET /api/v1/estadisticas de cada servicio (cuando lo publique).
+      SERVICE_CLIENT_DASHBOARD_SECRET: ${SERVICE_CLIENT_DASHBOARD_SECRET:-dev-dashboard-secret-change-me}
+      SERVICE_CLIENT_DASHBOARD_ROLES: ${SERVICE_CLIENT_DASHBOARD_ROLES:-identity:stats_reader,catalog:stats_reader,sales:stats_reader,payments:stats_reader,notifications:stats_reader,recommendations:stats_reader}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
+      # Envío directo del link de recuperación de contraseña (con el cliente identity, notifications:send)
+      NOTIFICATIONS_URL: ${NOTIFICATIONS_URL:-http://notifications:8005}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
@@ -147,11 +173,22 @@ services:
       <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://catalog:${CATALOG_DB_PASSWORD:-catalog}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
+      # Caché en Redis (ADR-0003): se apaga para las corridas sin caché del stress test.
+      CATALOG_CACHE_HABILITADA: ${CATALOG_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
       AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      # Publicación: notifica a sales con `PUT /api/v1/events/{id}/inventory` usando un token de
+      # servicio. Si sales no responde, la publicación sigue válida y el ciclo periódico reconcilia.
+      SALES_API_URL: ${SALES_API_URL:-http://sales:8003}
+      # Columna de recomendaciones de la landing: el backend de Reflex pide al motor server-side.
+      RECOMMENDATIONS_API_URL: ${RECOMMENDATIONS_API_URL:-http://recommendations:8006}
+      SERVICE_CLIENT_ID: catalog
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_CATALOG_SECRET:-dev-catalog-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -188,6 +225,9 @@ services:
       <<: *menu-usuario
       DATABASE_URL: postgresql+psycopg://sales:${SALES_DB_PASSWORD:-sales}@db:5432/${POSTGRES_DB:-ticketera}
       REDIS_URL: redis://redis:6379/0
+      # Caché en Redis (ADR-0003): se apaga para las corridas sin caché del stress test.
+      SALES_CACHE_HABILITADA: ${SALES_CACHE_HABILITADA:-true}
+      CACHE_TIMEOUT_SEGUNDOS: ${CACHE_TIMEOUT_SEGUNDOS:-0.5}
       AUTH_ISSUER: ${AUTH_ISSUER:-identity}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
       AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
@@ -213,6 +253,32 @@ services:
       RESERVA_JOB_INTERVALO_SEGUNDOS: ${RESERVA_JOB_INTERVALO_SEGUNDOS:-5}
       RESERVA_MAX_ENTRADAS: ${RESERVA_MAX_ENTRADAS:-10}
       RESERVA_LOCK_ESPERA_MS: ${RESERVA_LOCK_ESPERA_MS:-1000}
+      # Comprador invitado: vigencia del token, reservas activas por token y límites por IP
+      # (el stress test sube los límites por IP: todos sus usuarios salen de la misma IP)
+      INVITADO_TOKEN_TTL_HORAS: ${INVITADO_TOKEN_TTL_HORAS:-24}
+      INVITADO_MAX_RESERVAS_ACTIVAS: ${INVITADO_MAX_RESERVAS_ACTIVAS:-2}
+      INVITADO_RESERVAS_POR_IP: ${INVITADO_RESERVAS_POR_IP:-10}
+      INVITADO_RESERVAS_VENTANA_MINUTOS: ${INVITADO_RESERVAS_VENTANA_MINUTOS:-10}
+      INVITADO_TOKENS_POR_IP: ${INVITADO_TOKENS_POR_IP:-5}
+      INVITADO_TOKENS_VENTANA_MINUTOS: ${INVITADO_TOKENS_VENTANA_MINUTOS:-60}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      # Compra de invitados: código de verificación del email por notifications (envío directo).
+      # SALES_VERIFICACION_EMAIL=false lo apaga para el stress test; con SALES_ENTORNO=produccion
+      # no se acepta apagado ni el secreto de desarrollo
+      SALES_ENTORNO: ${SALES_ENTORNO:-desarrollo}
+      SALES_VERIFICACION_EMAIL: ${SALES_VERIFICACION_EMAIL:-true}
+      SALES_VERIFICACION_SECRET: ${SALES_VERIFICACION_SECRET:-sales-verificacion-solo-desarrollo}
+      NOTIFICATIONS_API_URL: ${NOTIFICATIONS_API_URL:-http://notifications:8005}
+      NOTIFICATIONS_TIMEOUT_SECONDS: ${NOTIFICATIONS_TIMEOUT_SECONDS:-3}
+      # Compra confirmada y "Ver mi compra" (etapa2-sales-compra-confirmada): clave del código de
+      # compra (obligatoria y de 32 caracteres o más con SALES_ENTORNO=produccion) e identity interno
+      # para el nombre y el email del cliente con cuenta.
+      SALES_COMPRA_SECRET: ${SALES_COMPRA_SECRET:-sales-compra-solo-desarrollo}
+      SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS: ${SALES_CONFIRMACIONES_INTERVALO_SEGUNDOS:-5}
+      SALES_MI_COMPRA_INTENTOS: ${SALES_MI_COMPRA_INTENTOS:-5}
+      SALES_MI_COMPRA_VENTANA_MINUTOS: ${SALES_MI_COMPRA_VENTANA_MINUTOS:-15}
+      IDENTITY_API_URL: ${IDENTITY_API_URL:-http://identity:8001}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -234,6 +300,62 @@ services:
       retries: 12
       start_period: 60s
 
+
+  # Recomendaciones (N = 6): microservicio independiente. API en :8006 y placeholder Reflex en :3006.
+  # Lee catalog y sales solo por APIs autenticadas (cliente de servicio) y persiste preferencias/vistas
+  # en su propio esquema PostgreSQL.
+  recommendations:
+    build:
+      context: .
+      dockerfile: services/recommendations/Dockerfile
+      args:
+        RECOMMENDATIONS_API_URL: http://localhost:${RECOMMENDATIONS_API_PORT:-8006}
+        RECOMMENDATIONS_UI_URL: http://localhost:${RECOMMENDATIONS_UI_PORT:-3006}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      <<: *menu-usuario
+      DATABASE_URL: postgresql+psycopg://recommendations:${RECOMMENDATIONS_DB_PASSWORD:-recommendations}@db:5432/${POSTGRES_DB:-ticketera}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      RECOMMENDATIONS_CATALOG_URL: ${RECOMMENDATIONS_CATALOG_URL:-${CATALOG_API_URL:-http://catalog:8002}}
+      RECOMMENDATIONS_SALES_URL: ${RECOMMENDATIONS_SALES_URL:-${SALES_API_URL:-http://sales:8003}}
+      SERVICE_CLIENT_ID: recommendations
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_RECOMMENDATIONS_SECRET:-dev-recommendations-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
+      RECOMMENDATIONS_RETENCION_VISTAS_DIAS: ${RECOMMENDATIONS_RETENCION_VISTAS_DIAS:-30}
+      RECOMMENDATIONS_MAXIMO_CANDIDATOS: ${RECOMMENDATIONS_MAXIMO_CANDIDATOS:-500}
+      RECOMMENDATIONS_VENTANA_PERFIL_DIAS: ${RECOMMENDATIONS_VENTANA_PERFIL_DIAS:-90}
+      RECOMMENDATIONS_VENTANA_PERFIL_MAX_DIAS: ${RECOMMENDATIONS_VENTANA_PERFIL_MAX_DIAS:-365}
+      RECOMMENDATIONS_CACHE_HABILITADA: ${RECOMMENDATIONS_CACHE_HABILITADA:-true}
+      RECOMMENDATIONS_CACHE_TTL_SEGUNDOS: ${RECOMMENDATIONS_CACHE_TTL_SEGUNDOS:-60}
+      RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS: ${RECOMMENDATIONS_CACHE_TIMEOUT_SEGUNDOS:-0.5}
+      RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS: ${RECOMMENDATIONS_FALLBACK_CANDIDATOS_MAX_SEGUNDOS:-300}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: ${LOG_TO_DB:-false}
+    ports:
+      - "${RECOMMENDATIONS_API_PORT:-8006}:8006"
+      - "${RECOMMENDATIONS_UI_PORT:-3006}:3006"
+    volumes:
+      - ./logs:/app/services/recommendations/logs
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8006/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
   # Pagos (N = 4): interfaz Reflex en :3004 y API en :8004. Valida los tokens con el JWKS
   # de identity, que consulta recién con el primer token (no depende de que identity arranque antes).
   payments:
@@ -267,6 +389,7 @@ services:
       # Gateways simulados: secretos de los webhooks (solo de desarrollo) y fallas iniciales
       FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET: ${FAKE_GW_MERCADOPAGO_WEBHOOK_SECRET:-dev-mercadopago-webhook-secret-change-me}
       FAKE_GW_MODO_WEBHOOK_SECRET: ${FAKE_GW_MODO_WEBHOOK_SECRET:-dev-modo-webhook-secret-change-me}
+      PAYMENTS_CHECKOUT_TOKEN_SECRET: ${PAYMENTS_CHECKOUT_TOKEN_SECRET:-dev-checkout-token-secret-change-me-0123456789}
       FAKE_GW_MERCADOPAGO_CAIDO: ${FAKE_GW_MERCADOPAGO_CAIDO:-false}
       FAKE_GW_MODO_CAIDO: ${FAKE_GW_MODO_CAIDO:-false}
       # Simulador de compras (/simulador) y su cliente de servicio en identity
@@ -329,6 +452,15 @@ services:
       NOTIFICATIONS_BACKOFF_SEGUNDOS: ${NOTIFICATIONS_BACKOFF_SEGUNDOS:-30}
       NOTIFICATIONS_MAX_INTENTOS: ${NOTIFICATIONS_MAX_INTENTOS:-6}
       NOTIFICATIONS_RECLAMO_SEGUNDOS: ${NOTIFICATIONS_RECLAMO_SEGUNDOS:-60}
+      # Leer los streams de la Etapa III (sales.cortesia); apagado hasta que sales publique cortesías
+      NOTIFICATIONS_CONSUMIR_ETAPA_III: ${NOTIFICATIONS_CONSUMIR_ETAPA_III:-false}
+      # Secretos de los envíos pendientes (Fernet; varias claves separadas por coma para rotar).
+      # El valor por defecto es SOLO para desarrollo.
+      NOTIFICATIONS_CLAVE_CIFRADO: ${NOTIFICATIONS_CLAVE_CIFRADO:-PWlAKk5zHZHWHrvkPnWpH7FT_O4nCO2y6sico1nu6t8=}
+      # Canal SMS: por defecto, el gateway simulado del propio servicio (bandeja en http://localhost:3005/fake-sms)
+      NOTIFICATIONS_SMS_URL: ${NOTIFICATIONS_SMS_URL:-http://localhost:8005/fake-sms/api}
+      NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS: ${NOTIFICATIONS_SMS_TIMEOUT_SEGUNDOS:-3}
+      NOTIFICATIONS_SMS_SIMULADOR: ${NOTIFICATIONS_SMS_SIMULADOR:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_TO_DB: ${LOG_TO_DB:-false}
     ports:
@@ -350,6 +482,51 @@ services:
       retries: 12
       start_period: 60s
 
+  # Dashboard de estado (N = 7): interfaz Reflex en :3007 y API en :8007, solo para admin. Consulta en
+  # vivo el /health/ready y GET /api/v1/estadisticas de cada servicio (token de servicio `dashboard`)
+  # y el /readyz de Mailpit. Sin base ni Redis: no depende de los servicios que muestra.
+  dashboard:
+    build:
+      context: .
+      dockerfile: services/dashboard/Dockerfile
+      args:
+        DASHBOARD_API_URL: http://localhost:${DASHBOARD_API_PORT:-8007}
+        DASHBOARD_UI_URL: http://localhost:${DASHBOARD_UI_PORT:-3007}
+        AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+        AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+    environment:
+      <<: *menu-usuario
+      AUTH_ISSUER: ${AUTH_ISSUER:-identity}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-http://identity:8001/api/v1/auth/jwks}
+      AUTH_IDENTITY_PUBLIC_URL: http://localhost:${IDENTITY_API_PORT:-8001}
+      AUTH_IDENTITY_UI_URL: http://localhost:${IDENTITY_UI_PORT:-3001}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005,http://localhost:3006,http://localhost:3007,http://localhost:3008,http://localhost:3009}
+      SERVICE_CLIENT_ID: dashboard
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_DASHBOARD_SECRET:-dev-dashboard-secret-change-me}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-http://identity:8001/api/v1/oauth/token}
+      # Servicios del panel (nombre=url interna, separados por coma) y chequeo del mail
+      DASHBOARD_SERVICIOS: ${DASHBOARD_SERVICIOS:-identity=http://identity:8001,catalog=http://catalog:8002,sales=http://sales:8003,payments=http://payments:8004,notifications=http://notifications:8005,recommendations=http://recommendations:8006}
+      DASHBOARD_MAILPIT_URL: ${DASHBOARD_MAILPIT_URL-http://mailpit:8025}
+      DASHBOARD_TIMEOUT_SEGUNDOS: ${DASHBOARD_TIMEOUT_SEGUNDOS:-6}
+      DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS: ${DASHBOARD_TOKEN_TIMEOUT_SEGUNDOS:-10}
+      DASHBOARD_CACHE_SEGUNDOS: ${DASHBOARD_CACHE_SEGUNDOS:-25}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_TO_DB: "false"
+    ports:
+      - "${DASHBOARD_UI_PORT:-3007}:3007"
+      - "${DASHBOARD_API_PORT:-8007}:8007"
+    volumes:
+      - ./logs:/app/services/dashboard/logs
+    depends_on:
+      identity:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8007/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
   # Servidor de mail simulado: recibe por SMTP (mailpit:1025, solo en la red interna) y muestra los
   # mails en su bandeja web. No se conservan entre reinicios.
   mailpit:
@@ -363,7 +540,76 @@ services:
       retries: 6
       start_period: 10s
 
+  # Inspector de Redis (opcional): no arranca con `docker compose up`, sino con
+  # `docker compose --profile herramientas up -d --wait`. Trae la conexión al Redis del compose
+  # (`ticketera`). No tiene autenticación y puede modificar claves, por eso solo escucha en
+  # localhost. La licencia (SSPL) la acepta cada persona en la interfaz.
+  redisinsight:
+    image: redis/redisinsight:3.10.2
+    profiles: ["herramientas"]
+    ports:
+      - "127.0.0.1:${REDISINSIGHT_PORT:-5540}:5540"
+    environment:
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: "6379"
+      RI_REDIS_ALIAS: ticketera
+    volumes:
+      - redisinsight:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5540/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # Simulador de carga (Locust): solo con el perfil `simulador` y en su propio proyecto de compose,
+  # nunca contra el entorno de trabajo. Interfaz web en 127.0.0.1:${SIMULADOR_PORT}. Ver
+  # services/simulador/README.md:
+  #   docker compose -p ticketera-sim --env-file simulador.env --profile simulador up --build simulador
+  simulador:
+    build:
+      context: .
+      dockerfile: services/simulador/Dockerfile
+    profiles: ["simulador"]
+    ports:
+      - "127.0.0.1:${SIMULADOR_PORT:-8089}:8089"
+    environment:
+      # URLs internas, como las de db-init. El entrypoint exige SIM_ENTORNO=simulador (simulador.env).
+      SIM_IDENTITY_API: http://identity:8001
+      SIM_CATALOG_API: http://catalog:8002
+      SIM_SALES_API: http://sales:8003
+      SIM_ENTORNO: ${SIM_ENTORNO:-}
+      SIM_CORRIDA: ${SIM_CORRIDA:-}
+      SIM_P95_MS: ${SIM_P95_MS:-1000}
+      SIM_MAX_ERRORES: ${SIM_MAX_ERRORES:-0.01}
+      SIM_BUSQUEDAS_SIN_RESULTADO: ${SIM_BUSQUEDAS_SIN_RESULTADO:-0.1}
+      SIM_TIMEOUT_S: ${SIM_TIMEOUT_S:-10}
+      SIM_PESO_VISITANTE: ${SIM_PESO_VISITANTE:-9}
+      SIM_PESO_CLIENTE: ${SIM_PESO_CLIENTE:-1}
+      # Modo sin interfaz: LOCUST_HEADLESS=true con usuarios, tasa y duración fijos.
+      LOCUST_HEADLESS: ${LOCUST_HEADLESS:-false}
+      LOCUST_USERS: ${LOCUST_USERS:-50}
+      LOCUST_SPAWN_RATE: ${LOCUST_SPAWN_RATE:-5}
+      LOCUST_RUN_TIME: ${LOCUST_RUN_TIME:-5m}
+      LOCUST_STOP_TIMEOUT: ${LOCUST_STOP_TIMEOUT:-10}
+    volumes:
+      # CSV y HTML de las corridas sin interfaz, con el id de corrida en el nombre
+      - ./resultados-simulador:/resultados
+    restart: "no"
+    depends_on:
+      identity:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      sales:
+        condition: service_healthy
+
 volumes:
   pgdata:
   redisdata:
   identity-keys:
+  eventos-ar-estado:
+  redisinsight:

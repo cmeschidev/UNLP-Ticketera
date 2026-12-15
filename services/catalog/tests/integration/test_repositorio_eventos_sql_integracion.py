@@ -8,11 +8,13 @@ from threading import Event as Senal
 
 import pytest
 from sqlalchemy import delete, event, func, insert, select, update
+from sqlalchemy.exc import DataError, IntegrityError
 
-from catalog.domain.errors import PublicacionInvalida
+from catalog.domain.errors import PublicacionInvalida, SectorNoPertenece
 from catalog.domain.evento import ZONA_REFERENCIA, DatosEdicionEvento, Evento
 from catalog.domain.repositories import ResultadoPublicacion
-from catalog.infrastructure.models import EventoRow, SectorRow
+from catalog.domain.sector import DatosSector, Sector, generar_asientos
+from catalog.infrastructure.models import AsientoRow, EventoRow, SectorRow
 from catalog.infrastructure.sql import RepositorioEventosSQL
 
 pytestmark = pytest.mark.integration
@@ -31,6 +33,50 @@ def repositorio(engine):
 
 def ids(eventos):
     return [evento.id for evento in eventos]
+
+
+def test_localidades_solo_publicados_con_provincia(engine, repositorio):
+    """Las opciones de zona de la landing salen de todos los publicados, no de una página."""
+    with engine.begin() as conn:
+        conn.execute(
+            insert(EventoRow).values(
+                id="loc-1",
+                nombre="Con localidad",
+                descripcion=None,
+                fecha_inicio=FECHA_SEMILLA,
+                hora_inicio=time(20, 0),
+                lugar="Sala",
+                direccion=None,
+                ciudad="Rosario",
+                provincia="Santa Fe",
+                inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+                owner_id="o-int",
+                publicado=True,
+            )
+        )
+        conn.execute(
+            insert(EventoRow).values(
+                id="loc-borrador",
+                nombre="Borrador con localidad",
+                descripcion=None,
+                fecha_inicio=FECHA_SEMILLA,
+                hora_inicio=time(20, 0),
+                lugar="Sala",
+                direccion=None,
+                ciudad="Mendoza",
+                provincia="Mendoza",
+                inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+                owner_id="o-int",
+                publicado=False,
+            )
+        )
+    try:
+        mapa = repositorio.localidades()
+    finally:
+        with engine.begin() as conn:
+            conn.execute(delete(EventoRow).where(EventoRow.id.in_(["loc-1", "loc-borrador"])))
+    assert mapa["Santa Fe"] == ["Rosario"]
+    assert "Mendoza" not in mapa  # el borrador no ofrece su zona
 
 
 def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True, owner_id="o-int"):
@@ -59,6 +105,8 @@ def insertar_evento(engine, id_evento, fecha_inicio, *, publicado=True, owner_id
                 es_numerado=True,
                 capacidad=50,
                 precio=Decimal("75.00"),
+                asientos_por_fila=10,
+                orden=0,
             )
         )
 
@@ -217,7 +265,40 @@ def test_agregar_borrador_lo_hace_visible_solo_al_owner(engine, repositorio):
     assert evento.id not in ids(publicados)
 
 
-def test_listar_por_owner_incluye_borradores_y_pagina(engine, repositorio):
+def test_agregar_y_editar_persisten_el_fin(engine, repositorio):
+    owner = "o-gestion-fin"
+    evento = Evento.crear_borrador(
+        nombre="Evento con fin",
+        descripcion="Una noche de jazz",
+        lugar="Sala nueva",
+        direccion="Av. Colón 1234",
+        fecha_inicio=date(2026, 12, 18),
+        hora_inicio=time(20, 0),
+        inicio_venta=datetime(2026, 11, 1, tzinfo=UTC),
+        owner_id=owner,
+        fecha_fin=date(2026, 12, 18),
+        hora_fin=time(23, 30),
+    )
+    try:
+        repositorio.agregar(evento)
+        guardado = repositorio.obtener_por_id(evento.id, owner)
+        assert (guardado.fecha_fin, guardado.hora_fin) == (date(2026, 12, 18), time(23, 30))
+
+        assert (
+            repositorio.editar(evento.id, owner, datos_edicion(fecha_fin=date(2026, 12, 20), hora_fin=time(1, 0)))
+            is True
+        )
+        editado = repositorio.obtener_por_id(evento.id, owner)
+        assert (editado.fecha_fin, editado.hora_fin) == (date(2026, 12, 20), time(1, 0))
+
+        assert repositorio.editar(evento.id, owner, datos_edicion()) is True
+        sin_fin = repositorio.obtener_por_id(evento.id, owner)
+        assert sin_fin.fecha_fin is None and sin_fin.hora_fin is None
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+
+def test_listar_por_owner_prioriza_borradores_y_pagina(engine, repositorio):
     owner = "o-gestion-lista"
     borrador = "e-gestion-borrador"
     publicado = "e-gestion-publicado"
@@ -233,9 +314,9 @@ def test_listar_por_owner_incluye_borradores_y_pagina(engine, repositorio):
     finally:
         borrar_eventos(engine, [borrador, publicado, otro])
 
-    assert ids(primera) == [publicado]
+    assert ids(primera) == [borrador]
     assert total == total_segunda == 2
-    assert ids(segunda) == [borrador]
+    assert ids(segunda) == [publicado]
     assert borrador not in ids(publicados)
     assert {publicado, otro} <= set(ids(publicados))
 
@@ -421,6 +502,309 @@ def test_publicacion_atomica_bloquea_edicion_concurrente(engine, repositorio):
         borrar_eventos(engine, [id_evento])
 
     assert final.publicado is True and final.nombre == f"Evento {id_evento}"
+
+
+# ---------------------------------------------------------------------------
+# Sectores y asientos: alta/edición atómicas, reemplazo, cascada y UUID5.
+# ---------------------------------------------------------------------------
+
+
+def datos_sector(**kwargs):
+    valores = {
+        "nombre": "Platea",
+        "es_numerado": True,
+        "capacidad": 25,
+        "precio": Decimal("1500.00"),
+        "asientos_por_fila": 10,
+    }
+    valores.update(kwargs)
+    return DatosSector(**valores)
+
+
+def crear_evento(owner_id="o-gestion-sectores", **kwargs):
+    datos = {
+        "nombre": "Evento con sectores",
+        "descripcion": "Una noche de jazz",
+        "lugar": "Sala de pruebas",
+        "direccion": "Av. Colón 1234",
+        "fecha_inicio": date(2026, 12, 18),
+        "hora_inicio": time(20, 0),
+        "inicio_venta": datetime(2026, 11, 1, tzinfo=UTC),
+        "owner_id": owner_id,
+    }
+    datos.update(kwargs)
+    return Evento.crear_borrador(**datos)
+
+
+def asientos_de(engine, sector_id):
+    with engine.connect() as conn:
+        return conn.execute(
+            select(AsientoRow.fila, AsientoRow.numero, AsientoRow.id)
+            .where(AsientoRow.sector_id == sector_id)
+            .order_by(AsientoRow.fila, AsientoRow.numero)
+        ).all()
+
+
+def test_agregar_con_sectores_persiste_asientos_deterministas(engine, repositorio):
+    evento = crear_evento(
+        sectores=[
+            datos_sector(capacidad=25),
+            datos_sector(nombre="Campo", es_numerado=False, capacidad=500, asientos_por_fila=None),
+        ]
+    )
+    try:
+        repositorio.agregar(evento)
+        guardado = repositorio.obtener_por_id(evento.id, "o-gestion-sectores")
+        sector_id = next(sector.id for sector in guardado.sectores if sector.es_numerado)
+        filas = asientos_de(engine, sector_id)
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+    assert [(s.nombre, s.asientos_por_fila) for s in guardado.sectores] == [
+        ("Platea", 10),
+        ("Campo", None),
+    ]
+    esperados = generar_asientos(sector_id, 25, 10)
+    assert [(fila, numero, id_) for fila, numero, id_ in filas] == [
+        (asiento.fila, asiento.numero, asiento.id) for asiento in esperados
+    ]
+    assert len(filas) == 25
+
+
+def test_editar_con_sectores_reemplaza_asientos_y_conserva_el_id(engine, repositorio):
+    from uuid import uuid4
+
+    evento = crear_evento(sectores=[datos_sector(capacidad=25)])
+    try:
+        repositorio.agregar(evento)
+        sector_id = repositorio.obtener_por_id(evento.id, None).sectores[0].id
+
+        assert (
+            repositorio.editar(
+                evento.id,
+                "o-gestion-sectores",
+                datos_edicion(),
+                [
+                    Sector(
+                        id=sector_id,
+                        nombre="Platea",
+                        es_numerado=True,
+                        capacidad=5,
+                        precio=Decimal("1500.00"),
+                        asientos_por_fila=10,
+                    ),
+                    Sector(
+                        id=str(uuid4()),
+                        nombre="Nuevo",
+                        es_numerado=True,
+                        capacidad=12,
+                        precio=Decimal("900.00"),
+                        asientos_por_fila=10,
+                    ),
+                ],
+            )
+            is True
+        )
+        guardado = repositorio.obtener_por_id(evento.id, None)
+        filas = asientos_de(engine, sector_id)
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+    assert [sector.id for sector in guardado.sectores][0] == sector_id
+    assert [(s.nombre, s.capacidad) for s in guardado.sectores] == [("Platea", 5), ("Nuevo", 12)]
+    assert [(fila, numero, id_) for fila, numero, id_ in filas] == [
+        (asiento.fila, asiento.numero, asiento.id) for asiento in generar_asientos(sector_id, 5, 10)
+    ]
+    assert sum(1 for fila in filas) == 5
+
+
+def test_los_sectores_se_leen_en_el_orden_de_creacion(engine, repositorio):
+    datos = [
+        DatosSector(nombre="VIP", es_numerado=False, capacidad=100, precio=Decimal("900.00")),
+        DatosSector(nombre="Platea", es_numerado=True, capacidad=20, precio=Decimal("500.00"), asientos_por_fila=10),
+        DatosSector(nombre="General", es_numerado=False, capacidad=200, precio=Decimal("300.00")),
+    ]
+    evento = crear_evento(sectores=datos)
+    try:
+        repositorio.agregar(evento)
+        creados = repositorio.obtener_por_id(evento.id, None)
+
+        # Se guarda el orden inverso al de los ids para probar que la lectura no ordena por id.
+        por_id = sorted(creados.sectores, key=lambda sector: sector.id)
+        invertido = list(reversed(por_id))
+        assert repositorio.editar(evento.id, "o-gestion-sectores", datos_edicion(), invertido) is True
+        editados = repositorio.obtener_por_id(evento.id, None)
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+    assert [s.nombre for s in creados.sectores] == ["VIP", "Platea", "General"]
+    assert [s.id for s in editados.sectores] == [s.id for s in invertido]
+    assert [s.id for s in editados.sectores] != [s.id for s in por_id]
+
+
+def test_editar_sin_sectores_conserva_configuracion_y_asientos(engine, repositorio):
+    evento = crear_evento(sectores=[datos_sector(capacidad=25)])
+    try:
+        repositorio.agregar(evento)
+        sector_id = repositorio.obtener_por_id(evento.id, None).sectores[0].id
+
+        assert repositorio.editar(evento.id, "o-gestion-sectores", datos_edicion(nombre="Editado")) is True
+        guardado = repositorio.obtener_por_id(evento.id, None)
+        filas = asientos_de(engine, sector_id)
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+    assert guardado.nombre == "Editado"
+    assert [(s.id, s.capacidad) for s in guardado.sectores] == [(sector_id, 25)]
+    assert len(filas) == 25
+
+
+def test_editar_revierte_metadatos_y_sectores_si_un_sector_es_ajeno(engine, repositorio):
+    propio = crear_evento(sectores=[datos_sector(capacidad=15)])
+    ajeno = crear_evento(owner_id="o-otro", sectores=[datos_sector(capacidad=10)])
+    try:
+        repositorio.agregar(propio)
+        repositorio.agregar(ajeno)
+        sector_ajeno = repositorio.obtener_por_id(ajeno.id, None).sectores[0].id
+        sector_propio = repositorio.obtener_por_id(propio.id, None).sectores[0].id
+
+        with pytest.raises(SectorNoPertenece):
+            repositorio.editar(
+                propio.id,
+                "o-gestion-sectores",
+                datos_edicion(nombre="No debe guardarse"),
+                [
+                    Sector(
+                        id=sector_ajeno,
+                        nombre="Robado",
+                        es_numerado=True,
+                        capacidad=10,
+                        precio=Decimal("1.00"),
+                        asientos_por_fila=10,
+                    )
+                ],
+            )
+
+        guardado = repositorio.obtener_por_id(propio.id, None)
+        filas_propias = asientos_de(engine, sector_propio)
+        ajeno_guardado = repositorio.obtener_por_id(ajeno.id, None)
+    finally:
+        borrar_eventos(engine, [propio.id, ajeno.id])
+
+    # La UPDATE de metadatos ya se había ejecutado: el rollback total la revierte.
+    assert guardado.nombre == "Evento con sectores"
+    assert [(s.id, s.capacidad) for s in guardado.sectores] == [(sector_propio, 15)]
+    assert [(fila, numero, id_) for fila, numero, id_ in filas_propias] == [
+        (asiento.fila, asiento.numero, asiento.id) for asiento in generar_asientos(sector_propio, 15, 10)
+    ]
+    assert [s.id for s in ajeno_guardado.sectores] == [sector_ajeno]
+
+
+def test_editar_revierte_todo_si_falla_la_persistencia_de_un_sector(engine, repositorio):
+    evento = crear_evento(sectores=[datos_sector(capacidad=10)])
+    try:
+        repositorio.agregar(evento)
+        sector_id = repositorio.obtener_por_id(evento.id, None).sectores[0].id
+
+        # Un id de más de 36 caracteres hace fallar el INSERT después de la UPDATE y los DELETE.
+        with pytest.raises(DataError):
+            repositorio.editar(
+                evento.id,
+                "o-gestion-sectores",
+                datos_edicion(nombre="No debe guardarse"),
+                [
+                    Sector(
+                        id="x" * 40,
+                        nombre="Inválido",
+                        es_numerado=True,
+                        capacidad=10,
+                        precio=Decimal("1.00"),
+                        asientos_por_fila=10,
+                    )
+                ],
+            )
+
+        guardado = repositorio.obtener_por_id(evento.id, None)
+        filas = asientos_de(engine, sector_id)
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+    assert guardado.nombre == "Evento con sectores"
+    assert [(s.id, s.capacidad) for s in guardado.sectores] == [(sector_id, 10)]
+    assert [(fila, numero, id_) for fila, numero, id_ in filas] == [
+        (asiento.fila, asiento.numero, asiento.id) for asiento in generar_asientos(sector_id, 10, 10)
+    ]
+
+
+def test_editar_con_lista_vacia_elimina_sectores_y_asientos(engine, repositorio):
+    evento = crear_evento(sectores=[datos_sector(capacidad=25)])
+    try:
+        repositorio.agregar(evento)
+        sector_id = repositorio.obtener_por_id(evento.id, None).sectores[0].id
+
+        assert repositorio.editar(evento.id, "o-gestion-sectores", datos_edicion(), []) is True
+        guardado = repositorio.obtener_por_id(evento.id, None)
+        filas = asientos_de(engine, sector_id)
+        with engine.connect() as conn:
+            sectores = conn.execute(select(SectorRow.id).where(SectorRow.evento_id == evento.id)).all()
+    finally:
+        borrar_eventos(engine, [evento.id])
+
+    assert guardado.sectores == []
+    assert sectores == []
+    assert filas == []
+
+
+def test_borrar_el_evento_elimina_sectores_y_asientos(engine, repositorio):
+    evento = crear_evento(sectores=[datos_sector(capacidad=15)])
+    repositorio.agregar(evento)
+    sector_id = repositorio.obtener_por_id(evento.id, None).sectores[0].id
+
+    borrar_eventos(engine, [evento.id])
+
+    with engine.connect() as conn:
+        assert conn.execute(select(SectorRow.id).where(SectorRow.id == sector_id)).first() is None
+        assert conn.execute(select(AsientoRow.id).where(AsientoRow.sector_id == sector_id)).first() is None
+
+
+def test_agregar_es_atomico_si_falla_la_insercion_de_un_sector(engine, repositorio):
+    with engine.connect() as conn:
+        asientos_semilla = conn.execute(
+            select(func.count()).select_from(AsientoRow).where(AsientoRow.sector_id == "s-1")
+        ).scalar_one()
+    evento = crear_evento(sectores=[datos_sector(capacidad=10)])
+    # Fuerza una colisión de clave primaria con el sector demo `s-1` de la semilla.
+    evento.sectores = [
+        Sector(
+            id="s-1", nombre="Colisión", es_numerado=True, capacidad=10, precio=Decimal("1.00"), asientos_por_fila=10
+        )
+    ]
+
+    with pytest.raises(IntegrityError):
+        repositorio.agregar(evento)
+
+    with engine.connect() as conn:
+        assert conn.execute(select(EventoRow.id).where(EventoRow.id == evento.id)).first() is None
+        assert (
+            conn.execute(select(func.count()).select_from(AsientoRow).where(AsientoRow.sector_id == "s-1")).scalar_one()
+            == asientos_semilla
+        )
+
+
+def test_el_check_de_sector_exige_layout_para_numerados(engine):
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(
+            insert(SectorRow).values(
+                id="s-sin-layout",
+                evento_id="e-1",
+                nombre="Inválido",
+                es_numerado=True,
+                capacidad=10,
+                precio=Decimal("1.00"),
+                asientos_por_fila=None,
+                orden=0,
+            )
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -77,7 +77,7 @@ class ValidadorEspia:
 def usar_container(monkeypatch):
     def _usar(repositorio=None, key_provider=None):
         c = Container(
-            CatalogSettings(),
+            CatalogSettings(cache_habilitada=False),
             load_config({}),
             key_provider=key_provider or StaticKeyProvider(KEYPAIR.jwks),
         )
@@ -126,7 +126,14 @@ def evento(evento_id="e-1", nombre="Concierto de primavera", publicado=True):
         owner_id="o-1",
         publicado=publicado,
         sectores=[
-            Sector(id="s-1", nombre="Platea numerada", es_numerado=True, capacidad=100, precio=Decimal("100.00"))
+            Sector(
+                id="s-1",
+                nombre="Platea numerada",
+                es_numerado=True,
+                capacidad=100,
+                precio=Decimal("100.00"),
+                asientos_por_fila=10,
+            )
         ],
     )
 
@@ -158,6 +165,8 @@ async def test_carga_con_eventos_y_llama_directamente_al_caso_de_uso(usar_contai
             "poster": "/shared/eventos/poster-respaldo.svg",
             "hero": "/shared/eventos/hero-respaldo.svg",
             "con_hero": False,
+            "ciudad": "",
+            "provincia": "",
             "url": "http://localhost:3003/eventos/e-1",
         }
     ]
@@ -256,7 +265,8 @@ class SalesFalso:
         return None
 
     async def get(self, url, **_):
-        self.rutas.append(url.split("/api/v1/", 1)[1])
+        if "/api/v1/recommendations" not in url and "/api/v1/preferencias" not in url and "/api/v1/vistas" not in url:
+            self.rutas.append(url.split("/api/v1/", 1)[1])
         if self.error:
             raise self.error
         return SimpleNamespace(status_code=200, json=lambda: [{"estado": e} for e in self.reservas])
@@ -301,6 +311,18 @@ async def test_sin_rol_de_cliente_no_se_consulta_a_sales(usar_container, monkeyp
     _, mostrar = await abrir(monkeypatch, sales, roles, con_cookie)
 
     assert mostrar is False and sales.rutas == []
+
+
+def test_encabezado_de_la_landing_es_sticky(usar_container):
+    usar_container()
+    render = str(encabezado())
+    assert "tk-encabezado--sticky" in render
+
+    from pathlib import Path
+
+    css = (Path(__file__).parents[4] / "assets" / "styles" / "ticketera.css").read_text(encoding="utf-8")
+    regla = css.split(".tk-encabezado--sticky")[1].split("}")[0]
+    assert "position: sticky" in regla and "top: 0" in regla and "z-index" in regla
 
 
 def test_encabezado_sin_links_de_sesion_propios(usar_container):

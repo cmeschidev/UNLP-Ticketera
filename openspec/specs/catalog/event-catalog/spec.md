@@ -41,16 +41,16 @@ duplicarse al reiniciar. Su owner SHALL ser el organizador demo de identity
 - **THEN** ese evento no aparece en la lista ni se cuenta en `total`
 
 ### Requirement: Consulta pública y contrato
-`GET /api/v1/events` SHALL responder 200 con los eventos publicados sin exigir autenticación
-(tag `events`). SHALL aceptar `page` (>= 1, default 1), `size` (1..100, default 20) y los filtros de
-búsqueda, y responder `PaginaEventos` (`items`, `page`, `size`, `total`) con `EventoOut` y
-`SectorOut`. `owner_id` SHALL ser el id del organizador en identity y `moneda` SHALL ser siempre
-`ARS`, la moneda de todos los precios del evento.
+`GET /api/v1/events` (tag `events`) SHALL devolver 200 con eventos publicados sin autenticación.
+Acepta `page` (>= 1, por defecto 1), `size` (1..100, por defecto 20) y filtros de búsqueda. Devuelve
+`PaginaEventos` (`items`, `page`, `size`, `total`) con `EventoOut` y `SectorOut`. `owner_id` SHALL
+identificar al organizador en Identity y `moneda` SHALL ser `ARS` para todos los precios.
+`SectorOut.asientos_por_fila` SHALL contener el valor configurado, o `null` en sectores generales.
 
 #### Scenario: Listado con token
 - **GIVEN** un access token válido de identity para cualquier rol
 - **WHEN** se consulta `GET /api/v1/events?page=1&size=2`
-- **THEN** responde 200 con hasta dos eventos, `total` con la cantidad de publicados y los campos `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `lugar`, `direccion`, `inicio_venta`, `precio_desde`, `tipo`, `imagen_hero`, `imagen_tile`, `owner_id`, `moneda` y `sectores`
+- **THEN** responde 200 con hasta dos eventos, `total` con la cantidad de publicados y los campos `id`, `nombre`, `fecha_inicio`, `hora_inicio`, `fecha_fin`, `hora_fin`, `lugar`, `direccion`, `inicio_venta`, `precio_desde`, `tipo`, `imagen_hero`, `imagen_tile`, `owner_id`, `moneda` y `sectores`
 
 #### Scenario: Listado anónimo
 - **GIVEN** un cliente sin cookie ni header de autenticación
@@ -60,7 +60,7 @@ búsqueda, y responder `PaginaEventos` (`items`, `page`, `size`, `total`) con `E
 #### Scenario: Ejemplo de respuesta
 - **GIVEN** un evento publicado de tipo `jazz` con un sector numerado y sin imagen de hero
 - **WHEN** se consulta `GET /api/v1/events?page=1&size=20`
-- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "tipo": "jazz", "imagen_hero": null, "imagen_tile": "eventos/jazz-tile.jpg", "owner_id": "...", "moneda": "ARS", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00"}]}], "page": 1, "size": 20, "total": 1}`
+- **THEN** el cuerpo sigue la forma `{"items": [{"id": "...", "nombre": "...", "fecha_inicio": "...", "hora_inicio": "...", "fecha_fin": "...", "hora_fin": "...", "lugar": "...", "direccion": null, "inicio_venta": "...", "precio_desde": "100.00", "tipo": "jazz", "imagen_hero": null, "imagen_tile": "eventos/jazz-tile.jpg", "owner_id": "...", "moneda": "ARS", "sectores": [{"id": "...", "nombre": "Platea numerada", "es_numerado": true, "capacidad": 100, "precio": "100.00", "asientos_por_fila": 10}]}], "page": 1, "size": 20, "total": 1}`; `fecha_fin` y `hora_fin` pueden ser `null`
 
 #### Scenario: Consultas simultáneas
 - **GIVEN** el catálogo con eventos publicados
@@ -243,11 +243,12 @@ evento SHALL renderizarse como texto escapado.
 - **THEN** el texto aparece escapado en el buscador y en el mensaje sin resultados, y no se ejecuta código
 
 ### Requirement: Búsqueda de eventos por texto y fechas
-`GET /api/v1/events` SHALL aceptar los filtros opcionales `q` (texto de 1 a 100 caracteres que
-coincide, sin distinguir mayúsculas, con el nombre o el lugar), `desde` y `hasta` (fechas ISO
-inclusivas sobre `fecha_inicio`), combinables entre sí y con `page` y `size`. `total` SHALL contar
-los publicados que cumplen los filtros. Un texto vacío o de más de 100 caracteres, una fecha mal
-formada o `desde` posterior a `hasta` SHALL responder 422.
+`GET /api/v1/events` SHALL combinar `q` (1–100 caracteres en nombre o lugar), `desde` y
+`hasta` (fechas ISO inclusivas de `fecha_inicio`), `provincia` y `ciudad` (campos
+estructurados, hasta 100 caracteres), y `tipo` (uno de los seis vigentes), con `page` y
+`size`. Los filtros de texto no distinguen mayúsculas. `total` SHALL contar los publicados
+que coincidan. Parámetros inválidos, incluida una fecha `desde` posterior a `hasta`,
+SHALL responder 422.
 
 #### Scenario: Texto en el nombre o en el lugar
 - **GIVEN** un evento publicado "Jazz bajo las estrellas" y otro en el "Teatro Coliseo"
@@ -264,12 +265,17 @@ formada o `desde` posterior a `hasta` SHALL responder 422.
 - **WHEN** se consulta `?q=jazz&desde=2026-12-01&page=2&size=2`
 - **THEN** responde 200 con el tercero y `total: 3`
 
+#### Scenario: Filtro por provincia, ciudad y tipo
+- **GIVEN** un evento publicado folk en Rosario, Santa Fe, y otro de rock en Córdoba
+- **WHEN** se consulta `?provincia= santa fe &tipo=folk` y después `?ciudad=ROSARIO`
+- **THEN** la primera respuesta incluye solo el evento de Rosario, y la segunda también, con `total: 1` en ambas
+
 #### Scenario: Sin resultados
 - **WHEN** se consulta con un `q` que no coincide con ningún evento publicado
 - **THEN** responde 200 con `items: []` y `total: 0`
 
 #### Scenario: Filtros inválidos
-- **WHEN** se consulta con `q=` vacío, un `q` de 101 caracteres, `desde=2026-13-01` o `desde=2026-12-10&hasta=2026-12-05`
+- **WHEN** se consulta con `q=` vacío, un `q` de 101 caracteres, `desde=2026-13-01`, `desde=2026-12-10&hasta=2026-12-05` o `tipo=sinfonia`
 - **THEN** responde 422 con el detalle del parámetro y no se ejecuta la consulta
 
 #### Scenario: Texto con caracteres de SQL

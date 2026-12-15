@@ -14,12 +14,12 @@ consumidores `notifications`, crear el grupo si no existe y confirmar cada mensa
 registrar su resultado. Los productores MUST NOT necesitar cambios para que se consuman sus eventos.
 
 #### Scenario: Evento con regla
-- **GIVEN** el servicio corriendo y un mensaje `sales.cortesia.emitida` válido publicado en el stream `sales.cortesia`
+- **GIVEN** el servicio corriendo con `NOTIFICATIONS_CONSUMIR_ETAPA_III=true` y un mensaje `sales.cortesia.emitida` válido publicado en el stream `sales.cortesia`
 - **WHEN** el consumidor lo lee
 - **THEN** se registra una notificación pendiente para el destinatario del evento y el mensaje queda confirmado en el grupo
 
 #### Scenario: Stream o grupo inexistentes al arrancar
-- **GIVEN** Redis sin el stream `sales.cortesia` ni el grupo `notifications`
+- **GIVEN** Redis sin el stream `sales.cortesia` ni el grupo `notifications`, con `NOTIFICATIONS_CONSUMIR_ETAPA_III=true`
 - **WHEN** arranca el servicio
 - **THEN** crea el grupo (y el stream vacío) sin error y queda esperando mensajes
 
@@ -29,9 +29,9 @@ registrar su resultado. Los productores MUST NOT necesitar cambios para que se c
 - **THEN** reintenta con backoff sin terminar el proceso, `/health/ready` informa `"redis": false`, y al volver Redis sigue leyendo desde lo pendiente
 
 ### Requirement: Una notificación por evento
-Cada `event_id` SHALL generar a lo sumo una notificación, aunque el mensaje se entregue varias veces o
-lo procesen dos consumidores del grupo. El registro del `event_id` procesado y el de la notificación
-MUST quedar en la misma transacción.
+Cada `event_id` SHALL generar a lo sumo una notificación por destinatario, aunque el mensaje se
+entregue varias veces o lo procesen dos consumidores del grupo. Las notificaciones de un mismo evento
+MUST registrarse en una sola transacción: quedan todas o ninguna.
 
 #### Scenario: Mensaje duplicado
 - **GIVEN** un evento `sales.cortesia.emitida` ya procesado
@@ -47,6 +47,16 @@ MUST quedar en la misma transacción.
 - **GIVEN** un consumidor que registró la notificación pero se cayó antes de confirmar el mensaje
 - **WHEN** el mensaje se vuelve a entregar
 - **THEN** se detecta el `event_id` ya procesado, no se duplica la notificación y el mensaje se confirma
+
+#### Scenario: Evento con varios destinatarios
+- **GIVEN** un `SolicitudRolCreada` con dos admins activos
+- **WHEN** se procesa
+- **THEN** se registran dos notificaciones, una por admin, con el mismo `event_id`
+
+#### Scenario: Evento con varios destinatarios repetido a la vez
+- **GIVEN** dos consumidores que procesan a la vez el mismo `SolicitudRolCreada` con dos admins
+- **WHEN** terminan los dos
+- **THEN** quedan exactamente dos notificaciones y cada admin recibe un solo mail
 
 ### Requirement: Retomar lo pendiente
 Al arrancar, y periódicamente, el servicio SHALL reclamar los mensajes del grupo que quedaron sin
@@ -85,3 +95,46 @@ tokens ni otros secretos.
 #### Scenario: Datos incompletos
 - **WHEN** llega un `sales.cortesia.emitida` sin `user_id` en `data`
 - **THEN** se confirma sin notificación y el log registra `evento_invalido` con el motivo
+
+### Requirement: Streams de una etapa posterior
+Los streams cuyo productor llega en la Etapa III (hoy, `sales.cortesia`) MUST NOT crearse ni leerse
+salvo con `NOTIFICATIONS_CONSUMIR_ETAPA_III=true`, apagada por defecto.
+
+#### Scenario: Streams de la Etapa III apagados
+- **GIVEN** `NOTIFICATIONS_CONSUMIR_ETAPA_III` sin definir
+- **WHEN** arranca el servicio
+- **THEN** no crea el stream `sales.cortesia` ni su grupo, y el consumidor espera sin consultar Redis
+
+#### Scenario: Prueba manual de la Etapa III
+- **GIVEN** `NOTIFICATIONS_CONSUMIR_ETAPA_III=true`
+- **WHEN** arranca el servicio
+- **THEN** crea el grupo en `sales.cortesia` y procesa sus eventos
+
+### Requirement: Limpieza de consumidores
+Al crear los grupos, el servicio SHALL borrar los consumidores de otros procesos que no tienen
+mensajes pendientes y no leen hace al menos `NOTIFICATIONS_RECLAMO_SEGUNDOS`. Un consumidor con
+pendientes MUST conservarse.
+
+#### Scenario: Consumidores de reinicios anteriores
+- **GIVEN** en el grupo un consumidor `host-1` sin pendientes, inactivo desde hace más de `NOTIFICATIONS_RECLAMO_SEGUNDOS`, y otro `host-2` con un mensaje pendiente
+- **WHEN** arranca un proceso nuevo del servicio
+- **THEN** `host-1` se borra del grupo y `host-2` se conserva para que su mensaje se reclame
+
+### Requirement: Consumo de los streams de identity
+El servicio SHALL leer siempre, sin depender de `NOTIFICATIONS_CONSUMIR_ETAPA_III`, los streams
+`identity.usuario` e `identity.solicitud_rol` con el grupo `notifications`. Si el grupo no existe, SHALL
+crearlo desde el final del stream, sin generar avisos por eventos publicados antes.
+
+#### Scenario: Primer arranque con eventos viejos
+- **GIVEN** `identity.usuario` con eventos publicados y sin el grupo `notifications`
+- **WHEN** arranca el servicio
+- **THEN** crea el grupo, no genera avisos por esos eventos y procesa los que llegan después
+
+#### Scenario: Evento de identity con regla
+- **GIVEN** el servicio corriendo
+- **WHEN** identity publica un `UsuarioRegistrado` de una persona que se registra
+- **THEN** se registra la notificación de bienvenida y el mensaje queda confirmado en el grupo
+
+#### Scenario: Evento de identity sin aviso
+- **WHEN** llega un `SolicitudRolCancelada`
+- **THEN** se confirma sin notificación

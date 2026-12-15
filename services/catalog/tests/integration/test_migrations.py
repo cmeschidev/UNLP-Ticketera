@@ -298,3 +298,203 @@ def test_el_owner_demo_no_pisa_un_evento_que_cambio_de_owner(engine, database_ur
     finally:
         with engine.begin() as conn:
             conn.execute(text("UPDATE catalog.evento SET owner_id = :owner WHERE id = 'e-3'"), {"owner": OWNER_DEMO_ID})
+
+
+# ---------------------------------------------------------------------------
+# Sectores con asientos: columna, tabla, backfill compatible con Sales y rollback.
+# ---------------------------------------------------------------------------
+
+REVISION_ASIENTOS = "b7e4c2a9d1f6"
+REVISION_ANTERIOR_ASIENTOS = "a3d8f2c6e9b1"
+ASIENTOS_BACKFILL = 1200  # suma de las capacidades de los 10 sectores numerados de la semilla
+
+
+def sectores_numerados(engine):
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT id, capacidad FROM catalog.sector WHERE es_numerado = true ORDER BY length(id), id")
+        ).all()
+
+
+def asientos_por_sector(engine):
+    with engine.connect() as conn:
+        filas = conn.execute(
+            text("SELECT sector_id, fila, numero, id FROM catalog.asiento ORDER BY sector_id, fila, numero")
+        ).all()
+    agrupados = {}
+    for sector_id, fila, numero, id_ in filas:
+        agrupados.setdefault(sector_id, []).append((fila, numero, id_))
+    return agrupados
+
+
+def test_estructura_de_asientos_y_layout(engine):
+    inspector = inspect(engine)
+
+    assert "asiento" in inspector.get_table_names(schema="catalog")
+    columnas_sector = {c["name"]: c for c in inspector.get_columns("sector", schema="catalog")}
+    assert columnas_sector["asientos_por_fila"]["nullable"] is True
+    assert columnas_sector["orden"]["nullable"] is False
+    columnas_asiento = {c["name"] for c in inspector.get_columns("asiento", schema="catalog")}
+    assert columnas_asiento == {"id", "sector_id", "fila", "numero"}
+
+    checks_sector = {c["name"] for c in inspector.get_check_constraints("sector", schema="catalog")}
+    checks_asiento = {c["name"] for c in inspector.get_check_constraints("asiento", schema="catalog")}
+    assert "ck_sector_asientos_por_fila" in checks_sector
+    assert "ck_sector_orden_no_negativo" in checks_sector
+    assert "ck_asiento_numero_positivo" in checks_asiento
+
+    uniques = {u["name"]: u["column_names"] for u in inspector.get_unique_constraints("asiento", schema="catalog")}
+    assert uniques["uq_asiento_sector_fila_numero"] == ["sector_id", "fila", "numero"]
+    indices = {i["name"]: i for i in inspector.get_indexes("asiento", schema="catalog")}
+    assert indices["ix_asiento_sector_id"]["column_names"] == ["sector_id"]
+
+    fks = inspector.get_foreign_keys("asiento", schema="catalog")
+    assert len(fks) == 1 and fks[0]["referred_table"] == "sector"
+    assert fks[0]["options"].get("ondelete") == "CASCADE"
+
+
+def test_backfill_igual_a_sales_para_los_sectores_existentes(engine):
+    from sales.domain import listado as sales_listado
+
+    numerados = sectores_numerados(engine)
+    generados = asientos_por_sector(engine)
+
+    assert len(numerados) == 10
+    assert sum(capacidad for _, capacidad in numerados) == ASIENTOS_BACKFILL
+    for sector_id, capacidad in numerados:
+        esperados = [
+            (asiento.fila, asiento.numero, asiento.asiento_evento_id)
+            for asiento in sales_listado.asientos_generados(sector_id, capacidad)
+        ]
+        assert generados[sector_id] == esperados, sector_id
+
+    with engine.connect() as conn:
+        aproximados = conn.execute(
+            text("SELECT count(*) FROM catalog.sector WHERE es_numerado = true AND asientos_por_fila <> :filas"),
+            {"filas": 10},
+        ).scalar_one()
+        generales = conn.execute(
+            text("SELECT count(*) FROM catalog.sector WHERE es_numerado = false AND asientos_por_fila IS NOT NULL")
+        ).scalar_one()
+    assert aproximados == 0
+    assert generales == 0
+
+
+def test_downgrade_y_upgrade_de_asientos_conserva_la_semilla(engine, database_url):
+    from conftest import run_migrations
+
+    antes = asientos_por_sector(engine)
+    assert sum(len(filas) for filas in antes.values()) == ASIENTOS_BACKFILL
+
+    result = run_migrations(database_url, "downgrade", REVISION_ANTERIOR_ASIENTOS)
+    assert result.returncode == 0, result.stderr
+    try:
+        inspector = inspect(engine)
+        assert "asiento" not in inspector.get_table_names(schema="catalog")
+        columnas = {c["name"] for c in inspector.get_columns("sector", schema="catalog")}
+        assert "asientos_por_fila" not in columnas
+        assert "orden" not in columnas
+        assert conteos(engine) == (9, 18)
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+
+    assert conteos(engine) == (9, 18)
+    assert asientos_por_sector(engine) == antes
+
+
+# ---------------------------------------------------------------------------
+# Fin del evento: columnas opcionales, coherencia y rollback sin tocar la semilla.
+# ---------------------------------------------------------------------------
+
+REVISION_FIN = "a8d3f1c5e7b2"
+
+
+def test_columnas_del_fin_son_opcionales_y_coherentes(engine):
+    columnas = {c["name"]: c for c in inspect(engine).get_columns("evento", schema="catalog")}
+
+    assert columnas["fecha_fin"]["nullable"] is True
+    assert columnas["hora_fin"]["nullable"] is True
+    checks = {c["name"] for c in inspect(engine).get_check_constraints("evento", schema="catalog")}
+    assert "ck_evento_fin_completo" in checks
+
+
+def test_la_semilla_queda_sin_fin(engine):
+    with engine.connect() as conn:
+        con_fin = conn.execute(
+            text("SELECT count(*) FROM catalog.evento WHERE fecha_fin IS NOT NULL OR hora_fin IS NOT NULL")
+        ).scalar()
+    assert con_fin == 0
+
+
+def test_el_check_rechaza_un_fin_a_medias(engine):
+    from sqlalchemy.exc import IntegrityError
+
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("UPDATE catalog.evento SET fecha_fin = DATE '2026-12-16' WHERE id = 'e-1'"))
+
+
+def test_downgrade_y_upgrade_del_fin_conserva_la_semilla(engine, database_url):
+    from conftest import run_migrations
+
+    antes_eventos, antes_sectores = conteos(engine)
+    asientos_antes = sum(len(filas) for filas in asientos_por_sector(engine).values())
+
+    result = run_migrations(database_url, "downgrade", "b7e4c2a9d1f6")
+    assert result.returncode == 0, result.stderr
+    try:
+        columnas = {c["name"] for c in inspect(engine).get_columns("evento", schema="catalog")}
+        assert not {"fecha_fin", "hora_fin"} & columnas
+        checks = {c["name"] for c in inspect(engine).get_check_constraints("evento", schema="catalog")}
+        assert "ck_evento_fin_completo" not in checks
+        assert conteos(engine) == (antes_eventos, antes_sectores)
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+
+    assert conteos(engine) == (antes_eventos, antes_sectores)
+    assert sum(len(filas) for filas in asientos_por_sector(engine).values()) == asientos_antes
+    with engine.connect() as conn:
+        con_fin = conn.execute(
+            text("SELECT count(*) FROM catalog.evento WHERE fecha_fin IS NOT NULL OR hora_fin IS NOT NULL")
+        ).scalar()
+    assert con_fin == 0
+
+
+# ---------------------------------------------------------------------------
+# Localidad estructurada: ciudad/provincia opcionales con backfill conservador.
+# ---------------------------------------------------------------------------
+
+REVISION_FIN_EVENTO = "a8d3f1c5e7b2"
+
+
+def test_localidad_backfill_solo_con_provincia_conocida(engine, database_url):
+    from conftest import run_migrations
+
+    result = run_migrations(database_url, "downgrade", REVISION_FIN_EVENTO)
+    assert result.returncode == 0, result.stderr
+    try:
+        columnas = {c["name"] for c in inspect(engine).get_columns("evento", schema="catalog")}
+        assert not {"ciudad", "provincia"} & columnas
+        with engine.begin() as conn:
+            direccion_e1 = conn.execute(text("SELECT direccion FROM catalog.evento WHERE id = 'e-1'")).scalar()
+            direccion_e2 = conn.execute(text("SELECT direccion FROM catalog.evento WHERE id = 'e-2'")).scalar()
+            conn.execute(
+                text("UPDATE catalog.evento SET direccion = 'Calle 7 1234, La Plata, Buenos Aires' WHERE id = 'e-1'")
+            )
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as conn:
+            fila = conn.execute(text("SELECT ciudad, provincia FROM catalog.evento WHERE id = 'e-1'")).one()
+            fila_e2 = conn.execute(text("SELECT ciudad, provincia FROM catalog.evento WHERE id = 'e-2'")).one()
+        assert fila == ("La Plata", "Buenos Aires")
+        assert fila_e2 == (None, None)  # la dirección demo no trae localidad reconocible
+    finally:
+        result = run_migrations(database_url, "upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE catalog.evento SET direccion = :d WHERE id = 'e-2'"), {"d": direccion_e2})
+            conn.execute(
+                text("UPDATE catalog.evento SET direccion = :d, ciudad = NULL, provincia = NULL WHERE id = 'e-1'"),
+                {"d": direccion_e1},
+            )

@@ -18,6 +18,7 @@ from enum import Enum
 from typing import Protocol
 
 from catalog.domain.evento import DatosEdicionEvento, Evento
+from catalog.domain.sector import Sector
 
 
 class ResultadoPublicacion(Enum):
@@ -30,7 +31,7 @@ class ResultadoPublicacion(Enum):
 
 @dataclass(frozen=True)
 class FiltroEventos:
-    """Búsqueda del listado público: texto en nombre o lugar y rango inclusivo de `fecha_inicio`.
+    """Búsqueda del listado público: texto, rango de fechas, localidad y tipo.
 
     Llega ya validado por el caso de uso; cada campo en `None` no filtra.
     """
@@ -38,6 +39,9 @@ class FiltroEventos:
     texto: str | None = None
     desde: date | None = None
     hasta: date | None = None
+    provincia: str | None = None
+    ciudad: str | None = None
+    tipo: str | None = None
 
 
 class RepositorioEventos(Protocol):
@@ -51,16 +55,43 @@ class RepositorioEventos(Protocol):
         """Evento por id dentro del alcance indicado; `None` si no es visible."""
         ...
 
+    def localidades(self) -> dict[str, list[str]]:
+        """Provincias y ciudades con al menos un evento publicado: `{provincia: [ciudades]}`.
+
+        Alimenta los selectores de zona de la landing sin depender de la página cargada.
+        Las ciudades sin provincia no se incluyen (la zona se elige provincia → ciudad).
+        """
+        ...
+
+    def obtener_publicado_por_id(self, evento_id: str) -> Evento | None:
+        """Evento publicado por id, sin alcance de propietario; `None` si no existe o es borrador.
+
+        Es la lectura del contrato entre servicios: el filtro de publicación vive en el
+        repositorio, así el borrador es indistinguible del inexistente para quien consulta.
+        """
+        ...
+
     def listar_por_owner(self, owner_id: str, page: int, size: int) -> tuple[Sequence[Evento], int]:
         """Página de eventos de un propietario concreto, incluyendo borradores."""
         ...
 
     def agregar(self, evento: Evento) -> None:
-        """Inserta un borrador completo, sin sectores."""
+        """Inserta un evento y, de forma atómica, sus sectores y asientos."""
         ...
 
-    def editar(self, evento_id: str, owner_id: str | None, datos: DatosEdicionEvento) -> bool:
-        """Actualiza un borrador solo si el id, el alcance y `publicado = false` coinciden."""
+    def editar(
+        self,
+        evento_id: str,
+        owner_id: str | None,
+        datos: DatosEdicionEvento,
+        sectores: Sequence[Sector] | None = None,
+    ) -> bool:
+        """Actualiza un borrador y, si `sectores` no es `None`, reemplaza su configuración.
+
+        Solo aplica si el id, el alcance y `publicado = false` coinciden. La actualización de
+        metadatos, el reemplazo de sectores y la regeneración de asientos ocurren en una única
+        transacción: si algo falla, no se persiste ningún cambio. `None` conserva los sectores.
+        """
         ...
 
     def publicar(self, evento_id: str, owner_id: str | None) -> bool:

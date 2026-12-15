@@ -109,12 +109,22 @@ def test_lectura_por_id_enlaza_id_y_owner():
     assert "o-1" not in sentencia
 
 
+def test_lectura_publicada_por_id_enlaza_id_y_publicado_sin_owner():
+    sentencia = compilar(RepositorioEventosSQL._consulta_publicado_por_id("e-1'; DROP TABLE evento"))
+
+    assert "evento.id = %(id_1)s::VARCHAR" in sentencia
+    assert "evento.publicado = true" in sentencia
+    assert FILTRO_OWNER not in sentencia
+    assert "evento.owner_id =" not in sentencia
+    assert "DROP TABLE" not in sentencia
+
+
 def test_listado_propio_enlaza_owner_y_orden():
     total = compilar(RepositorioEventosSQL._consulta_total_owner("o-1"))
     pagina = compilar(RepositorioEventosSQL._consulta_pagina_owner("o-1", 2, 4))
 
     assert FILTRO_OWNER in total and FILTRO_OWNER in pagina
-    assert "ORDER BY evento.fecha_inicio, evento.id" in pagina
+    assert "ORDER BY evento.publicado ASC, evento.fecha_inicio, evento.id" in pagina
     assert "LIMIT %(param_1)s" in pagina and "OFFSET %(param_2)s" in pagina
 
 
@@ -158,6 +168,7 @@ def test_listar_por_owner_rechaza_alcance_global():
     ("metodo", "args", "kwargs"),
     [
         ("obtener_por_id", ("e-1", "o-1"), {}),
+        ("obtener_publicado_por_id", ("e-1",), {}),
         ("listar_por_owner", ("o-1", 1, 20), {}),
         ("agregar", (SimpleNamespace(sectores=[]),), {}),
         ("editar", ("e-1", "o-1", None), {}),
@@ -180,6 +191,7 @@ def test_traduce_fallo_de_conexion_en_nuevos_metodos(monkeypatch, metodo, args, 
     ("metodo", "args", "kwargs"),
     [
         ("obtener_por_id", ("e-1", "o-1"), {}),
+        ("obtener_publicado_por_id", ("e-1",), {}),
         ("listar_por_owner", ("o-1", 1, 20), {}),
         ("agregar", (SimpleNamespace(sectores=[]),), {}),
         ("editar", ("e-1", "o-1", None), {}),

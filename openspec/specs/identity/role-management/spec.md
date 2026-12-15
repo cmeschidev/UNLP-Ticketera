@@ -70,7 +70,7 @@ solicitud pendiente de ese rol, SHALL cerrarla como aprobada en la misma transac
 actualizada. SHALL exigir el rol `admin` o, dentro de sus límites, `identity:admin`, y
 SHALL ser idempotente. Un admin MUST NOT poder quitarse a sí mismo el rol `admin`. Revocar un rol
 MUST NOT modificar las solicitudes de ese rol. Revocar el último de `admin` y `event_owner` SHALL devolver
-`customer`.
+`customer`. Revocar `customer` SHALL responder 409 (ver "Rol de negocio mínimo").
 
 #### Scenario: Revocar event owner
 - **GIVEN** un usuario con solo `event_owner`
@@ -101,18 +101,23 @@ como máximo).
 - **THEN** el access token nuevo no incluye `event_owner`
 
 ### Requirement: Eventos de cambios de usuarios
-Identity SHALL publicar en Redis Streams `UsuarioRegistrado`, `RolAsignado`, `RolRevocado`,
-`UsuarioDesactivado` y `UsuarioReactivado`, guardados en la misma transacción que el cambio
-(outbox). El payload SHALL tener `event_id`, `event_type`, `version`, `occurred_at`,
-`request_id` y los datos del cambio, sin email ni datos de credenciales.
+Identity SHALL publicar en el stream de Redis `identity.usuario` `UsuarioRegistrado`, `RolAsignado`,
+`RolRevocado`, `UsuarioDesactivado`, `UsuarioReactivado` y `ContrasenaRestablecida`, guardados en la misma
+transacción que el cambio (outbox), con un tope aproximado de 10.000 mensajes en el stream. El payload
+SHALL tener `event_id`, `event_type`, `version`, `occurred_at`, `request_id` y los datos del cambio, sin
+email ni datos de credenciales.
 
 #### Scenario: Evento de un rol asignado
-- **WHEN** un admin asigna `event_owner` a un usuario
-- **THEN** se publica `RolAsignado` (versión 1) con `user_id`, `rol`, `asignado_por` y el `request_id` del request
+- **WHEN** un admin asigna `event_owner` a un usuario sin solicitudes pendientes
+- **THEN** se publica `RolAsignado` (versión 1) en `identity.usuario` con `user_id`, `rol`, `asignado_por` y el `request_id` del request, sin `solicitud_id`
 
 #### Scenario: Evento de un registro
-- **WHEN** se registra un usuario
-- **THEN** se publica `UsuarioRegistrado` con `user_id`, `nombre` y `roles`, sin el email ni la contraseña
+- **WHEN** una persona se registra
+- **THEN** se publica `UsuarioRegistrado` con `user_id`, `nombre`, `roles` y `origen` `registro`, sin el email ni la contraseña
+
+#### Scenario: Contraseña restablecida
+- **WHEN** una persona restablece su contraseña
+- **THEN** se publica `ContrasenaRestablecida` (versión 1) en `identity.usuario` con solo el `user_id` en los datos
 
 #### Scenario: Cambio que falla
 - **GIVEN** la transacción de una asignación de rol falla al confirmarse
@@ -123,6 +128,27 @@ Identity SHALL publicar en Redis Streams `UsuarioRegistrado`, `RolAsignado`, `Ro
 - **GIVEN** Redis no responde
 - **WHEN** un admin asigna un rol
 - **THEN** la asignación responde 200 y el evento se publica cuando Redis vuelve a estar disponible
+
+#### Scenario: Evento pendiente al desplegar
+- **GIVEN** un `RolAsignado` registrado en el outbox con el stream `identity:events:usuario` y todavía sin publicar
+- **WHEN** se migra la base y el relay lo publica
+- **THEN** sale por `identity.usuario`
+
+### Requirement: Origen y solicitud en los eventos de usuarios
+`UsuarioRegistrado` SHALL llevar `origen`: `registro` cuando la cuenta la crea la persona y `sistema`
+cuando la crea identity al arrancar (admin inicial y usuarios demo). `RolAsignado` y `RolRevocado` SHALL
+llevar `solicitud_id` cuando el cambio cierra una solicitud de rol (su aprobación, o la asignación
+directa del rol pedido), incluido el `customer` que se quita, y SHALL NOT llevarlo en los demás cambios.
+Los dos campos son aditivos y los eventos siguen en la versión 1.
+
+#### Scenario: Registro hecho por el sistema
+- **WHEN** identity crea el admin inicial o un usuario demo al arrancar
+- **THEN** su `UsuarioRegistrado` tiene `origen` `sistema`
+
+#### Scenario: Roles que cierran una solicitud
+- **GIVEN** un usuario `customer` con una solicitud pendiente de `event_owner`
+- **WHEN** un admin la aprueba, o le asigna `event_owner` directamente
+- **THEN** `RolAsignado` de `event_owner` y `RolRevocado` de `customer` llevan el `solicitud_id` de esa solicitud
 
 ### Requirement: Límites de identity:admin sobre los roles
 Un `identity:admin` que no es `admin` SHALL poder asignar y quitar roles comunes, también en su propia
@@ -168,9 +194,9 @@ ajenas que tienen `admin` o `identity:admin`: SHALL responder 403 sin cambios. U
 
 ### Requirement: Administración de roles en la interfaz
 `/admin/usuarios` SHALL permitir, a un `admin` o `identity:admin`, quitar cada uno de los roles de un usuario
-y asignarle cualquier rol válido desde un popup, mostrando solo las acciones que el actor puede hacer. En el
-popup se elige el servicio y se escribe el nombre del rol o, para toda la plataforma, se elige entre los
-roles de negocio que la cuenta no tiene y el actor puede asignar.
+salvo `customer` y asignarle cualquier rol válido desde un popup, mostrando solo las acciones que el
+actor puede hacer. En el popup se elige el servicio y se escribe el nombre del rol o, para toda la
+plataforma, se elige entre los roles de negocio que la cuenta no tiene y el actor puede asignar.
 
 #### Scenario: Asignar un permiso de servicio
 - **WHEN** un admin presiona "Asignar rol" en un usuario, elige `catalog`, escribe `moderator` y confirma
@@ -180,6 +206,11 @@ roles de negocio que la cuenta no tiene y el actor puede asignar.
 - **GIVEN** un usuario con `customer`
 - **WHEN** un `identity:admin` abre el popup para toda la plataforma
 - **THEN** puede elegir `event_owner`, y no `customer` ni `admin`
+
+#### Scenario: Sin quitar customer
+- **GIVEN** un usuario con `customer` y `catalog:moderator`
+- **WHEN** un admin ve su fila
+- **THEN** `catalog:moderator` tiene la acción "Quitar" y `customer` no
 
 #### Scenario: Rol inválido
 - **WHEN** un administrador confirma un rol inválido o que no puede asignar
@@ -250,7 +281,9 @@ para esta regla.
 
 ### Requirement: Normalización de las cuentas existentes
 Una migración de la base de identity SHALL quitar `customer` a toda cuenta que tenga `admin` o
-`event_owner`, sin publicar eventos, y SHALL poder ejecutarse más de una vez sin cambios adicionales.
+`event_owner`, y otra SHALL asignar `customer` a toda cuenta sin ningún rol de negocio, activa o
+no. Ninguna de las dos SHALL publicar eventos, y SHALL poder ejecutarse más de una vez sin cambios
+adicionales.
 
 #### Scenario: Base con roles combinados
 - **GIVEN** una base con el admin inicial con `admin` y `customer`, y un owner con `customer` y
@@ -258,6 +291,42 @@ Una migración de la base de identity SHALL quitar `customer` a toda cuenta que 
 - **WHEN** se aplican las migraciones
 - **THEN** el admin queda con `admin` y el owner con `event_owner`, y los clientes no cambian
 
+#### Scenario: Base con cuentas sin rol de negocio
+- **GIVEN** una base con una cuenta activa sin roles, una desactivada sin roles y una con solo
+  `catalog:moderator`
+- **WHEN** se aplican las migraciones
+- **THEN** las tres quedan con `customer`, la tercera conserva `catalog:moderator`, y no se publica
+  ningún evento
+
 #### Scenario: Migración repetida
 - **WHEN** la migración se vuelve a ejecutar sobre una base ya normalizada
 - **THEN** ningún rol cambia
+
+### Requirement: Rol de negocio mínimo
+Toda cuenta SHALL tener al menos un rol de negocio (`admin`, `event_owner` o `customer`); los roles
+`<servicio>:<permiso>` no cuentan. Por eso `DELETE /api/v1/users/{id}/roles/customer` a una cuenta
+que tiene `customer` SHALL responder 409 sin cambiar los roles ni publicar eventos: `customer` solo
+se quita al asignar `admin` o `event_owner`. A una cuenta sin `customer`, SHALL responder 200 sin
+cambios.
+
+#### Scenario: Revocar customer
+- **GIVEN** un usuario con `customer` y `catalog:moderator`
+- **WHEN** un admin envía `DELETE /api/v1/users/{id}/roles/customer`
+- **THEN** se responde 409 con un mensaje que explica que `customer` solo se quita al asignar
+  `admin` o `event_owner`, los roles no cambian y no se publica ningún evento
+
+#### Scenario: Revocar customer repetido
+- **GIVEN** un usuario con solo `customer`
+- **WHEN** un admin envía dos veces `DELETE /api/v1/users/{id}/roles/customer`
+- **THEN** las dos responden 409 y el usuario sigue con `customer`
+
+#### Scenario: Revocar customer a una cuenta sin customer
+- **GIVEN** un usuario con solo `event_owner`
+- **WHEN** un admin le revoca `customer`
+- **THEN** se responde 200 sin cambios y no se publica ningún evento
+
+#### Scenario: Revocación de customer y asignación de event owner a la vez
+- **GIVEN** un usuario con solo `customer`
+- **WHEN** llegan a la vez la revocación de `customer` y la asignación de `event_owner`
+- **THEN** el usuario termina con `event_owner` y sin `customer`; la revocación responde 409 si se
+  aplica antes, o 200 sin cambios si se aplica después, y el usuario nunca queda sin rol de negocio

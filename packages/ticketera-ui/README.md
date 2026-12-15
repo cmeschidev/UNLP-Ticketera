@@ -1,6 +1,6 @@
 # ticketera-ui
 
-Menú de usuario y navegación compartidos por las interfaces Reflex de tiketeAR. Cada servicio
+Menú de usuario, navegación y tarjeta de estado compartidos por las interfaces Reflex de tiketeAR. Cada servicio
 **conserva su header** (links propios, buscador): empieza con `logo_inicio()` y termina con
 `menu_usuario()`.
 
@@ -98,14 +98,56 @@ Las secciones vacías no se muestran. Ventas no aparece hasta que sales tenga un
 | `TICKETERA_SALES_UI_URL` | `http://localhost:3003` |
 | `TICKETERA_PAYMENTS_UI_URL` | `http://localhost:3004` |
 | `TICKETERA_NOTIFICATIONS_UI_URL` | `http://localhost:3005` |
-| `TICKETERA_DASHBOARD_UI_URL` | `http://localhost:3006` |
-| `TICKETERA_MENU_DASHBOARD` | `false` (habilitar cuando exista el dashboard) |
+| `TICKETERA_DASHBOARD_UI_URL` | `http://localhost:3006`; el compose la fija en `:3007`, donde corre el dashboard |
+| `TICKETERA_MENU_DASHBOARD` | `false`; el compose la prende, porque el dashboard ya existe |
 | `TICKETERA_MENU_MIS_EVENTOS` | `false`; el compose la prende, porque `/owner/events` de catalog ya existe |
 
 Las URLs se leen en ejecución: cambiarlas no exige recompilar la interfaz. Los valores al compilar solo
 se usan si el estado de la página no llega a cargar.
 
 La URL pública de la API de identity (logout) sale de `AUTH_IDENTITY_PUBLIC_URL`.
+
+## Tarjeta de estado de un servicio
+
+`ticketera_ui.estadisticas` dibuja el estado de un servicio con el contrato de
+[`ticketera-estadisticas`](../ticketera-estadisticas/README.md). Lo usan el dashboard central y los mini
+dashboards de cada servicio, así un mismo estado se ve igual en todos. La tarjeta muestra:
+- el nombre, la versión y la salud, o "no disponible" con su motivo;
+- las dependencias con su estado;
+- los números, con unidad y nota;
+- las tablas;
+- la hora de cada dato.
+
+El módulo no conoce los dominios: un indicador nuevo se ve sin cambios acá.
+
+| Función | Qué hace |
+|---|---|
+| `vista_de_estado(estado, obtenido_en=None)` | `ServicioVista` de un `EstadoServicio` calculado en el proceso (mini dashboard): siempre disponible |
+| `vista_de_indicadores(indicadores)` | números y tablas ya formateados, para quien arma su `ServicioVista` (el dashboard, con sus dos consultas) |
+| `tarjeta_servicio(var)` | el componente, a partir de un `rx.Var` de `ServicioVista` |
+| `formatear(valor)` / `hora(momento)` | `1.234.567`, `1.234,50`, `—` sin valor. La hora es `HH:MM:SS` de Argentina (UTC−3) |
+
+Un mini dashboard:
+
+```python
+import reflex as rx
+from ticketera_ui.estadisticas import ServicioVista, tarjeta_servicio, vista_de_estado
+
+
+class EstadoState(rx.State):
+    servicio: ServicioVista = ServicioVista()
+
+    @rx.event
+    async def on_load(self):
+        self.servicio = vista_de_estado(await calcular_estado())  # el mismo cálculo que el endpoint
+
+
+def estado_page() -> rx.Component:
+    return tarjeta_servicio(EstadoState.servicio)
+```
+
+El módulo no se reexporta desde `ticketera_ui`: las páginas que no muestran estadísticas no cargan el
+contrato.
 
 ## Tests
 

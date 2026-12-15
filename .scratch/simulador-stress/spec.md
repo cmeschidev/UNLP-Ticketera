@@ -2,8 +2,8 @@
 
 Status: ready-for-agent
 
-Etapa III (el enunciado pide el stress test en esa etapa). Surge de una entrevista con `/grill-me`
-del 2026-11-22. Depende de APIs que todavía no existen: la creación de eventos en catalog y la compra
+Etapa II (adelantada el 2026-12-09). El enunciado pedía el informe del stress test en la Etapa III,
+pero se presenta en la Etapa II. Surge de una entrevista con `/grill-me` del 2026-11-22. Depende de APIs que todavía no existen: la creación de eventos en catalog y la compra
 de entradas en sales.
 
 ## Problem Statement
@@ -37,7 +37,8 @@ Al terminar, se verifica que ninguna entrada se haya vendido dos veces.
 8. Como integrante del equipo, quiero ver en tiempo real requests por segundo, latencias y errores por tipo de operación, para encontrar los cuellos de botella.
 9. Como integrante del equipo, quiero detener una corrida en cualquier momento, para cortar una carga que está afectando al entorno.
 10. Como integrante del equipo, quiero correr el simulador sin interfaz y con parámetros fijos, para repetir exactamente la misma carga y comparar resultados.
-11. Como integrante del equipo, quiero escenarios de stress documentados con sus parámetros y sus resultados, para cumplir el entregable de la Etapa III.
+11. Como integrante del equipo, quiero escenarios de stress documentados con sus parámetros y sus resultados, para cumplir el entregable del stress test.
+12. Como integrante del equipo, quiero correr el mismo escenario sin caché, solo con la caché de catalog y con las cachés de catalog y sales, y comparar los resultados, para medir el efecto de la estrategia de caché.
 12. Como integrante del equipo, quiero umbrales de aceptación (latencia, tasa de errores, ninguna entrada vendida dos veces) que una corrida verifique al terminar, para saber si el sistema pasó la prueba.
 13. Como integrante del equipo, quiero que cada corrida marque todo lo que crea con su identificador, para distinguir sus datos y sus estadísticas de los de otras corridas.
 14. Como integrante del equipo, quiero que el simulador corra contra un entorno separado del de trabajo, para no ensuciar los datos de demo con miles de usuarios y eventos.
@@ -85,6 +86,34 @@ Al terminar, se verifica que ninguna entrada se haya vendido dos veces.
 
 ## Further Notes
 
-- Entregable de la Etapa III de `docs/requerimientos.pdf` ("stress test"), con escenarios y resultados documentados según `openspec/config.yaml`.
+- Entregable "stress test" de `docs/requerimientos.pdf`, que el enunciado ubica en la Etapa III. El simulador y el informe con escenarios y resultados se presentan en la Etapa II.
+- **Comparación con y sin caché** ([ADR-0003](../../docs/adr/0003-estrategia-de-cache.md), [`estrategia-de-cache`](../estrategia-de-cache/spec.md)): el mismo escenario se corre tres veces, con los interruptores de caché de catalog y sales (`CATALOG_CACHE_HABILITADA`, `SALES_CACHE_HABILITADA`) en: los dos apagados, solo catalog encendido, y los dos encendidos. Antes y después de cada corrida se lee `GET /api/v1/cache/estadisticas` de cada servicio, y el informe compara latencias, requests por segundo, errores y tasa de aciertos.
 - Orden sugerido: la base del servicio con los escenarios de usuarios y pagos, el estado para el dashboard y el entorno separado; después los escenarios de eventos y compras cuando catalog y sales tengan sus APIs.
 - Se relaciona con la spec del dashboard (`.scratch/dashboard-de-estado/spec.md`), que define el contrato genérico de estadísticas.
+
+## Comments
+
+- 2026-12-09: pasa a la Etapa II, en dos fases (entrevista `/grill-me` del dataset de eventos).
+  - **Fase 1, catálogo y navegación:** la carga de eventos con el cargador de
+    `.scratch/dataset-eventos-ar/`, y escenarios de Locust de lectura (landing, búsqueda, detalle) y
+    de alta de usuarios.
+  - **Fase 2, compras:** compras según las personas del dataset, con competencia por butacas y la
+    verificación de que no hay doble venta.
+
+  Los bloqueos abiertos se resuelven en este trabajo, con decisiones propias: el límite de login de
+  identity (30 por minuto por IP), la falta de una API de pago en payments y los datos de sales para la
+  competencia por butacas. El dataset (`etapa2-platform-dataset-eventos`) va antes y por separado.
+  Con eso quedan resueltas dos preguntas de "A definir":
+  - **Eventos:** los aporta el dataset, con un `event_owner` por productora que crea el cargador con la
+    cuenta admin del entorno.
+  - **Compras coherentes:** las aportan las personas del dataset.
+- 2026-12-12: no hay Etapa III, así que el informe del stress test se presenta en la Etapa II. Se suma
+  la comparación con y sin caché de ADR-0003 (tres corridas con los interruptores de caché y lectura
+  de `GET /api/v1/cache/estadisticas`), definida en la entrevista con `/grilling` de
+  `.scratch/estrategia-de-cache/`.
+- 2026-12-13: vuelve a haber Etapa III, con las entradas de cortesía
+  (`.scratch/entradas-de-cortesia/`). El simulador y el informe del stress test siguen en la Etapa II.
+- 2026-12-14 (cierre de la Etapa II): la fase 1 y la comparación con y sin caché (tres corridas de lectura con los 1.500 eventos del dataset, resultado en `docs/validacion-cache-etapa2.md`, criterio: cero errores y aciertos mayores que cero, sin umbral de mejora) quedan en la Etapa II. La fase 2 (compras con competencia por butacas y doble venta) y el informe del stress test pasan a la Etapa III.
+- 2026-12-15 (cierre de la Etapa II): la comparación con y sin caché cumple el criterio: 0 errores y
+  aciertos en las dos cachés ([resultado](../../docs/validacion-cache-etapa2.md)). Para la Etapa III se
+  suma encontrar por qué el modo con las dos cachés fue más lento que el de solo catalog.

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from payments.application.errores import (
     Conflicto,
@@ -36,9 +36,10 @@ from payments.domain.ledger import (
     transaccion_pago,
 )
 from payments.domain.liquidacion import LineaLiquidacion, Liquidacion
-from payments.domain.pago import EstadoExterno, EstadoIntento, IntentoDePago, Resultado
+from payments.domain.pago import PREFIJO_INVITADO, EstadoExterno, EstadoIntento, IntentoDePago, Resultado
 from payments.domain.puertos import (
     ClaveDuplicada,
+    FirmaDeCheckout,
     FirmaInvalida,
     GatewayDePago,
     GatewayError,
@@ -78,6 +79,13 @@ class Dependencias:
     dias_retencion: int = 7
     public_ui_url: str = "http://localhost:3004"
     return_url_origins: frozenset[str] = frozenset()
+    # Token de checkout de los compradores invitados; sin firma no se pueden crear ni pagar sus intentos.
+    firma: FirmaDeCheckout | None = None
+
+    def firma_de_checkout(self) -> FirmaDeCheckout:
+        if self.firma is None:
+            raise RuntimeError("payments no tiene configurada la firma del token de checkout")
+        return self.firma
 
 
 class _Caso:
@@ -91,7 +99,16 @@ class _Caso:
 # --- Vistas ---------------------------------------------------------------------------------------
 
 
-def vista_intento(i: IntentoDePago, public_ui_url: str) -> dict[str, Any]:
+def checkout_url(public_ui_url: str, intento_id: str, token: str | None = None, *, resultado: bool = False) -> str:
+    """URL del checkout (o de su resultado); con `token` para un comprador invitado."""
+    url = f"{public_ui_url}/checkout/{intento_id}" + ("/resultado" if resultado else "")
+    return f"{url}?{urlencode({'token': token})}" if token else url
+
+
+def vista_intento(i: IntentoDePago, public_ui_url: str, firma: FirmaDeCheckout | None = None) -> dict[str, Any]:
+    """La vista del intento para sales. Con `firma`, la `checkout_url` de un invitado lleva su token; sin
+    ella queda sin token (así se guarda para la idempotencia: el token nunca llega a la base)."""
+    token = firma.firmar(i.id) if firma is not None and i.es_de_invitado else None
     return {
         "intento_id": i.id,
         "orden_id": i.orden_id,
@@ -99,7 +116,7 @@ def vista_intento(i: IntentoDePago, public_ui_url: str) -> dict[str, Any]:
         "monto": str(i.monto),
         "moneda": i.monto.moneda,
         "gateway": i.gateway_aprobado,
-        "checkout_url": f"{public_ui_url}/checkout/{i.id}",
+        "checkout_url": checkout_url(public_ui_url, i.id, token),
         "vence_en": i.vence_en.isoformat(),
         "aprobado_en": i.aprobado_en.isoformat() if i.aprobado_en else None,
     }
@@ -181,12 +198,14 @@ class CrearIntentoDePago(_Caso):
         except DatoInvalido as exc:
             raise DatosInvalidos({exc.campo: exc.mensaje}) from None
 
-        respuesta = vista_intento(intento, self.deps.public_ui_url)
+        if intento.es_de_invitado:
+            self.deps.firma_de_checkout()  # sin firma no se crea un intento que nadie podría pagar
+        respuesta = vista_intento(intento, self.deps.public_ui_url)  # sin token: así se guarda
         try:
             with self.deps.uow() as uow:
                 previo = uow.idempotencia.obtener(clave, OP_CREAR_INTENTO)
                 if previo is not None:
-                    return self._repetido(previo, huella)
+                    return self._con_token(*self._repetido(previo, huella), datos.cliente_id)
                 # La clave primero: un pedido simultáneo con la misma clave espera este commit.
                 uow.idempotencia.guardar(clave, OP_CREAR_INTENTO, RegistroIdempotencia(huella, 201, respuesta))
                 uow.intentos.agregar(intento)
@@ -201,10 +220,18 @@ class CrearIntentoDePago(_Caso):
             with self.deps.uow() as uow:
                 previo = uow.idempotencia.obtener(clave, OP_CREAR_INTENTO)
             if previo is not None:
-                return self._repetido(previo, huella)
+                return self._con_token(*self._repetido(previo, huella), datos.cliente_id)
             raise Conflicto("La orden ya tiene un intento de pago") from None
         log.info("intento_creado", intento_id=intento.id, orden_id=intento.orden_id)
-        return 201, respuesta
+        return self._con_token(201, respuesta, datos.cliente_id)
+
+    def _con_token(self, codigo: int, respuesta: dict, cliente_id: str) -> tuple[int, dict]:
+        """Agrega el token de checkout a la respuesta de un invitado (la guardada no lo tiene)."""
+        if not cliente_id.startswith(PREFIJO_INVITADO):
+            return codigo, respuesta
+        intento_id = respuesta["intento_id"]
+        token = self.deps.firma_de_checkout().firmar(intento_id)
+        return codigo, respuesta | {"checkout_url": checkout_url(self.deps.public_ui_url, intento_id, token)}
 
     @staticmethod
     def _repetido(previo: RegistroIdempotencia, huella: str) -> tuple[int, dict]:
@@ -219,7 +246,7 @@ class ConsultarIntento(_Caso):
             intento = uow.intentos.por_id(intento_id)
         if intento is None:
             raise NoEncontrado("No existe el intento de pago")
-        return vista_intento(intento, self.deps.public_ui_url)
+        return vista_intento(intento, self.deps.public_ui_url, self.deps.firma)
 
 
 # --- Transición de pago (compartida) ----------------------------------------------------------------
@@ -299,18 +326,36 @@ class MedioDePago:
     disponible: bool
 
 
+def autorizar_checkout(deps: Dependencias, intento: IntentoDePago, usuario_id: str | None, token: str | None) -> None:
+    """Un intento de usuario lo ve y lo paga su cliente (sesión); uno de invitado, quien tenga su token de
+    checkout. Sin token válido un intento de invitado es "no encontrado", para no revelar que existe."""
+    if intento.es_de_invitado:
+        if not deps.firma_de_checkout().verificar(intento.id, token):
+            raise NoEncontrado("No existe el intento de pago")
+    elif usuario_id is None or intento.cliente_id != usuario_id:
+        raise SinPermiso("El pago es de otro cliente")
+
+
+def es_de_invitado(deps: Dependencias, intento_id: str) -> bool | None:
+    """Si el intento es de un comprador invitado (`None` si no existe). Las páginas lo usan para saber si
+    piden sesión."""
+    with deps.uow() as uow:
+        intento = uow.intentos.por_id(intento_id)
+    return None if intento is None else intento.es_de_invitado
+
+
 class VerCheckout(_Caso):
-    """Datos del checkout para el cliente de la orden, con el estado ya conciliado si hay un cobro abierto."""
+    """Datos del checkout para el cliente de la orden (o el invitado con su token), con el estado ya
+    conciliado si hay un cobro abierto."""
 
     def __call__(
-        self, intento_id: str, usuario_id: str, *, consultar: bool = True
+        self, intento_id: str, usuario_id: str | None, *, token: str | None = None, consultar: bool = True
     ) -> tuple[IntentoDePago, list[MedioDePago]]:
         with self.deps.uow() as uow:
             intento = uow.intentos.por_id(intento_id)
         if intento is None:
             raise NoEncontrado("No existe el intento de pago")
-        if intento.cliente_id != usuario_id:
-            raise SinPermiso("El pago es de otro cliente")
+        autorizar_checkout(self.deps, intento, usuario_id, token)
         activo = intento.cobro_activo
         if consultar and activo is not None and activo.referencia:
             intento = RefrescarCobro(self.deps)(intento.id, activo.id, origen="checkout") or intento
@@ -359,7 +404,7 @@ class RefrescarCobro(_Caso):
 class IniciarCobro(_Caso):
     """Abre el cobro en el gateway elegido y devuelve la URL de su página de pago."""
 
-    def __call__(self, intento_id: str, gateway: str, usuario_id: str) -> str:
+    def __call__(self, intento_id: str, gateway: str, usuario_id: str | None, *, token: str | None = None) -> str:
         gw = self.deps.gateways.obtener(gateway)
         if gw is None:
             raise DatosInvalidos({"gateway": f"Medio de pago desconocido: {gateway}"})
@@ -370,8 +415,7 @@ class IniciarCobro(_Caso):
             intento = uow.intentos.por_id(intento_id, bloquear=True)
             if intento is None:
                 raise NoEncontrado("No existe el intento de pago")
-            if intento.cliente_id != usuario_id:
-                raise SinPermiso("El pago es de otro cliente")
+            autorizar_checkout(self.deps, intento, usuario_id, token)
             try:
                 cobro, nuevo = intento.iniciar_cobro(gateway, ahora=ahora)
             except TransicionInvalida as exc:
@@ -390,7 +434,12 @@ class IniciarCobro(_Caso):
             monto=intento.monto.monto,
             moneda=intento.monto.moneda,
             descripcion=f"{intento.evento_nombre} - {intento.descripcion}"[:500],
-            return_url=f"{self.deps.public_ui_url}/checkout/{intento.id}/resultado",
+            return_url=checkout_url(
+                self.deps.public_ui_url,
+                intento.id,
+                self.deps.firma_de_checkout().firmar(intento.id) if intento.es_de_invitado else None,
+                resultado=True,
+            ),
         )
         try:
             iniciado = gw.crear_cobro(pedido)

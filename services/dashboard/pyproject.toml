@@ -1,0 +1,33 @@
+[project]
+name = "dashboard"
+version = "0.2.0"
+description = "Dashboard de estado de tiketeAR: salud, dependencias y estadísticas de cada servicio, solo para admin"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.27",
+    "reflex==0.11.0",
+    "ticketera-assets",
+    "ticketera-auth",
+    "ticketera-estadisticas",
+    "ticketera-logging",
+    "ticketera-ui",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.uv.sources]
+ticketera-assets = { workspace = true }
+ticketera-auth = { workspace = true }
+ticketera-estadisticas = { workspace = true }
+ticketera-logging = { workspace = true }
+ticketera-ui = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

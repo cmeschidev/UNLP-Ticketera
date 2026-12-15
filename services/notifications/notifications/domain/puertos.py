@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
+from notifications.domain.canales import Canal
 from notifications.domain.notificacion import EstadoNotificacion, Notificacion
-from notifications.domain.plantillas import MailRenderizado
+from notifications.domain.plantillas import MensajeRenderizado, Plantilla
 
 
 class FallaTransitoria(Exception):
@@ -23,9 +24,25 @@ class Contacto:
     nombre: str | None = None
 
 
-class CanalEmail(Protocol):
-    def enviar(self, destinatario: str, mail: MailRenderizado) -> None:
-        """Entrega el mail al servidor; lanza `FallaTransitoria` o `FallaDefinitiva`."""
+class CanalDeEnvio(Protocol):
+    def enviar(self, destino: str, mensaje: MensajeRenderizado) -> None:
+        """Entrega el mensaje (email o SMS) a su proveedor; lanza `FallaTransitoria` o `FallaDefinitiva`."""
+
+
+class SecretoIlegible(Exception):
+    """Los secretos cifrados no se pueden descifrar con las claves actuales."""
+
+
+class CifradorDeSecretos(Protocol):
+    def cifrar(self, secretos: dict[str, Any]) -> bytes: ...
+
+    def descifrar(self, cifrado: bytes) -> dict[str, Any]:
+        """Lanza `SecretoIlegible` si ninguna clave sirve."""
+
+
+class AvisoDeCola(Protocol):
+    def avisar(self, envio_id: str) -> None:
+        """Avisa a los workers que hay un envío nuevo en la cola. No lanza: si falla, solo registra."""
 
 
 class DirectorioDeContactos(Protocol):
@@ -33,13 +50,17 @@ class DirectorioDeContactos(Protocol):
         """El email vigente del usuario; lanza `FallaDefinitiva` si no existe, `FallaTransitoria` si
         el directorio no está disponible."""
 
+    def contactos_admin(self) -> list[Contacto]:
+        """Los contactos de los admins activos (puede ser una lista vacía); lanza `FallaTransitoria` si el
+        directorio no está disponible o responde algo inválido."""
+
 
 class Reloj(Protocol):
     def ahora(self) -> datetime: ...
 
 
 class EventoDuplicado(Exception):
-    """Ya existe una notificación para ese `event_id` y plantilla."""
+    """Ya existe una notificación para ese `event_id`, plantilla y destinatario."""
 
 
 @dataclass(frozen=True)
@@ -51,13 +72,49 @@ class RegistroIdempotencia:
     respuesta: dict | None
 
 
+class PlantillaDuplicada(Exception):
+    """Ya existe una plantilla con ese nombre."""
+
+
+class VersionDesactualizada(Exception):
+    """La plantilla cambió desde que se leyó (otra versión)."""
+
+
+@dataclass(frozen=True)
+class FiltroPlantillas:
+    activa: bool | None = None
+    canal: Canal | None = None
+
+
+class PlantillaRepository(Protocol):
+    def listar(self, filtro: FiltroPlantillas) -> list[Plantilla]: ...
+
+    def por_nombre(self, nombre: str) -> Plantilla | None: ...
+
+    def agregar(self, p: Plantilla) -> None:
+        """Lanza `PlantillaDuplicada` si el nombre ya existe."""
+
+    def actualizar(self, p: Plantilla, version_leida: int) -> None:
+        """Guarda `p` solo si la versión guardada sigue siendo `version_leida`; si no, `VersionDesactualizada`."""
+
+
 @dataclass(frozen=True)
 class FiltroEnvios:
     estado: EstadoNotificacion | None = None
+    canal: Canal | None = None
     plantilla: str | None = None
     user_id: str | None = None
     limite: int = 50
     desde: str | None = None  # cursor: id de la última notificación de la página anterior
+
+
+@dataclass(frozen=True)
+class ConteoCanal:
+    """Envíos de un canal: todos los pendientes, y los enviados y fallidos creados desde una fecha."""
+
+    pendientes: int = 0
+    enviadas: int = 0
+    fallidas: int = 0
 
 
 class NotificacionRepository(Protocol):
@@ -72,6 +129,13 @@ class NotificacionRepository(Protocol):
         """La pendiente más antigua lista para entregar, bloqueada para esta transacción."""
 
     def listar(self, filtro: FiltroEnvios) -> tuple[list[Notificacion], str | None]: ...
+
+    def contar_por_canal(self, desde: datetime) -> dict[Canal, ConteoCanal]:
+        """Pendientes de cualquier fecha, y enviados y fallidos creados desde `desde`. Un canal sin
+        envíos no aparece. Solo lee: no bloquea filas."""
+
+    def pendiente_mas_antiguo(self) -> datetime | None:
+        """`creada_en` del pendiente más antiguo, o `None` si no hay pendientes."""
 
 
 class IdempotenciaRepository(Protocol):

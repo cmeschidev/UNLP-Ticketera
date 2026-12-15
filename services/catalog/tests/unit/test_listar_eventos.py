@@ -23,6 +23,7 @@ def sector(**kwargs):
         "es_numerado": True,
         "capacidad": 100,
         "precio": Decimal("100.00"),
+        "asientos_por_fila": 10,
     }
     datos.update(kwargs)
     return Sector(**datos)

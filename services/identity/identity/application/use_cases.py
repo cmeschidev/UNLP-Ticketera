@@ -24,6 +24,7 @@ from identity.application.ports import (
     AccessToken,
     Clock,
     LimitadorNoDisponible,
+    Notificador,
     PasswordHasher,
     RateLimiter,
     TokenIssuer,
@@ -32,6 +33,7 @@ from identity.application.roles import aplicar_cambios_de_roles
 from identity.application.views import Pagina, SesionEmitida, UsuarioView
 from identity.domain.cliente_servicio import CLIENT_ID, CLIENT_ID_MAX, ClienteDeServicio
 from identity.domain.errors import DatoInvalido, OperacionNoPermitida
+from identity.domain.events import ORIGEN_SISTEMA
 from identity.domain.permisos import Actor, puede_administrar_rol
 from identity.domain.repositories import EmailDuplicado, FiltroUsuarios, UnitOfWork
 from identity.domain.sesion import SesionRefresh, TipoRenovacion, hash_refresh
@@ -57,6 +59,9 @@ class Dependencias:
     # Roles que cada cliente de servicio puede pedir y quitar, y orígenes de los links de detalle
     roles_administrados: Mapping[str, frozenset[str]] = field(default_factory=dict)
     origenes_permitidos: frozenset[str] = frozenset()
+    # Recuperación de contraseña: quién manda el mail y a qué página lleva el link
+    notificador: Notificador | None = None
+    url_restablecer: str = "http://localhost:3001/restablecer"
 
 
 class _CasoDeUso:
@@ -156,12 +161,16 @@ class AsignarRol(_CasoDeUso):
             usuario = _buscar_bloqueado(uow, usuario_id)
             _exigir_permiso(actor, rol_vo, usuario)
             ahora = self.deps.clock.ahora()
+            # La solicitud pendiente se busca antes: si la asignación la cierra, los eventos de roles
+            # llevan su id (notificaciones avisa una sola vez, por la aprobación).
+            pendiente = uow.solicitudes.pendiente(usuario.id, rol_vo.valor)
             try:
-                cambios = usuario.asignar_rol(rol_vo, por=actor.id, ahora=ahora)
+                cambios = usuario.asignar_rol(
+                    rol_vo, por=actor.id, ahora=ahora, solicitud_id=pendiente.id if pendiente else None
+                )
             except OperacionNoPermitida as exc:
                 raise Conflicto(str(exc)) from None
             aplicar_cambios_de_roles(uow, usuario.id, cambios)
-            pendiente = uow.solicitudes.pendiente(usuario.id, rol_vo.valor)
             if pendiente is not None:
                 uow.outbox.registrar(pendiente.aprobar(por=actor.id, ahora=ahora))
                 uow.solicitudes.guardar(pendiente)
@@ -337,6 +346,7 @@ class _AsegurarUsuario(_CasoDeUso):
                     ahora=ahora,
                     roles=roles,
                     id=id,
+                    origen=ORIGEN_SISTEMA,
                 )
                 if uow.usuarios.agregar_si_no_existe(usuario):
                     uow.outbox.registrar(evento)

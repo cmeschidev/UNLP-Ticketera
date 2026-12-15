@@ -279,7 +279,7 @@ class AprobarSolicitud(_DecidirSolicitud):
         evento = solicitud.aprobar(por=actor.id, ahora=ahora)
         uow.solicitudes.guardar(solicitud)
         uow.outbox.registrar(evento)
-        cambios = usuario.asignar_rol(Rol.crear(solicitud.rol), por=actor.id, ahora=ahora)
+        cambios = usuario.asignar_rol(Rol.crear(solicitud.rol), por=actor.id, ahora=ahora, solicitud_id=solicitud.id)
         aplicar_cambios_de_roles(uow, usuario.id, cambios)
 
 

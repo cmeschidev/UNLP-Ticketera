@@ -4,7 +4,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from sales.domain.configuracion import DatosDescriptivos
 from sales.domain.errores import ConfiguracionInvalida
+from sales.domain.inventario import InventarioDeEvento
 from sales.domain.listado import (
     ParametrosProvisorios,
     asientos_generados,
@@ -41,6 +43,38 @@ def test_fechas_del_evento():
     assert c.inicia_en == datetime(2026, 12, 15, 23, 0, tzinfo=UTC)  # 20:00 en Argentina (UTC−3)
     assert c.finaliza_en == datetime(2026, 12, 16, 2, 0, tzinfo=UTC)
     assert (c.ventas.desde, c.ventas.hasta) == (datetime(2026, 11, 1, tzinfo=UTC), c.inicia_en)
+
+
+def test_el_cierre_de_venta_es_fijo_una_hora_antes_del_inicio():
+    c = configuracion_desde_listado(item(), PROVISORIOS)
+    inv = InventarioDeEvento.desde_configuracion(c)
+
+    # La ventana persistida sigue siendo [inicio_venta, inicio); el cierre efectivo lo deriva sales.
+    assert c.ventas.hasta == c.inicia_en
+    assert inv.cierra_venta_en == c.inicia_en - timedelta(hours=1)
+    assert inv.a_la_venta(c.inicia_en - timedelta(hours=1, seconds=1))
+    assert not inv.a_la_venta(c.inicia_en - timedelta(minutes=30))
+
+
+def test_fin_real_del_evento_tiene_prioridad_sobre_la_duracion_provisoria():
+    c = configuracion_desde_listado(item(fecha_fin="2026-12-16", hora_fin="01:30:00"), PROVISORIOS)
+
+    assert c.finaliza_en == datetime(2026, 12, 16, 4, 30, tzinfo=UTC)  # 01:30 ART del día 16
+
+
+def test_fin_real_anterior_al_inicio_es_invalido():
+    with pytest.raises(ConfiguracionInvalida, match="no es posterior"):
+        configuracion_desde_listado(item(fecha_fin="2026-12-15", hora_fin="19:59:59"), PROVISORIOS)
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"fecha_fin": "2026-12-16"}, {"hora_fin": "01:30:00"}],
+    ids=["solo-fecha", "solo-hora"],
+)
+def test_fin_a_medias_es_invalido(cambio):
+    with pytest.raises(ConfiguracionInvalida, match="solo una parte del fin"):
+        configuracion_desde_listado(item(**cambio), PROVISORIOS)
 
 
 def test_estado_owner_y_sectores():
@@ -114,6 +148,54 @@ def test_duracion_provisoria_configurable():
         {"sectores": [{"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": 1}]},
         {
             "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": 0,
+                }
+            ]
+        },
+        {
+            "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": 101,
+                }
+            ]
+        },
+        {
+            "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": True,
+                }
+            ]
+        },
+        {
+            "sectores": [
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 1,
+                    "precio": "1",
+                    "asientos_por_fila": "10",
+                }
+            ]
+        },
+        {
+            "sectores": [
                 {"id": "s-1", "nombre": "A", "es_numerado": False, "capacidad": 1, "precio": "1"},
                 {"id": "s-1", "nombre": "B", "es_numerado": False, "capacidad": 1, "precio": "1"},
             ]
@@ -142,6 +224,59 @@ def test_capacidad_25():
     )
 
 
+def test_asientos_con_layout_configurable():
+    asientos = asientos_generados("s-1", 12, 5)
+    assert [f"{a.fila}{a.numero}" for a in asientos] == (
+        [f"A{n}" for n in range(1, 6)] + [f"B{n}" for n in range(1, 6)] + ["C1", "C2"]
+    )
+
+
+def test_sector_numerado_usa_asientos_por_fila_del_listado():
+    c = configuracion_desde_listado(
+        item(
+            sectores=[
+                {
+                    "id": "s-1",
+                    "nombre": "A",
+                    "es_numerado": True,
+                    "capacidad": 12,
+                    "precio": "1",
+                    "asientos_por_fila": 5,
+                }
+            ]
+        ),
+        PROVISORIOS,
+    )
+    assert [f"{a.fila}{a.numero}" for a in c.sectores[0].asientos] == (
+        [f"A{n}" for n in range(1, 6)] + [f"B{n}" for n in range(1, 6)] + ["C1", "C2"]
+    )
+
+
+def test_sector_numerado_sin_layout_usa_filas_de_10():
+    platea = configuracion_desde_listado(item(), PROVISORIOS).sectores[0]
+    assert (platea.asientos[9].fila, platea.asientos[9].numero) == ("A", 10)
+    assert (platea.asientos[10].fila, platea.asientos[10].numero) == ("B", 1)
+
+
+def test_sector_general_ignora_asientos_por_fila():
+    c = configuracion_desde_listado(
+        item(
+            sectores=[
+                {
+                    "id": "s-1",
+                    "nombre": "Campo",
+                    "es_numerado": False,
+                    "capacidad": 10,
+                    "precio": "1",
+                    "asientos_por_fila": 5,
+                }
+            ]
+        ),
+        PROVISORIOS,
+    )
+    assert c.sectores[0].asientos == ()
+
+
 def test_capacidad_cero():
     assert asientos_generados("s-1", 0) == ()
 
@@ -165,3 +300,44 @@ def test_ids_de_asiento_estables_unicos_y_de_36_caracteres():
 
 def test_mismo_listado_misma_configuracion():
     assert configuracion_desde_listado(item(), PROVISORIOS) == configuracion_desde_listado(item(), PROVISORIOS)
+
+
+# --- datos descriptivos (etapa2-sales-mis-entradas-visual) ----------------------------------
+
+
+def test_lugar_e_imagenes_del_listado():
+    c = configuracion_desde_listado(
+        item(imagen_hero="eventos/e1-hero.jpg", imagen_tile="eventos/e1-tile.webp"), PROVISORIOS
+    )
+    assert c.descriptivos == DatosDescriptivos("Teatro Argentino", "eventos/e1-hero.jpg", "eventos/e1-tile.webp")
+    assert c.descriptivos.descartadas == ()
+
+
+def test_sin_imagenes_quedan_nulas():
+    assert configuracion_desde_listado(item(), PROVISORIOS).descriptivos == DatosDescriptivos("Teatro Argentino")
+
+
+def test_sin_lugar_no_informa_los_descriptivos():
+    """La consulta individual de un catalog anterior no trae `lugar`: sales conserva lo guardado."""
+    sin_lugar = item()
+    del sin_lugar["lugar"]
+    assert configuracion_desde_listado(sin_lugar, PROVISORIOS).descriptivos is None
+
+
+@pytest.mark.parametrize(
+    "ruta",
+    ["https://otro.sitio/x.png", "/eventos/x.jpg", "eventos/../x.jpg", "eventos/X.jpg", "eventos/x.gif", 7],
+)
+def test_ruta_invalida_queda_nula_sin_rechazar_el_evento(ruta):
+    c = configuracion_desde_listado(item(imagen_hero=ruta, imagen_tile="eventos/ok.png"), PROVISORIOS)
+    assert c.descriptivos == DatosDescriptivos("Teatro Argentino", None, "eventos/ok.png")
+    assert c.descriptivos.descartadas == ("imagen_hero",)
+
+
+@pytest.mark.parametrize("lugar", ["", "   ", None, 3])
+def test_lugar_vacio_o_invalido_queda_nulo(lugar):
+    assert configuracion_desde_listado(item(lugar=lugar), PROVISORIOS).descriptivos.lugar is None
+
+
+def test_lugar_largo_se_recorta():
+    assert len(configuracion_desde_listado(item(lugar="x" * 300), PROVISORIOS).descriptivos.lugar) == 200

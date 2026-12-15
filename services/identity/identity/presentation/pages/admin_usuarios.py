@@ -75,7 +75,8 @@ class AdminUsuariosState(rx.State):
             return not resguardada and puede_administrar_rol(actor, rol, u.id, u.roles)
 
         return {
-            "roles": [{"rol": r, "quitable": puede(r)} for r in u.roles],
+            # `customer` no se quita: es el único rol de negocio de la cuenta que lo tiene.
+            "roles": [{"rol": r, "quitable": r != CUSTOMER and puede(r)} for r in u.roles],
             "propio": propio,
             "puede_asignar": puede(CUSTOMER),
             "puede_activar": actor.es_admin and not propio,
@@ -350,7 +351,13 @@ def _solicitudes() -> rx.Component:
 
 def _listado() -> rx.Component:
     return rx.vstack(
-        rx.heading("Usuarios", size="6"),
+        rx.hstack(
+            rx.heading("Usuarios", size="6"),
+            rx.spacer(),
+            rx.link("Estado del servicio", href="/admin/estado", class_name="tk-link"),
+            align="center",
+            width="100%",
+        ),
         rx.cond(AdminUsuariosState.mensaje != "", aviso(AdminUsuariosState.mensaje, "red")),
         _popup_asignar(),
         rx.form(

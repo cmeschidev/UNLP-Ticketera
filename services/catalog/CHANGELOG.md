@@ -2,6 +2,20 @@
 
 Versionado semántico ([semver.org](https://semver.org/lang/es/)). Generado por el skill `semver` a partir de los commits convencionales que tocaron `services/catalog/`.
 
+## [0.3.0] - 2026-12-15
+
+### Funcionalidades
+
+- cachear el listado público de eventos en Redis (d4ea50e)
+- mostrar recomendaciones en la landing (764a9df)
+- localidad estructurada en eventos (b064692)
+- exponer lugar e imágenes en la consulta individual de eventos (1b842b2)
+- exponer configuración de inventario en la consulta individual (6863214)
+- incorporar consulta individual de eventos publicados (86f6809)
+- incorporar fecha y hora de finalización de eventos (4cae507)
+- publicar layouts variables y notificar a Sales (0f0a291)
+- gestionar sectores y asientos de eventos (7b3b6de)
+
 ## [0.2.0] - 2026-12-05
 
 ### Funcionalidades

@@ -43,3 +43,28 @@ class EventoNoEncontrado(DomainError):
 
     def __init__(self) -> None:
         super().__init__(self.MENSAJE)
+
+
+class SectorInvalido(DatoInvalido):
+    """Un sector de la configuración enviada no cumple una regla. El campo por defecto es `sectores`."""
+
+    def __init__(self, mensaje: str, campo: str = "sectores") -> None:
+        super().__init__(campo, mensaje)
+
+
+class SectorNoPertenece(SectorInvalido):
+    """El `id` de sector enviado no pertenece al evento que se está editando."""
+
+    MENSAJE = "Uno de los sectores indicados no pertenece al evento"
+
+    def __init__(self) -> None:
+        super().__init__(self.MENSAJE)
+
+
+class SectorDuplicado(SectorInvalido):
+    """La lista de sectores repite un `id`."""
+
+    MENSAJE = "La lista de sectores contiene identificadores duplicados"
+
+    def __init__(self) -> None:
+        super().__init__(self.MENSAJE)

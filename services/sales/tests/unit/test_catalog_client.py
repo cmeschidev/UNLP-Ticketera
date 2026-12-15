@@ -1,7 +1,7 @@
 """Cliente del listado público de catalog: paginación, sin token, errores, reintentos y circuit breaker
-(etapa1-sales-eventos-catalog, tarea 3.1)."""
+(etapa1-sales-eventos-catalog, tarea 3.1); consulta individual por id con token de servicio."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pybreaker
@@ -15,6 +15,24 @@ from sales.infrastructure.redis_client import crear_cliente_redis
 
 BASE = "http://catalog:8002"
 PROVISORIOS = ParametrosProvisorios(duracion=timedelta(hours=3), owner_id="owner-provisorio")
+
+
+def evento_contrato(eid: str) -> dict:
+    """Forma de `GET /api/v1/events/{evento_id}` de catalog para el evento del listado `eid`."""
+    item = evento(eid)
+    inicio = datetime.fromisoformat(f"{item['fecha_inicio']}T{item['hora_inicio']}-03:00").astimezone(UTC)
+    return {
+        "evento_id": eid,
+        "owner_id": "o-1",
+        "nombre": item["nombre"],
+        "estado": "publicado",
+        "inicio": inicio.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "fin": None,
+        "version_evento": 1,
+        "inicio_venta": item["inicio_venta"],
+        "moneda": "ARS",
+        "sectores": [{**s, "asientos_por_fila": 10 if s["es_numerado"] else None} for s in item["sectores"]],
+    }
 
 
 def evento(eid: str) -> dict:
@@ -54,6 +72,13 @@ class Catalog:
             if isinstance(falla, Exception):
                 raise falla
             return falla
+        if request.url.path.startswith("/api/v1/events/"):
+            if self.cuerpo is not None:
+                return httpx.Response(200, json=self.cuerpo)
+            buscado = request.url.path.rsplit("/", 1)[-1]
+            if buscado not in {e["id"] for e in self.eventos}:
+                return httpx.Response(404, json={"detail": "Evento no encontrado"})
+            return httpx.Response(200, json=evento_contrato(buscado))
         page, size = int(request.url.params["page"]), int(request.url.params["size"])
         if page in self.fallas_por_pagina:
             return self.fallas_por_pagina[page]
@@ -63,12 +88,13 @@ class Catalog:
         return httpx.Response(200, json={"items": items, "page": page, "size": size, "total": len(self.eventos)})
 
 
-def http(catalog: Catalog, *, page_size=100) -> CatalogoHttp:
+def http(catalog: Catalog, *, page_size=100, token=None) -> CatalogoHttp:
     return CatalogoHttp(
         BASE,
         provisorios=PROVISORIOS,
         page_size=page_size,
         client=httpx.Client(transport=httpx.MockTransport(catalog)),
+        token=token,
     )
 
 
@@ -133,10 +159,51 @@ def test_cuerpo_fuera_de_contrato(cuerpo):
 # --- obtener_configuracion sobre el listado ------------------------------------------------------
 
 
-def test_obtener_configuracion_busca_el_evento_en_el_listado():
+def test_obtener_configuracion_consulta_directa_por_id():
     cat = Catalog(*(evento(f"e-{i}") for i in range(1, 6)))
     c = http(cat, page_size=2).obtener_configuracion("e-4")
-    assert (c.evento_id, c.owner_id, len(c.sectores[0].asientos)) == ("e-4", "owner-provisorio", 20)
+    assert (c.evento_id, c.owner_id, len(c.sectores[0].asientos)) == ("e-4", "o-1", 20)
+    assert len(cat.pedidos) == 1  # una sola consulta, sin recorrer el listado
+    assert cat.pedidos[0].url.path == "/api/v1/events/e-4"
+    assert not cat.pedidos[0].url.params
+
+
+def test_obtener_configuracion_trae_lugar_e_imagenes():
+    cuerpo = {
+        **evento_contrato("e-1"),
+        "lugar": "Teatro Argentino",
+        "imagen_hero": None,
+        "imagen_tile": "eventos/e1-tile.webp",
+    }
+    c = http(Catalog(evento("e-1"), cuerpo=cuerpo)).obtener_configuracion("e-1")
+    assert (c.descriptivos.lugar, c.descriptivos.imagen_hero, c.descriptivos.imagen_tile) == (
+        "Teatro Argentino",
+        None,
+        "eventos/e1-tile.webp",
+    )
+
+
+def test_catalog_anterior_sin_lugar_no_informa_descriptivos():
+    assert http(Catalog(evento("e-1"))).obtener_configuracion("e-1").descriptivos is None
+
+
+def test_obtener_configuracion_con_token_y_renovacion_ante_401():
+    class TokenFalso:
+        def __init__(self):
+            self.valor = "tok-viejo"
+            self.renovaciones = 0
+
+        def renovar(self):
+            self.renovaciones += 1
+            self.valor = "tok-nuevo"
+            return self.valor
+
+    token = TokenFalso()
+    cat = Catalog(evento("e-1"), fallas=[httpx.Response(401)])
+    c = http(cat, token=token).obtener_configuracion("e-1")
+    assert c.evento_id == "e-1"
+    assert [p.headers["Authorization"] for p in cat.pedidos] == ["Bearer tok-viejo", "Bearer tok-nuevo"]
+    assert token.renovaciones == 1
 
 
 def test_evento_que_no_esta_en_el_listado():
@@ -144,16 +211,16 @@ def test_evento_que_no_esta_en_el_listado():
         http(Catalog(evento("e-1"))).obtener_configuracion("e-9")
 
 
-def test_evento_no_encontrado_con_el_listado_incompleto_es_no_disponible():
-    cat = Catalog(*(evento(f"e-{i}") for i in range(1, 5)), fallas_por_pagina={2: httpx.Response(503)})
+def test_evento_con_catalog_caido_es_no_disponible():
+    cat = Catalog(evento("e-4"), fallas=[httpx.Response(503)])
     with pytest.raises(CatalogoNoDisponible):
-        http(cat, page_size=2).obtener_configuracion("e-4")
+        http(cat).obtener_configuracion("e-4")
 
 
 def test_evento_invalido_es_configuracion_invalida():
-    malo = {**evento("e-1"), "inicio_venta": "2027-01-01T00:00:00Z"}
+    malo = {**evento_contrato("e-1"), "inicio_venta": "2027-01-01T00:00:00Z"}
     with pytest.raises(ConfiguracionInvalida):
-        http(Catalog(malo)).obtener_configuracion("e-1")
+        http(Catalog(evento("e-1"), cuerpo=malo)).obtener_configuracion("e-1")
 
 
 # --- resiliencia --------------------------------------------------------------------------------
@@ -217,3 +284,38 @@ def test_redis_caido_al_crear_el_breaker_usa_memoria():
     breaker = crear_breaker(caido)
     assert isinstance(breaker._state_storage, pybreaker.CircuitMemoryStorage)
     assert resiliente(Catalog(evento("e-1")), breaker=breaker).obtener_configuracion("e-1").evento_id == "e-1"
+
+
+def test_el_container_reintenta_el_token_si_identity_no_respondio_al_arrancar():
+    """Si identity no responde en el primer uso, el cliente sin token no queda guardado: la consulta
+    individual siguiente vuelve a pedir el token en lugar de salir sin él hasta reiniciar sales."""
+    import asyncio
+
+    from sales.container import Container
+    from sales.settings import SalesSettings
+    from ticketera_auth import ServiceTokenUnavailable, load_config
+
+    class Tokens:
+        def __init__(self):
+            self.pedidos = 0
+
+        async def get_token(self):
+            self.pedidos += 1
+            if self.pedidos == 1:
+                raise ServiceTokenUnavailable("identity todavía no responde")
+            return "tok-sales"
+
+        def invalidate(self, token):
+            pass
+
+    tokens = Tokens()
+    c = Container(SalesSettings(redis_url="redis://127.0.0.1:1/0"), load_config({}), service_tokens=tokens)
+
+    async def armar():
+        return await c.catalogo(), await c.catalogo(), await c.catalogo()
+
+    sin_token, con_token, guardado = asyncio.run(armar())
+    assert sin_token.inner.token is None
+    assert con_token.inner.token.valor == "tok-sales"
+    assert guardado is con_token
+    assert tokens.pedidos == 2

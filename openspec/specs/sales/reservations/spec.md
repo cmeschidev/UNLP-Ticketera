@@ -9,11 +9,11 @@ el inventario.
 ## Requirements
 
 ### Requirement: Crear una reserva
-`POST /api/v1/reservations` SHALL exigir un usuario con el rol `customer` y sin los roles
-`admin` ni `event_owner`, y recibir el `evento_id` y sus ítems: asientos numerados (sector y asiento) y cantidades
-de sectores generales.
-Si todo está disponible SHALL responder 201 con la reserva en estado `PENDIENTE`, sus ítems con
-el precio unitario vigente, el total y `vence_en`.
+`POST /api/v1/reservations` SHALL recibir el `evento_id` y sus ítems (asientos numerados y
+cantidades de sectores generales) y fijar el dueño de la reserva: con access token, su usuario, que
+SHALL ser `customer` sin `admin` ni `event_owner`; sin access token, un comprador invitado (ver
+`sales/guest-buyer`). Un access token inválido SHALL responder 401, sin pasar a invitado. Si todo está
+disponible SHALL responder 201 con la reserva `PENDIENTE`, sus ítems con precio, el total y `vence_en`.
 
 #### Scenario: Asientos numerados y entradas generales
 - **GIVEN** un evento a la venta, con "Platea" numerada a 15000.00 y "Campo" general a 8000.00
@@ -28,8 +28,13 @@ el precio unitario vigente, el total y `vence_en`.
 - **THEN** A1 y A2 están `RESERVADO` y "Campo" informa 197 disponibles
 
 #### Scenario: Sin sesión
-- **WHEN** se llama sin token
-- **THEN** responde 401 y no se reserva nada
+- **WHEN** un visitante sin access token reserva A1
+- **THEN** responde 201 con la reserva `PENDIENTE` a nombre de un comprador invitado y la respuesta
+  trae su token de invitado
+
+#### Scenario: Token de sesión inválido
+- **WHEN** se reserva con un access token vencido o mal firmado
+- **THEN** responde 401 y no se reserva nada ni se emite un token de invitado
 
 #### Scenario: Usuario sin rol customer
 - **GIVEN** un usuario autenticado sin el rol `customer`, o un token de servicio
@@ -38,13 +43,22 @@ el precio unitario vigente, el total y `vence_en`.
 
 #### Scenario: Un admin no reserva
 - **GIVEN** un usuario con el rol `admin`, tenga o no `customer`
-- **WHEN** intenta reservar
+- **WHEN** intenta reservar, aunque también mande un token de invitado
 - **THEN** responde 403 y no se reserva nada
 
 #### Scenario: Un event owner no reserva
 - **GIVEN** un usuario con el rol `event_owner`, tenga o no `customer`
 - **WHEN** intenta reservar
 - **THEN** responde 403 y no se reserva nada
+
+#### Scenario: Sesión e invitado a la vez
+- **GIVEN** un `customer` con sesión que además tiene una cookie de invitado
+- **WHEN** reserva
+- **THEN** la reserva queda a nombre del usuario, no del token de invitado
+
+#### Scenario: Invitados distintos por el mismo asiento
+- **WHEN** dos invitados con tokens distintos reservan A1 al mismo tiempo
+- **THEN** uno responde 201 y el otro 409 `SEATS_NOT_AVAILABLE`, y A1 queda apartado una sola vez
 
 ### Requirement: Clave de idempotencia obligatoria
 `POST /api/v1/reservations` SHALL exigir el header `Idempotency-Key` con un UUID generado por el
@@ -60,10 +74,10 @@ cliente para cada intento lógico de reserva. Sin el header SHALL responder 400
 - **THEN** responde 400 `IDEMPOTENCY_KEY_INVALID`
 
 ### Requirement: Reintentos idempotentes
-Para un mismo usuario, la misma `Idempotency-Key` con la misma solicitud SHALL devolver la reserva
-original con 200, sin crear otra ni volver a tocar el inventario, aunque la reserva ya haya
-vencido. La misma clave con otra solicitud SHALL responder 409 `IDEMPOTENCY_KEY_REUSED`. La
-clave de un usuario no afecta a otro.
+Para un mismo dueño (usuario o token de invitado), la misma `Idempotency-Key` con la misma solicitud
+SHALL devolver la reserva original con 200, sin crear otra ni volver a tocar el inventario, aunque la
+reserva ya haya vencido. La misma clave con otra solicitud SHALL responder 409
+`IDEMPOTENCY_KEY_REUSED`. La clave de un dueño no afecta a otro.
 
 #### Scenario: Reintento con la misma clave
 - **GIVEN** una reserva creada con la clave K1
@@ -85,10 +99,20 @@ clave de un usuario no afecta a otro.
 - **THEN** una responde 201, las otras cuatro responden 200 con la misma reserva, y existe una
   sola reserva con los asientos apartados una vez
 
+#### Scenario: Reintentos simultáneos de un invitado
+- **WHEN** un invitado envía 5 solicitudes simultáneas idénticas con K1 y el mismo token
+- **THEN** una responde 201, las otras cuatro responden 200 con la misma reserva, y existe una sola
+  reserva
+
 #### Scenario: Misma clave en otro usuario
 - **GIVEN** una reserva del usuario U1 creada con K1
 - **WHEN** el usuario U2 reserva otros asientos con K1
 - **THEN** responde 201 con una reserva nueva de U2
+
+#### Scenario: Misma clave en un invitado y un usuario
+- **GIVEN** una reserva de un invitado creada con K1
+- **WHEN** un `customer` con sesión reserva otros asientos con K1
+- **THEN** responde 201 con una reserva nueva del usuario
 
 #### Scenario: Reintento después de un rechazo
 - **GIVEN** una solicitud con K1 rechazada con 409 porque A1 estaba reservado
@@ -211,9 +235,10 @@ responder 422 `TOO_MANY_TICKETS`.
 - **THEN** responde 200 con la misma reserva, sin reservar de nuevo
 
 ### Requirement: Solo eventos a la venta
-Sales SHALL reservar solo entradas de eventos `HABILITADO` dentro de su ventana de ventas
-`[ventas_desde, ventas_hasta)`. Un evento desconocido SHALL responder 404 `EVENT_NOT_FOUND`, y
-uno que no está a la venta, 409 `EVENT_NOT_ON_SALE`.
+Sales SHALL reservar solo entradas de eventos `HABILITADO` dentro de su ventana de ventas efectiva
+`[ventas_desde, ventas_hasta)`, con el cierre fijo una hora antes del inicio (sin campo en catalog).
+Un evento desconocido SHALL responder 404 `EVENT_NOT_FOUND`, y uno que no está a la venta, 409
+`EVENT_NOT_ON_SALE`.
 
 #### Scenario: Evento inexistente
 - **WHEN** un `customer` reserva en el evento 999999
@@ -228,6 +253,21 @@ uno que no está a la venta, 409 `EVENT_NOT_ON_SALE`.
 - **WHEN** un `customer` reserva exactamente en `ventas_hasta`
 - **THEN** responde 409 `EVENT_NOT_ON_SALE`
 
+#### Scenario: Cierre fijo una hora antes del inicio
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un `customer` reserva a las 19:00
+- **THEN** responde 409 `EVENT_NOT_ON_SALE` y no se crea ninguna reserva
+
+#### Scenario: Un minuto antes del cierre fijo
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un `customer` reserva a las 18:59
+- **THEN** responde 201 con la reserva creada
+
+#### Scenario: Invitado en el cierre fijo
+- **GIVEN** un evento que empieza a las 20:00, con la venta abierta desde antes
+- **WHEN** un visitante sin sesión reserva a las 19:30
+- **THEN** responde 409 `EVENT_NOT_ON_SALE`, sin crear la reserva ni emitir token de invitado
+
 #### Scenario: Cancelación durante una reserva
 - **GIVEN** una sincronización que cancela el evento y una reserva del mismo evento en curso
 - **WHEN** las dos terminan
@@ -235,13 +275,18 @@ uno que no está a la venta, 409 `EVENT_NOT_ON_SALE`.
 
 ### Requirement: Consultar una reserva
 `GET /api/v1/reservations/{reservation_id}` SHALL responder 200 con el estado, los ítems, el
-total, `vence_en` y el `orden_id` de la reserva (nulo si todavía no tiene orden) a su dueño o a un
-`admin`. Una reserva inexistente o de otro usuario SHALL responder 404 `RESERVATION_NOT_FOUND`,
-sin revelar si existe; un anónimo, 401, y un token de servicio, 403.
+total, `vence_en` y el `orden_id` de la reserva (nulo si todavía no tiene orden) a su dueño, por
+sesión o por su token de invitado, o a un `admin`. Una reserva inexistente o de otro dueño SHALL
+responder 404 `RESERVATION_NOT_FOUND`, sin revelar si existe. Sin access token ni token de invitado
+SHALL responder 401, y con un token de servicio, 403.
 
 #### Scenario: Dueño de la reserva
 - **WHEN** el dueño consulta su reserva
 - **THEN** responde 200 con su estado, ítems, total y `vence_en`
+
+#### Scenario: Invitado dueño
+- **WHEN** un invitado consulta su reserva con su token de invitado y sin sesión
+- **THEN** responde 200
 
 #### Scenario: Reserva con orden
 - **GIVEN** una reserva `PROCESANDO_PAGO` con su orden
@@ -253,12 +298,25 @@ sin revelar si existe; un anónimo, 401, y un token de servicio, 403.
 - **THEN** responde 200 con `orden_id` nulo
 
 #### Scenario: Administrador
-- **WHEN** un `admin` consulta la reserva de otro usuario
+- **WHEN** un `admin` consulta la reserva de otro usuario o de un invitado
 - **THEN** responde 200
 
 #### Scenario: Otro cliente
 - **WHEN** otro `customer` consulta esa reserva
 - **THEN** responde 404 `RESERVATION_NOT_FOUND`, igual que una reserva inexistente
+
+#### Scenario: Otro invitado
+- **WHEN** un invitado consulta con su token la reserva de otro invitado o de un usuario
+- **THEN** responde 404 `RESERVATION_NOT_FOUND`
+
+#### Scenario: Usuario con la reserva de su navegador como invitado
+- **GIVEN** una reserva creada como invitado con el token T, y después se inicia sesión en ese navegador
+- **WHEN** se consulta con la sesión y el token T
+- **THEN** responde 200
+
+#### Scenario: Sin credenciales
+- **WHEN** se consulta sin access token ni token de invitado
+- **THEN** responde 401
 
 #### Scenario: Reserva inexistente
 - **WHEN** se consulta la reserva 999999
@@ -315,14 +373,19 @@ reservas vencidas.
 - **THEN** responde 201
 
 ### Requirement: Registro de intentos de reserva
-Sales SHALL registrar cada solicitud de reserva autenticada y con clave válida, con su
-resultado (`EXITO`, `REPETIDA`, `RECHAZADO` o `ERROR`), el código del rechazo y la duración, aun
-cuando la reserva se revierte. El registro no SHALL contener datos sensibles y su falla no SHALL
-revertir una reserva confirmada.
+Sales SHALL registrar cada solicitud de reserva con clave válida, de un usuario o de un invitado, con
+su resultado (`EXITO`, `REPETIDA`, `RECHAZADO` o `ERROR`), el código del rechazo, la duración y su
+dueño (el usuario, el token de invitado, o ninguno si el pedido se rechazó antes de emitir un token),
+aun cuando la reserva se revierte. El registro no SHALL contener datos sensibles, ni el token de
+invitado ni la IP, y su falla no SHALL revertir una reserva confirmada.
 
 #### Scenario: Rechazo registrado
 - **WHEN** una solicitud responde 409 `SEATS_NOT_AVAILABLE`
 - **THEN** queda un intento `RECHAZADO` con ese código, la clave y el usuario, y no hay reserva
+
+#### Scenario: Rechazo de un invitado por límite
+- **WHEN** un invitado recibe 429 `TOO_MANY_REQUESTS`
+- **THEN** queda un intento `RECHAZADO` con ese código y la clave, sin el token ni la IP
 
 #### Scenario: Reintento registrado
 - **WHEN** un reintento con la misma clave devuelve la reserva original
@@ -334,14 +397,18 @@ revertir una reserva confirmada.
 - **THEN** la respuesta sigue siendo 201 y la reserva existe
 
 ### Requirement: Eventos de dominio de las reservas
-Sales SHALL registrar `ReservaCreada` (reserva, evento, usuario, ítems y vencimiento) al crear
-una reserva y `ReservaVencida` (reserva y evento) al vencerla, en la misma transacción que el
-cambio de estado, con un id único, tipo, versión, fecha, `request_id` y sin datos sensibles. En
-la Etapa I los eventos no se publican.
+Sales SHALL registrar `ReservaCreada` (reserva, evento, usuario o `invitado: true`, ítems y
+vencimiento) al crear una reserva y `ReservaVencida` (reserva y evento) al vencerla, en la misma
+transacción que el cambio de estado, con un id único, tipo, versión, fecha, `request_id` y sin datos
+sensibles: el token de invitado nunca va en un evento. En la Etapa I los eventos no se publican.
 
 #### Scenario: Reserva creada
 - **WHEN** se crea una reserva
 - **THEN** el outbox tiene un `ReservaCreada` con su id, sin `publicado_en`
+
+#### Scenario: Reserva de un invitado
+- **WHEN** un invitado crea una reserva
+- **THEN** el `ReservaCreada` tiene `usuario_id` nulo, `invitado: true` y no contiene el token
 
 #### Scenario: Reserva rechazada
 - **WHEN** una reserva se rechaza por falta de disponibilidad
@@ -356,14 +423,23 @@ la Etapa I los eventos no se publican.
 - **THEN** el outbox tiene un `ReservaVencida` de esa reserva, uno solo
 
 ### Requirement: Integridad de las reservas en la base
-La base SHALL rechazar una reserva con un estado desconocido o dos reservas del mismo usuario con
-la misma clave, un ítem con cantidad menor que 1, un ítem con asiento y cantidad distinta de 1, el
-mismo asiento dos veces en una reserva, y un asiento `RESERVADO` que apunta a una reserva
-inexistente.
+La base SHALL rechazar una reserva con un estado desconocido, una reserva sin dueño o con dos dueños
+(usuario y token de invitado a la vez), dos reservas del mismo dueño con la misma clave, un ítem con
+cantidad menor que 1, un ítem con asiento y cantidad distinta de 1, el mismo asiento dos veces en una
+reserva, y un asiento `RESERVADO` que apunta a una reserva inexistente.
 
 #### Scenario: Clave duplicada
 - **GIVEN** una reserva del usuario U1 con la clave K1
 - **WHEN** se intenta insertar otra reserva de U1 con K1
+- **THEN** la base la rechaza
+
+#### Scenario: Clave duplicada de un invitado
+- **GIVEN** una reserva del token de invitado T con la clave K1
+- **WHEN** se intenta insertar otra reserva de T con K1
+- **THEN** la base la rechaza
+
+#### Scenario: Reserva sin dueño o con dos dueños
+- **WHEN** se intenta insertar una reserva sin usuario ni token de invitado, o con los dos
 - **THEN** la base la rechaza
 
 #### Scenario: Asiento con reserva inexistente
@@ -371,11 +447,11 @@ inexistente.
 - **THEN** la base lo rechaza
 
 ### Requirement: Reserva desde la página del evento
-Con sesión de `customer`, la página `/eventos/{evento_id}` SHALL permitir elegir asientos
-`DISPONIBLE` y cantidades de sectores generales y reservarlos; al lograrlo SHALL ir a
-`/reservas/{reserva_id}`. Sin sesión, reservar SHALL llevar al login y volver al evento. Un
-rechazo SHALL mostrarse sin perder el resto de la selección. A un usuario sin `customer`, o con
-`admin` o `event_owner`, reservar SHALL mostrarle "Tu usuario no puede comprar entradas." sin reservar nada.
+La página `/eventos/{evento_id}` SHALL permitir elegir asientos `DISPONIBLE` y cantidades de sectores
+generales y reservarlos, con sesión de `customer` o como invitado con la cookie de su token (o uno
+nuevo), e ir a `/reservas/{reserva_id}`. Un rechazo SHALL mostrarse sin perder el resto de la
+selección. Con sesión sin `customer`, o con `admin` o `event_owner`, SHALL mostrar "Tu usuario no
+puede comprar entradas." sin reservar.
 
 #### Scenario: Reserva exitosa
 - **GIVEN** un `customer` con sesión en la página de un evento a la venta
@@ -387,8 +463,19 @@ rechazo SHALL mostrarse sin perder el resto de la selección. A un usuario sin `
 - **THEN** se crea una sola reserva
 
 #### Scenario: Sin sesión
-- **WHEN** un visitante sin sesión elige asientos y presiona "Reservar"
-- **THEN** la página lo lleva al login de identity y, al volver, está en la página del evento
+- **WHEN** un visitante sin sesión ni cookie de invitado elige A1 y presiona "Reservar"
+- **THEN** se crea la reserva a nombre de un token de invitado nuevo, el navegador guarda la cookie
+  `tiketear_invitado` y la página pasa a `/reservas/{reserva_id}`, sin pasar por el login
+
+#### Scenario: Invitado con cookie
+- **GIVEN** un visitante sin sesión con una cookie de invitado vigente
+- **WHEN** reserva desde la página de un evento
+- **THEN** la reserva queda a nombre de ese token y la página pasa a `/reservas/{reserva_id}`
+
+#### Scenario: Invitado al límite de reservas activas
+- **GIVEN** un invitado con 2 reservas activas
+- **WHEN** presiona "Reservar"
+- **THEN** la página muestra que ya tiene 2 reservas sin pagar y no se crea ninguna reserva
 
 #### Scenario: Asiento tomado por otro
 - **GIVEN** A1 fue reservado por otro cliente después de cargar la página
@@ -407,15 +494,47 @@ rechazo SHALL mostrarse sin perder el resto de la selección. A un usuario sin `
 - **THEN** la página muestra "Tu usuario no puede comprar entradas." y no se crea ninguna reserva
 
 ### Requirement: Página de la reserva
-La página `/reservas/{reserva_id}` SHALL exigir sesión y mostrar a su dueño (o a un `admin`) el
-evento, los ítems con su precio, el total, el estado y el tiempo restante hasta `vence_en`. Para
-una reserva `PENDIENTE` vigente SHALL ofrecer "Pagar", que inicia el checkout y lleva al checkout
-de payments. A otro usuario SHALL mostrarle "Reserva no encontrada". Si quien presiona "Pagar" tiene `admin` o `event_owner`, SHALL
-mostrar "Tu usuario no puede comprar entradas." sin iniciar el checkout.
+La página `/reservas/{reserva_id}` SHALL mostrar a su dueño, por sesión o por la cookie de invitado,
+o a un `admin`, el evento, los ítems con su precio, el total, el estado y el tiempo restante hasta
+`vence_en`. Para una reserva `PENDIENTE` vigente SHALL ofrecer "Pagar", que lleva al checkout de
+payments; a un invitado, después de cargar sus datos y verificar su email. A quien no es el dueño
+SHALL mostrarle "Reserva no encontrada" con sesión, o llevarlo al login sin sesión.
 
 #### Scenario: Reserva vigente
 - **WHEN** el dueño abre la página de su reserva `PENDIENTE`
 - **THEN** ve los ítems, el total, el tiempo restante y el botón "Pagar" habilitado
+
+#### Scenario: Reserva vigente de un invitado
+- **WHEN** un invitado abre sin sesión la página de su reserva `PENDIENTE`, con su cookie
+- **THEN** ve los ítems, el total, el tiempo restante y el formulario con nombre, apellido, email,
+  la repetición del email y teléfono opcional, sin "Pagar"
+
+#### Scenario: Emails distintos
+- **WHEN** el invitado escribe dos emails distintos y presiona "Continuar"
+- **THEN** la página muestra "Los emails no coinciden" y no se envía ningún código
+
+#### Scenario: Código enviado
+- **WHEN** el invitado completa el formulario y presiona "Continuar"
+- **THEN** la página pide el código enviado a su email, con "Reenviar el código" habilitado a los
+  60 segundos
+
+#### Scenario: Código verificado
+- **WHEN** el invitado escribe el código correcto
+- **THEN** la página muestra su email como verificado y el botón "Pagar" habilitado
+
+#### Scenario: Código erróneo
+- **WHEN** el invitado escribe un código equivocado
+- **THEN** la página muestra "El código no es correcto" con los intentos restantes
+
+#### Scenario: Envío del código fallido
+- **GIVEN** notifications no responde
+- **WHEN** el invitado presiona "Continuar"
+- **THEN** la página muestra "No pudimos enviar el código, probá de nuevo"
+
+#### Scenario: Verificación apagada
+- **GIVEN** `SALES_VERIFICACION_EMAIL=false`
+- **WHEN** el invitado completa el formulario y presiona "Continuar"
+- **THEN** la página muestra "Pagar" habilitado sin pedir ningún código
 
 #### Scenario: Pagar
 - **WHEN** el dueño presiona "Pagar"
@@ -459,5 +578,5 @@ mostrar "Tu usuario no puede comprar entradas." sin iniciar el checkout.
 - **THEN** la página muestra "Reserva no encontrada"
 
 #### Scenario: Sin sesión
-- **WHEN** un visitante sin sesión abre `/reservas/{id}`
+- **WHEN** un visitante sin sesión, y sin la cookie de invitado dueña, abre `/reservas/{id}`
 - **THEN** la página lo lleva al login de identity

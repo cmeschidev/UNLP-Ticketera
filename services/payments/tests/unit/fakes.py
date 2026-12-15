@@ -38,6 +38,16 @@ class FakeReloj:
         self.now += timedelta(**kw)
 
 
+class FirmaFake:
+    """Token predecible para los tests: `tok-<intento_id>`."""
+
+    def firmar(self, intento_id: str) -> str:
+        return f"tok-{intento_id}"
+
+    def verificar(self, intento_id: str, token: str | None) -> bool:
+        return token == self.firmar(intento_id)
+
+
 @dataclass
 class Store:
     intentos: dict[str, IntentoDePago] = field(default_factory=dict)
@@ -244,8 +254,10 @@ class FakeGateway:
         self.caido = False
         self.abierto = False
         self.consultas = 0
+        self.pedidos: list = []
 
     def crear_cobro(self, pedido):
+        self.pedidos.append(pedido)
         if self.caido:
             raise GatewayNoDisponible("caído")
         ref = self.cobros.setdefault(pedido.clave_idempotencia, f"{self.nombre}-{len(self.cobros) + 1}")
@@ -302,6 +314,7 @@ def crear_entorno(*, porcentaje="10", fija="0", dias=7) -> Entorno:
         dias_retencion=dias,
         public_ui_url="http://localhost:3004",
         return_url_origins=ORIGENES,
+        firma=FirmaFake(),
     )
     return Entorno(store, reloj, mp, modo, deps)
 

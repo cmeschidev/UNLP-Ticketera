@@ -5,6 +5,8 @@ los casos de uso desde el `Principal` verificado. Ningún parámetro del request
 Los tokens de servicio quedan fuera porque `require_roles` no admite `servicios=True`.
 """
 
+import asyncio
+
 from fastapi import APIRouter, Depends, Query, Request, status
 
 from catalog.application.use_cases import (
@@ -54,7 +56,8 @@ RESPUESTAS_PUBLICACION = {
 @router.post(
     "/events",
     summary="Crear un evento en borrador",
-    description="Crea un borrador completo propiedad del organizador autenticado, sin sectores.",
+    description="Crea un borrador completo, con sus sectores y asientos, propiedad del organizador "
+    "autenticado, en una sola transacción.",
     status_code=status.HTTP_201_CREATED,
     response_model=EventoGestionOut,
     responses=RESPUESTAS_COLECCION,
@@ -65,7 +68,7 @@ def crear_evento(
     principal: Principal = Depends(require_roles("event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    evento = CrearEvento(contenedor.repositorio_eventos)(principal, datos.a_datos())
+    evento = CrearEvento(contenedor.repositorio_eventos)(principal, datos.a_datos(), datos.a_sectores())
     return EventoGestionOut.de(evento)
 
 
@@ -110,7 +113,9 @@ def obtener_evento(
     "/events/{evento_id}",
     summary="Editar un borrador",
     description="Solo edita borradores visibles para el solicitante; no modifica id, propietario "
-    "ni estado. Un organizador ajeno recibe 404.",
+    "ni estado. Los metadatos y los sectores se guardan en una sola transacción. Un organizador "
+    "ajeno recibe 404 y un administrador que envía `sectores` recibe 403. Omitir `fecha_fin` y "
+    "`hora_fin` conserva el fin guardado; enviarlos en null lo quita.",
     response_model=EventoGestionOut,
     responses=RESPUESTAS_EDICION,
 )
@@ -121,7 +126,15 @@ def editar_evento(
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    evento = EditarEvento(contenedor.repositorio_eventos)(principal, evento_id, datos.a_datos())
+    evento = EditarEvento(contenedor.repositorio_eventos)(
+        principal,
+        evento_id,
+        datos.a_datos(),
+        datos.a_sectores(),
+        conservar_fin=not datos.incluye_fin(),
+        conservar_ciudad=not datos.incluye_ciudad(),
+        conservar_provincia=not datos.incluye_provincia(),
+    )
     return EventoGestionOut.de(evento)
 
 
@@ -133,11 +146,15 @@ def editar_evento(
     response_model=EventoGestionOut,
     responses=RESPUESTAS_PUBLICACION,
 )
-def publicar_evento(
+async def publicar_evento(
     evento_id: str,
     request: Request,
     principal: Principal = Depends(require_roles("admin", "event_owner")),
 ) -> EventoGestionOut:
     contenedor = request.app.state.container
-    caso_de_uso = PublicarEvento(contenedor.repositorio_eventos, reloj=contenedor.reloj_publicacion)
-    return EventoGestionOut.de(caso_de_uso(principal, evento_id))
+    caso_de_uso = PublicarEvento(
+        contenedor.repositorio_eventos, reloj=contenedor.reloj_publicacion, cache=contenedor.cache_listado
+    )
+    evento = await asyncio.to_thread(caso_de_uso, principal, evento_id)
+    await contenedor.notificador_sales.notificar_publicacion(evento.id)
+    return EventoGestionOut.de(evento)

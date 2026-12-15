@@ -40,6 +40,12 @@ Idempotency-Key: orden-123
 - Sales redirige al cliente a `checkout_url`. Al terminar, payments lo devuelve a
   `return_url?intento_id=<id>&estado=<estado>`.
 - `GET /api/v1/intentos-de-pago/{intento_id}` devuelve el mismo cuerpo con el estado actual.
+- **Comprador invitado** (sin cuenta): sales manda `cliente_id` `invitado:<orden_id>` (`invitado:` solo
+  es 422). Su `checkout_url` lleva un token de checkout, `…/checkout/<id>?token=<token>`, que autoriza
+  ver y pagar ese intento sin sesión. Es siempre el mismo para el intento (HMAC con
+  `PAYMENTS_CHECKOUT_TOKEN_SECRET`, 32+ caracteres) y no se guarda: ni en la base ni en los logs, y la
+  bitácora de solicitudes enmascara `token`. Cambiar el secreto corta los checkouts de invitado
+  abiertos. Sales trata `checkout_url` como opaca.
 
 Estados: `pendiente` → `en_gateway` → `aprobado` (final). Un pago rechazado o abandonado vuelve a
 `pendiente` para reintentar con otro medio. Sin pagar, vence en `vence_en` → `vencido` (final).
@@ -48,7 +54,8 @@ Estados: `pendiente` → `en_gateway` → `aprobado` (final). Un pago rechazado 
 ### Eventos (asincrónico)
 
 Stream de Redis `payments.pago`, escrito con outbox transaccional (entrega al menos una vez:
-deduplicar por `event_id`):
+deduplicar por `event_id`). Redis conserva unos 10.000 eventos como máximo (`MAXLEN ~`); la fuente
+durable es el outbox:
 
 | `event_type` | `data` |
 |---|---|
@@ -89,7 +96,8 @@ Envoltorio: `event_id`, `event_type`, `version` (`1`), `occurred_at`, `request_i
   (`pybreaker`): 5 fallas lo abren 30 segundos. Su estado se guarda en Redis y lo comparten todos
   los procesos.
 - **Fallas inyectables** (variables al arrancar, y en caliente desde `/simulador` o
-  `PUT /api/v1/simulador/fallas/<gateway>`):
+  `PUT /api/v1/simulador/fallas/<gateway>`), guardadas en Redis en
+  `payments:simulador_de_pagos:<gateway>:fallas`:
 
   | Variable | Efecto |
   |---|---|
@@ -106,7 +114,7 @@ Envoltorio: `event_id`, `event_type`, `version` (`1`), `occurred_at`, `request_i
 | Ruta | Acceso |
 |---|---|
 | `/` | pública: lleva a la entrada de tiketeAR, `/events` de catalog |
-| `/checkout/[intento_id]` y `/checkout/[intento_id]/resultado` | el cliente de la orden |
+| `/checkout/[intento_id]` y `/checkout/[intento_id]/resultado` | el cliente de la orden (sesión); para un intento de invitado, quien tenga el token de checkout (`?token=`), sin sesión. Sin token válido: "Pago no encontrado" |
 | `/fake-gw/[gateway]/pagar/[referencia]` | página del gateway simulado |
 | `/owner/saldo` | `event_owner` |
 | `/simulador` | `admin`, con `PAYMENTS_SIMULADOR=true` |

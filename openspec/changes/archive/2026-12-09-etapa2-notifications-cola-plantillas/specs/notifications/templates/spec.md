@@ -1,0 +1,227 @@
+# Spec Delta
+
+## Purpose
+
+Define las plantillas de notificaciones que el admin administra sin desplegar. Cada plantilla declara
+sus variables, tiene una variante por canal (email y SMS) y se renderiza de forma segura con los
+parámetros de cada envío.
+
+## ADDED Requirements
+
+### Requirement: Plantilla con variables y variantes por canal
+Una plantilla SHALL tener un nombre único en kebab-case, una descripción, las variables que acepta
+(cada una requerida u opcional, y secreta o no) y al menos una variante de canal:
+- `email`, con asunto, cuerpo HTML y cuerpo de texto;
+- `sms`, con texto.
+
+Cada variante MUST usar solo variables declaradas. Una plantilla activa SHALL poder usarse en
+cualquier canal para el que tenga variante.
+
+#### Scenario: Plantilla con dos canales
+- **GIVEN** la plantilla `completar-registro` con variante `email` y variante `sms`, y la variable secreta `link`
+- **WHEN** se piden envíos de esa plantilla por `email` y por `sms`
+- **THEN** cada envío usa la variante de su canal
+
+#### Scenario: Canal sin variante
+- **GIVEN** la plantilla `cortesia-emitida` solo con variante `email`
+- **WHEN** se pide un envío de esa plantilla por `sms`
+- **THEN** el pedido se rechaza con 422 indicando que la plantilla no tiene variante para el canal
+
+### Requirement: Renderizado con parámetros
+Al renderizar, cada variable SHALL reemplazarse por el valor que trae el diccionario de parámetros del
+envío. Los valores pueden ser texto, números, booleanos, listas u objetos JSON. El cuerpo HTML MUST
+escapar los valores y SHALL quedar dentro del layout común de tiketeAR. El texto y el SMS MUST NOT
+escaparse. Un parámetro requerido ausente o un parámetro no declarado MUST rechazarse.
+
+#### Scenario: Valor con HTML
+- **GIVEN** una plantilla de email que muestra `nombre`
+- **WHEN** se envía con `nombre` = `<b>Ana</b>`
+- **THEN** el HTML muestra el texto literal `<b>Ana</b>` escapado, y el cuerpo de texto lo muestra sin cambios
+
+#### Scenario: Lista en los parámetros
+- **GIVEN** una plantilla que recorre la variable `entradas`
+- **WHEN** se envía con `entradas` = una lista de tres objetos
+- **THEN** el mensaje incluye las tres entradas
+
+#### Scenario: Parámetro requerido ausente
+- **WHEN** se pide un envío sin un parámetro que la plantilla declara requerido
+- **THEN** el pedido se rechaza con 422 nombrando el parámetro faltante
+
+#### Scenario: Parámetro no declarado
+- **WHEN** se pide un envío con un parámetro que la plantilla no declara
+- **THEN** el pedido se rechaza con 422 nombrando el parámetro desconocido
+
+### Requirement: Renderizado seguro
+Las plantillas SHALL renderizarse en un entorno restringido: una plantilla MUST NOT poder acceder a
+atributos internos de Python, archivos, variables de entorno ni otros objetos que no sean sus
+parámetros. Un SMS renderizado MUST NOT superar los 480 caracteres.
+
+#### Scenario: Plantilla que intenta escapar del sandbox
+- **WHEN** un admin guarda una plantilla que accede a `__class__` o a atributos internos
+- **THEN** se rechaza con 422 por expresión no permitida, o el render falla sin exponer datos
+
+#### Scenario: SMS demasiado largo
+- **WHEN** se pide un SMS cuyo texto renderizado supera los 480 caracteres
+- **THEN** el pedido se rechaza con 422 indicando el largo
+
+### Requirement: Consulta de plantillas
+`GET /api/v1/plantillas` SHALL listar las plantillas con nombre, descripción, canales, estado
+(activa o no), si es del sistema y versión. `GET /api/v1/plantillas/{nombre}` SHALL devolver la
+plantilla completa con sus variables y variantes. Ambos endpoints son solo para el rol `admin`.
+
+#### Scenario: Admin lista las plantillas
+- **GIVEN** un admin autenticado
+- **WHEN** consulta `GET /api/v1/plantillas`
+- **THEN** recibe 200 con `cortesia-emitida` y `completar-registro`, marcadas como del sistema
+
+#### Scenario: Plantilla inexistente
+- **WHEN** un admin consulta `GET /api/v1/plantillas/no-existe`
+- **THEN** responde 404
+
+#### Scenario: Usuario sin rol admin
+- **WHEN** un `customer` o un token de servicio consulta `GET /api/v1/plantillas`
+- **THEN** responde 403
+
+### Requirement: Alta de plantillas
+`POST /api/v1/plantillas` SHALL crear una plantilla activa en la versión 1 y responder 201, solo
+para el rol `admin`. La plantilla MUST validarse antes de guardarse: nombre en kebab-case y único,
+al menos una variante, sintaxis correcta y solo variables declaradas. Si no es válida responde 422;
+si el nombre ya existe, 409.
+
+#### Scenario: Alta de una plantilla de SMS
+- **GIVEN** un admin autenticado
+- **WHEN** crea `recordatorio-evento` con las variables `evento_nombre` y `inicio_evento` y una variante `sms`
+- **THEN** responde 201 con la plantilla en la versión 1 y queda disponible para envíos por `sms`
+
+#### Scenario: Variante con una variable no declarada
+- **WHEN** un admin crea una plantilla cuyo HTML usa `{{ apellido }}` sin declararla
+- **THEN** responde 422 nombrando `apellido`
+
+#### Scenario: Sintaxis inválida
+- **WHEN** un admin crea una plantilla con `{{ nombre` sin cerrar
+- **THEN** responde 422 indicando la variante y el error de sintaxis
+
+#### Scenario: Nombre repetido
+- **WHEN** un admin crea una plantilla con un nombre que ya existe
+- **THEN** responde 409
+
+#### Scenario: Altas simultáneas con el mismo nombre
+- **WHEN** llegan a la vez dos altas con el nombre `promo-verano`
+- **THEN** una responde 201, la otra 409, y existe una sola plantilla con ese nombre
+
+### Requirement: Modificación con control de versión
+`PUT /api/v1/plantillas/{nombre}` SHALL reemplazar la descripción, las variables y las variantes,
+solo para el rol `admin`. El cuerpo MUST incluir la `version` que el admin leyó. Si no coincide con
+la actual responde 409; si coincide, guarda e incrementa la versión. Las validaciones del alta valen
+también acá. En una plantilla del sistema MUST NOT quitarse variables ni variantes que usan las reglas.
+
+#### Scenario: Modificación exitosa
+- **GIVEN** `recordatorio-evento` en la versión 1
+- **WHEN** un admin la modifica enviando `version` 1
+- **THEN** responde 200 con la versión 2, y los envíos siguientes usan el texto nuevo
+
+#### Scenario: Versión desactualizada
+- **GIVEN** `recordatorio-evento` en la versión 2
+- **WHEN** un admin envía una modificación con `version` 1
+- **THEN** responde 409 sin cambiar la plantilla
+
+#### Scenario: Modificaciones simultáneas
+- **WHEN** dos admins modifican a la vez `recordatorio-evento` con la misma `version`
+- **THEN** una responde 200 y la otra 409, y la versión sube una sola vez
+
+#### Scenario: Plantilla del sistema sin la variante que usa una regla
+- **WHEN** un admin modifica `cortesia-emitida` quitando su variante `email`
+- **THEN** responde 409 porque la regla del evento `sales.cortesia.emitida` la usa
+
+### Requirement: Desactivación de plantillas
+`DELETE /api/v1/plantillas/{nombre}` SHALL desactivar la plantilla sin borrarla (responde 204), solo
+para el rol `admin`. Una plantilla inactiva MUST NOT aceptar envíos nuevos. Las plantillas del
+sistema MUST NOT desactivarse (409). `PUT` con `activa: true` SHALL reactivarla.
+
+#### Scenario: Desactivar una plantilla
+- **GIVEN** `recordatorio-evento` activa
+- **WHEN** un admin la desactiva
+- **THEN** responde 204 y un pedido de envío con esa plantilla responde 422 por plantilla inactiva
+
+#### Scenario: Plantilla del sistema
+- **WHEN** un admin intenta desactivar `completar-registro`
+- **THEN** responde 409 y la plantilla sigue activa
+
+### Requirement: Vista previa
+`POST /api/v1/plantillas/{nombre}/vista-previa` SHALL renderizar la variante del canal indicado con
+los parámetros del cuerpo, sin encolar ni enviar nada, y devolver asunto, HTML y texto (email) o el
+texto (SMS). Es solo para el rol `admin`. Con parámetros inválidos responde 422.
+
+#### Scenario: Vista previa de un email
+- **WHEN** un admin pide la vista previa de `cortesia-emitida` por `email` con sus tres parámetros
+- **THEN** responde 200 con el asunto y el HTML renderizados, y no se registra ningún envío
+
+#### Scenario: Vista previa con un parámetro faltante
+- **WHEN** un admin pide la vista previa sin `link_registro`
+- **THEN** responde 422 nombrando el parámetro
+
+### Requirement: Plantillas del sistema precargadas
+Al migrar, la base SHALL quedar con las plantillas `cortesia-emitida` y `completar-registro`
+marcadas como del sistema, con el contenido que tenían en el código. `completar-registro` suma
+una variante `sms`. La carga MUST ser idempotente y MUST NOT pisar cambios del admin.
+
+#### Scenario: Base nueva
+- **GIVEN** una base sin migrar
+- **WHEN** el servicio arranca y aplica las migraciones
+- **THEN** existen las dos plantillas del sistema en la versión 1
+
+#### Scenario: Plantilla del sistema ya modificada
+- **GIVEN** `cortesia-emitida` modificada por un admin a la versión 3
+- **WHEN** el servicio se reinicia
+- **THEN** la plantilla conserva la versión 3 y su contenido
+
+### Requirement: Logo de tiketeAR en los mails
+El HTML de todo mail SHALL ir dentro del layout común de tiketeAR, con el logo de tiketeAR en el
+encabezado. El logo MUST viajar como imagen PNG adjunta en línea en el mismo mail, sin depender de una
+URL externa, y llevar `alt="tiketeAR"`. El texto de cada SMS SHALL empezar con `tiketeAR: `.
+
+#### Scenario: Mail con el logo
+- **GIVEN** el sistema levantado con `docker compose up`
+- **WHEN** se entrega cualquier mail
+- **THEN** en la bandeja de Mailpit el mail muestra el logo de tiketeAR en el encabezado, y el mensaje incluye la imagen como parte en línea referenciada desde el HTML
+
+#### Scenario: Cliente que bloquea imágenes
+- **WHEN** el cliente de correo no muestra imágenes
+- **THEN** el encabezado muestra el texto alternativo `tiketeAR`
+
+#### Scenario: Prefijo del SMS
+- **WHEN** se entrega un SMS de cualquier plantilla
+- **THEN** el texto recibido empieza con `tiketeAR: `
+
+### Requirement: Editor de plantillas
+La interfaz de notifications SHALL ofrecer al rol `admin` un editor de plantillas: la lista en
+`/plantillas`, el alta en `/plantillas/nueva` y la edición en `/plantillas/{nombre}`. Permite editar
+descripción, variables y variantes por canal con vista previa, guardar con control de versión y
+activar o desactivar. Aplica las mismas validaciones que la API. Sin el rol `admin` MUST mostrar
+"sin permiso".
+
+#### Scenario: Crear una plantilla desde el editor
+- **GIVEN** un admin con sesión en `http://localhost:3005/plantillas`
+- **WHEN** crea `recordatorio-evento` con una variable y una variante `sms`, y guarda
+- **THEN** la plantilla aparece en la lista en la versión 1
+
+#### Scenario: Vista previa con el logo
+- **WHEN** un admin edita una variante `email` y carga parámetros de ejemplo
+- **THEN** la vista previa muestra el HTML renderizado dentro del layout, con el logo de tiketeAR, sin ejecutar scripts
+
+#### Scenario: Error de validación en el editor
+- **WHEN** un admin guarda una variante que usa una variable no declarada
+- **THEN** el editor muestra el error junto a esa variante y no guarda
+
+#### Scenario: Conflicto de versión
+- **GIVEN** dos admins editando la misma plantilla
+- **WHEN** el segundo guarda después del primero
+- **THEN** el editor avisa que la plantilla cambió, no pisa los cambios del primero y conserva lo que escribió el segundo
+
+#### Scenario: Plantilla del sistema
+- **WHEN** un admin abre `completar-registro`
+- **THEN** puede editarla, pero la acción de desactivar no está disponible
+
+#### Scenario: Usuario sin permiso
+- **WHEN** un `customer` abre `/plantillas`
+- **THEN** la página muestra "sin permiso" y no lista plantillas

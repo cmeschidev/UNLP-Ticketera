@@ -4,6 +4,7 @@ La base se aprovisiona con `ticketera-db` (usuario y schema `notifications`) y s
 `reflex db migrate`, igual que en el contenedor.
 """
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
 
 from notifications.container import Container
+from notifications.infrastructure.models import PlantillaRow
 from notifications.infrastructure.redis_client import crear_cliente_redis
 from notifications.presentation.api.app import create_app
 from notifications.settings import NotificationsSettings
@@ -27,7 +29,23 @@ from ticketera_dbtools.provision import connect_admin
 
 SERVICE_DIR = Path(__file__).resolve().parents[2]
 KEYPAIR = generate_keypair("k-int")
-TABLES = ("notificacion", "idempotencia_envio", "log_entry")
+TABLES = ("notificacion", "idempotencia_envio", "log_entry", "plantilla")
+MIGRACION_COLA = SERVICE_DIR / "alembic" / "versions" / "9c3e5b7a2d41_cola_y_plantillas.py"
+MIGRACION_COMPRA = SERVICE_DIR / "alembic" / "versions" / "b7e4d2a9c513_plantillas_de_compra.py"
+MIGRACION_IDENTITY = SERVICE_DIR / "alembic" / "versions" / "d4a1f7c3e925_plantillas_de_identity.py"
+
+
+def _modulo(ruta: Path):
+    spec = importlib.util.spec_from_file_location(ruta.stem, ruta)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def sembrar_plantillas_del_sistema(conn) -> None:
+    """Las doce plantillas del sistema, como las dejan las migraciones."""
+    for migracion in (MIGRACION_COLA, MIGRACION_COMPRA, MIGRACION_IDENTITY):
+        _modulo(migracion).sembrar(conn, PlantillaRow.__table__)
 
 
 def run_migrations(database_url: str) -> subprocess.CompletedProcess:
@@ -69,9 +87,10 @@ def engine(database_url) -> Iterator[Engine]:
 
 @pytest.fixture
 def db(engine) -> Engine:
-    """La base migrada y vacía al empezar cada test."""
+    """La base migrada al empezar cada test: sin envíos y solo con las plantillas del sistema."""
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {', '.join(TABLES)}"))
+        sembrar_plantillas_del_sistema(conn)
     return engine
 
 

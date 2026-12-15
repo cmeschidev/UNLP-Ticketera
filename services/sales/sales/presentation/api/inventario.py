@@ -1,9 +1,10 @@
 """Inventario de eventos:
 
 - `PUT /api/v1/events/{event_id}/inventory`: "sincronizá ya" de un evento (solo servicios con el rol
-  `sales:inventario`). Sales busca el evento en el listado público de catalog y lo aplica con la
-  misma sincronización que el ciclo periódico (design D4 de etapa1-sales-eventos-catalog).
-- `GET /api/v1/events/{event_id}/availability`: disponibilidad pública, sin caché.
+  `sales:inventario`). Sales consulta el evento por id en catalog y lo aplica con la misma
+  sincronización que el ciclo periódico (design D4 de etapa1-sales-eventos-catalog).
+- `GET /api/v1/events/{event_id}/availability`: disponibilidad pública. Lee la copia de Redis
+  (TTL 5 s) o, sin copia, la base; responde `Cache-Control: no-store`.
 """
 
 import asyncio
@@ -12,7 +13,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from sales.application.inventario import ConsultarDisponibilidad, Disponibilidad, SincronizarInventario
+from sales.application.inventario import Disponibilidad
 from sales.domain.errores import (
     CatalogoNoDisponible,
     CatalogoRechazo,
@@ -82,7 +83,8 @@ async def sincronizar_inventario(
 ):
     c = request.app.state.container
     try:
-        r = await asyncio.to_thread(SincronizarInventario(c.uow).ejecutar, event_id, c.catalogo())
+        catalogo = await c.catalogo()
+        r = await asyncio.to_thread(c.sincronizar_inventario().ejecutar, event_id, catalogo)
     except ErrorDeSales as exc:
         log.warning(
             "sincronizacion_rechazada", evento_id=event_id, code=exc.code, motivo=str(exc), cliente=principal.user_id
@@ -106,7 +108,7 @@ def _disponibilidad_out(d: Disponibilidad) -> DisponibilidadOut:
         inicia_en=inv.inicia_en,
         finaliza_en=inv.finaliza_en,
         ventas_desde=inv.ventas.desde,
-        ventas_hasta=inv.ventas.hasta,
+        ventas_hasta=inv.cierra_venta_en,
         a_la_venta=d.a_la_venta,
         sectores=[
             SectorOut(
@@ -134,15 +136,17 @@ def _disponibilidad_out(d: Disponibilidad) -> DisponibilidadOut:
     "/{event_id}/availability",
     tags=["disponibilidad"],
     summary="Disponibilidad de un evento",
-    description="Disponibilidad por sector y, en los numerados, cada asiento con su estado. Público y "
-    "sin caché (`Cache-Control: no-store`): siempre se lee de la base de sales. Solo consulta, no reserva.",
+    description="Disponibilidad por sector y, en los numerados, cada asiento con su estado. Público. "
+    "Sale de una copia en Redis de hasta 5 s, que se reescribe después de cada cambio de inventario; si "
+    "Redis no responde, se lee la base de sales. La respuesta es `Cache-Control: no-store`: ni el navegador "
+    "ni un proxy la guardan. Solo consulta, no reserva: la reserva siempre valida contra la base.",
     response_model=DisponibilidadOut,
     responses={404: _respuesta("EVENT_NOT_FOUND", "sales no tiene el evento")},
 )
 async def disponibilidad(event_id: EventId, request: Request, response: Response):
     c = request.app.state.container
     try:
-        d = await asyncio.to_thread(ConsultarDisponibilidad(c.lectura).ejecutar, event_id)
+        d = await asyncio.to_thread(c.consultar_disponibilidad().ejecutar, event_id)
     except EventoNoEncontrado as exc:
         return _error(exc, NO_STORE)
     response.headers.update(NO_STORE)

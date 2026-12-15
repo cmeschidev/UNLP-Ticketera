@@ -10,24 +10,33 @@ El sistema es un monorepo de microservicios en Python ([Reflex](https://reflex.d
 interfaz y el backend), con PostgreSQL (un schema y un usuario por servicio) y Redis, y se
 levanta completo con Docker.
 
+Ver [Arquitectura de la Etapa II](docs/arquitectura.md) y el
+[registro de validación de Recommendations](docs/validacion-recommendations-etapa2.md).
+
 ## Estructura del monorepo
 
 ```text
 .
 ├── docker-compose.yml        # sistema completo: PostgreSQL, Redis, db-init y los servicios
 ├── .env.example              # variables configurables y sus valores por defecto
+├── simulador.env.example     # entorno separado del simulador de carga (proyecto ticketera-sim)
 ├── pyproject.toml, uv.lock   # workspace uv (raíz virtual, sin código propio)
 ├── services/                 # un microservicio por carpeta
 │   ├── identity/             # usuarios, sesiones y roles (interfaz :3001, API :8001)
 │   ├── catalog/              # eventos, lugares y precios (interfaz :3002, API :8002)
 │   ├── sales/                # reservas, compras y entradas (interfaz :3003, API :8003)
 │   ├── payments/             # cobros y devoluciones (interfaz :3004, API :8004)
-│   └── notifications/        # avisos por email (interfaz :3005, API :8005)
+│   ├── notifications/        # avisos por email y SMS con plantillas (interfaz :3005, API :8005)
+│   ├── recommendations/      # motor, preferencias y vistas (interfaz :3006, API :8006)
+│   ├── simulador/            # simulador de carga con Locust (perfil simulador, interfaz :8089)
+│   └── dashboard/            # estado del sistema, solo admin (interfaz :3007, API :8007)
 ├── assets/                   # logo, favicon y estilos comunes a todas las interfaces
 ├── packages/
 │   ├── ticketera-assets/     # copia assets/ a la interfaz Reflex de cada servicio
 │   ├── ticketera-auth/       # autenticación y autorización con los JWT de identity
 │   ├── ticketera-dbtools/    # comando ticketera-db: usuario y schema por servicio
+│   ├── ticketera-estadisticas/ # contrato del estado y las estadísticas que lee el dashboard
+│   ├── ticketera-eventos-ar/ # dataset de espectáculos de Argentina y comando cargar-eventos
 │   ├── ticketera-logging/    # logging estructurado y bitácora de solicitudes HTTP
 │   └── ticketera-ui/         # logo, menú de usuario y navegación compartidos por las interfaces
 ├── docker/platform-tools/    # imagen del contenedor db-init
@@ -74,6 +83,8 @@ docker compose build catalog
 docker compose build sales
 docker compose build payments
 docker compose build notifications
+docker compose build recommendations
+docker compose build dashboard
 docker compose up --wait
 ```
 
@@ -94,10 +105,16 @@ docker compose up --wait
 | `payments` (API) | 8004 | `PAYMENTS_API_PORT` | `http://localhost:8004/docs` (Swagger) |
 | `notifications` (interfaz) | 3005 | `NOTIFICATIONS_UI_PORT` | `http://localhost:3005` |
 | `notifications` (API) | 8005 | `NOTIFICATIONS_API_PORT` | `http://localhost:8005/docs` (Swagger) |
+| `recommendations` (interfaz propia) | 3006 | `RECOMMENDATIONS_UI_PORT` | `http://localhost:3006`; la UI de recomendaciones para compradores está en Catalog |
+| `recommendations` (API) | 8006 | `RECOMMENDATIONS_API_PORT` | `http://localhost:8006/docs` (Swagger) |
+| `dashboard` (interfaz) | 3007 | `DASHBOARD_UI_PORT` | `http://localhost:3007` (solo admin) |
+| `dashboard` (API) | 8007 | `DASHBOARD_API_PORT` | `http://localhost:8007/docs` (Swagger) |
 | `mailpit` (mail simulado) | 8025 | `MAILPIT_UI_PORT` | `http://localhost:8025` (bandeja de entrada) |
+| `redisinsight` (inspector de Redis, opcional) | 5540, solo en localhost | `REDISINSIGHT_PORT` | `http://localhost:5540`; arranca solo con `--profile herramientas` (paso 24) |
+| `simulador` (Locust, solo con el perfil `simulador`) | 8089, solo en `127.0.0.1` | `SIMULADOR_PORT` | `http://127.0.0.1:8089`; en su entorno separado, `http://127.0.0.1:18089` |
 
 Cada microservicio tiene un número de orden N (`identity` = 1, `catalog` = 2, `sales` = 3,
-`payments` = 4, `notifications` = 5) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
+`payments` = 4, `notifications` = 5, `recommendations` = 6, `dashboard` = 7) y usa el puerto `300N` para su interfaz Reflex y `800N` para su API (Swagger en
 `http://localhost:800N/docs`).
 
 ### Usuarios demo
@@ -135,7 +152,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    docker compose ps -a
    ```
 
-   `db`, `redis`, `identity`, `catalog`, `sales`, `payments`, `notifications` y `mailpit` aparecen
+   `db`, `redis`, `identity`, `catalog`, `sales`, `payments`, `notifications`, `dashboard` y `mailpit` aparecen
    como `Up ... (healthy)` y
    `db-init` como `Exited (0)`.
 
@@ -186,7 +203,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
    3. El evento quedó publicado en Redis Streams:
 
       ```bash
-      docker compose exec redis redis-cli XRANGE identity:events:usuario - +
+      docker compose exec redis redis-cli XRANGE identity.usuario - +
       ```
 
       La salida incluye un mensaje con `event_type` `RolAsignado` y su `data` (`user_id`, `rol`,
@@ -456,28 +473,44 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
 
     `docker compose down -v` deja todo como al principio.
 
-17. Notificaciones por email (`notifications` y la bandeja simulada de Mailpit):
+17. Notificaciones por email y SMS (`notifications`, Mailpit y el gateway SMS simulado):
     1. Envío directo, el que usará identity para el link de completar el registro. Pedir el token de
-       servicio del cliente `identity` y enviar un mail de prueba:
+       servicio del cliente `identity` y encolar un mail y un SMS de prueba:
 
        ```bash
        TOKEN=$(curl -s -u identity:dev-identity-secret-change-me -d grant_type=client_credentials          http://localhost:8001/api/v1/oauth/token | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
-       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "destinatario": {"user_id": "u-prueba", "email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-1" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "email", "destinatario": {"email": "ana@ejemplo.com"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc", "nombre": "Ana"}}'
+       curl -s -X POST http://localhost:8005/api/v1/envios -H "Authorization: Bearer $TOKEN"          -H "Idempotency-Key: prueba-2" -H "Content-Type: application/json"          -d '{"plantilla": "completar-registro", "canal": "sms", "destinatario": {"telefono": "+5492215550101"}, "parametros": {"link": "http://localhost:3001/completar-registro/abc"}}'
        ```
 
-       Responde 201 con `"estado": "enviada"`, y el mail "Completá tu registro en tiketeAR" aparece en
-       `http://localhost:8025`. Repetir el pedido con la misma `Idempotency-Key` devuelve el mismo
-       `envio_id` sin mandar otro mail.
-    2. Con el admin logueado, `http://localhost:3005/envios` lista el envío como `enviada`, con el
-       parámetro `link` como `[redactado]`: el link no se guarda.
-    3. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa II. Se puede simular
+       Cada pedido responde 202 con `"estado": "pendiente"`. En un par de segundos el mail "Completá tu
+       registro en tiketeAR", con el logo, aparece en `http://localhost:8025`, y el SMS en
+       `http://localhost:3005/fake-sms`. Repetir un pedido con la misma `Idempotency-Key` devuelve el
+       mismo `envio_id` sin mandar otro mensaje.
+    2. Con el admin logueado, `http://localhost:3005/envios` lista los dos envíos como `enviada`, con
+       su canal y el parámetro `link` como `[redactado]`: el link no queda en claro.
+    3. Resiliencia: `docker compose stop mailpit`, encolar otro mail (responde 202 igual) y ver en
+       `/envios` que queda `pendiente` con el error del SMTP y los intentos. `docker compose start
+       mailpit`: en el próximo reintento pasa a `enviada`. En `/fake-sms`, marcar "Caído (503)" y
+       guardar tiene el mismo efecto sobre los SMS, sin frenar los mails.
+    4. Plantillas: `http://localhost:3005/plantillas` lista las doce del sistema: `completar-registro`,
+       `cortesia-emitida`, `verificacion-email`, `compra-confirmada`, `recuperar-contrasena` y los avisos
+       de identity (`bienvenida`, `contrasena-restablecida`, `solicitud-rol-nueva`, `solicitud-rol-aprobada`,
+       `solicitud-rol-rechazada`, `rol-actualizado` y `cuenta-estado`). "Nueva plantilla" permite crear, por ejemplo, `recordatorio-evento` con la
+       variable `evento` y una variante SMS `Mañana es {{ evento }}`, previsualizarla y guardarla en
+       la versión 1. La vista previa de una variante email muestra el mail con el logo. Una variable no
+       declarada se marca junto al campo y no se guarda. Lo mismo está en la API
+       (`/api/v1/plantillas`, ver Swagger).
+    5. Aviso por evento: sales publicará `sales.cortesia.emitida` en la Etapa III, y hasta entonces
+       notifications no lee ese stream. Para probarlo, levantar notifications con
+       `NOTIFICATIONS_CONSUMIR_ETAPA_III=true docker compose up -d notifications` y simular el evento
        con `docker compose exec redis redis-cli XADD sales.cortesia '*' event_id e-1 event_type
        sales.cortesia.emitida version 1 occurred_at 2026-11-22T12:00:00Z request_id "" data
        '{"entrada_id":"en-1","evento_id":"ev-1","evento_nombre":"Recital","inicio_evento":"2026-12-01T21:00:00-03:00","user_id":"u-prueba","owner_id":"u-owner"}'`.
-       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Hasta que identity
-       exponga el contacto de los usuarios (`GET /api/v1/usuarios/{id}/contacto`, en un change de
-       identity), identity responde 404 y la notificación termina `fallida` con
-       `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
+       Aparece en `/envios` una sola vez aunque se repita el mismo `event_id`. Identity ya expone el
+       contacto en `GET /api/v1/users/{id}/contact`, pero notificaciones todavía lo pide en la ruta
+       vieja hasta `etapa2-notifications-avisos-identity`: identity responde 404 y la notificación
+       termina `fallida` con `destinatario_inexistente`. Con identity detenido, en cambio, queda `pendiente` y se reintenta.
 18. Menú de usuario (todas las interfaces, [mockup](docs/mockups/platform/menu-usuario.svg)). El header
     de cada servicio empieza con el logo, que lleva al catálogo, conserva sus elementos propios y
     termina con un ícono de persona:
@@ -524,7 +557,7 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        ```
 
     4. Los eventos, sin el resumen ni el link:
-       `docker compose exec redis redis-cli XRANGE identity:events:solicitud_rol - +`.
+       `docker compose exec redis redis-cli XRANGE identity.solicitud_rol - +`.
 
 20. Navegación (todas las interfaces). La entrada a tiketeAR es `http://localhost:3002/events`:
     1. La `/` de cada interfaz, de `http://localhost:3001` a `http://localhost:3005`, lleva a la entrada,
@@ -537,11 +570,143 @@ Si un puerto ya está en uso, crear un archivo `.env` en la raíz (por ejemplo c
        registrarse se vuelve a esa página.
     4. Con sesión, `http://localhost:3001/login` lleva a la página de inicio.
 
+21. Carga del dataset de eventos ([`ticketera-eventos-ar`](packages/ticketera-eventos-ar/README.md)).
+    Es opcional y se pide aparte, con el sistema levantado. Lo corre el contenedor `db-init`:
+
+    ```bash
+    docker compose run --rm db-init cargar-eventos --eventos 10 --corrida demo1
+    ```
+
+    Para cargar los 31 eventos del dataset, `--todos` en lugar de `--eventos 10`.
+
+    1. El resumen informa 9 publicados y 1 borrador (5 % por defecto, redondeado), 0 fallidos y la ruta del
+       registro. Los publicados aparecen en `http://localhost:3002/events`, en las próximas semanas.
+    2. Repetir el mismo comando informa `salteados: 10` y no crea nada nuevo.
+    3. En `packages/ticketera-eventos-ar`, `uv run pytest -k versionado` pasa: el SQLite versionado tiene
+       el mismo contenido que el que se ensambla de las instantáneas.
+
+22. Recuperación de contraseña (`identity`, con notificaciones y Mailpit). La plantilla
+    `recuperar-contrasena` es del sistema: la carga la migración de notifications.
+    1. En `http://localhost:3001/login`, "¿Olvidaste tu contraseña?" lleva a `/recuperar`. Con
+       `cliente@ticketera.local` se ve "Si el email corresponde a una cuenta, te mandamos un link…", y en
+       `http://localhost:8025` aparece el mail con el link. Con un email que no existe se ve el mismo
+       mensaje y no llega nada.
+    2. El link abre `/restablecer`: con dos contraseñas iguales de 8 caracteres o más, lleva al login con
+       "Contraseña actualizada. Iniciá sesión.". La contraseña vieja ya no sirve, la sesión que estaba
+       abierta en otro navegador se cierra al renovarse y el link no sirve una segunda vez.
+    3. El evento sale por `identity.usuario` con solo el `user_id`:
+       `docker compose exec redis redis-cli XRANGE identity.usuario - +` muestra `ContrasenaRestablecida`.
+    4. Pedir otro link enseguida muestra el mismo mensaje, pero no llega un segundo mail en el minuto. Más
+       de 10 pedidos por minuto desde la misma IP muestran "Demasiados pedidos".
+    5. Con `docker compose stop notifications`, el pedido muestra el mismo mensaje y no deja un link
+       vigente; al volver a levantarlo, se puede pedir de nuevo enseguida.
+    6. Los servicios leen el contacto de un usuario con el cliente `notifications`:
+
+       ```bash
+       TOKEN=$(curl -s -u notifications:dev-notifications-secret-change-me -d grant_type=client_credentials \
+         http://localhost:8001/api/v1/oauth/token | sed 's/.*"access_token":"\([^"]*\)".*/\1/')
+       curl -s -H "Authorization: Bearer $TOKEN" 'http://localhost:8001/api/v1/users/contacts?role=admin'
+       ```
+
+       Responde la lista con `admin@ticketera.local`. `GET /api/v1/users/{id}/contact` devuelve el email
+       y el nombre de una cuenta, y sin ese cliente responde 403.
+
+23. Avisos de identity por email (`notifications`, con identity y Mailpit en `http://localhost:8025`):
+    1. Registrarse en `http://localhost:3001/registro` con un email nuevo, por ejemplo
+       `lucia@ejemplo.com`: llega "Te damos la bienvenida a tiketeAR" con un botón a
+       `http://localhost:3002/events`. Los usuarios demo no recibieron bienvenida al arrancar.
+    2. Pedir para Lucía el rol de organizador con el token de catalog, como en el paso 19.1 pero con su
+       email en `?email=lucia@`. A `admin@ticketera.local` le llega "Nueva solicitud de rol: organizador
+       de eventos", con el nombre y el email de Lucía y un botón a `http://localhost:3001/admin/solicitudes`.
+    3. Aprobarla ahí como `admin@ticketera.local` / `admin1234`: a Lucía le llega un solo mail, "Te
+       aprobaron el rol de organizador de eventos" (no otro de "Ahora tenés el rol…").
+    4. Recuperar la contraseña de Lucía como en el paso 22: llega "Restablecé tu contraseña de tiketeAR"
+       y, después de cambiarla, "Cambiaste tu contraseña de tiketeAR" con un botón al login.
+    5. Como admin, en `http://localhost:3005/plantillas/bienvenida`, "Desactivar": un registro nuevo ya no
+       recibe bienvenida y `/envios` no la muestra. "Activar" la vuelve a mandar en los registros
+       siguientes. En `completar-registro` el botón está deshabilitado: la piden otros servicios.
+
+24. Inspector de Redis (opcional, [RedisInsight](https://github.com/redis/RedisInsight)). Sirve para
+    mirar los streams, la cola de notifications, los locks y la caché; también permite modificar y
+    borrar claves del Redis que comparten todos los servicios, así que se usa solo para mirar:
+    1. Levantarlo sobre el sistema que ya está corriendo:
+       `docker compose --profile herramientas up -d --wait`. Queda `healthy` y solo escucha en
+       `http://localhost:5540` (no desde otras máquinas de la red).
+    2. Al abrirlo por primera vez pide aceptar los términos de su licencia (SSPL): cada persona los
+       acepta en la pantalla. Después aparece la conexión `ticketera`, sin configurar nada.
+    3. En `ticketera`, el stream `identity.usuario` muestra los `UsuarioRegistrado` y, en la pestaña de
+       grupos de consumidores, el grupo `notifications`. `notifications:cola` es el aviso de encolado
+       de notifications.
+    4. `docker compose --profile herramientas stop redisinsight` lo detiene sin tocar el resto. El
+       `docker compose down -v` de abajo también lo borra, con su configuración.
+
+25. Simulador de carga (`simulador`, en su propio proyecto `ticketera-sim`, sin tocar este entorno; detalle
+    en [services/simulador/README.md](services/simulador/README.md)):
+    1. `docker compose --profile simulador config --services` lista `simulador`, y
+       `docker compose config --services` no: sin el perfil, el simulador no se crea.
+    2. Levantar el entorno separado, cargarle eventos y esperar un minuto (sales los copia de catalog cada
+       60 s):
+
+       ```bash
+       cp simulador.env.example simulador.env
+       docker compose -p ticketera-sim --env-file simulador.env up --build --wait
+       docker compose -p ticketera-sim --env-file simulador.env run --rm db-init cargar-eventos --eventos 200
+       ```
+
+    3. Una corrida corta sin interfaz termina con código 0, informa en el log que "la corrida cumple los
+       umbrales" y deja `resultados-simulador/prueba1.html` y los CSV:
+
+       ```bash
+       LOCUST_HEADLESS=true LOCUST_USERS=50 LOCUST_SPAWN_RATE=10 LOCUST_RUN_TIME=60s SIM_CORRIDA=prueba1 \
+         docker compose -p ticketera-sim --env-file simulador.env --profile simulador run --rm simulador
+       ```
+
+    4. Con `docker compose -p ticketera-sim --env-file simulador.env --profile simulador up simulador`, la
+       interfaz de Locust responde en `http://127.0.0.1:18089`.
+    5. Sin `SIM_ENTORNO=simulador` (por ejemplo, `docker compose --profile simulador run --rm simulador` en
+       este entorno), el simulador no arranca y explica cómo levantar el entorno separado.
+    6. `docker compose -p ticketera-sim --env-file simulador.env --profile simulador down -v` borra el
+       entorno del simulador y deja intactos los datos de este.
+
+26. Dashboard de estado del sistema (solo admin):
+    1. Como `admin@ticketera.local` / `admin1234`, el menú de usuario muestra "Dashboard", que lleva a
+       `http://localhost:3007`. La página lista identity, catalog, sales, payments y notifications como
+       disponibles, cada uno con `postgres` y `redis` en `ok`, recommendations disponible con `postgres`
+       en `ok`, y el mail en `ok`.
+       - Identity muestra sus indicadores: con los usuarios demo, 3 usuarios activos, 0 desactivados,
+         la tabla por rol (`admin`, `customer` y `event_owner`, 1 cada uno), 0 solicitudes pendientes y
+         0 eventos sin publicar.
+       - Notifications muestra los envíos pendientes, el pendiente más antiguo (en minutos), los
+         enviados y fallidos de las últimas 24 h y la tabla por canal (`email` y `sms`). Además suma las
+         dependencias `smtp`, `sms` e `identity` en `ok`, según sus circuit breakers. Una compra o un
+         registro suma un envío en `enviadas_24h` y en la fila `email`.
+       - Los servicios que todavía no publican `GET /api/v1/estadisticas` dicen "todavía no publica
+         estadísticas".
+    2. Con `owner@ticketera.local` / `demo1234`, el menú no muestra "Dashboard" y
+       `GET http://localhost:8007/api/v1/panel` con su token responde 403; sin token, 401.
+    3. `docker compose stop sales` y "Refrescar": sales aparece no disponible (con `timeout` o "error de conexión") y
+       los demás siguen disponibles. `docker compose start sales` lo devuelve en la próxima
+       actualización (la página se actualiza sola cada 30 s).
+    4. `docker compose stop redis` y "Refrescar": los servicios siguen disponibles, con salud `degradado`
+       y `redis` en `caido` (tardan unos segundos, por la resolución DNS de Docker).
+       `docker compose start redis` los devuelve a `ok`. Notifications informa `smtp`, `sms` e
+       `identity` con "sin datos del circuito", porque el estado de los circuitos se guarda en Redis.
+    5. `docker compose stop mailpit` y varios envíos (por ejemplo, registros): los pendientes de
+       notifications crecen y, tras 5 fallas seguidas, `smtp` aparece `caido` ("circuito abierto") y la
+       salud `degradado`. `docker compose start mailpit`: los pendientes salen en uno o dos minutos,
+       cuando el circuito se vuelve a cerrar (30 s) y llega el reintento de cada envío.
+    6. Mini dashboard de identity: en `http://localhost:3001/admin/usuarios`, el link "Estado del
+       servicio" lleva a `/admin/estado`, con la misma tarjeta de identity que el panel. Si el admin le
+       asigna a una cuenta el rol `identity:admin` (servicio `identity`, rol `admin`), esa cuenta ve la
+       página sin acceso al panel central. "Refrescar" recalcula: un registro nuevo suma uno a los
+       usuarios activos.
+    7. Configuración y cómo sumar un servicio: [services/dashboard/README.md](services/dashboard/README.md).
+
 ### Detener y resetear
 
 ```bash
 docker compose down      # detiene el sistema y conserva los datos
-docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis y la clave de firma)
+docker compose down -v   # detiene el sistema y borra todos los datos (PostgreSQL, Redis, la clave de firma y RedisInsight)
 ```
 
 Después de `docker compose down -v`, `docker compose up --build --wait` levanta el sistema como
